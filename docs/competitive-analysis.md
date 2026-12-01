@@ -430,6 +430,43 @@ Persona、Multica、botmux 和我们的 node，都是执行机器主动连中心
 
 "汇总、计数、提醒、搜索、统一审批"都要求有一个地方看得懂内容。botmux 不需要，是因为飞书替它做了汇总；而我们的数据来自多个 IM 和生活数据源，没有现成的 App 能替我们汇总。这就是第 3 节记录的"中心化 dashboard"原则。
 
+### 5.4 登录与设备信任：Persona 为什么复杂
+
+> 2026-12-02 读 Persona `601daadc10` 的 `docs/protocol/protocol.md`（Authentication、Temporary pairing、客户端密码登录）、`docs/assistant/onboarding.md`（4.2、5.3）、`docs/operations/admin.md`，并对照 `server/internal/hub/pairing.go`、`browser_login.go`、`internal/passwordpake/`。
+
+**根本原因：没有账号系统，信任由 hub 自己从零建立。** hub 自托管，可以直接暴露在公网，证书常是自签名的，又要同时服务手机、手表、浏览器、电脑和其它 hub。没有云账号可以依托，每一步都要自己回答"你是谁"和"这台 hub 是不是真的那台"。
+
+**三层凭据**
+
+| 凭据 | 形态 | 怎么来 | 能做什么 |
+|---|---|---|---|
+| 主令牌 | `hub.json` 里的 `token` | 安装时生成 | 全部权限；只认本机回环和局域网来源，公网来源即使走 TLS 也返回 `403 master_token_local_only` |
+| 一次性配对码 | `jp_` + 32 字节随机数，库里只存哈希 | `personad hub pair`（本机 + 主令牌），或已登录的 `full` 设备生成 | 10 分钟内有效，只能兑换一次设备令牌；兑换后再宽限 2 分钟失效 |
+| 设备令牌 | `jd_`，库里只存哈希，可单独撤销 | 用配对码或其它登录方式兑换 | 按角色限权：手机、浏览器为 `full`；手表为 `answer`（白名单）；电脑为 `link`（只能开 link 通道）；其它 hub 为 `peer`；第三方集成为 `scoped`；扩展为 `pext_` |
+
+**配对二维码为什么这么长**：`persona://pair?url&token&hub&fp&tls&alt&via`。除临时码外，还带 hub ID、TLS 端口、最多两个 HTTPS 候选地址（IPv6 优先，另留一个 IPv4），以及证书公钥指纹 `fp`（SPKI 的 SHA-256）。自签名证书没有 CA 可验，App 靠扫码拿到的指纹钉住证书。"用户亲眼扫到的二维码"就是整个信任链的起点，所以设计原则是二维码、链接、日志里只放一次性码，从不放长期凭据。
+
+**同一个终点（一枚 `jd_` 设备令牌），五个入口**
+
+1. 扫码配对：终端 `hub pair`，或已登录设备的"连接新设备"出码，新设备扫码；iPhone 扫到后还要再确认"连接到 <host>？"。
+2. 浏览器扫码登录：网页出码，已登录手机扫码允许，手机再显示两位数字，用户输入到浏览器，只能试一次。防的是"别人发一个码骗主人扫"。
+3. 网页登录链接：`<web>#token=jp_…`，fragment 不会发往服务器。
+4. 客户端密码登录：管理员单独设置的连接密码，用 OPAQUE（RFC 9807）认证，服务器既不见明文，也不存可直接登录的哈希；移动端走系统浏览器 + PKCE 回跳，与 OAuth 授权码流程同形。只适用于有正规证书的 HTTPS 部署，自签名部署仍走扫码。
+5. 主令牌直填：高级选项，带警告。
+
+**另外两套独立鉴权**
+
+- 管理端 `/admin`：管理员密码 + 会话 cookie，不接受 App 令牌。首次设密码需要日志里打印的一次性 setup code，防止公网上的人赶在主人之前抢设密码。
+- 电脑接入：生成 `persona://link` 配对码，电脑兑换 `link` 凭据后处于 pending，必须在 App 里点"这是我的电脑"才转为 confirmed，24 小时未确认自动删除。原因是 Persona 托管的模型 key 会推给每台在线电脑，被转发或截图的链接不能让别人的电脑拿到 key。
+
+**对我们**：life-agent 把信任起点外包给 Tailscale。hub 只监听 127.0.0.1，前面挂 `tailscale serve`；请求经回环带 `X-Forwarded-For` 进来，hub 用 `tailscale whois` 反查 tailnet 登录名，命中 `allowed_logins` 才放行；本机直连放行；脚本和 node 用配置里的 Bearer token（`internal/api/auth.go`）。设备加入 tailnet 时已经完成身份认证、密钥交换和证书签发，所以不需要配对码、证书钉扎和多入口登录。代价：
+
+- 每台设备都要安装并登录 Tailscale，不能像 Persona 那样把 hub 放到公网给任意浏览器使用；
+- 没有按设备分级的权限，撤销设备靠在 Tailscale 后台移除（单用户场景够用）；
+- 配置里的 token 是静态的，没有过期，泄露后需要手改配置。
+
+结论：维持现状。将来如果要支持不装 Tailscale 的设备，借鉴"一次性码 → 每设备哈希令牌 → 可单独撤销"这一层即可，不照搬 OPAQUE 和自签名证书钉扎。
+
 ## 6. 公司数据存在哪：各家怎么做
 
 背景：hub 放在个人的常开 Mac 上，公司飞书的聊天正文要不要存到 hub？
