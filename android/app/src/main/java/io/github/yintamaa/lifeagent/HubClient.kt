@@ -56,7 +56,8 @@ class HubClient(private val base: String, private val token: String) {
     companion object {
         val userAgent: String get() = "LifeAgentAndroid/${BuildConfig.VERSION_NAME}"
 
-        fun from(p: Prefs) = HubClient(p.hubUrl, p.token)
+        fun from(h: Hub) = HubClient(h.url, h.token)
+        fun from(p: Prefs) = from(p.hub)
 
         /** The hub answers errors as {"error": "..."}; show that, not the raw JSON. */
         fun errorText(r: Response): String {

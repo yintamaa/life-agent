@@ -167,7 +167,11 @@ func (r *Receiver) Ingest(ctx context.Context, b Batch) (Result, error) {
 			res.Skipped++
 			continue
 		}
-		convs[c.ID] = c // the latest title wins
+		// The latest title wins, except that a bare address never replaces a
+		// name (a contact or 【signature】) seen earlier in the same batch.
+		if prev, ok := convs[c.ID]; !ok || c.Title != c.NativeID || prev.Title == prev.NativeID {
+			convs[c.ID] = c
+		}
 		msgs = append(msgs, m)
 	}
 	for _, c := range convs {
@@ -322,6 +326,11 @@ func normalizeAddress(a string) string {
 	}
 	if len(s) == 13 && strings.HasPrefix(s, "86") && s[2] == '1' {
 		s = "+" + s
+	}
+	// One spelling per mainland mobile number: a reply typed as 138… must land
+	// in the same conversation as a message delivered from +86138….
+	if len(s) == 11 && s[0] == '1' && s[1] >= '3' && s[1] <= '9' {
+		s = "+86" + s
 	}
 	return s
 }

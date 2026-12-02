@@ -48,7 +48,8 @@ class UploaderReceiptTest {
     }
 
     @Test fun hubError() {
-        org.junit.Assert.assertTrue(Uploader.isHubError("{\"error\":\"bad json\"}"))
+        org.junit.Assert.assertTrue(Uploader.isHubError("{\"error\":\"bad json\",\"reject\":true}"))
+        org.junit.Assert.assertFalse("a proxy's JSON error", Uploader.isHubError("{\"error\":\"bad request\"}"))
         org.junit.Assert.assertFalse(Uploader.isHubError("<html>400 Bad Request</html>"))
     }
 }

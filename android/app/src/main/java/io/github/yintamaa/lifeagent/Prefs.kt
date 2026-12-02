@@ -4,20 +4,50 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 
+/**
+ * The hub connection as one immutable snapshot. Address, token and
+ * generation are always written together and read together, so no code path
+ * can pair one hub's address with another's token. The generation changes
+ * whenever the address does; queued items, the stream resume point and
+ * notification buttons are bound to it.
+ */
+data class Hub(val url: String, val token: String, val gen: Int) {
+    val configured: Boolean get() = url.isNotEmpty()
+}
+
 /** App settings, kept in one SharedPreferences file. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("lifeagent", Context.MODE_PRIVATE)
 
-    /** Hub base URL, e.g. https://mac.tailnet.ts.net (no trailing slash). */
-    var hubUrl: String
-        get() = sp.getString("hub_url", "") ?: ""
-        set(v) = sp.edit().putString("hub_url", normalizeHubUrl(v)).apply()
+    /** Current hub connection (one read = one consistent snapshot). */
+    val hub: Hub
+        get() {
+            val raw = sp.getString("hub", null)
+                // settings from 0.1.0 pre-releases kept address and token apart
+                ?: return Hub(sp.getString("hub_url", "") ?: "", sp.getString("token", "") ?: "", sp.getInt("hub_generation", 0))
+            return try {
+                val o = org.json.JSONObject(raw)
+                Hub(o.optString("url"), o.optString("token"), o.optInt("gen"))
+            } catch (e: Exception) {
+                Hub("", "", 0)
+            }
+        }
 
-    /** Optional bearer token (auth.tokens on the hub). Empty: rely on Tailscale. */
-    var token: String
-        get() = sp.getString("token", "") ?: ""
-        set(v) = sp.edit().putString("token", v.trim()).apply()
+    /** Replaces the connection in one commit; a new address gets a new generation. */
+    @android.annotation.SuppressLint("ApplySharedPref") // must be on disk before the switch proceeds
+    @Synchronized
+    fun setHub(url: String, token: String): Hub {
+        val old = hub
+        val u = normalizeHubUrl(url)
+        val gen = if (old.url.isNotEmpty() && old.url != u) old.gen + 1 else old.gen
+        val h = Hub(u, token.trim(), gen)
+        val o = org.json.JSONObject().put("url", h.url).put("token", h.token).put("gen", h.gen)
+        sp.edit().putString("hub", o.toString()).commit()
+        return h
+    }
+
+    val hubUrl: String get() = hub.url
 
     var deviceName: String
         get() = sp.getString("device_name", null) ?: (Build.MODEL ?: "android")
@@ -46,30 +76,31 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("allowed_packages", null)?.toSet()
         set(v) = sp.edit().putStringSet("allowed_packages", v).apply()
 
-    /** Resume point of the notification stream ("<epoch>-<seq>"). */
-    var streamLastId: String
-        get() = sp.getString("stream_last_id", "") ?: ""
-        set(v) = sp.edit().putString("stream_last_id", v).apply()
+    /** Resume point of the notification stream ("<epoch>-<seq>") for hub generation [gen]. */
+    fun streamLastId(gen: Int): String {
+        val v = sp.getString("stream_last_id", "") ?: ""
+        val (g, id) = v.split("|", limit = 2).let { if (it.size == 2) it[0] to it[1] else "" to "" }
+        return if (g == gen.toString()) id else ""
+    }
 
-    /** Bumped whenever the hub changes; work started for an older hub stops. */
-    var hubGeneration: Int
-        get() = sp.getInt("hub_generation", 0)
-        set(v) = sp.edit().putInt("hub_generation", v).commit().let { }
+    fun setStreamLastId(gen: Int, id: String) {
+        sp.edit().putString("stream_last_id", "$gen|$id").apply()
+    }
 
-    val configured: Boolean get() = hubUrl.isNotEmpty()
+    val configured: Boolean get() = hub.configured
 
     companion object {
         /**
          * Hosts where plain http is acceptable: Tailscale (WireGuard encrypts the
          * traffic), this phone, and the emulator's host. Anything else warns.
          */
-        fun isTrustedPlainHost(host: String): Boolean {
+        fun isTrustedPlainHost(host: String, debug: Boolean = BuildConfig.DEBUG): Boolean {
             val h = host.lowercase()
-            if (h.endsWith(".ts.net") || h == "localhost" || h == "127.0.0.1" || h == "10.0.2.2") return true
-            val parts = h.split(".")
-            if (parts.size != 4) return false
-            val n = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 && p == it.toString() } ?: return false }
-            return n[0] == 100 && n[1] in 64..127 // 100.64.0.0/10, Tailscale's CGNAT range
+            // MagicDNS names only exist inside the tailnet, so traffic to them is
+            // WireGuard-encrypted. Bare 100.64.0.0/10 addresses are not proof:
+            // carriers use that range for CGNAT too.
+            if (h.endsWith(".ts.net") || h == "localhost" || h == "127.0.0.1") return true
+            return debug && h == "10.0.2.2" // the emulator's host, for development only
         }
 
         fun normalizeHubUrl(raw: String): String {

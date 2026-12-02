@@ -98,8 +98,9 @@ func TestIngestSMSAndNotification(t *testing.T) {
 			if m.IsBot || m.SenderName != "张三" {
 				t.Errorf("person SMS = %+v", m)
 			}
-		case m.ConversationID == "sms:13800138000":
-			sawSelf = m.IsSelf && m.SenderName == "我"
+		case m.ConversationID == "sms:+8613800138000" && m.IsSelf:
+			// typed as 138…, received from +86 138…: one conversation
+			sawSelf = m.SenderName == "我"
 		case m.ConversationID == "sms:10690001":
 			sawPickup = true
 		case m.ConversationID == "notification:com.eg.android.AlipayGphone":
@@ -227,6 +228,7 @@ func TestNormalizeAddress(t *testing.T) {
 		"+86 138-0013-8000": "+8613800138000",
 		"008613800138000":   "+8613800138000",
 		"8613800138000":     "+8613800138000",
+		"13800138000":       "+8613800138000",
 		" 95588 ":           "95588",
 		"Google":            "Google",
 	} {

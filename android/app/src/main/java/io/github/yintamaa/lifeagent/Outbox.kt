@@ -13,8 +13,8 @@ import android.database.sqlite.SQLiteOpenHelper
 class Outbox private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "outbox.db", null, 2) {
 
-    // Every item records the hub it was collected for, so switching hubs can
-    // never send one hub's backlog to another, whatever the timing.
+    // Every item records the hub generation it was collected for (column
+    // "hub"), so switching hubs can never send one hub's backlog to another.
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL, created INTEGER NOT NULL, hub TEXT NOT NULL DEFAULT '')")
     }
@@ -23,9 +23,9 @@ class Outbox private constructor(context: Context) :
         if (oldVersion < 2) db.execSQL("ALTER TABLE items ADD COLUMN hub TEXT NOT NULL DEFAULT ''")
     }
 
-    fun add(json: String, hub: String) = addAll(listOf(json), hub)
+    fun add(json: String, gen: Int) = addAll(listOf(json), gen)
 
-    fun addAll(items: List<String>, hub: String) {
+    fun addAll(items: List<String>, gen: Int) {
         if (items.isEmpty()) return
         val db = writableDatabase
         db.beginTransaction()
@@ -37,7 +37,7 @@ class Outbox private constructor(context: Context) :
                 db.insertOrThrow("items", null, ContentValues().apply {
                     put("json", j)
                     put("created", now)
-                    put("hub", hub)
+                    put("hub", gen.toString())
                 })
             }
             db.setTransactionSuccessful()
@@ -46,10 +46,10 @@ class Outbox private constructor(context: Context) :
         }
     }
 
-    /** Oldest [limit] items for [hub] as (id, json). */
-    fun peek(limit: Int, hub: String): List<Pair<Long, String>> {
+    /** Oldest [limit] items for hub generation [gen] as (id, json). */
+    fun peek(limit: Int, gen: Int): List<Pair<Long, String>> {
         val out = ArrayList<Pair<Long, String>>()
-        readableDatabase.rawQuery("SELECT id, json FROM items WHERE hub = ? ORDER BY id LIMIT ?", arrayOf(hub, limit.toString())).use { c ->
+        readableDatabase.rawQuery("SELECT id, json FROM items WHERE hub = ? ORDER BY id LIMIT ?", arrayOf(gen.toString(), limit.toString())).use { c ->
             while (c.moveToNext()) out.add(c.getLong(0) to c.getString(1))
         }
         return out
@@ -67,13 +67,9 @@ class Outbox private constructor(context: Context) :
         }
     }
 
-    /** Items collected for a hub that is no longer configured. */
-    fun deleteOtherHubs(hub: String) {
-        writableDatabase.delete("items", "hub != ?", arrayOf(hub))
-    }
-
-    fun clear() {
-        writableDatabase.delete("items", null, null)
+    /** Drops the backlog collected for earlier hubs; items of [gen] are kept. */
+    fun deleteOtherGens(gen: Int) {
+        writableDatabase.delete("items", "hub != ?", arrayOf(gen.toString()))
     }
 
     fun count(): Long = readableDatabase.compileStatement("SELECT COUNT(*) FROM items").simpleQueryForLong()
