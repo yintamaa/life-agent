@@ -61,7 +61,7 @@ class SettingsActivity : Activity() {
         section("连接 hub")
         hint("填 hub 的网址，例如 https://mac.你的-tailnet.ts.net。手机需要先连上 Tailscale。")
         hubUrl = field("hub 地址", prefs.hubUrl, InputType.TYPE_TEXT_VARIATION_URI)
-        token = field("访问令牌（可选，对应 hub 的 auth.tokens；走 Tailscale 时可留空）", prefs.token,
+        token = field("访问令牌（可选，对应 hub 的 auth.tokens；走 Tailscale 时可留空）", prefs.hub.token,
             InputType.TYPE_TEXT_VARIATION_PASSWORD)
         deviceName = field("设备名", prefs.deviceName, InputType.TYPE_CLASS_TEXT)
         button("保存并连接") { save() }
@@ -144,12 +144,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun apply(url: String) {
-        val previous = prefs.hubUrl
-        val switched = previous.isNotEmpty() && previous != url
-        // Stop work started for the old hub before anything else changes.
-        if (switched) prefs.hubGeneration = prefs.hubGeneration + 1
-        prefs.hubUrl = url
-        prefs.token = token.text.toString()
+        val oldGen = prefs.hub.gen
+        // Address, token and generation change in one commit (see Hub).
+        val hub = prefs.setHub(url, token.text.toString())
+        val switched = hub.gen != oldGen
         prefs.deviceName = deviceName.text.toString().ifBlank { Build.MODEL ?: "android" }
         backfill.text.toString().toIntOrNull()?.let { prefs.smsBackfillDays = it }
         hubUrl.setText(prefs.hubUrl)
@@ -158,12 +156,12 @@ class SettingsActivity : Activity() {
         result.text = "正在连接…"
         Thread {
             if (switched) {
-                // A different hub: queued items were collected for the old one,
-                // and the new one gets its own backfill. Wait for a running scan.
+                // A different hub: drop the old hub's backlog (items of the new
+                // generation, possibly queued already, stay) and backfill afresh.
+                // Wait for a scan still running for the old hub.
                 synchronized(SmsScanner) {
-                    Outbox.get(this).clear()
+                    Outbox.get(this).deleteOtherGens(hub.gen)
                     prefs.smsCursor = -1
-                    prefs.streamLastId = ""
                 }
             }
             HubService.start(this, HubService.ACTION_RECONNECT)

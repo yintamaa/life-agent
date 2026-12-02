@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var errorView: LinearLayout
     private lateinit var errorText: TextView
-    private var loadedBase = ""
+    private var loadedKey = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,7 +91,9 @@ class MainActivity : Activity() {
             openSettings()
             return
         }
-        if (loadedBase != prefs.hubUrl) load("")
+        // Reload when the address or the token changed (e.g. a fixed token
+        // after a 401 page), not only the address.
+        if (loadedKey != prefs.hub.let { it.url + "\n" + it.token }) load("")
         HubService.start(this)
     }
 
@@ -109,7 +111,7 @@ class MainActivity : Activity() {
     private fun load(route: String) {
         if (!prefs.configured) return
         applyTokenCookie(prefs)
-        loadedBase = prefs.hubUrl
+        loadedKey = prefs.hub.let { it.url + "\n" + it.token }
         val r = route.trimStart('/')
         web.loadUrl(prefs.hubUrl + "/" + r)
     }
@@ -165,11 +167,12 @@ class MainActivity : Activity() {
          */
         fun applyTokenCookie(prefs: Prefs) {
             val cm = CookieManager.getInstance()
-            val secure = if (prefs.hubUrl.startsWith("https://")) "; Secure" else ""
-            if (prefs.token.isNotEmpty()) {
-                cm.setCookie(prefs.hubUrl, "lifeagent_token=${prefs.token}; Path=/; HttpOnly; SameSite=Strict$secure")
+            val h = prefs.hub
+            val secure = if (h.url.startsWith("https://")) "; Secure" else ""
+            if (h.token.isNotEmpty()) {
+                cm.setCookie(h.url, "lifeagent_token=${h.token}; Path=/; HttpOnly; SameSite=Strict$secure")
             } else {
-                cm.setCookie(prefs.hubUrl, "lifeagent_token=; Path=/; Max-Age=0")
+                cm.setCookie(h.url, "lifeagent_token=; Path=/; Max-Age=0")
             }
             cm.flush()
         }

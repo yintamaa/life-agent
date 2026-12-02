@@ -53,7 +53,7 @@ object Notifier {
     }
 
     /** Hub push.Notification JSON → system notification. */
-    fun show(context: Context, json: String) {
+    fun show(context: Context, json: String, gen: Int) {
         val o = JSONObject(json)
         val kind = o.optString("kind")
         val tag = o.optString("tag").ifEmpty { o.optString("title") + o.optString("body") }
@@ -76,16 +76,16 @@ object Notifier {
         // Allow / deny straight from the notification only where the system can
         // require unlock first (API 31+); older phones approve inside the app.
         if (kind == "approval" && approvalId.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 31) {
-            b.addAction(approvalAction(context, "允许", approvalId, true, id))
-            b.addAction(approvalAction(context, "拒绝", approvalId, false, id))
+            b.addAction(approvalAction(context, "允许", approvalId, true, id, gen))
+            b.addAction(approvalAction(context, "拒绝", approvalId, false, id, gen))
         }
         context.getSystemService(NotificationManager::class.java).notify(id, b.build())
     }
 
     /** Approving must not work from a locked phone. */
     @android.annotation.TargetApi(31)
-    private fun approvalAction(context: Context, label: String, approvalId: String, allow: Boolean, id: Int): Notification.Action {
-        return Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id))
+    private fun approvalAction(context: Context, label: String, approvalId: String, allow: Boolean, id: Int, gen: Int): Notification.Action {
+        return Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id, gen))
             .setAuthenticationRequired(true)
             .build()
     }

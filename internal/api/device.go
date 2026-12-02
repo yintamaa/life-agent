@@ -43,7 +43,11 @@ func (s *Server) deviceIngest(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusRequestEntityTooLarge, "请求过大，请分批上报")
 			return
 		}
-		writeErr(w, 400, "bad json")
+		// "reject" tells the app this is the hub's verdict on the content (drop
+		// the item), not a proxy's generic error (keep the queue).
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "bad json", "reject": true})
 		return
 	}
 	res, err := s.Device.Ingest(r.Context(), b)

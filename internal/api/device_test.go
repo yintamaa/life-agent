@@ -48,8 +48,8 @@ func TestDeviceIngest(t *testing.T) {
 	if got := srv.Statuses[device.SourceSMS].Snapshot().State; got != "ok" {
 		t.Fatalf("sms source state = %s", got)
 	}
-	if w := do(h, "POST", "/api/device/ingest", `not json`, nil); w.Code != 400 {
-		t.Fatalf("bad json: %d", w.Code)
+	if w := do(h, "POST", "/api/device/ingest", `not json`, nil); w.Code != 400 || !strings.Contains(w.Body.String(), `"reject":true`) {
+		t.Fatalf("bad json: %d %s", w.Code, w.Body.String())
 	}
 	big := `{"items":[{"kind":"sms","address":"1","body":"` + strings.Repeat("x", 5<<20) + `"}]}`
 	if w := do(h, "POST", "/api/device/ingest", big, nil); w.Code != http.StatusRequestEntityTooLarge {

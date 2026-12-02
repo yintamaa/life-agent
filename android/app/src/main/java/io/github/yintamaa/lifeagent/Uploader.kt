@@ -42,9 +42,9 @@ object Uploader {
         false
     }
 
-    /** A 4xx the hub itself produced ({"error": …}), as opposed to a proxy's page. */
+    /** The hub's own verdict that the batch content is unusable ({"error": …, "reject": true}). */
     internal fun isHubError(body: String): Boolean = try {
-        JSONObject(body).has("error")
+        JSONObject(body).optBoolean("reject")
     } catch (e: Exception) {
         false
     }
@@ -53,13 +53,12 @@ object Uploader {
         val prefs = Prefs(context)
         if (!prefs.configured) return
         val box = Outbox.get(context)
-        val hub = prefs.hubUrl
-        val client = HubClient(hub, prefs.token)
-        box.deleteOtherHubs(hub) // backlog of a hub that is no longer configured
+        val hub = prefs.hub
+        val client = HubClient.from(hub)
         var batch = BATCH
         while (true) {
-            if (prefs.hubUrl != hub) return // hub changed: the new settings start their own flush
-            val items = box.peek(batch, hub)
+            if (prefs.hub.gen != hub.gen) return // hub changed: the new settings start their own flush
+            val items = box.peek(batch, hub.gen)
             if (items.isEmpty()) {
                 Status.lastUploadError = ""
                 return

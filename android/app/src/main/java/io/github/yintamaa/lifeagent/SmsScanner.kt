@@ -36,8 +36,7 @@ object SmsScanner {
     @Synchronized
     private fun scanOnce(context: Context): Int {
         val prefs = Prefs(context)
-        val gen = prefs.hubGeneration
-        val hub = prefs.hubUrl
+        val gen = prefs.hub.gen
         if (!prefs.configured || !prefs.smsEnabled) return 0
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return 0
         val now = System.currentTimeMillis()
@@ -73,9 +72,10 @@ object SmsScanner {
                         val date = c.getLong(3)
                         when (c.getInt(4)) {
                             Telephony.Sms.MESSAGE_TYPE_INBOX, Telephony.Sms.MESSAGE_TYPE_SENT -> {}
-                            Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_QUEUED -> {
-                                // Becomes SENT later under the same _id: keep the
-                                // cursor below it (unless it has been stuck a day).
+                            Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_QUEUED,
+                            Telephony.Sms.MESSAGE_TYPE_FAILED -> {
+                                // Can become SENT later under the same _id (a retry
+                                // reuses the row): keep the cursor below it for a day.
                                 if (now - date < DAY && id < pendingMin) pendingMin = id
                                 continue
                             }
@@ -102,15 +102,15 @@ object SmsScanner {
             // Queue first, then advance the cursor. If queuing throws, the
             // cursor stays and the next scan retries; rows read twice (around
             // a pending one) are deduped by the hub.
-            if (prefs.hubGeneration != gen) return total // hub changed meanwhile
-            Outbox.get(context).addAll(batch, hub)
+            if (prefs.hub.gen != gen) return total // hub changed meanwhile
+            Outbox.get(context).addAll(batch, gen)
             total += batch.size
             // The first scan only commits at the end: a crash halfway re-runs
             // it with the backfill window instead of reading everything older.
             if (!first) prefs.smsCursor = cursorAfter(read, pendingMin)
             if (rows < PAGE) break
         }
-        if (first && prefs.hubGeneration == gen) prefs.smsCursor = cursorAfter(maxOf(read, baseline), pendingMin)
+        if (first && prefs.hub.gen == gen) prefs.smsCursor = cursorAfter(maxOf(read, baseline), pendingMin)
         if (total > 0) Uploader.kick(context)
         return total
     }

@@ -153,10 +153,11 @@ class HubService : Service() {
     }
 
     private fun readStream() {
-        val c = HubClient.from(prefs).open("/api/device/stream")
+        val hub = prefs.hub
+        val c = HubClient.from(hub).open("/api/device/stream")
         c.readTimeout = 70_000 // the hub pings every 25 s
         c.setRequestProperty("Accept", "text/event-stream")
-        val last = prefs.streamLastId
+        val last = prefs.streamLastId(hub.gen)
         if (last.isNotEmpty()) c.setRequestProperty("Last-Event-ID", last)
         conn = c
         try {
@@ -170,6 +171,9 @@ class HubService : Service() {
                 throw IllegalStateException("地址上的服务不是 life-agent hub（${c.contentType ?: "无内容类型"}）")
             }
             val parser = SseParser { id, event, data ->
+                // A connection to a hub that has since been replaced must not show
+                // its notifications or move the new hub's resume point.
+                if (prefs.hub.gen != hub.gen) throw IllegalStateException("hub 已切换")
                 if (event == "hello") {
                     Status.streamConnected = true
                     Status.streamError = ""
@@ -178,12 +182,12 @@ class HubService : Service() {
                 }
                 if (event == "notify") {
                     try {
-                        Notifier.show(this, data)
+                        Notifier.show(this, data, hub.gen)
                     } catch (e: Exception) {
                         Log.w(TAG, "bad notification: $data", e)
                     }
                 }
-                if (id.isNotEmpty()) prefs.streamLastId = id
+                if (id.isNotEmpty()) prefs.setStreamLastId(hub.gen, id)
             }
             BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->
                 while (running) {
