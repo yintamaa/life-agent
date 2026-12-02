@@ -36,6 +36,13 @@ func (s *Server) deviceIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	var b device.Batch
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&b); err != nil {
+		// Too large is not malformed: the app halves the batch on 413 and
+		// only gives up on an item that is rejected on its own.
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "请求过大，请分批上报")
+			return
+		}
 		writeErr(w, 400, "bad json")
 		return
 	}

@@ -32,6 +32,13 @@ object Uploader {
         }
     }
 
+    /** The hub answers {"stored": n, "skipped": m}. */
+    internal fun isReceipt(body: String): Boolean = try {
+        JSONObject(body).has("stored")
+    } catch (e: Exception) {
+        false
+    }
+
     private fun flush(context: Context) {
         val prefs = Prefs(context)
         if (!prefs.configured) return
@@ -49,16 +56,23 @@ object Uploader {
             val body = JSONObject().put("device", prefs.deviceName).put("items", arr).toString()
             val r = client.postJson("/api/device/ingest", body)
             when {
-                r.ok -> {
+                r.ok && isReceipt(r.body) -> {
                     box.delete(items.map { it.first })
                     Status.lastUploadAt = System.currentTimeMillis()
                     Status.uploadedTotal += items.size
                     Status.lastUploadError = ""
+                    batch = BATCH
                 }
-                r.code == 413 && batch > 1 -> batch /= 2
+                r.ok -> {
+                    // 200 but not the hub's answer (wrong address, a login page
+                    // in front of the hub): keep everything.
+                    Status.lastUploadError = "地址上的服务不是 life-agent hub（返回内容无法识别）"
+                    return
+                }
+                (r.code == 413 || r.code == 400) && batch > 1 -> batch /= 2
                 r.code == 400 -> {
-                    // A malformed item would block the queue forever; drop this batch.
-                    Log.w(TAG, "hub rejected batch: ${r.body}")
+                    // This single item is malformed and would block the queue forever.
+                    Log.w(TAG, "hub rejected item: ${r.body}")
                     box.delete(items.map { it.first })
                 }
                 else -> {

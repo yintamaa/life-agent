@@ -33,7 +33,7 @@ export function PushControl() {
         <>
           <span className="push-on"><BellRing size={13} /> 通知由 App 推送</span>
           <button className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => run(async () => { const r = await pushApi.test(); setNote(r.delivered ? "已发送测试通知" : "App 未连上 hub"); })}>测试</button>
+            onClick={() => run(async () => { const r = await pushApi.test(); setNote(r.stream ? "已发送测试通知" : "App 未连上 hub"); })}>测试</button>
         </>
       ) : st === "on" ? (
         <>

@@ -28,7 +28,9 @@ class Outbox private constructor(context: Context) :
         try {
             val now = System.currentTimeMillis()
             for (j in items) {
-                db.insert("items", null, ContentValues().apply {
+                // insertOrThrow: a failed write (disk full) must abort the
+                // transaction so the SMS cursor is not advanced past it.
+                db.insertOrThrow("items", null, ContentValues().apply {
                     put("json", j)
                     put("created", now)
                 })
@@ -58,6 +60,10 @@ class Outbox private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun clear() {
+        writableDatabase.delete("items", null, null)
     }
 
     fun count(): Long = readableDatabase.compileStatement("SELECT COUNT(*) FROM items").simpleQueryForLong()

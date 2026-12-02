@@ -128,6 +128,14 @@ class SettingsActivity : Activity() {
             result.text = "请先填写 hub 地址"
             return
         }
+        val previous = prefs.hubUrl
+        if (previous.isNotEmpty() && previous != url) {
+            // A different hub: queued items were collected for the old one, and
+            // the new one should get its own backfill from scratch.
+            Outbox.get(this).clear()
+            prefs.smsCursor = -1
+            prefs.streamLastId = ""
+        }
         prefs.hubUrl = url
         prefs.token = token.text.toString()
         prefs.deviceName = deviceName.text.toString().ifBlank { Build.MODEL ?: "android" }
@@ -135,6 +143,7 @@ class SettingsActivity : Activity() {
         hubUrl.setText(prefs.hubUrl)
         actionBar?.setDisplayHomeAsUpEnabled(true)
         MainActivity.applyTokenCookie(prefs)
+        val warn = cleartextWarning(url)
         result.text = "正在连接…"
         Thread {
             val msg = try {
@@ -154,10 +163,23 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
                 "连接失败：" + (e.message ?: e.javaClass.simpleName)
             }
-            runOnUiThread { result.text = msg }
+            runOnUiThread { result.text = if (warn.isEmpty()) msg else "$msg\n$warn" }
         }.start()
         HubService.start(this, HubService.ACTION_RECONNECT)
         HubService.start(this, HubService.ACTION_SCAN)
+    }
+
+    /**
+     * Plain http is fine over Tailscale (WireGuard encrypts it) and to this
+     * phone or the emulator host; anywhere else the token, SMS and
+     * notifications travel in clear text.
+     */
+    private fun cleartextWarning(url: String): String {
+        if (!url.startsWith("http://")) return ""
+        val host = Uri.parse(url).host ?: return ""
+        val tailnet = host.endsWith(".ts.net") || host.startsWith("100.") && host.split(".").getOrNull(1)?.toIntOrNull()?.let { it in 64..127 } == true
+        val local = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
+        return if (tailnet || local) "" else "⚠ 这是未加密的 http 地址：令牌、短信和通知会明文传输。建议经 Tailscale 访问，或用 https。"
     }
 
     private fun scanNow() {
