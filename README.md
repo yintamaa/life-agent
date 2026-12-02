@@ -56,6 +56,7 @@
 | QQ | OneBot v11 正向 WS（NapCatQQ） | ✅ | ✅（`qq.send`） | 实时推送 | 只编译通过，未测试 |
 | 邮件 | IMAP，多账号；按线程归并为会话 | ✅ | — | 轮询，默认 60s | 只测过解析部分 |
 | Discord | Bot（Gateway 实时 + REST 补拉历史） | ✅ Bot 所在服务器的频道（含历史）、发给 Bot 的私信 | ✅（`discord.send`） | 实时 | 用伪造事件测过，未接真实服务器 |
+| 短信 / 手机通知 | Android App 读短信和所选 App 的通知，推给 hub（`device.enabled`） | ✅ 短信收件箱和已发送；支付、银行、快递等 App 的通知 | — | 实时（短信几秒内） | 在 Android 15 模拟器上端到端验证，未上真机 |
 
 各渠道的配置步骤、风险和取舍见 [docs/connectors.md](docs/connectors.md)。
 
@@ -130,6 +131,16 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 
 推送内容端到端加密，推送服务只看得到密文。VAPID 密钥首次启动时自动生成，存在 `data_dir/vapid.json`。
 
+### Android App
+
+Android 手机建议装 App（`android/`）：界面就是上面的网页，另外做三件网页做不到的事：
+
+- 采集短信和所选 App 的通知，交给 hub 识别快递、动账、账单；
+- 和 hub 保持长连接接收审批和任务提醒，不依赖 Google 推送服务（国产手机通常没有）；
+- 审批通知上直接点「允许 / 拒绝」。
+
+安装、授权和各品牌的后台设置见 [docs/android.md](docs/android.md)。iPhone 继续用上面的 PWA。
+
 ### 审批（默认：执行，但每一步有副作用的操作都要你批准）
 
 | 自动放行 | 需要审批 | 直接拒绝 |
@@ -171,7 +182,7 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 ```
 cmd/lifeagent/          主程序：hub（默认）、`node`（独立节点）、`hook`（审批钩子）
 internal/model/         平台无关的数据模型
-internal/connector/     连接器接口 + feishu / wechat / qq / mail
+internal/connector/     连接器接口 + feishu / wechat / qq / mail / discord / device（手机上报）
 internal/store/         SQLite 存储、视图、搜索、变更序号
 internal/triage/        分拣规则
 internal/agent/         Agent CLI 适配：Claude Code、Codex
@@ -179,6 +190,7 @@ internal/node/          节点：worktree、审批策略、hook、与 hub 的链
 internal/work/          hub 侧编排：任务、节点注册、审批、消息转任务
 internal/api/           REST + SSE + 鉴权 + 静态资源
 web/                    Vite + React 前端（构建产物嵌入二进制）
+android/                Android App：短信与通知采集、长连接推送，界面内嵌 web/
 docs/                   渠道接入说明、竞品分析、Agent 协同设计
 deploy/                 launchd 常驻配置
 ```
