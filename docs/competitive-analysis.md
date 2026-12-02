@@ -57,6 +57,7 @@
 - **多端**：
   - 客户端：iOS、iPad、Watch、Android、HarmonyOS、CarPlay、Web、Electron 桌面（原生 Mac 冻结）。
   - 推送：APNs 中继（HPKE 加密），新增 VoIP"紧急来电"和 Web Push。
+  - 实现（2026-12-02 读 `601daadc10`）：iOS 系用 Swift 6 + SwiftUI（XcodeGen，最低 iOS 18.6），含手表、小组件、实时活动、分享和通知扩展、CarPlay、Siri、Vision Pro，用到 HealthKit、HomeKit 权限，经 TestFlight 公开测试版分发；Android 用 Kotlin + Jetpack Compose（最低 Android 11），靠前台服务、忽略电池优化、开机自启和长连接保持在线，不依赖推送账号，**不读短信和其他 App 的通知**（清单里没有 `READ_SMS` 和通知读取服务）。源码直接统计（含测试）：apple 约 77 万行、android 约 66 万行、harmony 约 13 万行、web 约 83 万行。我们的取舍见 [tech-stack.md](knowledge/tech-stack.md) 第 2 节。
   - 同步：断线续传窗口不变；新增多 hub 分组和 Rust 共享同步核心。
 - **审批与编排**：PreToolUse 先答者胜；审批卡加"有疑问"按钮；常驻授权按目录、Git 身份和动作（merge、push、deploy、send、spend）限定范围；同一答案出现 3 次就建议生成规则；leader 会话、A2A。
 - **代价**：极重（多端原生、Postgres、hub 与 manager 双进程），迭代极快（每天 300～470 个提交）。
@@ -349,7 +350,7 @@
 | 10 | 驱动现成的 Agent CLI，每个 CLI 一个适配器，自动发现 | Multica daemon、botmux | ✅ Claude Code、Codex（只参考思路，不复用代码：Multica 有附加许可条件） |
 | 11 | 审批：Claude Code 的 PreToolUse hook 阻塞等人回答，多端先到者生效 | Persona、botmux | ✅ 已实现；超时改为自动拒绝（无人值守时更安全） |
 | 12 | 主 Agent 拆解任务，派给多个 node 并行，再汇总结果 | Persona 主 Agent、botmux lead bot | 设计中 |
-| 17 | iOS 快捷指令把通知和短信推进 hub：按 app + 标题 + 正文 + 分钟算哈希去重，带离线队列 | Persona「Handle Notification」 | 计划中（iPhone 端拿短信生活数据的现成入口，和 Mac `chat.db` 互补） |
+| 17 | iOS 快捷指令把通知和短信推进 hub：按 app + 标题 + 正文 + 分钟算哈希去重，带离线队列 | Persona「Handle Notification」 | 计划中（仅 iPhone 用户；Android 改由原生采集端直接读短信和通知，去重与离线队列思路沿用，见 [tech-stack.md](knowledge/tech-stack.md) 第 2 节） |
 | 18 | 知识库"文件为主、数据库只做索引"：按天 Markdown、可配保留期、扩大回填范围要重新审批 | Persona 知识库 | 待评估（我们现在是 SQLite 为主） |
 | 19 | 敏感信息分类（健康、财务、关系、情绪、证件）＋分场景外发策略：推送不带正文、发给别人逐条确认 | Persona | 计划中（生活数据接入前要先有） |
 | 20 | 源端已处理自动归档：邮件 `\Answered`、本人回复、待办完成 | Persona Inbox | 部分已有（本人回复会清除"需要看"）；邮件 `\Answered` 待加 |

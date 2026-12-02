@@ -63,7 +63,7 @@
 | 邮件 | IMAP，多账号 | 全部邮件 | Outlook 需要 OAuth（待做） | ✅ |
 | **Discord** | **Bot**（Gateway + REST） | Bot 所在服务器里有权限的频道，**包括历史消息**；发给 Bot 的私信 | 读不到你个人号和朋友的私信。用户 token（selfbot）违反 Discord 条款，**不做**。个人私信历史可后续通过 Discord 官方"数据包导出"导入 | 本轮实现 |
 | Telegram | 用户身份客户端（MTProto） | 全部会话 | 官方允许 | 规划 |
-| iMessage / 短信 | 读 Mac 上的 `chat.db`（需要完全磁盘访问权限） | iMessage；打开 iPhone 的"短信转发"后**还有全部短信** | 只读；只能在 Mac 上 | 规划（生活场景的关键数据源） |
+| iMessage | 读 Mac 上的 `chat.db`（需要完全磁盘访问权限） | iMessage；iPhone 用户打开"短信转发"后还有全部短信 | 只读；只能在 Mac 上；主要用户是 Android，优先级降低 | 规划 |
 | WhatsApp | whatsmeow | 全部会话 | 非官方协议，有封号风险 | 规划 |
 | Slack | 用户 token | 全部会话 | 看工作区策略 | 规划 |
 | 钉钉 / 企业微信 | 官方开放平台 | 有限（多为机器人或管理员能力） | 个人消息能力受限 | 待评估 |
@@ -72,14 +72,14 @@
 
 | 数据源 | 方式 | 能拿到什么 | 状态 |
 |---|---|---|---|
-| 短信（经 iMessage 转发） | Mac 上的 `chat.db` | 快递取件码、验证码、银行动账、航班和火车通知 | 规划，优先 |
-| 短信 / 通知（iPhone 端） | iOS 快捷指令自动化：收到短信或通知时推到 hub（借鉴 Persona「Handle Notification」，按 app + 标题 + 正文 + 分钟去重，带离线队列） | 和上面互补，不依赖 Mac | 规划 |
+| 短信 / 通知（Android 端） | Android 原生采集端：读短信和其他 App 的通知（按 App 白名单过滤），带离线队列推到 hub（方案见 [tech-stack.md](knowledge/tech-stack.md) 第 2 节） | 快递取件码、验证码、银行动账、支付通知、航班和火车通知 | 规划，优先 |
+| 短信 / 通知（iPhone 端） | iOS 快捷指令自动化：收到短信或通知时推到 hub（借鉴 Persona「Handle Notification」，按 app + 标题 + 正文 + 分钟去重，带离线队列） | 同上，iOS 只能走这条路 | 规划 |
 | 邮件里的生活信息 | 复用邮件连接器 + 抽取器 | 信用卡电子账单、App Store 和订阅收据、机票行程单、电子发票 | 规划，优先 |
 | 日历 | CalDAV、macOS 日历、飞书日历（lark-cli） | 日程 | 规划 |
 | 支付宝 / 微信支付 | 官方账单导出（App 内导出 CSV，发到邮箱）→ 导入 | 交易明细 | 规划（没有个人 API，只能导入） |
 | 快递 | 短信取件码 + 快递查询 API（如快递100，需要 key） | 在途、待取件 | 规划 |
-| 健康 | Apple Health 导出，或 Health Auto Export 类 App 推送 | 步数、睡眠、心率 | 规划 |
-| 位置 | iOS 快捷指令定时上报 / Home Assistant 伴侣 App | 足迹 | 规划 |
+| 健康 | Android：Health Connect（由原生采集端读取）；iOS：Apple Health 导出，或 Health Auto Export 类 App 推送 | 步数、睡眠、心率 | 规划 |
+| 位置 | Android 原生采集端 / iOS 快捷指令定时上报 / Home Assistant 伴侣 App | 足迹 | 规划 |
 | 智能家居 | Home Assistant REST / WebSocket API（米家等经 HA 接入） | 设备状态、告警 | 规划 |
 | 天气 | Open-Meteo（免费，无需 key） | 天气预报 | 规划 |
 | 投资 | Longbridge CLI、Binance（已有 skills） | 持仓、异动 | 规划 |
@@ -122,7 +122,7 @@ Persona 的生活能力集中在**手机自带的数据**：健康、日历、�
 ## 7. 优先级建议
 
 1. **Discord**（本轮）
-2. **iMessage / 短信**：一个数据源解锁快递、验证码、动账、行程四个场景，性价比最高。
+2. **Android 原生采集端（短信 + 通知）**：一个数据源解锁快递、验证码、动账、行程四个场景，性价比最高（2026-12-03 起替代原先的 iMessage 路线，见 [TASK-002](../tasks/context/TASK-002.md)）。
 3. **抽取器框架 + 快递取件码 + 今天简报**：第一个能天天用的生活场景。
 4. 邮件抽取：账单、订阅、发票、行程。
 5. 日历、天气、Home Assistant。
