@@ -7,4 +7,4 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-001 | 团队模式与 node 单机并发上限 | in_progress | P1 | agent | 2026-12-03 | [context](context/TASK-001.md) | 2026-11-23 团队模式真机验证通过；并发上限部分未核实，改动未提交 |
-| TASK-002 | 客户端方案：Android 原生采集端，iOS 继续 PWA | in_progress | P1 | agent | 2026-12-03 | [context](context/TASK-002.md) | 方案已定，尚未开发 |
+| TASK-002 | 客户端方案：Android 原生采集端，iOS 继续 PWA | in_progress | P1 | agent | 2026-12-03 | [context](context/TASK-002.md) | 已实现，模拟器端到端通过；待真机验证 |

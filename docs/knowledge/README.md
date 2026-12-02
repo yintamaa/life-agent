@@ -9,6 +9,7 @@
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
 | [tech-stack.md](tech-stack.md) | 后端语言、性能判断、客户端形态与轻量约束 | 考虑换语言、加外部服务或依赖、新增客户端前 |
+| [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式 | 改 node、任务、审批相关代码前 |
 | [../connectors.md](../connectors.md) | 各消息连接器的接入方式与配置 | 接入或排查连接器时 |

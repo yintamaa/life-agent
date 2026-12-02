@@ -38,7 +38,10 @@
 | 小组件、锁屏实时活动 | ✗ | ✅ | ✅ |
 
 - **PWA**：现有 `web/` 前端，`web/public/manifest.webmanifest` 与 `web/public/sw.js`，hub 用 Web Push 推送（`internal/push/push.go`）。一套代码覆盖手机和电脑，界面功能都在这里做。
-- **Android App**：只做原生才能做的事，即短信采集、通知采集、保持在线、内嵌网页。不重写界面，避免同一功能在每个端各写一遍。
+- **Android App**：只做原生才能做的事，即短信采集、通知采集、保持在线、内嵌网页。不重写界面，避免同一功能在每个端各写一遍。2026-12-03 已实现（`android/`，Kotlin，无第三方依赖，release 包约 650 KB），详见 [android.md](../android.md)。
+  - 推送不走 FCM：App 用前台服务和 hub 保持 SSE 长连接（`GET /api/device/stream`），hub 的每条提醒同时发给 Web Push 和这条长连接（`internal/push/feed.go`）。
+  - 上报走 HTTP 批量接口（`POST /api/device/ingest`），没有复用 node 的 WS 协议：手机只上报数据、不执行任务，消息 ID 由 hub 按内容计算，重试天然幂等，HTTP 加本地队列就够了。
+  - **Android 15 会对第三方 App 隐藏“像验证码”的通知内容**，含“尾号 1234”的银行通知也会被隐藏（模拟器实测）。银行动账以短信为主，通知只作补充。
 - **iOS**：不做原生 App；短信和通知走快捷指令自动化推送到 hub。
 - **对照**：Persona 有 iOS / watchOS / visionOS、Android、HarmonyOS、Web 四套客户端，源码合计两百多万行（`601daadc10`，直接统计，含测试）。这是我们刻意不走的路。
 
