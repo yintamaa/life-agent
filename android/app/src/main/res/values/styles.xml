@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="AppTheme" parent="android:Theme.Material.Light.DarkActionBar">
+        <!-- Android 15 draws content under the action bar by default; this app keeps the classic layout. -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+        <item name="android:colorPrimary">#1F2937</item>
+        <item name="android:colorPrimaryDark">#111827</item>
+        <item name="android:colorAccent">#2563EB</item>
+    </style>
+</resources>

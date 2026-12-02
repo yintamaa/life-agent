@@ -1,0 +1,53 @@
+package io.github.yintamaa.lifeagent
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import org.json.JSONObject
+
+/** Allow / deny buttons on an approval notification. */
+class ActionReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val approvalId = intent.getStringExtra(EXTRA_APPROVAL) ?: return
+        val allow = intent.getBooleanExtra(EXTRA_ALLOW, false)
+        val notifId = intent.getIntExtra(EXTRA_NOTIF, 0)
+        val pending = goAsync()
+        Thread {
+            try {
+                val app = context.applicationContext
+                val r = try {
+                    HubClient.from(Prefs(app)).postJson("/api/approvals/${Uri.encode(approvalId)}",
+                        JSONObject().put("allow", allow).toString())
+                } catch (e: Exception) {
+                    null
+                }
+                when {
+                    r == null -> Notifier.replace(app, notifId, "审批未送达", "连不上 hub，请打开 App 重试")
+                    r.ok -> Notifier.replace(app, notifId, if (allow) "已允许" else "已拒绝", "")
+                    r.code == 409 -> Notifier.replace(app, notifId, "已在其他设备处理", "")
+                    else -> Notifier.replace(app, notifId, "审批失败", HubClient.errorText(r))
+                }
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+
+    companion object {
+        private const val EXTRA_APPROVAL = "approval_id"
+        private const val EXTRA_ALLOW = "allow"
+        private const val EXTRA_NOTIF = "notif_id"
+
+        fun intent(context: Context, approvalId: String, allow: Boolean, notifId: Int): PendingIntent {
+            val i = Intent(context, ActionReceiver::class.java)
+                .setData(Uri.parse("lifeagent://approval/$approvalId/$allow"))
+                .putExtra(EXTRA_APPROVAL, approvalId)
+                .putExtra(EXTRA_ALLOW, allow)
+                .putExtra(EXTRA_NOTIF, notifId)
+            return PendingIntent.getBroadcast(context, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+    }
+}

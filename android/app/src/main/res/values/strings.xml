@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">life-agent</string>
+    <string name="settings">设置</string>
+    <string name="pick_apps">采集哪些 App 的通知</string>
+</resources>
