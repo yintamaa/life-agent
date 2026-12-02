@@ -167,7 +167,7 @@ class MainActivity : Activity() {
             val cm = CookieManager.getInstance()
             val secure = if (prefs.hubUrl.startsWith("https://")) "; Secure" else ""
             if (prefs.token.isNotEmpty()) {
-                cm.setCookie(prefs.hubUrl, "lifeagent_token=${prefs.token}; Path=/; HttpOnly$secure")
+                cm.setCookie(prefs.hubUrl, "lifeagent_token=${prefs.token}; Path=/; HttpOnly; SameSite=Strict$secure")
             } else {
                 cm.setCookie(prefs.hubUrl, "lifeagent_token=; Path=/; Max-Age=0")
             }

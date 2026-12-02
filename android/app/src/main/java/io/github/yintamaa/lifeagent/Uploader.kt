@@ -53,12 +53,13 @@ object Uploader {
         val prefs = Prefs(context)
         if (!prefs.configured) return
         val box = Outbox.get(context)
-        val gen = prefs.hubGeneration
-        val client = HubClient.from(prefs)
+        val hub = prefs.hubUrl
+        val client = HubClient(hub, prefs.token)
+        box.deleteOtherHubs(hub) // backlog of a hub that is no longer configured
         var batch = BATCH
         while (true) {
-            if (prefs.hubGeneration != gen) return // hub changed: the new settings start their own flush
-            val items = box.peek(batch)
+            if (prefs.hubUrl != hub) return // hub changed: the new settings start their own flush
+            val items = box.peek(batch, hub)
             if (items.isEmpty()) {
                 Status.lastUploadError = ""
                 return
@@ -67,7 +68,6 @@ object Uploader {
             for ((_, j) in items) arr.put(JSONObject(j))
             val body = JSONObject().put("device", prefs.deviceName).put("items", arr).toString()
             val r = client.postJson("/api/device/ingest", body)
-            if (prefs.hubGeneration != gen) return // never delete what the new hub's queue now holds
             when {
                 r.ok && isReceipt(r.body, items.size) -> {
                     box.delete(items.map { it.first })

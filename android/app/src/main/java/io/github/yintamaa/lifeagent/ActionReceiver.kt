@@ -26,7 +26,19 @@ class ActionReceiver : BroadcastReceiver() {
                 }
                 when {
                     r == null -> Notifier.replace(app, notifId, "审批未送达", "连不上 hub，请打开 App 重试")
-                    r.ok -> Notifier.replace(app, notifId, if (allow) "已允许" else "已拒绝", "")
+                    r.ok -> {
+                        // Only report what the hub confirms (a proxy page can answer 200 too).
+                        val status = try {
+                            JSONObject(r.body).takeIf { it.optString("id") == approvalId }?.optString("status")
+                        } catch (e: Exception) {
+                            null
+                        }
+                        when (status) {
+                            "allowed" -> Notifier.replace(app, notifId, "已允许", "")
+                            "denied" -> Notifier.replace(app, notifId, "已拒绝", "")
+                            else -> Notifier.replace(app, notifId, "审批结果无法确认", "请打开 App 查看")
+                        }
+                    }
                     r.code == 409 -> Notifier.replace(app, notifId, "已在其他设备处理", "")
                     else -> Notifier.replace(app, notifId, "审批失败", HubClient.errorText(r))
                 }
