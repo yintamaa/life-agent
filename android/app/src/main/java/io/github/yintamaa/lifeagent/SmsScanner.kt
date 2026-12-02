@@ -24,14 +24,28 @@ object SmsScanner {
     private const val PAGE = 500
     private const val DAY = 86_400_000L
 
+    /** Never throws: a failed scan (e.g. disk full) must not take the uplink down with it. */
+    fun scan(context: Context): Int = try {
+        scanOnce(context)
+    } catch (e: Exception) {
+        Log.w(TAG, "scan failed; will retry", e)
+        Status.lastUploadError = "短信入队失败：" + (e.message ?: e.javaClass.simpleName)
+        0
+    }
+
     @Synchronized
-    fun scan(context: Context): Int {
+    private fun scanOnce(context: Context): Int {
         val prefs = Prefs(context)
+        val gen = prefs.hubGeneration
         if (!prefs.configured || !prefs.smsEnabled) return 0
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return 0
         val now = System.currentTimeMillis()
         val first = prefs.smsCursor < 0
         val since = if (first) now - prefs.smsBackfillDays * DAY else 0L
+        // On the first scan, everything up to the current top of the provider
+        // is either inside the backfill window or deliberately left out; the
+        // cursor must end there even if the window matched nothing.
+        val baseline = if (first) maxId(context) else 0L
         val contacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         val names = HashMap<String, String>()
         var read = prefs.smsCursor.coerceAtLeast(0) // paging position
@@ -83,14 +97,25 @@ object SmsScanner {
             // Queue first, then advance the cursor. If queuing throws, the
             // cursor stays and the next scan retries; rows read twice (around
             // a pending one) are deduped by the hub.
+            if (prefs.hubGeneration != gen) return total // hub changed meanwhile
             Outbox.get(context).addAll(batch)
             total += batch.size
-            prefs.smsCursor = if (pendingMin == Long.MAX_VALUE) read else minOf(read, pendingMin - 1)
+            // The first scan only commits at the end: a crash halfway re-runs
+            // it with the backfill window instead of reading everything older.
+            if (!first) prefs.smsCursor = cursorAfter(read, pendingMin)
             if (rows < PAGE) break
         }
+        if (first && prefs.hubGeneration == gen) prefs.smsCursor = cursorAfter(maxOf(read, baseline), pendingMin)
         if (total > 0) Uploader.kick(context)
         return total
     }
+
+    private fun cursorAfter(top: Long, pendingMin: Long) =
+        if (pendingMin == Long.MAX_VALUE) top else minOf(top, pendingMin - 1)
+
+    private fun maxId(context: Context): Long =
+        context.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null,
+            "${Telephony.Sms._ID} DESC")?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
 
     private fun lookupName(context: Context, number: String): String = try {
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))

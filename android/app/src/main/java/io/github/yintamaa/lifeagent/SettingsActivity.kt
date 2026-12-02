@@ -2,6 +2,7 @@ package io.github.yintamaa.lifeagent
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
@@ -128,14 +129,25 @@ class SettingsActivity : Activity() {
             result.text = "请先填写 hub 地址"
             return
         }
-        val previous = prefs.hubUrl
-        if (previous.isNotEmpty() && previous != url) {
-            // A different hub: queued items were collected for the old one, and
-            // the new one should get its own backfill from scratch.
-            Outbox.get(this).clear()
-            prefs.smsCursor = -1
-            prefs.streamLastId = ""
+        // Ask before anything is sent: the token goes out with the first request.
+        val warn = cleartextWarning(url)
+        if (warn.isNotEmpty() && url != prefs.hubUrl) {
+            AlertDialog.Builder(this)
+                .setTitle("未加密的连接")
+                .setMessage(warn)
+                .setPositiveButton("仍然使用") { _, _ -> apply(url) }
+                .setNegativeButton("取消", null)
+                .show()
+            return
         }
+        apply(url)
+    }
+
+    private fun apply(url: String) {
+        val previous = prefs.hubUrl
+        val switched = previous.isNotEmpty() && previous != url
+        // Stop work started for the old hub before anything else changes.
+        if (switched) prefs.hubGeneration = prefs.hubGeneration + 1
         prefs.hubUrl = url
         prefs.token = token.text.toString()
         prefs.deviceName = deviceName.text.toString().ifBlank { Build.MODEL ?: "android" }
@@ -143,9 +155,19 @@ class SettingsActivity : Activity() {
         hubUrl.setText(prefs.hubUrl)
         actionBar?.setDisplayHomeAsUpEnabled(true)
         MainActivity.applyTokenCookie(prefs)
-        val warn = cleartextWarning(url)
         result.text = "正在连接…"
         Thread {
+            if (switched) {
+                // A different hub: queued items were collected for the old one,
+                // and the new one gets its own backfill. Wait for a running scan.
+                synchronized(SmsScanner) {
+                    Outbox.get(this).clear()
+                    prefs.smsCursor = -1
+                    prefs.streamLastId = ""
+                }
+            }
+            HubService.start(this, HubService.ACTION_RECONNECT)
+            HubService.start(this, HubService.ACTION_SCAN)
             val msg = try {
                 val r = HubClient.from(prefs).get("/api/device/info")
                 if (r.ok) {
@@ -163,10 +185,8 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
                 "连接失败：" + (e.message ?: e.javaClass.simpleName)
             }
-            runOnUiThread { result.text = if (warn.isEmpty()) msg else "$msg\n$warn" }
+            runOnUiThread { result.text = msg }
         }.start()
-        HubService.start(this, HubService.ACTION_RECONNECT)
-        HubService.start(this, HubService.ACTION_SCAN)
     }
 
     /**
@@ -196,8 +216,10 @@ class SettingsActivity : Activity() {
             val msg = try {
                 val r = HubClient.from(prefs).postJson("/api/push/test", "{}")
                 if (r.ok) {
+                    // "stream" counts every device on the hub, not just this phone.
                     val stream = JSONObject(r.body).optInt("stream")
-                    if (stream > 0) "已发送，稍后应弹出通知" else "hub 已发送，但本机长连接未连上"
+                    if (!Status.streamConnected) "本机长连接未连上，收不到这条通知"
+                    else "已发出（hub 上 $stream 台设备在线），本机稍后应弹出通知"
                 } else HubClient.errorText(r)
             } catch (e: Exception) {
                 e.message ?: e.javaClass.simpleName
