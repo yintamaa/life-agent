@@ -39,7 +39,7 @@ export function PushControl() {
         <>
           <span className="push-on"><BellRing size={13} /> 通知已开启</span>
           <button className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => run(async () => { const r = await pushApi.test(); setNote(r.delivered ? "已发送测试通知" : "没有送达任何设备"); })}>测试</button>
+            onClick={() => run(async () => { const r = await pushApi.test(); setNote((r.web_push ?? r.delivered) ? "已发送测试通知" : "没有送达任何浏览器"); })}>测试</button>
           <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(disablePush)}>关闭</button>
         </>
       ) : st === "default" ? (

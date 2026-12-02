@@ -196,10 +196,8 @@ class SettingsActivity : Activity() {
      */
     private fun cleartextWarning(url: String): String {
         if (!url.startsWith("http://")) return ""
-        val host = Uri.parse(url).host ?: return ""
-        val tailnet = host.endsWith(".ts.net") || host.startsWith("100.") && host.split(".").getOrNull(1)?.toIntOrNull()?.let { it in 64..127 } == true
-        val local = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
-        return if (tailnet || local) "" else "⚠ 这是未加密的 http 地址：令牌、短信和通知会明文传输。建议经 Tailscale 访问，或用 https。"
+        val host = Uri.parse(url).host ?: ""
+        return if (Prefs.isTrustedPlainHost(host)) "" else "⚠ 这是未加密的 http 地址：令牌、短信和通知会明文传输。建议经 Tailscale 访问，或用 https。"
     }
 
     private fun scanNow() {

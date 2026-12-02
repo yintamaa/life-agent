@@ -63,11 +63,7 @@ class HubService : Service() {
                 handler.postDelayed(scanSms, 1500)
             }
         }
-        try {
-            contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, smsObserver!!)
-        } catch (e: SecurityException) {
-            Log.w(TAG, "SMS observer", e)
-        }
+        ensureSmsObserver()
 
         val cm = getSystemService(ConnectivityManager::class.java)
         netCallback = object : ConnectivityManager.NetworkCallback() {
@@ -88,10 +84,25 @@ class HubService : Service() {
     }
 
     private val scanSms = Runnable { SmsScanner.scan(this) }
+    private var observing = false
+
+    /** Registering fails until READ_SMS is granted; retried on every scan request. */
+    private fun ensureSmsObserver() {
+        if (observing) return
+        try {
+            contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, smsObserver!!)
+            observing = true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SMS observer: no permission yet")
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_SCAN -> handler.postDelayed(scanSms, 2000)
+            ACTION_SCAN -> {
+                ensureSmsObserver()
+                handler.postDelayed(scanSms, 2000)
+            }
             ACTION_RECONNECT -> conn?.disconnect()
         }
         return START_STICKY
@@ -154,11 +165,17 @@ class HubService : Service() {
                 val body = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
                 throw IllegalStateException(HubClient.errorText(HubClient.Response(code, body)))
             }
-            Status.streamConnected = true
-            Status.streamError = ""
-            Notifier.updateStatus(this, "已连接 hub")
-            Uploader.kick(this) // the hub is reachable: drain anything queued offline
+            // A proxy's login page can answer 200 too: insist on the event stream.
+            if (c.contentType?.startsWith("text/event-stream") != true) {
+                throw IllegalStateException("地址上的服务不是 life-agent hub（${c.contentType ?: "无内容类型"}）")
+            }
             val parser = SseParser { id, event, data ->
+                if (event == "hello") {
+                    Status.streamConnected = true
+                    Status.streamError = ""
+                    Notifier.updateStatus(this, "已连接 hub")
+                    Uploader.kick(this) // the hub is reachable: drain anything queued offline
+                }
                 if (event == "notify") {
                     try {
                         Notifier.show(this, data)

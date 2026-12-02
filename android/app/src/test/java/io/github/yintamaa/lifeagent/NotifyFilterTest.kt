@@ -28,6 +28,16 @@ class NotifyFilterTest {
         assertTrue(NotifyFilter.DEFAULT_PACKAGES.none { it in NotifyFilter.NEVER })
     }
 
+    @Test fun trustedPlainHosts() {
+        for (h in listOf("mac.tail1234.ts.net", "100.64.0.1", "100.127.255.254", "localhost", "127.0.0.1", "10.0.2.2")) {
+            assertTrue(h, Prefs.isTrustedPlainHost(h))
+        }
+        for (h in listOf("192.168.1.50", "100.63.0.1", "100.128.0.1", "100.64.example.com", "100.64.0.1.evil.com",
+            "100.064.0.1", "hub.example.com")) {
+            assertFalse(h, Prefs.isTrustedPlainHost(h))
+        }
+    }
+
     @Test fun normalizeHubUrl() {
         assertEquals("https://mac.tail.ts.net", Prefs.normalizeHubUrl(" mac.tail.ts.net/ "))
         assertEquals("http://10.0.2.2:8080", Prefs.normalizeHubUrl("http://10.0.2.2:8080/"))

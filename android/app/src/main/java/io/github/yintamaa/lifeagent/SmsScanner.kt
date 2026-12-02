@@ -37,6 +37,7 @@ object SmsScanner {
     private fun scanOnce(context: Context): Int {
         val prefs = Prefs(context)
         val gen = prefs.hubGeneration
+        val hub = prefs.hubUrl
         if (!prefs.configured || !prefs.smsEnabled) return 0
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return 0
         val now = System.currentTimeMillis()
@@ -60,7 +61,11 @@ object SmsScanner {
                 // No LIMIT in the sort order: some providers reject it. The
                 // cursor window loads lazily, so stopping after PAGE rows is cheap.
                 context.contentResolver.query(Telephony.Sms.CONTENT_URI, cols, sel,
-                    arrayOf(read.toString(), since.toString()), "${Telephony.Sms._ID} ASC")?.use { c ->
+                    arrayOf(read.toString(), since.toString()), "${Telephony.Sms._ID} ASC").let { cur ->
+                    // null means the provider is unavailable, not "no rows": fail the
+                    // scan so the cursor (and the first scan's baseline) is not committed.
+                    cur ?: throw IllegalStateException("短信库暂时不可用")
+                }.use { c ->
                     while (rows < PAGE && c.moveToNext()) {
                         rows++
                         val id = c.getLong(0)
@@ -98,7 +103,7 @@ object SmsScanner {
             // cursor stays and the next scan retries; rows read twice (around
             // a pending one) are deduped by the hub.
             if (prefs.hubGeneration != gen) return total // hub changed meanwhile
-            Outbox.get(context).addAll(batch)
+            Outbox.get(context).addAll(batch, hub)
             total += batch.size
             // The first scan only commits at the end: a crash halfway re-runs
             // it with the backfill window instead of reading everything older.
@@ -115,7 +120,8 @@ object SmsScanner {
 
     private fun maxId(context: Context): Long =
         context.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null,
-            "${Telephony.Sms._ID} DESC")?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
+            "${Telephony.Sms._ID} DESC")?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+            ?: throw IllegalStateException("短信库暂时不可用")
 
     private fun lookupName(context: Context, number: String): String = try {
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))

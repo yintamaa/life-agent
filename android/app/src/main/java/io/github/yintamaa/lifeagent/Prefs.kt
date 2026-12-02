@@ -59,6 +59,19 @@ class Prefs(context: Context) {
     val configured: Boolean get() = hubUrl.isNotEmpty()
 
     companion object {
+        /**
+         * Hosts where plain http is acceptable: Tailscale (WireGuard encrypts the
+         * traffic), this phone, and the emulator's host. Anything else warns.
+         */
+        fun isTrustedPlainHost(host: String): Boolean {
+            val h = host.lowercase()
+            if (h.endsWith(".ts.net") || h == "localhost" || h == "127.0.0.1" || h == "10.0.2.2") return true
+            val parts = h.split(".")
+            if (parts.size != 4) return false
+            val n = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 && p == it.toString() } ?: return false }
+            return n[0] == 100 && n[1] in 64..127 // 100.64.0.0/10, Tailscale's CGNAT range
+        }
+
         fun normalizeHubUrl(raw: String): String {
             var u = raw.trim().trimEnd('/')
             if (u.isEmpty()) return ""
