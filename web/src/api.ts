@@ -121,7 +121,8 @@ export const pushApi = {
   vapid: () => req<{ public_key: string }>("/api/push/vapid"),
   subscribe: (sub: PushSubscriptionJSON) => postJSON<void>("/api/push/subscribe", sub),
   unsubscribe: (endpoint: string) => postJSON<void>("/api/push/unsubscribe", { endpoint }),
-  test: () => postJSON<{ delivered: number }>("/api/push/test", {}),
+  /** delivered = web_push + stream; stream counts Android apps on the long connection. */
+  test: () => postJSON<{ delivered: number; web_push?: number; stream?: number }>("/api/push/test", {}),
 };
 
 /**

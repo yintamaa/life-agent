@@ -51,6 +51,10 @@ func TestDeviceIngest(t *testing.T) {
 	if w := do(h, "POST", "/api/device/ingest", `not json`, nil); w.Code != 400 {
 		t.Fatalf("bad json: %d", w.Code)
 	}
+	big := `{"items":[{"kind":"sms","address":"1","body":"` + strings.Repeat("x", 5<<20) + `"}]}`
+	if w := do(h, "POST", "/api/device/ingest", big, nil); w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body: %d, want 413", w.Code)
+	}
 }
 
 func TestTokenCookie(t *testing.T) {

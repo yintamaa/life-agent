@@ -186,10 +186,14 @@ func (r *Receiver) Ingest(ctx context.Context, b Batch) (Result, error) {
 }
 
 func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
+	// A missing or far-future timestamp is shown as "now", but ids are always
+	// derived from the raw value: a retry of the same item must map to the
+	// same id even though "now" has moved on.
 	at := time.UnixMilli(it.At)
 	if it.At <= 0 || at.After(r.now().Add(24*time.Hour)) {
 		at = r.now()
 	}
+	raw := strconv.FormatInt(it.At, 10)
 	switch it.Kind {
 	case KindSMS:
 		body := clip(strings.TrimSpace(it.Body), 8000)
@@ -211,7 +215,7 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 		c := model.Conversation{ID: model.ConvID(SourceSMS, addr), Source: SourceSMS, Platform: model.PlatformSMS,
 			NativeID: addr, Kind: model.KindP2P, Title: title}
 		m := model.Message{
-			ID:             model.ConvID(SourceSMS, hash(addr, strconv.FormatInt(at.UnixMilli(), 10), body)),
+			ID:             model.ConvID(SourceSMS, hash(addr, raw, body)),
 			ConversationID: c.ID, Source: SourceSMS, Type: model.TypeText, Text: body, SentAt: at,
 			IsSelf: it.Sent, IsBot: !it.Sent && it.Contact == "" && !IsPersonalNumber(addr),
 		}
@@ -239,7 +243,7 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 			Platform: model.PlatformNotification, NativeID: pkg, Kind: model.KindP2P, Title: app}
 		// Same app + title + text within the same minute is one notification
 		// (apps re-post while updating), as in Persona's Handle Notification.
-		minute := strconv.FormatInt(at.Unix()/60, 10)
+		minute := strconv.FormatInt(it.At/60000, 10)
 		m := model.Message{
 			ID:             model.ConvID(SourceNotification, hash(pkg, title, text, minute)),
 			ConversationID: c.ID, Source: SourceNotification, Type: model.TypeText,
@@ -254,16 +258,26 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 }
 
 var (
-	otpWord  = regexp.MustCompile(`(?i)(验证码|校验码|动态码|动态密码|确认码|激活码|安全码|verification code|security code|one[- ]time (pass)?code|\bOTP\b|\bcode is\b)`)
-	notOTP   = regexp.MustCompile(`(?i)(取件|取货|提货|取餐|pick-?up|parcel)`)
-	otpDigit = regexp.MustCompile(`(^|[^0-9])[0-9]{4,8}([^0-9]|$)`)
-	sigRe    = regexp.MustCompile(`^\s*[【\[]([^】\]]{1,20})[】\]]|[【\[]([^】\]]{1,20})[】\]]\s*$`)
+	otpWord = regexp.MustCompile(`(?i)(验证码|校验码|动态码|动态密码|确认码|激活码|安全码|verification code|security code|one[- ]time (pass)?code|\bOTP\b|\bcode is\b)`)
+	// A code word right after a pickup word ("取件验证码", "pickup code is")
+	// names a parcel code, not a login code.
+	pickupBefore = regexp.MustCompile(`(?i)(取件|取货|提货|取餐|pick-?up|parcel)\s*$`)
+	otpDigit     = regexp.MustCompile(`(^|[^0-9])[0-9]{4,8}([^0-9]|$)`)
+	sigRe        = regexp.MustCompile(`^\s*[【\[]([^】\]]{1,20})[】\]]|[【\[]([^】\]]{1,20})[】\]]\s*$`)
 )
 
 // IsOTP reports whether text looks like a verification-code message.
 // Pickup codes (取件码) are kept: they are what the parcel scene needs.
 func IsOTP(text string) bool {
-	return otpWord.MatchString(text) && otpDigit.MatchString(text) && !notOTP.MatchString(text)
+	if !otpDigit.MatchString(text) {
+		return false
+	}
+	for _, loc := range otpWord.FindAllStringIndex(text, -1) {
+		if !pickupBefore.MatchString(text[max(0, loc[0]-16):loc[0]]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Signature returns the 【sender】 tag Chinese service SMS carry, if any.

@@ -71,11 +71,20 @@ object Notifier {
             .setAutoCancel(true)
             .setContentIntent(openIntent(context, route, id))
         if (kind == "approval") b.setCategory(Notification.CATEGORY_REMINDER)
+        // Lock screen shows only the title; the body (commands, paths) needs unlock.
+        b.setVisibility(Notification.VISIBILITY_PRIVATE)
         if (kind == "approval" && approvalId.isNotEmpty()) {
-            b.addAction(Notification.Action.Builder(null, "允许", ActionReceiver.intent(context, approvalId, true, id)).build())
-            b.addAction(Notification.Action.Builder(null, "拒绝", ActionReceiver.intent(context, approvalId, false, id)).build())
+            b.addAction(approvalAction(context, "允许", approvalId, true, id))
+            b.addAction(approvalAction(context, "拒绝", approvalId, false, id))
         }
         context.getSystemService(NotificationManager::class.java).notify(id, b.build())
+    }
+
+    /** Approving must not work from a locked phone: require unlock where the system supports it. */
+    private fun approvalAction(context: Context, label: String, approvalId: String, allow: Boolean, id: Int): Notification.Action {
+        val a = Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id))
+        if (android.os.Build.VERSION.SDK_INT >= 31) a.setAuthenticationRequired(true)
+        return a.build()
     }
 
     /** Stable id per tag, so a newer notice for the same task replaces the older one. */

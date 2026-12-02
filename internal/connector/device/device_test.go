@@ -24,7 +24,9 @@ func (s *memSink) UpsertConversation(_ context.Context, c model.Conversation) er
 }
 func (s *memSink) IngestMessages(_ context.Context, ms []model.Message) error {
 	for _, m := range ms {
-		s.msgs[m.ID] = m
+		if _, dup := s.msgs[m.ID]; !dup { // like the store: idempotent on id, first write wins
+			s.msgs[m.ID] = m
+		}
 	}
 	return nil
 }
@@ -139,6 +141,29 @@ func TestNotificationDedupWithinMinute(t *testing.T) {
 	}
 }
 
+func TestBadTimestampKeepsStableID(t *testing.T) {
+	sink := newMemSink()
+	r := started(t, Config{}, sink)
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	item := Item{Kind: KindSMS, At: 0, Address: "95588", Body: "【工商银行】支出 10 元"}
+	if _, err := r.Ingest(context.Background(), Batch{Items: []Item{item}}); err != nil {
+		t.Fatal(err)
+	}
+	r.now = func() time.Time { return now.Add(time.Hour) } // a retry an hour later
+	if _, err := r.Ingest(context.Background(), Batch{Items: []Item{item}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.msgs) != 1 {
+		t.Fatalf("retry with a bad timestamp created %d messages", len(sink.msgs))
+	}
+	for _, m := range sink.msgs {
+		if !m.SentAt.Equal(now) {
+			t.Fatalf("shown time = %v, want the time of first ingest", m.SentAt)
+		}
+	}
+}
+
 func TestKeepOTP(t *testing.T) {
 	sink := newMemSink()
 	r := started(t, Config{KeepOTP: true}, sink)
@@ -171,6 +196,9 @@ func TestIsOTP(t *testing.T) {
 		"您的快递已到驿站，凭取件码 5566 取件":                     false,
 		"您尾号 1234 的卡支出 58 元":                        false,
 		"验证码已发送":                                    false,
+		"您的登录验证码为 123456，请登录后查看取件信息":                true,
+		"您的快递已到，取件验证码 5566":                         false,
+		"Your pickup code is 4821":                  false,
 	} {
 		if got := IsOTP(text); got != want {
 			t.Errorf("IsOTP(%q) = %v, want %v", text, got, want)

@@ -37,3 +37,11 @@ class SseParserTest {
         assertEquals(0, events.size)
     }
 }
+
+class UploaderReceiptTest {
+    @Test fun receipt() {
+        org.junit.Assert.assertTrue(Uploader.isReceipt("{\"stored\":3,\"skipped\":1}"))
+        org.junit.Assert.assertFalse(Uploader.isReceipt("<html>login</html>"))
+        org.junit.Assert.assertFalse(Uploader.isReceipt("{\"ok\":true}"))
+    }
+}
