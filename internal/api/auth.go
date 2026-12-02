@@ -26,8 +26,10 @@ type AuthConfig struct {
 		CLIPath       string   `yaml:"cli_path"`       // default: tailscale
 		AllowedLogins []string `yaml:"allowed_logins"` // e.g. you@github
 	} `yaml:"tailscale"`
-	// Tokens are bearer tokens for scripts / future remote agents.
-	// Sent as "Authorization: Bearer <t>" or "?access_token=<t>" (EventSource).
+	// Tokens are bearer tokens for scripts, remote nodes and the Android app.
+	// Sent as "Authorization: Bearer <t>", "?access_token=<t>" (EventSource),
+	// or the TokenCookie cookie (the Android app's WebView, which cannot add
+	// headers to the page's own requests).
 	Tokens []string `yaml:"tokens"`
 }
 
@@ -118,10 +120,18 @@ func isLoopback(remoteAddr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// TokenCookie carries a bearer token for embedded web views.
+const TokenCookie = "lifeagent_token"
+
 func (a *Authenticator) tokenOK(r *http.Request) bool {
 	t := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if t == "" || t == r.Header.Get("Authorization") {
 		t = r.URL.Query().Get("access_token")
+	}
+	if t == "" {
+		if c, err := r.Cookie(TokenCookie); err == nil {
+			t = c.Value
+		}
 	}
 	if t == "" {
 		return false
