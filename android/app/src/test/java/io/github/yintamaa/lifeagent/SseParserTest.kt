@@ -40,8 +40,15 @@ class SseParserTest {
 
 class UploaderReceiptTest {
     @Test fun receipt() {
-        org.junit.Assert.assertTrue(Uploader.isReceipt("{\"stored\":3,\"skipped\":1}"))
-        org.junit.Assert.assertFalse(Uploader.isReceipt("<html>login</html>"))
-        org.junit.Assert.assertFalse(Uploader.isReceipt("{\"ok\":true}"))
+        org.junit.Assert.assertTrue(Uploader.isReceipt("{\"stored\":3,\"skipped\":1}", 4))
+        org.junit.Assert.assertFalse("partial", Uploader.isReceipt("{\"stored\":3,\"skipped\":0}", 4))
+        org.junit.Assert.assertFalse("missing skipped", Uploader.isReceipt("{\"stored\":4}", 4))
+        org.junit.Assert.assertFalse("null", Uploader.isReceipt("{\"stored\":null,\"skipped\":0}", 0))
+        org.junit.Assert.assertFalse("html", Uploader.isReceipt("<html>login</html>", 1))
+    }
+
+    @Test fun hubError() {
+        org.junit.Assert.assertTrue(Uploader.isHubError("{\"error\":\"bad json\"}"))
+        org.junit.Assert.assertFalse(Uploader.isHubError("<html>400 Bad Request</html>"))
     }
 }

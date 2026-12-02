@@ -73,18 +73,21 @@ object Notifier {
         if (kind == "approval") b.setCategory(Notification.CATEGORY_REMINDER)
         // Lock screen shows only the title; the body (commands, paths) needs unlock.
         b.setVisibility(Notification.VISIBILITY_PRIVATE)
-        if (kind == "approval" && approvalId.isNotEmpty()) {
+        // Allow / deny straight from the notification only where the system can
+        // require unlock first (API 31+); older phones approve inside the app.
+        if (kind == "approval" && approvalId.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 31) {
             b.addAction(approvalAction(context, "允许", approvalId, true, id))
             b.addAction(approvalAction(context, "拒绝", approvalId, false, id))
         }
         context.getSystemService(NotificationManager::class.java).notify(id, b.build())
     }
 
-    /** Approving must not work from a locked phone: require unlock where the system supports it. */
+    /** Approving must not work from a locked phone. */
+    @android.annotation.TargetApi(31)
     private fun approvalAction(context: Context, label: String, approvalId: String, allow: Boolean, id: Int): Notification.Action {
-        val a = Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id))
-        if (android.os.Build.VERSION.SDK_INT >= 31) a.setAuthenticationRequired(true)
-        return a.build()
+        return Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id))
+            .setAuthenticationRequired(true)
+            .build()
     }
 
     /** Stable id per tag, so a newer notice for the same task replaces the older one. */

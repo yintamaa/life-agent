@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = sp.getString("stream_last_id", "") ?: ""
         set(v) = sp.edit().putString("stream_last_id", v).apply()
 
+    /** Bumped whenever the hub changes; work started for an older hub stops. */
+    var hubGeneration: Int
+        get() = sp.getInt("hub_generation", 0)
+        set(v) = sp.edit().putInt("hub_generation", v).commit().let { }
+
     val configured: Boolean get() = hubUrl.isNotEmpty()
 
     companion object {

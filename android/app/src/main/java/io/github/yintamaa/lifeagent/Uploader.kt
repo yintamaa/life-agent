@@ -32,9 +32,19 @@ object Uploader {
         }
     }
 
-    /** The hub answers {"stored": n, "skipped": m}. */
-    internal fun isReceipt(body: String): Boolean = try {
-        JSONObject(body).has("stored")
+    /** The hub answers {"stored": n, "skipped": m} accounting for every item sent. */
+    internal fun isReceipt(body: String, sent: Int): Boolean = try {
+        val o = JSONObject(body)
+        val stored = o.get("stored")
+        val skipped = o.get("skipped")
+        stored is Int && skipped is Int && stored >= 0 && skipped >= 0 && stored + skipped == sent
+    } catch (e: Exception) {
+        false
+    }
+
+    /** A 4xx the hub itself produced ({"error": …}), as opposed to a proxy's page. */
+    internal fun isHubError(body: String): Boolean = try {
+        JSONObject(body).has("error")
     } catch (e: Exception) {
         false
     }
@@ -43,9 +53,11 @@ object Uploader {
         val prefs = Prefs(context)
         if (!prefs.configured) return
         val box = Outbox.get(context)
+        val gen = prefs.hubGeneration
         val client = HubClient.from(prefs)
         var batch = BATCH
         while (true) {
+            if (prefs.hubGeneration != gen) return // hub changed: the new settings start their own flush
             val items = box.peek(batch)
             if (items.isEmpty()) {
                 Status.lastUploadError = ""
@@ -55,8 +67,9 @@ object Uploader {
             for ((_, j) in items) arr.put(JSONObject(j))
             val body = JSONObject().put("device", prefs.deviceName).put("items", arr).toString()
             val r = client.postJson("/api/device/ingest", body)
+            if (prefs.hubGeneration != gen) return // never delete what the new hub's queue now holds
             when {
-                r.ok && isReceipt(r.body) -> {
+                r.ok && isReceipt(r.body, items.size) -> {
                     box.delete(items.map { it.first })
                     Status.lastUploadAt = System.currentTimeMillis()
                     Status.uploadedTotal += items.size
@@ -70,9 +83,11 @@ object Uploader {
                     return
                 }
                 (r.code == 413 || r.code == 400) && batch > 1 -> batch /= 2
-                r.code == 400 -> {
-                    // This single item is malformed and would block the queue forever.
-                    Log.w(TAG, "hub rejected item: ${r.body}")
+                r.code == 413 || (r.code == 400 && isHubError(r.body)) -> {
+                    // This single item is too large or malformed and would block
+                    // the queue forever: set it aside and keep going.
+                    Log.w(TAG, "dropping rejected item (${r.code}): ${r.body}")
+                    Status.lastUploadError = "有 1 条记录被 hub 拒绝，已跳过（${HubClient.errorText(r)}）"
                     box.delete(items.map { it.first })
                 }
                 else -> {
