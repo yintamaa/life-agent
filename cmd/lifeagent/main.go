@@ -19,6 +19,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/api"
 	"github.com/yintamaa/life-agent/internal/config"
 	"github.com/yintamaa/life-agent/internal/connector"
+	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/connector/discord"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
 	"github.com/yintamaa/life-agent/internal/connector/mail"
@@ -96,11 +97,17 @@ func run(cfgPath string) error {
 	for _, a := range cfg.Mail {
 		conns = append(conns, mail.New(a))
 	}
+	var dev *device.Receiver
+	if cfg.Device.Enabled {
+		dev = device.New(cfg.Device)
+		conns = append(conns, dev.Connectors()...)
+	}
 
 	byID := map[string]connector.Connector{}
 	stats := map[string]*connector.Status{}
 	srv := api.NewServer(st, byID, stats, web.Dist())
 	srv.Auth = api.NewAuthenticator(cfg.Auth)
+	srv.Device = dev
 	if host, _, _ := net.SplitHostPort(cfg.Listen); host != "127.0.0.1" && host != "localhost" && host != "::1" && len(cfg.Auth.Tokens) == 0 {
 		slog.Warn("listen 不是本机回环地址，且未配置 auth.tokens：非本机请求都会被拒绝。推荐保持 127.0.0.1 + tailscale serve", "listen", cfg.Listen)
 	}
@@ -124,8 +131,13 @@ func run(cfgPath string) error {
 			return fmt.Errorf("push: %w", err)
 		}
 		srv.Push = ps
+		srv.Feed = push.NewFeed()
 		go ps.Run(ctx)
-		srv.Work.OnNotice = func(n work.Notice) { ps.Notify(noticeToPush(n)) }
+		srv.Work.OnNotice = func(n work.Notice) {
+			pn := noticeToPush(n)
+			srv.Feed.Publish(pn) // Android app (long connection, no FCM needed)
+			ps.Notify(pn)        // browsers / PWA (Web Push)
+		}
 	}
 	if cfg.Node.Enabled {
 		exe, err := os.Executable()

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/connector"
+	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
@@ -42,8 +43,10 @@ type Server struct {
 	Statuses   map[string]*connector.Status
 	Static     fs.FS // web/dist; may be nil
 	Auth       *Authenticator
-	Work       *work.Manager // nil when agent orchestration is disabled
-	Push       *push.Service // nil when push is disabled
+	Work       *work.Manager    // nil when agent orchestration is disabled
+	Push       *push.Service    // nil when push is disabled
+	Feed       *push.Feed       // notification stream for the Android app; nil when push is disabled
+	Device     *device.Receiver // SMS / notifications reported by phones; nil when disabled
 
 	mu   sync.Mutex
 	subs map[*subscriber]struct{}
@@ -128,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/whoami", s.whoami)
 	s.registerWork(mux)
 	s.registerPush(mux)
+	s.registerDevice(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if s.Static != nil {
 		mux.Handle("/", spa(s.Static))
@@ -162,7 +166,8 @@ func (s *Server) sources(w http.ResponseWriter, _ *http.Request) {
 	for _, st := range s.Statuses {
 		out = append(out, st.Snapshot())
 	}
-	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformMail: 4}
+	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformMail: 4,
+		model.PlatformSMS: 5, model.PlatformNotification: 6}
 	sort.Slice(out, func(i, j int) bool {
 		if order[out[i].Platform] != order[out[j].Platform] {
 			return order[out[i].Platform] < order[out[j].Platform]

@@ -29,7 +29,13 @@ export function PushControl() {
   if (st === null || st === "unsupported") return null;
   return (
     <div className="push-ctl">
-      {st === "on" ? (
+      {st === "app" ? (
+        <>
+          <span className="push-on"><BellRing size={13} /> 通知由 App 推送</span>
+          <button className="btn btn-ghost btn-sm" disabled={busy}
+            onClick={() => run(async () => { const r = await pushApi.test(); setNote(r.delivered ? "已发送测试通知" : "App 未连上 hub"); })}>测试</button>
+        </>
+      ) : st === "on" ? (
         <>
           <span className="push-on"><BellRing size={13} /> 通知已开启</span>
           <button className="btn btn-ghost btn-sm" disabled={busy}

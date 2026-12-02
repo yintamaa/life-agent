@@ -99,6 +99,10 @@ agents:                       # Agent 预设：手机上派活只需选一个名
   #   workspace: tos
   #   runtime: claude-code
 
-push:                         # Web Push：Agent 需要审批 / 任务完成时通知手机（iOS 需"添加到主屏幕"并经 HTTPS 访问）
+device:                       # Android App 上报短信和手机通知（见 docs/android.md）
+  enabled: false
+  # keep_otp: false           # 默认不存验证码短信和通知；设为 true 才保留
+
+push:                         # Web Push + Android App 长连接：Agent 需要审批 / 任务完成时通知手机（iOS 需"添加到主屏幕"并经 HTTPS 访问）
   disabled: false
   # subject: mailto:you@example.com
