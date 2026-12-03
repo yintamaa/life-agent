@@ -1,6 +1,6 @@
 # TASK-001 团队模式与 node 单机并发上限
 
-- 状态：in_progress
+- 状态：completed
 - 优先级：P1
 - 最近更新：2026-12-03
 
@@ -13,12 +13,13 @@
 
 ## 已确认事实
 
-- 2026-12-03 登记时，相关改动仍在工作区未提交：`internal/work/team.go`、`internal/work/team_test.go`、`web/src/components/TeamPanel.tsx` 为新文件，另有 `internal/node`、`internal/store`、`internal/work`、`internal/api/tasks.go`、`web/src` 等文件修改，以及 `docs/design-agents.md`、`docs/competitive-analysis.md` 中对应段落。
+- 2026-12-03 已提交合入 main（`feat(team): team mode and per-node concurrency limit`）。登记时改动还在工作区：`internal/work/team.go`、`internal/work/team_test.go`、`web/src/components/TeamPanel.tsx` 为新文件，另有 `internal/node`、`internal/store`、`internal/work`、`internal/api/tasks.go`、`web/src` 等文件修改，以及 `docs/design-agents.md`、`docs/competitive-analysis.md` 中对应段落。
 
 ## 待确认与风险
 
 - 并发上限部分的测试与真机验证结果未在本次登记时核实。
 - 提交时按功能拆分提交，不要和其它任务的文档改动混在一起。
+- 2026-12-03：`411af51` 上 `TestPresetsAndNotices` 失败，原因是测试已按本任务改过而实现没提交；本任务提交后通过。
 
 ## 验证记录
 
@@ -27,3 +28,4 @@
 ## 推进日志
 
 - 2026-12-03 初始化任务结构时补登记，内容来自工作区 diff，不含新的实现。
+- 2026-12-03 用户同意合入：编译、vet、全量 go test、前端 tsc 通过后提交，与 `feat/android-app` 一起合入 main（`config.example.yaml` 冲突保留两段）。并发上限部分仍只有单元测试，未做真机验证。

@@ -11,6 +11,9 @@ const (
 	PlatformQQ      = "qq"
 	PlatformMail    = "mail"
 	PlatformDiscord = "discord"
+	// Reported by the Android app (internal/connector/device).
+	PlatformSMS          = "sms"
+	PlatformNotification = "notification"
 )
 
 // Conversation kinds.

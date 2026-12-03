@@ -1,0 +1,222 @@
+package io.github.yintamaa.lifeagent
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.database.ContentObserver
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.provider.Telephony
+import android.util.Log
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+
+/**
+ * Foreground service that keeps the phone attached to the hub:
+ *  - holds the notification stream (GET /api/device/stream), so approvals and
+ *    task results arrive without FCM;
+ *  - watches the SMS provider and drains the outbox when the network returns;
+ *  - re-scans every 15 minutes as a safety net for missed callbacks.
+ */
+class HubService : Service() {
+    private lateinit var prefs: Prefs
+    private lateinit var worker: HandlerThread
+    private lateinit var handler: Handler
+    @Volatile private var running = false
+    @Volatile private var conn: HttpURLConnection? = null
+    private var stream: Thread? = null
+    private var smsObserver: ContentObserver? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val periodic = object : Runnable {
+        override fun run() {
+            SmsScanner.scan(this@HubService)
+            Uploader.kick(this@HubService)
+            handler.postDelayed(this, 15 * 60_000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        Notifier.ensureChannels(this)
+        val n = Notifier.status(this, "正在连接 hub…")
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(Notifier.STATUS_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(Notifier.STATUS_ID, n)
+        }
+        worker = HandlerThread("hub-worker").apply { start() }
+        handler = Handler(worker.looper)
+        running = true
+
+        smsObserver = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                // Coalesce bursts (one SMS fires several changes).
+                handler.removeCallbacks(scanSms)
+                handler.postDelayed(scanSms, 1500)
+            }
+        }
+        ensureSmsObserver()
+
+        val cm = getSystemService(ConnectivityManager::class.java)
+        netCallback = object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
+            override fun onAvailable(network: Network) {
+                val switched = current != null && current != network
+                current = network
+                Uploader.kick(this@HubService)
+                // A socket on the old network may hang until the read timeout;
+                // drop it so the stream reconnects on the new one right away.
+                if (switched) conn?.disconnect()
+            }
+        }
+        cm.registerDefaultNetworkCallback(netCallback!!)
+
+        handler.post(periodic)
+        stream = Thread(::streamLoop, "hub-stream").apply { start() }
+    }
+
+    private val scanSms = Runnable { SmsScanner.scan(this) }
+    private var observing = false
+
+    /** Registering fails until READ_SMS is granted; retried on every scan request. */
+    private fun ensureSmsObserver() {
+        if (observing) return
+        try {
+            contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, smsObserver!!)
+            observing = true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SMS observer: no permission yet")
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_SCAN -> {
+                ensureSmsObserver()
+                handler.postDelayed(scanSms, 2000)
+            }
+            ACTION_RECONNECT -> conn?.disconnect()
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        running = false
+        conn?.disconnect()
+        stream?.interrupt()
+        smsObserver?.let { contentResolver.unregisterContentObserver(it) }
+        netCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        handler.removeCallbacksAndMessages(null)
+        worker.quitSafely()
+        Status.streamConnected = false
+        super.onDestroy()
+    }
+
+    private fun streamLoop() {
+        var backoff = 1_000L
+        while (running) {
+            val started = System.currentTimeMillis()
+            try {
+                if (!prefs.configured) {
+                    Notifier.updateStatus(this, "未设置 hub 地址")
+                    Thread.sleep(30_000)
+                    continue
+                }
+                readStream()
+            } catch (e: InterruptedException) {
+                return
+            } catch (e: Exception) {
+                Status.streamError = e.message ?: e.javaClass.simpleName
+                Log.w(TAG, "stream", e)
+            }
+            Status.streamConnected = false
+            if (!running) return
+            Notifier.updateStatus(this, "已断开，重连中…" + if (Status.streamError.isNotEmpty()) "（${Status.streamError}）" else "")
+            if (System.currentTimeMillis() - started > 60_000) backoff = 1_000L
+            try {
+                Thread.sleep(backoff)
+            } catch (e: InterruptedException) {
+                return
+            }
+            backoff = (backoff * 2).coerceAtMost(60_000L)
+        }
+    }
+
+    private fun readStream() {
+        val hub = prefs.hub
+        val c = HubClient.from(hub).open("/api/device/stream")
+        c.readTimeout = 70_000 // the hub pings every 25 s
+        c.setRequestProperty("Accept", "text/event-stream")
+        val last = prefs.streamLastId(hub.gen)
+        if (last.isNotEmpty()) c.setRequestProperty("Last-Event-ID", last)
+        conn = c
+        try {
+            val code = c.responseCode
+            if (code != 200) {
+                val body = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                throw IllegalStateException(HubClient.errorText(HubClient.Response(code, body)))
+            }
+            // A proxy's login page can answer 200 too: insist on the event stream.
+            if (c.contentType?.startsWith("text/event-stream") != true) {
+                throw IllegalStateException("地址上的服务不是 life-agent hub（${c.contentType ?: "无内容类型"}）")
+            }
+            val parser = SseParser { id, event, data ->
+                // A connection to a hub that has since been replaced must not show
+                // its notifications or move the new hub's resume point.
+                if (prefs.hub.gen != hub.gen) throw IllegalStateException("hub 已切换")
+                if (event == "hello") {
+                    Status.streamConnected = true
+                    Status.streamError = ""
+                    Notifier.updateStatus(this, "已连接 hub")
+                    Uploader.kick(this) // the hub is reachable: drain anything queued offline
+                }
+                if (event == "notify") {
+                    try {
+                        Notifier.show(this, data, hub.gen)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "bad notification: $data", e)
+                    }
+                }
+                if (id.isNotEmpty()) prefs.setStreamLastId(hub.gen, id)
+            }
+            BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->
+                while (running) {
+                    val line = r.readLine() ?: break
+                    parser.line(line)
+                }
+            }
+        } finally {
+            conn = null
+            c.disconnect()
+        }
+    }
+
+    companion object {
+        private const val TAG = "HubService"
+        const val ACTION_SCAN = "io.github.yintamaa.lifeagent.SCAN"
+        const val ACTION_RECONNECT = "io.github.yintamaa.lifeagent.RECONNECT"
+
+        /** Starts (or pokes) the service. Safe to call from anywhere. */
+        fun start(context: Context, action: String? = null) {
+            if (!Prefs(context).configured) return
+            val i = Intent(context, HubService::class.java).setAction(action)
+            try {
+                context.startForegroundService(i)
+            } catch (e: Exception) {
+                // Android 12+ refuses foreground starts from the background
+                // unless the app is exempt (e.g. battery optimization off).
+                Log.w(TAG, "cannot start service now", e)
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon: the web app's icon on its own background color, so
+     launchers can mask it to any shape without a white frame. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon_bg" />
+    <foreground>
+        <inset android:drawable="@drawable/ic_launcher" android:inset="12%" />
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/ic_stat" android:inset="28%" />
+    </monochrome>
+</adaptive-icon>

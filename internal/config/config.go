@@ -8,6 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/yintamaa/life-agent/internal/api"
+	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/connector/discord"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
 	"github.com/yintamaa/life-agent/internal/connector/mail"
@@ -29,6 +30,8 @@ type Config struct {
 	QQ      qq.Config      `yaml:"qq"`
 	Discord discord.Config `yaml:"discord"`
 	Mail    []mail.Account `yaml:"mail"`
+	// Device accepts SMS and notifications reported by the Android app.
+	Device device.Config `yaml:"device"`
 	// Node runs agents on the hub machine itself (in-process node).
 	Node NodeConfig `yaml:"node"`
 	// Agents are named presets (where / which CLI / standing instructions).
