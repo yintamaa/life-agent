@@ -10,5 +10,6 @@ workspaces:
   - name: tos
     path: ~/Project/tos
     worktree: true
+max_concurrent: 2                # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
 approval:
   timeout: 30m

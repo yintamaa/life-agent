@@ -87,6 +87,48 @@ type Task struct {
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 	PendingApprovals int       `json:"pending_approvals"`
+	// ParentID: the team lead this task was dispatched by ("" = standalone).
+	ParentID string `json:"parent_id,omitempty"`
+	// Team: set on team leads and their subtasks.
+	Team *Team `json:"team,omitempty"`
+}
+
+// Team roles and lead phases.
+const (
+	TeamLead = "lead"
+	TeamSub  = "sub"
+
+	PhasePlanning       = "planning"        // lead is working out a plan
+	PhasePlanReady      = "plan_ready"      // plan stored, waiting for the user to start it
+	PhaseRunning        = "running"         // subtasks of the current round are out
+	PhaseSummarizing    = "summarizing"     // lead is reading the round's results
+	PhaseSummaryPending = "summary_pending" // round finished but the lead couldn't take it yet
+	PhaseDone           = "done"
+)
+
+// Team is the agent-team state of a lead (phase, plan) or a subtask (round).
+type Team struct {
+	Role      string    `json:"role"`
+	Phase     string    `json:"phase,omitempty"`
+	Round     int       `json:"round,omitempty"`
+	MaxRounds int       `json:"max_rounds,omitempty"`
+	AutoStart bool      `json:"auto_start,omitempty"`
+	Fixes     int       `json:"fixes,omitempty"` // automatic "your plan is invalid" retries used
+	Plan      *TeamPlan `json:"plan,omitempty"`
+}
+
+// TeamPlan is what a lead proposes for the next round.
+type TeamPlan struct {
+	Summary  string     `json:"summary,omitempty"`
+	Subtasks []PlanItem `json:"subtasks"`
+	Errors   []string   `json:"errors,omitempty"`
+}
+
+// PlanItem is one subtask of a plan.
+type PlanItem struct {
+	Agent       string `json:"agent"`
+	Title       string `json:"title"`
+	Instruction string `json:"instruction"`
 }
 
 // TaskEvent is one item of a task's event stream.
@@ -124,19 +166,32 @@ func (s *Store) CreateTask(ctx context.Context, t Task) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	now := time.Now().UnixMilli()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, title, agent, instruction, status, node, workspace, runtime, model, conversation_id, created_at, updated_at, change_seq)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.ConversationID, now, now, s.nextSeq())
+	team, err := teamJSON(t.Team)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO tasks (id, title, agent, instruction, status, node, workspace, runtime, model, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
 	if err == nil {
 		s.changed("tasks")
 	}
 	return err
 }
 
+func teamJSON(t *Team) (string, error) {
+	if t == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(t)
+	return string(b), err
+}
+
 // TaskPatch updates selected fields; nil means unchanged.
 type TaskPatch struct {
 	Status, SessionID, Workdir, Result, Error *string
 	CostUSD                                   *float64
+	Team                                      *Team
 }
 
 func sp(s string) *string { return &s }
@@ -174,6 +229,13 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	if p.CostUSD != nil {
 		add("cost_usd", *p.CostUSD)
 	}
+	if p.Team != nil {
+		team, err := teamJSON(p.Team)
+		if err != nil {
+			return err
+		}
+		add("team", team)
+	}
 	args = append(args, id)
 	res, err := ex.ExecContext(ctx, `UPDATE tasks SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
 	if err != nil {
@@ -186,15 +248,22 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	return nil
 }
 
-const taskCols = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at,
+const taskCols = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var created, updated int64
+	var team string
 	err := sc.Scan(&t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.ConversationID,
-		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.PendingApprovals)
+		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.ParentID, &team, &t.PendingApprovals)
 	t.CreatedAt, t.UpdatedAt = fromMS(created), fromMS(updated)
+	if err == nil && team != "" {
+		t.Team = &Team{}
+		if jerr := json.Unmarshal([]byte(team), t.Team); jerr != nil {
+			return t, fmt.Errorf("task %s team: %w", t.ID, jerr)
+		}
+	}
 	return t, err
 }
 
@@ -220,6 +289,24 @@ func (s *Store) ListTasks(ctx context.Context, status string, limit int) ([]Task
 	}
 	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t WHERE `+where+` ORDER BY t.updated_at DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ChildTasks lists the subtasks a team lead dispatched, oldest first.
+func (s *Store) ChildTasks(ctx context.Context, parentID string) ([]Task, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t WHERE t.parent_id = ? ORDER BY t.created_at ASC, t.id ASC`, time.Now().UnixMilli(), parentID)
 	if err != nil {
 		return nil, err
 	}

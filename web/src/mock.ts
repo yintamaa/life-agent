@@ -293,6 +293,14 @@ export const mock = {
       runtime: p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: "", workdir: `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
       result: "", error: "", cost_usd: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), pending_approvals: 0,
     };
+    if (b.team) {
+      const avail = mockAgents.filter((a) => a.available);
+      t.team = { role: "lead", phase: "plan_ready", round: 0, max_rounds: 3, plan: {
+        summary: "（示例数据）按机器拆成两个并行子任务",
+        subtasks: avail.slice(0, 2).map((a, i) => ({ agent: a.name, title: `子任务 ${i + 1}`, instruction: `${b.instruction}（${a.title} 负责的部分）` })),
+      } };
+      t.status = "idle";
+    }
     tasksM.unshift(t);
     pushEv(id, "user", { text: b.instruction }, 0);
     pushEv(id, "state", { text: "running", input: t.workdir }, 0);
@@ -313,6 +321,19 @@ export const mock = {
     t.status = "cancelled"; t.updated_at = new Date().toISOString();
   },
   taskClose: (id: string) => { const t = tasksM.find((x) => x.id === id); if (t) t.status = "done"; },
+  children: (id: string): Task[] => tasksM.filter((t) => t.parent_id === id),
+  teamStart: (id: string) => {
+    const lead = tasksM.find((x) => x.id === id);
+    const plan = lead?.team?.plan;
+    if (!lead?.team || !plan) throw new Error("没有待开始的计划");
+    const round = (lead.team.round ?? 0) + 1;
+    lead.team = { ...lead.team, phase: "running", round, plan: undefined };
+    pushEv(id, "team_round", { round, summary: plan.summary, subtasks: plan.subtasks }, 0);
+    for (const s of plan.subtasks) {
+      const t = mock.createTask({ agent: s.agent, title: s.title, instruction: s.instruction });
+      t.parent_id = id; t.team = { role: "sub", round };
+    }
+  },
   approvals: (pendingOnly: boolean, taskId?: string): Approval[] =>
     (pendingOnly ? liveApprovals() : approvalsM).filter((a) => !taskId || a.task_id === taskId),
   decide: (id: string, allow: boolean): { approval: Approval; conflict?: "already" | "expired" } => {

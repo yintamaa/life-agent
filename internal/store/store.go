@@ -123,6 +123,9 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	}
 	// Additive column migrations (ignore "duplicate column" on existing DBs).
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN team TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_id) WHERE parent_id != ''`)
 	cur, err := s.CommittedSeq(context.Background())
 	if err != nil {
 		return nil, err

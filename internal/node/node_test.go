@@ -200,3 +200,129 @@ func TestRunTurnWithApproval(t *testing.T) {
 		t.Fatalf("first event should be running: %+v", hub.events[0])
 	}
 }
+
+// blockRuntime runs until released (or cancelled), recording which tasks started.
+type blockRuntime struct {
+	mu      sync.Mutex
+	started []string
+	release map[string]chan struct{}
+}
+
+func (b *blockRuntime) Name() string                           { return "block" }
+func (b *blockRuntime) Detect(context.Context) (string, error) { return "1.0", nil }
+func (b *blockRuntime) Run(ctx context.Context, spec agent.Spec, emit func(agent.Event)) error {
+	b.mu.Lock()
+	b.started = append(b.started, spec.TaskID)
+	ch := b.release[spec.TaskID]
+	b.mu.Unlock()
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (b *blockRuntime) startedTasks() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.started...)
+}
+
+func (h *recHub) states(task string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []string
+	for _, e := range h.events {
+		if e.Type == EvState {
+			out = append(out, e.Text)
+		}
+	}
+	return out
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestMaxConcurrentQueuesTurns(t *testing.T) {
+	dir := t.TempDir()
+	hubs := map[string]*recHub{}
+	var hubsMu sync.Mutex
+	hub := hubFunc(func(task string, ev agent.Event) {
+		hubsMu.Lock()
+		h := hubs[task]
+		if h == nil {
+			h = &recHub{}
+			hubs[task] = h
+		}
+		hubsMu.Unlock()
+		_ = h.SessionEvent(context.Background(), task, ev)
+	})
+	stateOf := func(task string) []string {
+		hubsMu.Lock()
+		h := hubs[task]
+		hubsMu.Unlock()
+		if h == nil {
+			return nil
+		}
+		return h.states(task)
+	}
+	n, err := New(Config{Name: "test", DataDir: dir, Workspaces: []Workspace{{Name: "ws", Path: dir}}, MaxConcurrent: 1}, hub, "/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := n.Info(context.Background()).MaxConcurrent; got != 1 {
+		t.Fatalf("info max_concurrent = %d", got)
+	}
+	rt := &blockRuntime{release: map[string]chan struct{}{"t-0001": make(chan struct{}), "t-0002": make(chan struct{}), "t-0003": make(chan struct{})}}
+	n.RegisterRuntime(rt)
+	ctx := context.Background()
+	for _, id := range []string{"t-0001", "t-0002", "t-0003"} {
+		if err := n.RunTurn(ctx, TurnReq{TaskID: id, Runtime: "block", Workspace: "ws", Prompt: "hi"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "first turn to start", func() bool { return len(rt.startedTasks()) == 1 })
+	time.Sleep(50 * time.Millisecond)
+	if s := rt.startedTasks(); len(s) != 1 || s[0] != "t-0001" {
+		t.Fatalf("only t-0001 may run, started %v", s)
+	}
+	if s := stateOf("t-0002"); len(s) != 0 {
+		t.Fatalf("queued turn must not report running yet: %v", s)
+	}
+	// A queued turn can be cancelled without ever starting.
+	if err := n.Cancel("t-0003"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "t-0003 cancelled", func() bool { s := stateOf("t-0003"); return len(s) == 1 && s[0] == StateCancelled })
+	// Finishing the first frees the slot for the second.
+	close(rt.release["t-0001"])
+	waitFor(t, "t-0002 to start", func() bool { return len(rt.startedTasks()) == 2 })
+	if s := rt.startedTasks(); s[1] != "t-0002" {
+		t.Fatalf("started %v", s)
+	}
+	close(rt.release["t-0002"])
+	waitFor(t, "t-0002 idle", func() bool { s := stateOf("t-0002"); return len(s) == 2 && s[1] == StateIdle })
+	if s := stateOf("t-0002"); s[0] != StateRunning {
+		t.Fatalf("t-0002 states %v", s)
+	}
+	if s := rt.startedTasks(); len(s) != 2 {
+		t.Fatalf("cancelled turn must never start, started %v", s)
+	}
+}
+
+type hubFunc func(task string, ev agent.Event)
+
+func (f hubFunc) SessionEvent(_ context.Context, task string, ev agent.Event) error {
+	f(task, ev)
+	return nil
+}
+func (f hubFunc) ApprovalRequest(context.Context, ApprovalReq) error { return nil }

@@ -349,7 +349,7 @@
 | 7 | node 模式：远程机器主动外连，心跳发现假死，指数退避，重复连接踢掉旧的（4001）；补上 seq/ack 和持久化 outbox | botmux 隧道客户端 | ✅ 已实现 |
 | 10 | 驱动现成的 Agent CLI，每个 CLI 一个适配器，自动发现 | Multica daemon、botmux | ✅ Claude Code、Codex（只参考思路，不复用代码：Multica 有附加许可条件） |
 | 11 | 审批：Claude Code 的 PreToolUse hook 阻塞等人回答，多端先到者生效 | Persona、botmux | ✅ 已实现；超时改为自动拒绝（无人值守时更安全） |
-| 12 | 主 Agent 拆解任务，派给多个 node 并行，再汇总结果 | Persona 主 Agent、botmux lead bot | 设计中 |
+| 12 | 主 Agent 拆解任务，派给多个 node 并行，再汇总结果 | Persona 主 Agent、botmux lead bot | ✅ 已实现（hub 编排：team-plan → 确认 → 并行 → 汇总，多轮） |
 | 17 | iOS 快捷指令把通知和短信推进 hub：按 app + 标题 + 正文 + 分钟算哈希去重，带离线队列 | Persona「Handle Notification」 | 计划中（仅 iPhone 用户；Android 改由原生采集端直接读短信和通知，去重与离线队列思路沿用，见 [tech-stack.md](knowledge/tech-stack.md) 第 2 节） |
 | 18 | 知识库"文件为主、数据库只做索引"：按天 Markdown、可配保留期、扩大回填范围要重新审批 | Persona 知识库 | 待评估（我们现在是 SQLite 为主） |
 | 19 | 敏感信息分类（健康、财务、关系、情绪、证件）＋分场景外发策略：推送不带正文、发给别人逐条确认 | Persona | 计划中（生活数据接入前要先有） |

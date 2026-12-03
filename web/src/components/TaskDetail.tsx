@@ -1,11 +1,12 @@
 import {
-  Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
-  ShieldCheck, ShieldX, Square, Terminal, Wrench, X,
+  ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
+  ShieldCheck, ShieldX, Square, Terminal, Users, Wrench, X,
 } from "lucide-react";
+import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { clockTime } from "../lib/time";
-import { canContinue, countdown, extractReply, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
+import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
 import type { Approval, Task, TaskEvent } from "../types";
 
 /** Renders text with ``` fences as <pre>, everything else pre-wrapped. */
@@ -164,6 +165,21 @@ function EventView({ ev }: { ev: TaskEvent }) {
       return <div className="tl-log">{p.text}</div>;
     case "error":
       return <div className="tl-error"><CircleAlert size={13} /> {p.text}</div>;
+    case "team_round":
+      return (
+        <div className="tl-state is-team">
+          <span className="tl-state-line" />
+          <span className="tl-state-label"><Users size={12} /> 第 {p.round} 轮：派出 {p.subtasks?.length ?? 0} 个子任务 · {clockTime(ev.at)}</span>
+          <span className="tl-state-line" />
+        </div>
+      );
+    case "team_results":
+      return (
+        <details className="tl-thinking tl-team-results">
+          <summary><Users size={13} /> 第 {p.round} 轮结果已交给主 Agent 汇总</summary>
+          <div className="tl-thinking-body"><RichText text={p.text ?? ""} /></div>
+        </details>
+      );
     case "result":
       return (
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
@@ -223,8 +239,8 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   );
 }
 
-export function TaskDetail({ taskId, version, onChanged, agentTitles = {} }: {
-  taskId: string; version: number; onChanged: () => void; agentTitles?: Record<string, string>;
+export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {} }: {
+  taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
@@ -309,6 +325,12 @@ export function TaskDetail({ taskId, version, onChanged, agentTitles = {} }: {
           )}
         </div>
       </header>
+      {task.parent_id && (
+        <button className="task-parent" onClick={() => onOpen(task.parent_id!)}>
+          <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
+        </button>
+      )}
+      {isLead(task) && <TeamPanel task={task} version={version} onOpen={onOpen} onChanged={onChanged} agentTitles={agentTitles} />}
       {task.workdir && (
         <button className="task-workdir" title="复制工作目录路径" onClick={() => {
           navigator.clipboard?.writeText(task.workdir).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }).catch(() => {});
@@ -336,7 +358,7 @@ export function TaskDetail({ taskId, version, onChanged, agentTitles = {} }: {
       <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
         title={canContinue(task.status) ? undefined : "Agent 正在运行，这一轮结束后可继续追问"}>
         <textarea rows={1} value={input} disabled={!canContinue(task.status) || busy}
-          placeholder={canContinue(task.status) ? "继续追问或补充要求（Enter 发送，Shift+Enter 换行）" : task.status === "done" ? "任务已关闭" : "Agent 正在运行…"}
+          placeholder={canContinue(task.status) ? (isLead(task) ? "和主 Agent 讨论或调整计划（Enter 发送）" : "继续追问或补充要求（Enter 发送，Shift+Enter 换行）") : task.status === "done" ? "任务已关闭" : "Agent 正在运行…"}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {actionErr && <span className="composer-err">{actionErr}</span>}

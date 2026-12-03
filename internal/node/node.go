@@ -48,6 +48,9 @@ type Config struct {
 	Codex      RuntimeConfig `yaml:"codex"`
 	Workspaces []Workspace   `yaml:"workspaces"`
 	Approval   Policy        `yaml:"approval"`
+	// MaxConcurrent caps how many turns run at once on this machine; the
+	// rest wait here in order (the hub shows them as queued). 0 = no limit.
+	MaxConcurrent int `yaml:"max_concurrent"`
 }
 
 // RuntimeConfig enables one agent CLI.
@@ -66,9 +69,10 @@ type Workspace struct {
 
 // Info is what the node advertises to the hub.
 type Info struct {
-	Name       string          `json:"name"`
-	Runtimes   []RuntimeInfo   `json:"runtimes"`
-	Workspaces []WorkspaceInfo `json:"workspaces"`
+	Name          string          `json:"name"`
+	Runtimes      []RuntimeInfo   `json:"runtimes"`
+	Workspaces    []WorkspaceInfo `json:"workspaces"`
+	MaxConcurrent int             `json:"max_concurrent,omitempty"`
 }
 
 // RuntimeInfo describes one detected CLI.
@@ -126,6 +130,8 @@ type Node struct {
 	sessions map[string]*session
 	pending  map[string]chan hookResponse
 
+	slots chan struct{} // nil = unlimited; see Config.MaxConcurrent
+
 	infoMu sync.Mutex
 	info   *Info
 }
@@ -147,8 +153,14 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	cfg.DataDir = expandHome(cfg.DataDir)
 	cfg.Approval = cfg.Approval.withDefaults()
 	cfg.Claude.Path, cfg.Codex.Path = expandHome(cfg.Claude.Path), expandHome(cfg.Codex.Path)
+	if cfg.MaxConcurrent < 0 {
+		return nil, fmt.Errorf("max_concurrent must be >= 0, got %d", cfg.MaxConcurrent)
+	}
 	n := &Node{cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
 		sessions: map[string]*session{}, pending: map[string]chan hookResponse{}}
+	if cfg.MaxConcurrent > 0 {
+		n.slots = make(chan struct{}, cfg.MaxConcurrent)
+	}
 	if cfg.Claude.Enabled {
 		n.runtimes["claude-code"] = &agent.ClaudeCode{Path: cfg.Claude.Path, HookTimeout: cfg.Approval.Timeout}
 	}
@@ -206,7 +218,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name}
+	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)
@@ -342,10 +354,23 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			slog.Warn("report session event", "task", req.TaskID, "err", err)
 		}
 	}
-	emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
+	// Over the concurrency cap the turn waits for a slot; until then the hub
+	// keeps the task queued, and Cancel drops it from the line.
+	started := n.tryAcquire()
+	if started {
+		emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
+	}
 	go func() {
 		defer cancel()
 		defer release()
+		if !started {
+			if !n.acquire(runCtx) {
+				emit(agent.Event{Type: EvState, Text: StateCancelled})
+				return
+			}
+			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
+		}
+		defer n.releaseSlot()
 		err := rt.Run(runCtx, spec, emit)
 		switch {
 		case errors.Is(err, context.Canceled):
@@ -359,7 +384,35 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	return nil
 }
 
-// Cancel stops a running turn.
+func (n *Node) tryAcquire() bool {
+	if n.slots == nil {
+		return true
+	}
+	select {
+	case n.slots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// acquire waits for a slot; false if ctx ends first.
+func (n *Node) acquire(ctx context.Context) bool {
+	select {
+	case n.slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (n *Node) releaseSlot() {
+	if n.slots != nil {
+		<-n.slots
+	}
+}
+
+// Cancel stops a running turn, or drops one still waiting for a slot.
 func (n *Node) Cancel(taskID string) error {
 	n.mu.Lock()
 	s, ok := n.sessions[taskID]
