@@ -1,6 +1,9 @@
 import { pushApi } from "../api";
 
-export type PushState = "unsupported" | "needs-install" | "default" | "denied" | "on" | "off-server";
+export type PushState = "unsupported" | "needs-install" | "default" | "denied" | "on" | "off-server" | "app";
+
+/** Running inside the life-agent Android app, which delivers notifications itself. */
+export const isAndroidApp = () => /LifeAgentAndroid\//.test(navigator.userAgent);
 
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = () =>
@@ -17,6 +20,7 @@ async function registration() {
 }
 
 export async function pushState(): Promise<PushState> {
+  if (isAndroidApp()) return "app";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     return isIOS() && !standalone() ? "needs-install" : "unsupported";
   }

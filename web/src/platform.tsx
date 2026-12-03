@@ -6,6 +6,8 @@ export const PLATFORM: Record<Platform, { label: string; color: string; glyph: s
   qq: { label: "QQ", color: "#12B7F5", glyph: "Q" },
   discord: { label: "Discord", color: "#5865F2", glyph: "D" },
   mail: { label: "邮件", color: "#E8890C", glyph: "@" },
+  sms: { label: "短信", color: "#34A853", glyph: "信" },
+  notification: { label: "手机通知", color: "#6B7280", glyph: "通" },
 };
 
 export const STATE_LABEL: Record<SourceState, string> = {

@@ -20,16 +20,28 @@ func (s *Server) registerPush(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/push/subscribe", s.pushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.pushUnsubscribe)
 	mux.HandleFunc("POST /api/push/test", func(w http.ResponseWriter, r *http.Request) {
-		if s.Push == nil {
+		if s.Push == nil && s.Feed == nil {
 			writeErr(w, http.StatusServiceUnavailable, "推送未启用")
 			return
 		}
-		n, err := s.Push.Send(r.Context(), push.Notification{Title: "life-agent", Body: "推送已开启：Agent 需要审批或完成任务时会通知你", Kind: "test", Tag: "test", URL: "#/todo"})
-		if err != nil && n == 0 {
+		note := push.Notification{Title: "life-agent", Body: "推送已开启：Agent 需要审批或完成任务时会通知你", Kind: "test", Tag: "test", URL: "#/todo"}
+		// Devices on the long connection (the Android app) count as delivered
+		// once the hub hands the notification over.
+		streamed := 0
+		if s.Feed != nil {
+			streamed = s.Feed.Subscribers()
+			s.Feed.Publish(note)
+		}
+		n := 0
+		var err error
+		if s.Push != nil {
+			n, err = s.Push.Send(r.Context(), note)
+		}
+		if err != nil && n == 0 && streamed == 0 {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		writeJSON(w, map[string]int{"delivered": n})
+		writeJSON(w, map[string]int{"delivered": n + streamed, "web_push": n, "stream": streamed})
 	})
 }
 

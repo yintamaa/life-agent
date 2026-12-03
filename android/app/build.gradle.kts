@@ -1,0 +1,65 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Release signing comes from ~/.gradle/gradle.properties (never the repo):
+//   LIFEAGENT_STORE_FILE=/path/to/release.jks
+//   LIFEAGENT_STORE_PASSWORD=…  LIFEAGENT_KEY_ALIAS=…  LIFEAGENT_KEY_PASSWORD=…
+// Without them the release build is signed with the debug key.
+val releaseStore = providers.gradleProperty("LIFEAGENT_STORE_FILE").orNull
+
+android {
+    namespace = "io.github.yintamaa.lifeagent"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.github.yintamaa.lifeagent"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = providers.gradleProperty("LIFEAGENT_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("LIFEAGENT_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("LIFEAGENT_KEY_PASSWORD").get()
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    lint {
+        // The UI is Chinese-only and built in code; string resources would add nothing.
+        disable += "SetTextI18n"
+        // NotifyListener reads the system's redaction placeholder, which has no public R constant.
+        disable += "DiscouragedApi"
+        // allowBackup="false" is intentional: the outbox and hub token must not be restored elsewhere.
+        disable += "DataExtractionRules"
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

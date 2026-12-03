@@ -105,6 +105,10 @@ team:                         # 团队模式：主 Agent 拆解任务，分派�
   max_subtasks: 6             # 每轮最多几个子任务
   max_rounds: 3               # 最多几轮（每轮结束后主 Agent 可以根据结果再派下一轮）
 
-push:                         # Web Push：Agent 需要审批 / 任务完成时通知手机（iOS 需"添加到主屏幕"并经 HTTPS 访问）
+device:                       # Android App 上报短信和手机通知（见 docs/android.md）
+  enabled: false
+  # keep_otp: false           # 默认不存验证码短信和通知；设为 true 才保留
+
+push:                         # Web Push + Android App 长连接：Agent 需要审批 / 任务完成时通知手机（iOS 需"添加到主屏幕"并经 HTTPS 访问）
   disabled: false
   # subject: mailto:you@example.com
