@@ -8,3 +8,4 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-001 | 团队模式与 node 单机并发上限 | completed | P1 | agent | 2026-12-03 | [context](context/TASK-001.md) | 2026-11-23 团队模式真机验证；2026-12-03 提交合入 main，全量 go test 通过 |
 | TASK-002 | 客户端方案：Android 原生采集端，iOS 继续 PWA | in_progress | P1 | agent | 2026-12-03 | [context](context/TASK-002.md) | 已实现，模拟器端到端通过；待真机验证 |
+| TASK-003 | 网页端视觉改版：小刺猬吉祥物，参考 agent-dock | completed | P1 | agent | 2026-12-03 | [context](context/TASK-003.md) | 示例数据与真实 hub 截图检查（1440/1280/1100/1024、手机 390、深色）；待用户反馈 |

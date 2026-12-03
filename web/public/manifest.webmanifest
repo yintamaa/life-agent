@@ -1,11 +1,12 @@
 {
-  "name": "Life Agent",
-  "short_name": "Life Agent",
-  "start_url": "./#/todo",
+  "name": "life-agent",
+  "short_name": "life-agent",
+  "description": "小刺替你看着消息、审批和 Agent 任务",
+  "start_url": "./#/today",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f7f5f1",
-  "theme_color": "#f7f5f1",
+  "background_color": "#fcfaf7",
+  "theme_color": "#f5f1eb",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

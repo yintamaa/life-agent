@@ -9,6 +9,7 @@
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
 | [tech-stack.md](tech-stack.md) | 后端语言、性能判断、客户端形态与轻量约束 | 考虑换语言、加外部服务或依赖、新增客户端前 |
+| [../design-ui.md](../design-ui.md) | 网页端结构、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、加新页面或空状态时 |
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式 | 改 node、任务、审批相关代码前 |
