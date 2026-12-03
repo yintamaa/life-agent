@@ -135,6 +135,7 @@ kbd { font-family: var(--font); }
 .page-head { padding: 18px 32px 0; border-bottom: 1px solid var(--border); }
 .page-title-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .page-head h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: 0.3px; }
+.page-notice { margin: 8px 32px; }
 .notice { margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; font-size: 12.5px; color: var(--badge-fg); background: var(--badge-bg); width: fit-content; }
 .mock-tag { font-size: 11px; font-weight: 500; color: var(--muted); border: 1px dashed var(--border-strong); border-radius: 4px; padding: 0 5px; line-height: 17px; }
 
@@ -496,6 +497,7 @@ button.fact:hover { border-color: var(--border-strong); color: var(--text); }
 .home-side { gap: 22px; }
 .home-h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
 .home-h2-count { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+.home-empty.is-error { background: var(--err-soft); color: var(--err); margin-bottom: 8px; }
 .home-empty { padding: 14px 12px; border-radius: var(--radius); background: var(--surface-2); color: var(--muted); font-size: 13px; }
 
 .ask-list, .work-list, .src-list { list-style: none; margin: 0; padding: 0; }
@@ -577,6 +579,7 @@ button.fact:hover { border-color: var(--border-strong); color: var(--text); }
   .panes.has-selection .pane-list { display: none; }
   .panes.has-selection .pane-thread { display: flex; }
   .page.has-detail .page-head { display: none; }
+  .page-notice { margin: 8px 16px; }
   .back-mobile { display: flex; align-items: center; gap: 4px; text-align: left; padding: 10px 16px 0; color: var(--accent); font-size: 13.5px; }
   .thread-head, .thread-body { padding-left: 16px; padding-right: 16px; }
   .task-workdir { padding: 5px 16px; }

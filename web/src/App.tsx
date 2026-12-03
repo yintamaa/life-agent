@@ -22,7 +22,10 @@ const LABELS: Record<string, string> = {
 const parseHash = () => {
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, query = ""] = raw.split("?");
-  return { route: path || "today", params: new URLSearchParams(query), raw };
+  // Old bookmarks open a conversation with "/?v=…&c=…" and no hash: keep them on 消息.
+  const search = new URLSearchParams(location.search);
+  const fallback = search.has("c") || search.has("v") ? "messages" : "today";
+  return { route: path || fallback, params: new URLSearchParams(query), raw };
 };
 const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
@@ -31,11 +34,13 @@ export default function App() {
   const route = hash.route;
   const [searchOpen, setSearchOpen] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
-  const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number }>();
+  const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ conv?: Conversation } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
+  // tasks_active counts every open task (idle and failed too); the rail's mood needs what is really running.
+  const [work, setWork] = useState({ running: 0, failed: 0, plans: 0 });
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -46,10 +51,15 @@ export default function App() {
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
-    load(); loadNodes(); loadSources();
+    const loadWork = () => api.tasks("active").then((ts) => setWork({
+      running: ts.filter((t) => t.status === "running" || t.status === "queued").length,
+      failed: ts.filter((t) => t.status === "failed").length,
+      plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
+    })).catch(() => setWork({ running: 0, failed: 0, plans: 0 }));
+    load(); loadNodes(); loadSources(); loadWork();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(load, 600); });
-    const t = setInterval(() => { loadNodes(); loadSources(); }, 30_000);
+    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
+    const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(t); };
   }, []);
 
@@ -71,10 +81,10 @@ export default function App() {
   const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const mood = readMood({
-    approvals, failed: 0, running: counts?.tasks_active ?? 0, needs: counts?.needs ?? 0,
+    approvals, plans: work.plans, failed: work.failed, running: work.running, needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
   }).mood;
-  const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now() }); };
+  const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
 
   const tabs = [
     { key: "today", label: "今天", icon: Sun, badge: homeBadge },

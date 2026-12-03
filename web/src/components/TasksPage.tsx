@@ -153,7 +153,7 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
                   </ul>
                 )}
             </StatusPill>
-            <button className="btn btn-primary" onClick={onNewTask} disabled={!!disabled}><Plus size={14} /> <span className="btn-label">新建任务</span></button>
+            <button className="btn btn-primary" onClick={onNewTask} disabled={!!disabled} aria-label="新建任务"><Plus size={14} /> <span className="btn-label">新建任务</span></button>
           </span>
         </div>
         <div className="tabs" role="tablist">

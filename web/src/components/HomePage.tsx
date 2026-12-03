@@ -1,6 +1,6 @@
 import { AlertTriangle, AtSign, ChevronRight, Loader, ShieldAlert, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isMock, subscribe } from "../api";
+import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
@@ -28,6 +28,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   const [tasks, setTasks] = useState<Task[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [agentOff, setAgentOff] = useState(false);
+  // Which feeds failed on the last load: an empty list is only "nothing to do" when it loaded.
+  const [failedFeeds, setFailedFeeds] = useState<{ needs: boolean; work: boolean; sources: boolean }>({ needs: false, work: false, sources: false });
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -40,7 +42,14 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
       api.tasks("active").then(setTasks),
     ]).then((rs) => {
-      setAgentOff(rs[3].status === "rejected" && rs[4].status === "rejected");
+      const off = (r: PromiseSettledResult<unknown>) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 503;
+      // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
+      setAgentOff(off(rs[3]) || off(rs[4]));
+      setFailedFeeds({
+        needs: rs[1].status === "rejected",
+        work: !(off(rs[3]) || off(rs[4])) && (rs[3].status === "rejected" || rs[4].status === "rejected"),
+        sources: rs[2].status === "rejected",
+      });
       setLoaded(true);
     });
   }, [onCounts]);
@@ -80,6 +89,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   const hour = new Date().getHours();
   const read = readMood({
     approvals: approvals.length || (counts?.approvals ?? 0),
+    plans: planReady.length,
     failed: failed.length,
     running: working.length,
     needs: counts?.needs ?? needs.length,
@@ -87,7 +97,10 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
     sourceErrors: errors.map((s) => s.name),
     hour,
   });
-  const askCount = approvals.length + failed.length + planReady.length + needs.length;
+  // The needs list is capped at 50; the counter is the real total.
+  const needsTotal = Math.max(counts?.needs ?? 0, needs.length);
+  const askCount = approvals.length + failed.length + planReady.length + needsTotal;
+  const loadFailed = failedFeeds.needs || failedFeeds.work;
   const sh = sourceHealth(sources);
 
   return (
@@ -100,7 +113,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
               {greeting(hour)}
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
             </div>
-            <h1 className="home-headline">{loaded ? read.headline : "小刺正在看一圈…"}</h1>
+            <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
             <div className="home-facts">
               <button className={`fact${(counts?.approvals ?? 0) > 0 ? " is-warn" : ""}`} onClick={() => onNavigate("todo?f=approvals")}>
                 <ShieldAlert size={13} /> 审批 <b>{counts?.approvals ?? 0}</b>
@@ -121,8 +134,9 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
         <div className="home-grid">
           <section className="home-col" aria-labelledby="h-asks">
             <h2 className="home-h2" id="h-asks">需要你 {askCount > 0 && <span className="home-h2-count">{askCount}</span>}</h2>
+            {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? "消息" : "Agent 任务"}没加载出来，下面的列表可能不全</div>}
             {askCount === 0 ? (
-              <div className="home-empty">{loaded ? "没有要你处理的事，小刺先替你看着" : "加载中…"}</div>
+              !loadFailed && <div className="home-empty">{loaded ? "没有要你处理的事，小刺先替你看着" : "加载中…"}</div>
             ) : (
               <ul className="ask-list">
                 {approvals.map((a) => (
@@ -176,8 +190,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
                     </button>
                   </li>
                 ))}
-                {needs.length > 8 && (
-                  <li><button className="ask-more" onClick={() => onNavigate("messages")}>还有 {needs.length - 8} 条，去消息里看 <ChevronRight size={13} /></button></li>
+                {needsTotal > Math.min(needs.length, 8) && (
+                  <li><button className="ask-more" onClick={() => onNavigate("messages")}>还有 {needsTotal - Math.min(needs.length, 8)} 条，去消息里看 <ChevronRight size={13} /></button></li>
                 )}
               </ul>
             )}
@@ -187,6 +201,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
             <section aria-labelledby="h-work">
               <h2 className="home-h2" id="h-work">Agent 在做</h2>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
+                : failedFeeds.work && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
                 : working.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
                 : (
                   <ul className="work-list">
@@ -211,7 +226,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
 
             <section aria-labelledby="h-src">
               <h2 className="home-h2" id="h-src">渠道</h2>
-              {sources.length === 0 ? <div className="home-empty">还没有配置渠道</div> : (
+              {sources.length === 0 ? <div className={`home-empty${failedFeeds.sources ? " is-error" : ""}`}>{failedFeeds.sources ? "渠道状态没加载出来" : "还没有配置渠道"}</div> : (
                 <ul className="src-list">
                   {[...sources].sort((a, b) => Number(b.state === "error") - Number(a.state === "error")).map((s) => (
                     <li key={s.id} className={`src-row state-${s.state}${waitingForPhone(s) ? " is-waiting" : ""}`} title={s.state === "error" ? s.error : undefined}>
