@@ -33,10 +33,12 @@ const params = new URLSearchParams(location.search);
 const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "needs";
 const initialConv = params.get("c");
 
-export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }: {
+export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
   onCounts: (c: Counts) => void;
   /** From search (id only) or from the home page (the conversation itself). */
   jumpTo?: { id: string; nonce: number; conv?: Conversation };
+  /** The jump is one-shot: clear it so a later visit to 消息 doesn't reopen it. */
+  onJumped?: () => void;
   agentReady?: boolean;
   onHandoff?: (c: Conversation) => void;
 }) {
@@ -93,6 +95,7 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }
   // jump from global search
   useEffect(() => {
     if (!jumpTo) return;
+    onJumped?.();
     if (jumpTo.conv) {
       // Already have it: open directly instead of hunting through a paginated list.
       setSource(undefined);

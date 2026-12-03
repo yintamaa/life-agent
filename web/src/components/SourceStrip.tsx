@@ -14,6 +14,7 @@ export function sourceHealth(sources: Source[]): { health: Health; label: string
   const pending = sources.filter((s) => (s.state === "connecting" || s.state === "syncing") && !waitingForPhone(s)).length;
   const live = sources.filter((s) => s.state !== "disabled").length;
   const waiting = sources.filter(waitingForPhone).length;
+  if (live === 0) return { health: "off", label: "渠道都未启用" };
   if (err) return { health: "err", label: `${live} 个渠道 · ${err} 异常` };
   if (pending) return { health: "warn", label: `${live} 个渠道 · ${pending} 连接中` };
   if (waiting && waiting === live) return { health: "off", label: "等手机连上" };

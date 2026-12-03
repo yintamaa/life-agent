@@ -16,8 +16,12 @@ import type { Approval, Conversation, Counts, Source, Task } from "../types";
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onNavigate }: {
+export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onNavigate, tasks, tasksState, onRefreshTasks }: {
   counts: Counts | null;
+  /** Open tasks, fetched once by App (shared with the rail's mood). */
+  tasks: Task[];
+  tasksState: "loading" | "ok" | "off" | "error";
+  onRefreshTasks: () => void;
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
   onOpenTask: (id: string) => void;
@@ -25,9 +29,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [needs, setNeeds] = useState<Conversation[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
-  const [agentOff, setAgentOff] = useState(false);
+  const [approvalsOff, setApprovalsOff] = useState(false);
   // Which feeds failed on the last load: an empty list is only "nothing to do" when it loaded.
   const [failedFeeds, setFailedFeeds] = useState<{ needs: boolean; work: boolean; sources: boolean }>({ needs: false, work: false, sources: false });
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -40,16 +43,11 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
-      api.tasks("active").then(setTasks),
     ]).then((rs) => {
-      const off = (r: PromiseSettledResult<unknown>) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 503;
       // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
-      setAgentOff(off(rs[3]) || off(rs[4]));
-      setFailedFeeds({
-        needs: rs[1].status === "rejected",
-        work: !(off(rs[3]) || off(rs[4])) && (rs[3].status === "rejected" || rs[4].status === "rejected"),
-        sources: rs[2].status === "rejected",
-      });
+      const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
+      setApprovalsOff(off);
+      setFailedFeeds({ needs: rs[1].status === "rejected", work: rs[3].status === "rejected" && !off, sources: rs[2].status === "rejected" });
       setLoaded(true);
     });
   }, [onCounts]);
@@ -60,7 +58,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refresh.current(), 500); });
-    const poll = setInterval(() => refresh.current(), isMock() ? 5_000 : 30_000);
+    // App refreshes the task list on SSE and every 30 s; mock mode has no SSE, so poll here too.
+    const poll = setInterval(() => { refresh.current(); if (isMock()) onRefreshTasks(); }, isMock() ? 5_000 : 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
@@ -79,9 +78,11 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
         else setNote(allow ? "已允许" : "已拒绝");
       })
       .catch((e) => setNote(`操作失败：${(e as Error).message}`))
-      .finally(() => { setBusy((b) => ({ ...b, [a.id]: false })); refresh.current(); });
+      .finally(() => { setBusy((b) => ({ ...b, [a.id]: false })); refresh.current(); onRefreshTasks(); });
   };
 
+  const agentOff = approvalsOff || tasksState === "off";
+  const workFailed = failedFeeds.work || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
   const working = tasks.filter((t) => t.status === "running" || t.status === "queued" || t.status === "waiting_approval");
@@ -100,8 +101,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   // The needs list is capped at 50; the counter is the real total.
   const needsTotal = Math.max(counts?.needs ?? 0, needs.length);
   const askCount = approvals.length + failed.length + planReady.length + needsTotal;
-  const loadFailed = failedFeeds.needs || failedFeeds.work;
-  const sh = sourceHealth(sources);
+  const loadFailed = failedFeeds.needs || workFailed;
+  const sh = failedFeeds.sources ? { health: "off" as const, label: "渠道状态未知" } : sourceHealth(sources);
 
   return (
     <div className="page home">
@@ -201,7 +202,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
             <section aria-labelledby="h-work">
               <h2 className="home-h2" id="h-work">Agent 在做</h2>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
-                : failedFeeds.work && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
+                : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
                 : working.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
                 : (
                   <ul className="work-list">
@@ -226,7 +227,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
 
             <section aria-labelledby="h-src">
               <h2 className="home-h2" id="h-src">渠道</h2>
-              {sources.length === 0 ? <div className={`home-empty${failedFeeds.sources ? " is-error" : ""}`}>{failedFeeds.sources ? "渠道状态没加载出来" : "还没有配置渠道"}</div> : (
+              {failedFeeds.sources && <div className="home-empty is-error">渠道状态没刷新出来{sources.length ? "，下面是上次的结果" : ""}</div>}
+              {sources.length === 0 ? (!failedFeeds.sources && <div className="home-empty">还没有配置渠道</div>) : (
                 <ul className="src-list">
                   {[...sources].sort((a, b) => Number(b.state === "error") - Number(a.state === "error")).map((s) => (
                     <li key={s.id} className={`src-row state-${s.state}${waitingForPhone(s) ? " is-waiting" : ""}`} title={s.state === "error" ? s.error : undefined}>

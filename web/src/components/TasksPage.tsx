@@ -142,7 +142,7 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
                             <span className="status-item-name">{n.name}</span>
                             <span className="status-item-sub">
                               {n.online
-                                ? `${n.info?.workspaces.length ?? 0} 个工作区 · ${n.info?.runtimes.map((r) => `${RUNTIME_LABEL[r.name] ?? r.name}${r.error ? "（不可用）" : ""}`).join("、") || "无运行时"}`
+                                ? `${n.info?.workspaces.length ?? 0} 个工作区 · ${n.info?.runtimes.map((r) => `${RUNTIME_LABEL[r.name] ?? r.name} ${r.error ? `不可用：${r.error}` : r.version}`).join("、") || "无运行时"}`
                                 : `离线 · 最后在线 ${relTime(n.last_seen)}`}
                             </span>
                           </span>

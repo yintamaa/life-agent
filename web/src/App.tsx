@@ -1,6 +1,6 @@
 import { ListTodo, MessageSquareText, Search, Sun } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, subscribe } from "./api";
+import { api, ApiError, subscribe } from "./api";
 import { HandoffModal } from "./components/HandoffModal";
 import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
@@ -9,7 +9,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TasksPage } from "./components/TasksPage";
 import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
-import type { Conversation, Counts, Source, TaskFilter } from "./types";
+import type { Conversation, Counts, Source, Task, TaskFilter } from "./types";
 
 const LABELS: Record<string, string> = {
   today: "今天", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
@@ -39,8 +39,12 @@ export default function App() {
   const [handoff, setHandoff] = useState<{ conv?: Conversation } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
-  // tasks_active counts every open task (idle and failed too); the rail's mood needs what is really running.
-  const [work, setWork] = useState({ running: 0, failed: 0, plans: 0 });
+  // One fetch of the open tasks feeds both the rail's mood and the home page.
+  // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
+  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
+  const loadWork = useCallback(() => api.tasks("active")
+    .then((tasks) => setTaskFeed({ tasks, state: "ok" }))
+    .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }))), []);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -51,17 +55,12 @@ export default function App() {
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
-    const loadWork = () => api.tasks("active").then((ts) => setWork({
-      running: ts.filter((t) => t.status === "running" || t.status === "queued").length,
-      failed: ts.filter((t) => t.status === "failed").length,
-      plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
-    })).catch(() => setWork({ running: 0, failed: 0, plans: 0 }));
     load(); loadNodes(); loadSources(); loadWork();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(t); };
-  }, []);
+  }, [loadWork]);
 
   useEffect(() => {
     const onHash = () => setHash(parseHash());
@@ -80,8 +79,13 @@ export default function App() {
   const homeBadge = approvals + (counts?.needs ?? 0);
   const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
+  const ts = taskFeed.tasks;
   const mood = readMood({
-    approvals, plans: work.plans, failed: work.failed, running: work.running, needs: counts?.needs ?? 0,
+    approvals,
+    plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
+    failed: ts.filter((t) => t.status === "failed").length,
+    running: ts.filter((t) => t.status === "running" || t.status === "queued").length,
+    needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
   }).mood;
   const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
@@ -99,9 +103,11 @@ export default function App() {
       <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork}
             onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onNavigate={navigate} />
         ) : route === "messages" ? (
-          <MessagesPage onCounts={onCounts} jumpTo={jumpTo} agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
+          <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
+            agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
         ) : route === "todo" ? (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
