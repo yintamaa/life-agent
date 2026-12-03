@@ -1,4 +1,4 @@
-import type { TaskStatus } from "../types";
+import type { Task, TaskStatus, TeamPhase } from "../types";
 
 export const STATUS: Record<TaskStatus, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
   queued: { label: "排队中", tone: "off" },
@@ -9,6 +9,17 @@ export const STATUS: Record<TaskStatus, { label: string; tone: "run" | "warn" | 
   cancelled: { label: "已取消", tone: "off" },
   done: { label: "已关闭", tone: "off" },
 };
+
+export const TEAM_PHASE: Record<TeamPhase, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
+  planning: { label: "规划中", tone: "run" },
+  plan_ready: { label: "计划待确认", tone: "warn" },
+  running: { label: "子任务执行中", tone: "run" },
+  summarizing: { label: "汇总中", tone: "run" },
+  summary_pending: { label: "待汇总", tone: "warn" },
+  done: { label: "团队完成", tone: "ok" },
+};
+
+export const isLead = (t: Task) => t.team?.role === "lead";
 
 export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 

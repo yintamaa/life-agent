@@ -33,6 +33,8 @@ type Config struct {
 	Node NodeConfig `yaml:"node"`
 	// Agents are named presets (where / which CLI / standing instructions).
 	Agents []work.Preset `yaml:"agents"`
+	// Team bounds agent teams (a lead splitting work across presets).
+	Team work.TeamConfig `yaml:"team"`
 	Push   PushConfig    `yaml:"push"`
 }
 
@@ -73,6 +75,9 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("duplicate agent preset %q", a.Name)
 		}
 		names[a.Name] = true
+	}
+	if c.Team.Lead != "" && !names[c.Team.Lead] {
+		return nil, fmt.Errorf("team.lead %q is not an agent preset", c.Team.Lead)
 	}
 	seen := map[string]bool{}
 	for _, a := range c.Mail {

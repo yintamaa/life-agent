@@ -102,11 +102,27 @@ export interface Task {
   created_at: string;
   updated_at: string;
   pending_approvals: number;
+  /** team lead this subtask belongs to */
+  parent_id?: string;
+  team?: TeamState;
+}
+
+export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done";
+
+export interface PlanItem { agent: string; title: string; instruction: string }
+
+export interface TeamState {
+  role: "lead" | "sub";
+  phase?: TeamPhase;
+  round?: number;
+  max_rounds?: number;
+  auto_start?: boolean;
+  plan?: { summary?: string; subtasks: PlanItem[]; errors?: string[] };
 }
 
 export type TaskEventType =
   | "user" | "session" | "state" | "text" | "thinking" | "tool" | "tool_result"
-  | "approval" | "approval_decided" | "log" | "error" | "result";
+  | "approval" | "approval_decided" | "log" | "error" | "result" | "team_round" | "team_results";
 
 export interface TaskEventPayload {
   text?: string;
@@ -123,6 +139,10 @@ export interface TaskEventPayload {
   // approval_decided
   status?: "allowed" | "denied";
   by?: string;
+  // team_round / team_results
+  round?: number;
+  summary?: string;
+  subtasks?: PlanItem[];
 }
 
 export interface TaskEvent {
@@ -158,6 +178,9 @@ export interface CreateTaskReq {
   workspace?: string;
   runtime?: RuntimeName;
   model?: string;
+  /** agent team: `agent` (optional) is the lead that splits the work across presets */
+  team?: boolean;
+  auto_start?: boolean;
 }
 
 export type TaskFilter = "active" | "approvals" | "done" | "all";

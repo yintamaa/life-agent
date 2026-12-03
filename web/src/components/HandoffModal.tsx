@@ -1,4 +1,4 @@
-import { Bot, Plus, X } from "lucide-react";
+import { Bot, Plus, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -24,6 +24,8 @@ export function HandoffModal({ conv, onClose, onCreated }: {
   const [target, setTarget] = useState(""); // "node\u0000workspace"
   const [runtime, setRuntime] = useState<RuntimeName>("claude-code");
   const [ctxN, setCtxN] = useState(30);
+  const [team, setTeam] = useState(false);
+  const [autoStart, setAutoStart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const opKey = useRef<string | null>(null);
@@ -55,20 +57,28 @@ export function HandoffModal({ conv, onClose, onCreated }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, nodes]);
 
-  const custom = choice === CUSTOM;
+  // A team lead must be a preset (the hub briefs it with the other presets).
+  useEffect(() => {
+    if (team && choice === CUSTOM) setChoice(presets?.find((p) => p.available)?.name ?? "");
+  }, [team, choice, presets]);
+  const custom = choice === CUSTOM && !team;
   const preset = presets?.find((p) => p.name === choice);
   const effRuntime = custom ? runtime : preset?.runtime;
   const ready = custom ? !!chosen : !!preset?.available;
 
   // A changed form is a new intent → new idempotency key.
-  useEffect(() => { opKey.current = null; }, [instruction, choice, target, runtime, ctxN]);
+  useEffect(() => { opKey.current = null; }, [instruction, choice, target, runtime, ctxN, team, autoStart]);
 
   const submit = async () => {
     if (!ready || !instruction.trim() || busy) return;
     opKey.current ??= newOpKey();
     setBusy(true); setErr("");
     try {
-      const base = { instruction: instruction.trim(), ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}) };
+      const base = {
+        instruction: instruction.trim(),
+        ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}),
+        ...(team ? { team: true, auto_start: autoStart } : {}),
+      };
       const t = await api.createTask(custom
         ? { ...base, node: chosen!.node.name, workspace: chosen!.ws.name, runtime }
         : { ...base, agent: preset!.name }, opKey.current);
@@ -97,6 +107,23 @@ export function HandoffModal({ conv, onClose, onCreated }: {
             placeholder={conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} />
 
+          {presets && presets.length > 1 && (
+            <div className="team-toggle">
+              <label className="team-switch">
+                <input type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} />
+                <Users size={14} /> <span>团队模式</span>
+                <span className="muted">主 Agent 先拆解，再分派给多台机器上的 Agent 并行做</span>
+              </label>
+              {team && (
+                <label className="team-switch team-sub">
+                  <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
+                  <span>计划出来后直接开始（不等我确认）</span>
+                </label>
+              )}
+            </div>
+          )}
+
+          {presets && presets.length > 0 && team && <div className="preset-caption">谁来当主 Agent（在它的机器上调研、拆解）</div>}
           {presets && presets.length > 0 && (
             <div className="preset-list" role="radiogroup" aria-label="Agent">
               {presets.map((p) => (
@@ -109,10 +136,12 @@ export function HandoffModal({ conv, onClose, onCreated }: {
                   </span>
                 </button>
               ))}
-              <button role="radio" aria-checked={custom} className={`preset${custom ? " is-on" : ""}`} onClick={() => setChoice(CUSTOM)}>
-                <span className="preset-title">自定义</span>
-                <span className="preset-meta">自选节点、工作区和运行时</span>
-              </button>
+              {!team && (
+                <button role="radio" aria-checked={custom} className={`preset${custom ? " is-on" : ""}`} onClick={() => setChoice(CUSTOM)}>
+                  <span className="preset-title">自定义</span>
+                  <span className="preset-meta">自选节点、工作区和运行时</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -144,7 +173,8 @@ export function HandoffModal({ conv, onClose, onCreated }: {
             </div>
           )}
           <p className="handoff-hint">
-            {effRuntime === "codex"
+            {team ? (autoStart ? "主 Agent 出计划后立即分派；" : "主 Agent 出计划后推送给你，确认后才分派；") + "每个子任务照常逐步审批，全部结束后自动交回主 Agent 汇总。" : ""}
+            {team ? "" : effRuntime === "codex"
               ? "Codex 在 workspace-write 沙箱里运行（只能写任务工作区、默认不联网），不逐步审批。"
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
             {conv ? " 会话内容会作为上下文发给模型。" : ""}
@@ -155,7 +185,7 @@ export function HandoffModal({ conv, onClose, onCreated }: {
           <button className="btn btn-ghost" onClick={onClose}>取消</button>
           <button className="btn btn-primary" disabled={!ready || !instruction.trim() || busy} onClick={submit}
             title={!ready ? (custom ? "没有在线节点" : preset?.reason ?? "选择一个 Agent") : "⌘ Enter"}>
-            {busy ? "创建中…" : conv ? "交给 Agent" : "创建"}
+            {busy ? "创建中…" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
           </button>
         </div>
       </div>

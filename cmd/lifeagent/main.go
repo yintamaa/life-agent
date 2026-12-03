@@ -118,6 +118,7 @@ func run(cfgPath string) error {
 	// attach later. The hub machine itself can also run agents (in-process node).
 	srv.Work = work.New(st)
 	srv.Work.Presets = cfg.Agents
+	srv.Work.Team = cfg.Team
 	if !cfg.Push.Disabled {
 		ps, err := push.New(st, cfg.DataDir, cfg.Push.Subject)
 		if err != nil {
@@ -242,6 +243,9 @@ func noticeToPush(n work.Notice) push.Notification {
 			Data:    map[string]string{"approval_id": n.ID, "task_id": n.TaskID},
 			Actions: []push.Action{{Action: "allow", Title: "允许"}, {Action: "deny", Title: "拒绝"}},
 		}
+	case "team_plan":
+		return push.Notification{Title: "计划待确认 · " + n.Title, Body: n.Body, Kind: n.Kind, Tag: "task-" + n.TaskID,
+			URL: "#/todo?t=" + n.TaskID, Data: map[string]string{"task_id": n.TaskID}}
 	case "task_failed":
 		return push.Notification{Title: "任务失败 · " + n.Title, Body: n.Body, Kind: n.Kind, Tag: "task-" + n.TaskID,
 			URL: "#/todo?t=" + n.TaskID, Data: map[string]string{"task_id": n.TaskID}}

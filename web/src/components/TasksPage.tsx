@@ -1,9 +1,9 @@
-import { Bot, CheckCheck, ListTodo, Loader, Plus, ShieldAlert, Inbox as InboxIcon, Server } from "lucide-react";
+import { Bot, CheckCheck, ListTodo, Loader, Plus, ShieldAlert, Inbox as InboxIcon, Server, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { relTime } from "../lib/time";
-import { RUNTIME_LABEL, STATUS } from "../lib/task";
+import { isLead, RUNTIME_LABEL, STATUS, TEAM_PHASE } from "../lib/task";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { PushControl } from "./PushControl";
 import { TaskDetail } from "./TaskDetail";
@@ -23,11 +23,16 @@ const EMPTY: Record<TaskFilter, string> = {
   all: "还没有任务",
 };
 
-function TaskRow({ t, selected, onSelect, agentTitle }: { t: Task; selected: boolean; onSelect: () => void; agentTitle?: string }) {
-  const st = STATUS[t.status];
+function TaskRow({ t, selected, onSelect, agentTitle, kids = [], child = false }: {
+  t: Task; selected: boolean; onSelect: () => void; agentTitle?: string; kids?: Task[]; child?: boolean;
+}) {
+  // A lead shows its team phase (the user-facing state) instead of its own turn status.
+  const lead = isLead(t) && t.team?.phase && !["waiting_approval", "failed", "cancelled", "done"].includes(t.status);
+  const st = lead ? TEAM_PHASE[t.team!.phase!] : STATUS[t.status];
+  const approvals = t.pending_approvals + kids.reduce((n, k) => n + k.pending_approvals, 0);
   return (
     <li>
-      <button className={`task-row${selected ? " is-selected" : ""}`} onClick={onSelect}>
+      <button className={`task-row${selected ? " is-selected" : ""}${child ? " is-child" : ""}`} onClick={onSelect}>
         <span className={`task-dot tone-${st.tone}`} aria-hidden />
         <span className="conv-main">
           <span className="conv-line1">
@@ -36,9 +41,10 @@ function TaskRow({ t, selected, onSelect, agentTitle }: { t: Task; selected: boo
           </span>
           <span className="conv-line2">
             <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
+            {isLead(t) && <span className="task-team" title="团队任务"><Users size={11} /> {kids.length || ""}</span>}
             {agentTitle && <span className="task-agent">{agentTitle}</span>}
             <span className="task-chips">{t.node} · {t.workspace} · {RUNTIME_LABEL[t.runtime] ?? t.runtime}</span>
-            {t.pending_approvals > 0 && <span className="task-approvals" title="等待审批"><ShieldAlert size={12} /> {t.pending_approvals}</span>}
+            {approvals > 0 && <span className="task-approvals" title="等待审批"><ShieldAlert size={12} /> {approvals}</span>}
           </span>
         </span>
       </button>
@@ -105,6 +111,11 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
   };
 
   const online = nodes.filter((n) => n.online);
+  // Subtasks nest under their lead when the lead is in the list.
+  const ids = new Set(tasks.map((t) => t.id));
+  const kidsOf = new Map<string, Task[]>();
+  for (const t of tasks) if (t.parent_id && ids.has(t.parent_id)) kidsOf.set(t.parent_id, [...(kidsOf.get(t.parent_id) ?? []), t]);
+  const top = tasks.filter((t) => !(t.parent_id && ids.has(t.parent_id)));
   const approvals = counts?.approvals ?? 0;
 
   return (
@@ -166,7 +177,13 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
               : tasks.length === 0 ? <div className="list-empty">{EMPTY[filter]}{filter === "active" && online.length === 0 ? <><br />（当前没有在线节点）</> : null}</div>
               : (
                 <ul className="conv-list">
-                  {tasks.map((t) => <TaskRow key={t.id} t={t} selected={t.id === selected} onSelect={() => pick(t.id)} agentTitle={titleOf(t)} />)}
+                  {top.map((t) => {
+                    const kids = (kidsOf.get(t.id) ?? []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+                    return [
+                      <TaskRow key={t.id} t={t} selected={t.id === selected} onSelect={() => pick(t.id)} agentTitle={titleOf(t)} kids={kids} />,
+                      ...kids.map((k) => <TaskRow key={k.id} t={k} child selected={k.id === selected} onSelect={() => pick(k.id)} agentTitle={titleOf(k)} />),
+                    ];
+                  })}
                 </ul>
               )}
           </div>
@@ -174,7 +191,7 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
             {selected ? (
               <>
                 <button className="back-mobile" onClick={() => pick(null)}>← 返回</button>
-                <TaskDetail taskId={selected} version={version} onChanged={() => refresh.current()} agentTitles={agentTitles} />
+                <TaskDetail taskId={selected} version={version} onChanged={() => refresh.current()} onOpen={pick} agentTitles={agentTitles} />
               </>
             ) : (
               <div className="thread-placeholder">

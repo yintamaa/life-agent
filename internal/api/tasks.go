@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,9 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/input", s.taskInput)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.taskCancel)
 	mux.HandleFunc("POST /api/tasks/{id}/close", s.taskClose)
+	mux.HandleFunc("GET /api/tasks/{id}/children", s.taskChildren)
+	mux.HandleFunc("POST /api/tasks/{id}/team/start", s.teamAction((*work.Manager).StartTeam))
+	mux.HandleFunc("POST /api/tasks/{id}/team/summarize", s.teamAction((*work.Manager).SummarizeTeam))
 	mux.HandleFunc("GET /api/approvals", s.listApprovals)
 	mux.HandleFunc("POST /api/approvals/{id}", s.decideApproval)
 	mux.HandleFunc("GET /api/node", func(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +202,38 @@ func (s *Server) taskClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) taskChildren(w http.ResponseWriter, r *http.Request) {
+	if !s.workOK(w) {
+		return
+	}
+	ts, err := s.Store.ChildTasks(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, ts)
+}
+
+// teamAction wraps a lead-level action (start a plan, retry a summary).
+// Both are guarded by the lead's phase, so a double tap is a 409, not a
+// second round.
+func (s *Server) teamAction(fn func(*work.Manager, context.Context, string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		if err := fn(s.Work, r.Context(), r.PathValue("id")); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				notFoundOr500(w, err)
+				return
+			}
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {

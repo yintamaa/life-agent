@@ -43,7 +43,7 @@ type Preset struct {
 
 // Notice is something devices should be told about (push notifications).
 type Notice struct {
-	Kind   string // approval | task_done | task_failed
+	Kind   string // approval | task_done | task_failed | team_plan
 	TaskID string
 	Title  string
 	Body   string
@@ -54,6 +54,7 @@ type Notice struct {
 type Manager struct {
 	store   *store.Store
 	Presets []Preset
+	Team    TeamConfig
 	// OnNotice, if set, is called (async-safe, must not block) for events a
 	// person should hear about even when no page is open.
 	OnNotice func(Notice)
@@ -61,6 +62,19 @@ type Manager struct {
 	mu    sync.RWMutex
 	nodes map[string]NodeLink
 	seen  map[string]time.Time
+
+	// teamMu serializes team state transitions (plan → dispatch → summary),
+	// so two subtasks finishing at once can't summarize a round twice.
+	teamMu sync.Mutex
+	bg     sync.WaitGroup // background team work, see Wait
+}
+
+// Wait blocks until background team work has finished (shutdown, tests).
+func (m *Manager) Wait() { m.bg.Wait() }
+
+func (m *Manager) goTeam(taskID string) {
+	m.bg.Add(1)
+	go func() { defer m.bg.Done(); m.afterTurn(taskID) }()
 }
 
 // New creates a manager.
@@ -75,6 +89,8 @@ func (m *Manager) Attach(l NodeLink) {
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
+	m.bg.Add(1)
+	go func() { defer m.bg.Done(); m.reconcileTeams() }()
 }
 
 // Detach removes a node link if it is still the registered one.
@@ -183,6 +199,12 @@ type CreateReq struct {
 	Workspace       string `json:"workspace"`
 	Runtime         string `json:"runtime"`
 	Model           string `json:"model"`
+	// Team: this task is a team lead that plans subtasks for other agents.
+	Team      bool `json:"team"`
+	AutoStart bool `json:"auto_start"` // dispatch plans without waiting for 开始
+
+	parent *store.Task // set when a lead dispatches a subtask
+	round  int
 }
 
 func newTaskID() string {
@@ -201,10 +223,25 @@ func clip(s string, n int) string {
 
 // Create validates, stores and starts a task.
 func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Task, error) {
+	t, err := m.create(ctx, req)
+	if err != nil && t.ID == "" && req.parent != nil {
+		err = &startError{err}
+	}
+	return t, err
+}
+
+func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error) {
 	if strings.TrimSpace(req.Instruction) == "" {
 		return store.Task{}, errors.New("instruction required")
 	}
 	var standing string
+	if req.Team && req.Agent == "" {
+		lead, err := m.defaultLead(ctx)
+		if err != nil {
+			return store.Task{}, err
+		}
+		req.Agent = lead
+	}
 	if req.Agent != "" {
 		p, ok := m.preset(req.Agent)
 		if !ok {
@@ -240,6 +277,12 @@ func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	t := store.Task{ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
 		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, ConversationID: req.ConversationID}
+	switch {
+	case req.parent != nil:
+		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
+	case req.Team:
+		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
+	}
 	if err := m.store.CreateTask(ctx, t); err != nil {
 		return t, err
 	}
@@ -283,9 +326,15 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 	if s := strings.TrimSpace(standing); s != "" {
 		b.WriteString("\n## 你的设定\n" + s + "\n")
 	}
+	if req.parent != nil {
+		fmt.Fprintf(&b, "\n## 团队任务\n你是团队任务「%s」的第 %d 轮子任务之一。主 Agent 把目标拆给了分布在多台机器上的多个 Agent 并行执行，你只负责下面这一项；其他子任务由别的 Agent 完成，你看不到它们，也不要越界去做。\n你的总结会交回主 Agent 汇总，所以请写清楚产物（分支、文件路径、链接）、验证情况和遗留问题。\n", req.parent.Title, req.round)
+	}
 	b.WriteString("\n## 用户的指示\n")
 	b.WriteString(strings.TrimSpace(req.Instruction))
 	b.WriteString("\n")
+	if req.Team {
+		m.writeLeadBrief(ctx, &b, req.Agent)
+	}
 	title := ""
 	if req.ConversationID != "" {
 		conv, err := m.store.GetConversation(ctx, req.ConversationID)
@@ -339,6 +388,7 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	if err != nil {
 		return err
 	}
+	m.steerLead(ctx, t)
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": text}, time.Now())
 	// Mark queued *before* starting: the node reports "running" synchronously.
 	if err := m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
@@ -357,6 +407,7 @@ func (m *Manager) Cancel(ctx context.Context, taskID string) error {
 	if err != nil {
 		return err
 	}
+	m.cancelChildren(ctx, t)
 	l, err := m.link(t.Node)
 	if err != nil {
 		return err
@@ -370,10 +421,16 @@ func (m *Manager) Close(ctx context.Context, taskID string) error {
 	if err != nil {
 		return err
 	}
-	if t.Status == store.TaskRunning || t.Status == store.TaskWaiting {
-		return errors.New("任务还在运行，先取消")
+	if t.Status == store.TaskRunning || t.Status == store.TaskWaiting || t.Status == store.TaskQueued {
+		return errors.New("任务还在运行或排队，先取消")
 	}
-	return m.store.UpdateTask(ctx, taskID, store.TaskPatch{Status: ptr(store.TaskDone)})
+	if err := m.store.UpdateTask(ctx, taskID, store.TaskPatch{Status: ptr(store.TaskDone)}); err != nil {
+		return err
+	}
+	if t.ParentID != "" {
+		m.goTeam(t.ID)
+	}
+	return nil
 }
 
 // Decide answers an approval. First decision across devices wins; a later
@@ -435,6 +492,11 @@ func (m *Manager) SessionEvent(ctx context.Context, taskID string, ev agent.Even
 			// The turn is over: nothing waits on its approvals any more.
 			if err := m.store.ExpireTaskApprovals(ctx, taskID); err != nil {
 				return err
+			}
+			// Team bookkeeping runs async: it may start turns on nodes, and
+			// this call can be inside a node link's read loop.
+			if t, err := m.store.GetTask(ctx, taskID); err == nil && t.Team != nil {
+				defer m.goTeam(taskID)
 			}
 		}
 	case agent.EvResult:

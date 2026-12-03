@@ -89,6 +89,10 @@ export const api = {
   taskInput: (id: string, text: string) => call(() => post(`/api/tasks/${enc(id)}/input`, { text }), () => mock.taskInput(id, text)),
   taskCancel: (id: string) => call(() => post(`/api/tasks/${enc(id)}/cancel`), () => mock.taskCancel(id)),
   taskClose: (id: string) => call(() => post(`/api/tasks/${enc(id)}/close`), () => mock.taskClose(id)),
+  children: (id: string) => call(() => req<Task[]>(`/api/tasks/${enc(id)}/children`), () => mock.children(id)),
+  /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
+  teamStart: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/start`), () => mock.teamStart(id)),
+  teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
   approvals: (pendingOnly: boolean, taskId?: string) =>
     call(
       () => req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`),
