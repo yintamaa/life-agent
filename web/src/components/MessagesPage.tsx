@@ -35,7 +35,8 @@ const initialConv = params.get("c");
 
 export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }: {
   onCounts: (c: Counts) => void;
-  jumpTo?: { id: string; nonce: number };
+  /** From search (id only) or from the home page (the conversation itself). */
+  jumpTo?: { id: string; nonce: number; conv?: Conversation };
   agentReady?: boolean;
   onHandoff?: (c: Conversation) => void;
 }) {
@@ -92,6 +93,13 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }
   // jump from global search
   useEffect(() => {
     if (!jumpTo) return;
+    if (jumpTo.conv) {
+      // Already have it: open directly instead of hunting through a paginated list.
+      setSource(undefined);
+      if (jumpTo.conv.needs_attention) setView("needs");
+      open(jumpTo.conv);
+      return;
+    }
     setView("all"); setSource(undefined);
     api.conversations("all").then((list) => {
       const c = list.find((x) => x.id === jumpTo.id);
@@ -135,7 +143,6 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }
             <SourceStrip sources={sources} active={source} onPick={setSource} />
           </span>
         </div>
-        {notice && <div className="notice" role="status">{notice}</div>}
         <div className="tabs" role="tablist">
           {TABS.map((t) => {
             const Icon = t.icon;
@@ -157,6 +164,7 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }
           )}
         </div>
       </header>
+      {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
       <div className={`panes${selected ? " has-selection" : ""}`}>
         <div className="pane-list">
