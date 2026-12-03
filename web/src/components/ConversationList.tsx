@@ -1,17 +1,21 @@
 import { AtSign, BellRing } from "lucide-react";
 import { Avatar } from "./Avatar";
+import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { listTime } from "../lib/time";
 import type { Conversation } from "../types";
 
-export function ConversationList({ items, selected, onSelect, loading, emptyText }: {
+export function ConversationList({ items, selected, onSelect, loading, emptyText, emptyMood = "idle" }: {
   items: Conversation[];
   selected?: string;
   onSelect: (c: Conversation) => void;
   loading: boolean;
   emptyText: string;
+  emptyMood?: HedgehogMood;
 }) {
   if (!items.length) {
-    return <div className="list-empty">{loading ? "加载中…" : emptyText}</div>;
+    return loading ? <div className="list-empty">加载中…</div> : (
+      <div className="list-empty"><Hedgehog mood={emptyMood} size={64} /><span>{emptyText}</span></div>
+    );
   }
   return (
     <ul className="conv-list" role="listbox" aria-label="会话">

@@ -1,8 +1,8 @@
-import { AtSign, CircleDot, Hand, MessageSquareText, MessagesSquare, Siren, User, Users } from "lucide-react";
+import { AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
-import { ApprovalBanner } from "./ApprovalBanner";
+import { Hedgehog } from "../hedgehog/Hedgehog";
 import { ConversationList } from "./ConversationList";
 import { SourceStrip } from "./SourceStrip";
 import { Thread } from "./Thread";
@@ -19,7 +19,7 @@ const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean
 ];
 
 const EMPTY: Record<View, string> = {
-  needs: "没有需要处理的消息，清爽 ✓",
+  needs: "没有需要你处理的消息",
   all: "还没有同步到会话",
   unread: "全部已读",
   mention: "没有人 @ 你",
@@ -33,12 +33,11 @@ const params = new URLSearchParams(location.search);
 const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "needs";
 const initialConv = params.get("c");
 
-export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff, onOpenApprovals }: {
+export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff }: {
   onCounts: (c: Counts) => void;
   jumpTo?: { id: string; nonce: number };
   agentReady?: boolean;
   onHandoff?: (c: Conversation) => void;
-  onOpenApprovals?: () => void;
 }) {
   const [view, setView] = useState<View>(initialView);
   const [source, setSource] = useState<string | undefined>();
@@ -127,16 +126,16 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff, 
   };
 
   return (
-    <div className="page">
+    <div className={`page${selected ? " has-detail" : ""}`}>
       <header className="page-head">
         <div className="page-title-row">
-          <span className="page-icon"><MessageSquareText size={20} strokeWidth={1.8} /></span>
-          <h1>消息</h1>
+          <h1 title="微信、飞书、QQ、Discord、邮件、短信和手机通知在一处；告警单独一栏">消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
+          <span className="page-title-actions">
+            <SourceStrip sources={sources} active={source} onPick={setSource} />
+          </span>
         </div>
-        <p className="page-sub">微信、飞书、QQ、Discord、邮件、短信和手机通知在一处；告警单独一栏</p>
         {notice && <div className="notice" role="status">{notice}</div>}
-        {onOpenApprovals && <ApprovalBanner count={counts?.approvals ?? 0} onOpen={onOpenApprovals} />}
         <div className="tabs" role="tablist">
           {TABS.map((t) => {
             const Icon = t.icon;
@@ -151,14 +150,18 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff, 
               </button>
             );
           })}
+          {source && (
+            <button className="tab-filter" onClick={() => setSource(undefined)} title="清除渠道筛选">
+              只看 {sources.find((s) => s.id === source)?.name ?? source} <X size={12} />
+            </button>
+          )}
         </div>
       </header>
 
-      <SourceStrip sources={sources} active={source} onPick={setSource} />
-
       <div className={`panes${selected ? " has-selection" : ""}`}>
         <div className="pane-list">
-          <ConversationList items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={EMPTY[view]} />
+          <ConversationList items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={EMPTY[view]}
+            emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
         </div>
         <div className="pane-thread">
           {selected ? (
@@ -169,8 +172,8 @@ export function MessagesPage({ onCounts, jumpTo, agentReady = false, onHandoff, 
             </>
           ) : (
             <div className="thread-placeholder">
-              <MessagesSquare size={28} strokeWidth={1.4} />
-              <span>选择一个会话</span>
+              <Hedgehog mood="idle" size={64} />
+              <span>选一个会话，小刺陪你看</span>
             </div>
           )}
         </div>

@@ -1,12 +1,15 @@
-import { Construction, Search } from "lucide-react";
+import { ListTodo, MessageSquareText, Search, Sun } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, subscribe } from "./api";
 import { HandoffModal } from "./components/HandoffModal";
+import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { TasksPage } from "./components/TasksPage";
-import type { Conversation, Counts, TaskFilter } from "./types";
+import { Hedgehog } from "./hedgehog/Hedgehog";
+import { readMood } from "./hedgehog/mood";
+import type { Conversation, Counts, Source, TaskFilter } from "./types";
 
 const LABELS: Record<string, string> = {
   today: "今天", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
@@ -19,7 +22,7 @@ const LABELS: Record<string, string> = {
 const parseHash = () => {
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, query = ""] = raw.split("?");
-  return { route: path || "messages", params: new URLSearchParams(query), raw };
+  return { route: path || "today", params: new URLSearchParams(query), raw };
 };
 const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
@@ -32,6 +35,7 @@ export default function App() {
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ conv?: Conversation } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
+  const [sourceErrors, setSourceErrors] = useState<string[]>([]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -39,10 +43,13 @@ export default function App() {
     const loadNodes = () => api.nodes()
       .then((ns) => setAgentReady(ns.some((n) => n.online && (n.info?.workspaces.length ?? 0) > 0)))
       .catch(() => setAgentReady(false));
-    load(); loadNodes();
+    const loadSources = () => api.sources()
+      .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
+      .catch(() => {});
+    load(); loadNodes(); loadSources();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(load, 600); });
-    const t = setInterval(loadNodes, 30_000);
+    const t = setInterval(() => { loadNodes(); loadSources(); }, 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(t); };
   }, []);
 
@@ -58,39 +65,61 @@ export default function App() {
 
   const navigate = (k: string) => { location.hash = `/${k}`; };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
-  const todoBadge = (counts?.approvals ?? 0) || (counts?.tasks_active ?? 0);
+  const approvals = counts?.approvals ?? 0;
+  const todoBadge = approvals || (counts?.tasks_active ?? 0);
+  const homeBadge = approvals + (counts?.needs ?? 0);
   const f = hash.params.get("f");
+  // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
+  const mood = readMood({
+    approvals, failed: 0, running: counts?.tasks_active ?? 0, needs: counts?.needs ?? 0,
+    mentions: counts?.mention ?? 0, sourceErrors,
+  }).mood;
+  const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now() }); };
+
+  const tabs = [
+    { key: "today", label: "今天", icon: Sun, badge: homeBadge },
+    { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
+    { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
+  ];
 
   return (
     <div className="app">
-      <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)}
-        messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={(counts?.approvals ?? 0) > 0} />
+      <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
+        homeBadge={homeBadge} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
-        <div className="topbar">
-          <div className="crumbs">
-            <span className="muted">工作台</span>
-            <span className="crumb-sep">/</span>
-            <span>{LABELS[route] ?? route}</span>
-          </div>
-          <button className="topbar-search" onClick={() => setSearchOpen(true)}>
-            <Search size={14} /> <span>搜索</span> <kbd className="nav-kbd">⌘ K</kbd>
-          </button>
-        </div>
-        {route === "messages" ? (
-          <MessagesPage onCounts={onCounts} jumpTo={jumpTo} agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })}
-            onOpenApprovals={() => navigate("todo?f=approvals")} />
+        {route === "today" ? (
+          <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onNavigate={navigate} />
+        ) : route === "messages" ? (
+          <MessagesPage onCounts={onCounts} jumpTo={jumpTo} agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
         ) : route === "todo" ? (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
             initialTask={hash.params.get("t") ?? undefined} />
         ) : (
           <div className="placeholder">
-            <Construction size={28} strokeWidth={1.4} />
+            <Hedgehog mood="sleepy" size={96} />
             <h2>{LABELS[route] ?? route}</h2>
-            <p>即将推出 · 先把 IM 打通</p>
+            <p>{route === "settings" ? "设置还在路上，目前改 config.yaml" : "还在路上，小刺先打个盹"}</p>
           </div>
         )}
       </main>
+      <nav className="tabbar" aria-label="主导航">
+        {tabs.map(({ key, label, icon: Icon, badge, alert }) => (
+          <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}
+            onClick={() => navigate(key)}>
+            <span className="tabbar-icon">
+              <Icon size={20} strokeWidth={1.8} />
+              {badge ? <span className={`tabbar-badge${alert ? " is-alert" : ""}`}>{badge > 99 ? "99+" : badge}</span> : null}
+            </span>
+            <span>{label}</span>
+          </button>
+        ))}
+        <button className="tabbar-item" onClick={() => setSearchOpen(true)}>
+          <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
+          <span>搜索</span>
+        </button>
+      </nav>
       <SearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}

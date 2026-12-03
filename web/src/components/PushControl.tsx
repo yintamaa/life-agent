@@ -4,7 +4,7 @@ import { ApiError, isMock, pushApi } from "../api";
 import { disablePush, enablePush, pushState, type PushState } from "../lib/push";
 
 /** Compact per-device notification switch for the 待办 header. */
-export function PushControl() {
+export function PushControl({ showUnsupported = false }: { showUnsupported?: boolean } = {}) {
   const [st, setSt] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -26,7 +26,8 @@ export function PushControl() {
     } finally { setBusy(false); }
   };
 
-  if (st === null || st === "unsupported") return null;
+  if (st === null) return null;
+  if (st === "unsupported") return showUnsupported ? <div className="push-ctl"><span className="push-hint"><BellOff size={13} /> 这个浏览器收不到推送{isMock() ? "（示例数据模式）" : ""}</span></div> : null;
   return (
     <div className="push-ctl">
       {st === "app" ? (

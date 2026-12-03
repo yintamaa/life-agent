@@ -1,11 +1,11 @@
-import { Bot, CheckCheck, ListTodo, Loader, Plus, ShieldAlert, Inbox as InboxIcon, Server, Users } from "lucide-react";
+import { CheckCheck, Loader, Plus, ShieldAlert, Inbox as InboxIcon, Server, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { relTime } from "../lib/time";
 import { isLead, RUNTIME_LABEL, STATUS, TEAM_PHASE } from "../lib/task";
-import { ApprovalBanner } from "./ApprovalBanner";
-import { PushControl } from "./PushControl";
+import { Hedgehog } from "../hedgehog/Hedgehog";
+import { StatusPill, type Health } from "./StatusPill";
 import { TaskDetail } from "./TaskDetail";
 import type { Counts, NodeStatus, Task, TaskFilter } from "../types";
 
@@ -18,7 +18,7 @@ const FILTERS: Array<{ f: TaskFilter; label: string; icon: LucideIcon }> = [
 
 const EMPTY: Record<TaskFilter, string> = {
   active: "没有进行中的任务。点「新建任务」，或在任意会话里点「交给 Agent」",
-  approvals: "没有等待审批的操作 ✓",
+  approvals: "没有等待审批的操作",
   done: "还没有已关闭的任务",
   all: "还没有任务",
 };
@@ -117,21 +117,45 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
   for (const t of tasks) if (t.parent_id && ids.has(t.parent_id)) kidsOf.set(t.parent_id, [...(kidsOf.get(t.parent_id) ?? []), t]);
   const top = tasks.filter((t) => !(t.parent_id && ids.has(t.parent_id)));
   const approvals = counts?.approvals ?? 0;
+  const nodeHealth: { health: Health; label: string } = disabled ? { health: "off", label: "未启用 Agent" }
+    : nodes.length === 0 ? { health: "off", label: "没有机器接入" }
+    : online.length === nodes.length ? { health: "ok", label: `${nodes.length} 台机器在线` }
+    : { health: online.length ? "warn" : "err", label: `${online.length}/${nodes.length} 台机器在线` };
 
   return (
     <div className={`page${selected ? " has-detail" : ""}`}>
       <header className="page-head">
         <div className="page-title-row">
-          <span className="page-icon page-icon-todo"><ListTodo size={20} strokeWidth={1.8} /></span>
-          <h1>待办</h1>
+          <h1 title="交给 Agent 的任务；需要你批准的操作会推到这里，任何设备上先点的那一下生效">待办</h1>
           {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
-            <button className="btn btn-primary" onClick={onNewTask} disabled={!!disabled}><Plus size={14} /> 新建任务</button>
+            <StatusPill health={nodeHealth.health} label={nodeHealth.label}>
+              {() => disabled ? <div className="status-empty">未启用 Agent 协同：{disabled}</div>
+                : nodes.length === 0 ? <div className="status-empty">没有机器接入。hub 打开 node.enabled，或在其它机器运行 lifeagent node</div>
+                : (
+                  <ul className="status-list" aria-label="机器状态">
+                    {nodes.map((n) => (
+                      <li key={n.name}>
+                        <div className={`status-item${n.online ? " state-ok" : " state-disabled"}`}>
+                          <Server size={15} className="status-item-icon" />
+                          <span className="status-item-main">
+                            <span className="status-item-name">{n.name}</span>
+                            <span className="status-item-sub">
+                              {n.online
+                                ? `${n.info?.workspaces.length ?? 0} 个工作区 · ${n.info?.runtimes.map((r) => `${RUNTIME_LABEL[r.name] ?? r.name}${r.error ? "（不可用）" : ""}`).join("、") || "无运行时"}`
+                                : `离线 · 最后在线 ${relTime(n.last_seen)}`}
+                            </span>
+                          </span>
+                          <span className="source-dot" />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </StatusPill>
+            <button className="btn btn-primary" onClick={onNewTask} disabled={!!disabled}><Plus size={14} /> <span className="btn-label">新建任务</span></button>
           </span>
         </div>
-        <PushControl />
-        <p className="page-sub">交给 Agent 的任务；需要你批准的操作会推到这里，任何设备上先点的那一下生效</p>
-        {filter !== "approvals" && <ApprovalBanner count={approvals} onOpen={() => { setFilter("approvals"); pick(null); }} />}
         <div className="tabs" role="tablist">
           {FILTERS.map(({ f, label, icon: Icon }) => {
             const n = f === "approvals" ? approvals : f === "active" ? counts?.tasks_active ?? 0 : 0;
@@ -148,24 +172,9 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
         </div>
       </header>
 
-      <div className="node-strip">
-        {disabled ? (
-          <span className="node-off">未启用 Agent 协同</span>
-        ) : nodes.length === 0 ? (
-          <span className="muted">没有节点在线</span>
-        ) : nodes.map((n) => (
-          <span key={n.name} className={`node-pill${n.online ? " is-online" : ""}`}
-            title={n.online ? n.info?.runtimes.map((r) => `${RUNTIME_LABEL[r.name] ?? r.name}${r.error ? `（${r.error}）` : ` ${r.version}`}`).join("\n") : `离线 · 最后在线 ${relTime(n.last_seen)}`}>
-            <Server size={12} /> <span className="source-name">{n.name}</span>
-            <span className="source-dot" />
-            <span className="source-sync">{n.online ? `${n.info?.workspaces.length ?? 0} 个工作区` : `离线 · ${relTime(n.last_seen)}`}</span>
-          </span>
-        ))}
-      </div>
-
       {disabled ? (
         <div className="placeholder">
-          <Bot size={28} strokeWidth={1.4} />
+          <Hedgehog mood="sleepy" size={64} />
           <h2>还没有启用 Agent 协同</h2>
           <p>在 config.yaml 里打开 <code>node.enabled</code> 并配置工作区，或让其它机器用 <code>lifeagent node</code> 接入</p>
           <p className="muted">{disabled}</p>
@@ -174,7 +183,12 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
         <div className={`panes${selected ? " has-selection" : ""}`}>
           <div className="pane-list">
             {loading && tasks.length === 0 ? <div className="list-empty">加载中…</div>
-              : tasks.length === 0 ? <div className="list-empty">{EMPTY[filter]}{filter === "active" && online.length === 0 ? <><br />（当前没有在线节点）</> : null}</div>
+              : tasks.length === 0 ? (
+                <div className="list-empty">
+                  <Hedgehog mood={filter === "approvals" ? "happy" : "idle"} size={64} />
+                  <span>{EMPTY[filter]}{filter === "active" && online.length === 0 ? <><br />（当前没有在线机器）</> : null}</span>
+                </div>
+              )
               : (
                 <ul className="conv-list">
                   {top.map((t) => {
@@ -195,8 +209,8 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
               </>
             ) : (
               <div className="thread-placeholder">
-                <Bot size={28} strokeWidth={1.4} />
-                <span>选择一个任务</span>
+                <Hedgehog mood="idle" size={64} />
+                <span>选一个任务看看进展</span>
               </div>
             )}
           </div>
