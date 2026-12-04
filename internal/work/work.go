@@ -264,6 +264,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return store.Task{}, err
 	}
 	info := l.Info(ctx)
+	if req.mainGen > 0 && !info.ReadOnlyTurns {
+		return store.Task{}, errNoReadOnly(req.Node)
+	}
 	if !hasRuntime(info, req.Runtime) {
 		return store.Task{}, fmt.Errorf("节点 %s 上没有可用的 %s", req.Node, req.Runtime)
 	}
@@ -291,7 +294,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
-		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen}
+		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Awaiting: true}
 	case req.Team:
 		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
 	}
@@ -307,6 +310,13 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// isMain: the task is 小刺, whose every turn is read-only.
+func isMain(t store.Task) bool { return t.Team != nil && t.Team.Role == store.TeamMain }
+
+func errNoReadOnly(node string) error {
+	return fmt.Errorf("节点 %s 的 lifeagent 版本太旧，不支持只读回合，不能运行小刺；先升级这台机器上的 lifeagent", node)
+}
 
 func hasRuntime(info node.Info, name string) bool {
 	for _, r := range info.Runtimes {
@@ -408,13 +418,17 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	if err != nil {
 		return err
 	}
+	readOnly := isMain(t)
+	if readOnly && !l.Info(ctx).ReadOnlyTurns {
+		return errNoReadOnly(t.Node)
+	}
 	m.steerLead(ctx, t)
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": text}, time.Now())
 	// Mark queued *before* starting: the node reports "running" synchronously.
 	if err := m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: text, Model: t.Model, SessionID: t.SessionID}); err != nil {
+	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: text, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}); err != nil {
 		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(t.Status)})
 		return err
 	}
