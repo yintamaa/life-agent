@@ -63,7 +63,9 @@ func waitPhase(t *testing.T, st *store.Store, id, want string) store.Task {
 	}
 }
 
-func isBusy(s string) bool { return s == store.TaskQueued || s == store.TaskRunning || s == store.TaskWaiting }
+func isBusy(s string) bool {
+	return s == store.TaskQueued || s == store.TaskRunning || s == store.TaskWaiting
+}
 
 const planTwo = "先调研了一下。\n```team-plan\n" +
 	`{"summary":"hub 改接口，工作电脑改调用方","subtasks":[` +

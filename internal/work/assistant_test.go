@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -270,6 +271,14 @@ func TestAssistantHandoff(t *testing.T) {
 		mt, _ := st.GetTask(ctx, first.ID)
 		return len(ns) == 1 && ns[0].State == store.NoteReview && mt.Status == store.TaskIdle && mt.Team.Turns >= 2 && len(mt.Team.Signals) == 0
 	})
+	// Re-running the end of an already applied turn changes nothing.
+	mt, _ := st.GetTask(ctx, first.ID)
+	m.teamMu.Lock()
+	m.afterMainTurn(ctx, mt)
+	m.teamMu.Unlock()
+	if ns, _ := st.ListNotes(ctx, 10); len(ns) != 1 {
+		t.Fatalf("an applied answer ran again: %d notes", len(ns))
+	}
 	next, err := m.Handoff(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +367,84 @@ func TestAssistantReviewGuards(t *testing.T) {
 		mt, _ := st.GetTask(ctx, main.ID)
 		return !mainBusy(mt)
 	})
+}
+
+// failRT fails every turn without answering.
+type failRT struct{ n int }
+
+func (f *failRT) Name() string                           { return "claude-code" }
+func (f *failRT) Detect(context.Context) (string, error) { return "test", nil }
+func (f *failRT) Run(context.Context, agent.Spec, func(agent.Event)) error {
+	f.n++
+	return errors.New("CLI 崩了")
+}
+
+// Unanswered turns give their messages back a bounded number of times, then
+// drop them with a note in the timeline instead of retrying forever.
+func TestAssistantUnansweredTurns(t *testing.T) {
+	supervisionDelay = 30 * time.Millisecond
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := New(st)
+	defer m.Wait()
+	m.Presets = []Preset{{Name: "xiaoci", Node: "mac", Workspace: "repo", Runtime: "claude-code"}}
+	m.Assistant.Agent = "xiaoci"
+	mac, err := node.New(node.Config{Name: "mac", DataDir: t.TempDir(), Workspaces: []node.Workspace{{Name: "repo", Path: t.TempDir()}}}, m, "/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &failRT{}
+	mac.RegisterRuntime(rt)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mac.Serve(ctx)
+	m.Attach(LocalLink{N: mac})
+
+	main, err := m.Ask(ctx, "在吗")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "messages dropped after retries", func() bool {
+		evs, _ := st.TaskEvents(ctx, main.ID, 0, 200)
+		for _, e := range evs {
+			if e.Type == "error" && strings.Contains(string(e.Payload), "连续几轮没能回答") {
+				return true
+			}
+		}
+		return false
+	})
+	mt, _ := st.GetTask(ctx, main.ID)
+	if mainBusy(mt) || len(mt.Team.Inbox) != 0 || len(mt.Team.InFlightInbox) != 0 || mt.Team.Turns != 0 {
+		t.Fatalf("main after giving up %+v", mt.Team)
+	}
+	if rt.n != 1+maxTurnRetries {
+		t.Fatalf("turns tried %d, want %d", rt.n, 1+maxTurnRetries)
+	}
+}
+
+func TestAlignChecks(t *testing.T) {
+	n := store.Note{Title: "x", DoneWhen: []string{"a", "b"}}
+	if _, err := alignChecks(n, nil); err == nil {
+		t.Fatal("no checks")
+	}
+	if _, err := alignChecks(n, []store.Check{{Criterion: "a", Met: true}}); err == nil {
+		t.Fatal("too few")
+	}
+	if _, err := alignChecks(n, []store.Check{{Criterion: "a", Met: false}, {Criterion: "a", Met: true}}); err == nil {
+		t.Fatal("duplicate must not mask an unmet criterion")
+	}
+	got, err := alignChecks(n, []store.Check{{Criterion: "b", Met: true}, {Criterion: "a", Met: false}})
+	if err != nil || got[0].Criterion != "a" || got[0].Met || got[1].Criterion != "b" {
+		t.Fatalf("exact wording reorders: %+v %v", got, err)
+	}
+	got, err = alignChecks(n, []store.Check{{Criterion: "第一条", Met: true}, {Criterion: "第二条", Met: true}})
+	if err != nil || got[0].Criterion != "a" || got[1].Criterion != "b" {
+		t.Fatalf("paraphrase aligns by order: %+v %v", got, err)
+	}
 }
 
 func TestParseActions(t *testing.T) {
