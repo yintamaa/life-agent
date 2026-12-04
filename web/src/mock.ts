@@ -1,6 +1,6 @@
 import type {
   AgentPreset,
-  Approval, Conversation, Counts, CreateTaskReq, Message, NodeStatus, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View,
+  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View,
 } from "./types";
 
 const now = Date.now();
@@ -237,6 +237,49 @@ const approvalsM: Approval[] = [
 const liveApprovals = () => approvalsM.filter((a) => a.status === "pending" && new Date(a.expires_at).getTime() > Date.now());
 const refreshPending = () => tasksM.forEach((t) => { t.pending_approvals = liveApprovals().filter((a) => a.task_id === t.id).length; });
 
+// ---------- 小刺 (main session) demo ----------
+const MAIN = "t261204-xiaoci";
+let mainId = MAIN;
+const mainTask = (gen: number, id: string, minutes: number): Task => ({
+  id, title: `小刺 · 第 ${gen} 代`, agent: "life-agent-dev", instruction: "今天帮我盯三件事", status: "idle",
+  node: "mac-mini", workspace: "life-agent", runtime: "claude-code", model: "", conversation_id: "", session_id: `sess-${id}`,
+  workdir: "", result: "", error: "", cost_usd: 0.86, created_at: ago(minutes), updated_at: ago(21), pending_approvals: 0,
+  team: { role: "main", generation: gen, turns: gen === 1 ? 12 : 1 },
+});
+tasksM.unshift(mainTask(1, MAIN, 70));
+// The three demo tasks are 小刺's notes.
+for (const t of tasksM.slice(1)) { t.parent_id = MAIN; t.team = { role: "note" }; }
+
+const noteBase = { main_id: MAIN, outcome: undefined, round: 0, reason: "", checks: [], closed_at: undefined };
+const notesM: Note[] = [
+  { ...noteBase, id: "n1204-a1", task_id: "t261119-a1b2c3", title: "排查计量异动告警", agent: "tos-dev", agent_title: "TOS 开发", node: "work-laptop",
+    instruction: "排查火山 TOS 计量异动告警的原因", done_when: ["定位到延迟的根因并给出证据", "给出处理建议，标明是否需要发布"],
+    state: "running", task_status: "waiting_approval", pending_approvals: 1, created_at: ago(69), updated_at: ago(1) },
+  { ...noteBase, id: "n1204-b2", task_id: "t261119-d4e5f6", title: "补计量方案的风险项", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+    instruction: "把周会提到的风险项补进计量方案", done_when: ["文档列出风险项并各有缓解方案", "起草给群里的回复"],
+    state: "closed", outcome: "accepted", checks: [
+      { criterion: "文档列出风险项并各有缓解方案", met: true, evidence: "docs/billing-risk.md 第 3 节，4 类风险" },
+      { criterion: "起草给群里的回复", met: true, evidence: "结果里的 reply 代码块" }],
+    task_status: "done", pending_approvals: 0, created_at: ago(69), updated_at: ago(21), closed_at: ago(21) },
+  { ...noteBase, id: "n1204-c3", task_id: "t261118-9f8e7d", title: "补 eat 技能评测集", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+    instruction: "给 skill-hub 的 eat 技能补 5 条评测用例", done_when: ["新增 5 条评测用例", "评测脚本跑通"],
+    state: "needs_user", round: 1, reason: "Codex 的沙箱不让联网，拉不到线上样本。要换成 Claude Code 跑，还是给 Codex 放开网络？",
+    task_status: "failed", pending_approvals: 0, created_at: ago(69), updated_at: ago(21) },
+  { ...noteBase, id: "n1203-d4", task_id: "", title: "整理周会纪要", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+    instruction: "把周会录音转写整理成纪要", done_when: ["纪要按议题分节", "列出待办和负责人"],
+    state: "closed", outcome: "accepted", task_status: "", pending_approvals: 0, created_at: ago(60 * 26), updated_at: ago(60 * 25), closed_at: ago(60 * 25) },
+];
+{
+  const m = MAIN;
+  pushEv(m, "user", { text: "今天帮我盯三件事：计量告警查一下原因；周会要的风险项补到方案里；skill-hub 的 eat 评测集补 5 条用例。" }, 70);
+  pushEv(m, "result", { text: "好，拆成三张便签：告警交给 TOS 开发（要在工作电脑上跑 kubectl，可能会找你批准），风险项和评测集交给 life-agent 开发。做完我逐条验收，有需要你定的再找你。\n```xiaoci\n[]\n```" }, 69);
+  pushEv(m, "assistant_actions", { applied: ["派出便签「排查计量异动告警」给 tos-dev", "派出便签「补计量方案的风险项」给 life-agent-dev", "派出便签「补 eat 技能评测集」给 life-agent-dev"], errors: [] }, 69);
+  pushEv(m, "supervision", { lines: ["- `n1204-b2`「补计量方案的风险项」做完一轮，待你验收。", "- `n1204-c3`「补 eat 技能评测集」失败了：codex 退出：sandbox denied network access。"] }, 22);
+  pushEv(m, "result", { text: "风险项那张验收通过：四类风险和缓解方案都在 docs/billing-risk.md，给群里的回复也起草好了，你在待办里点发送就行。\n\n评测集那张失败了：Codex 的沙箱不让联网，拉不到线上样本。这个得你定：换成 Claude Code 跑，还是给 Codex 放开网络？" }, 21);
+  pushEv(m, "assistant_actions", { applied: ["小刺验收通过「补计量方案的风险项」", "「补 eat 技能评测集」转给用户：要换运行时还是放开网络"], errors: [] }, 21);
+}
+const findTask = (id: string) => tasksM.find((t) => t.id === id);
+
 export const mock = {
   sources: (): Source[] => mockSources.map((s) => (s.state === "ok" ? { ...s, last_sync_at: new Date(Date.now() - Math.random() * 12000).toISOString() } : s)),
   counts: (): Counts => {
@@ -244,6 +287,8 @@ export const mock = {
     const c = Object.fromEntries(views.map((v) => [v, convs.filter((c) => match(c, v)).length])) as Counts;
     c.tasks_active = tasksM.filter((t) => t.status !== "done" && t.status !== "cancelled").length;
     c.approvals = liveApprovals().length;
+    c.notes_needs = notesM.filter((n) => n.state === "needs_user").length;
+    c.notes_open = notesM.filter((n) => n.state !== "closed").length;
     return c;
   },
   conversations: (view: View, source?: string): Conversation[] =>
@@ -282,6 +327,47 @@ export const mock = {
     const t = tasksM.find((x) => x.id === id);
     if (!t) throw new Error("not found");
     return t;
+  },
+  assistant: (): AssistantState => {
+    const main = findTask(mainId) ?? null;
+    return {
+      main, busy: main?.status === "running" || main?.status === "queued", queued: 0,
+      suggest_handoff: (main?.team?.turns ?? 0) >= 40, agent: "life-agent-dev", agent_ready: true, notes: notesM,
+    };
+  },
+  ask: (text: string): Task => {
+    const main = findTask(mainId)!;
+    pushEv(mainId, "user", { text }, 0);
+    main.status = "running";
+    setTimeout(() => {
+      pushEv(mainId, "result", { text: `收到：「${text}」。我先看一下情况，需要派活的话会写成便签，做完逐条验收。` }, 0);
+      main.status = "idle";
+      main.team = { ...main.team!, turns: (main.team?.turns ?? 0) + 1 };
+    }, 1500);
+    return main;
+  },
+  handoff: (): Task => {
+    const old = findTask(mainId)!;
+    const gen = (old.team?.generation ?? 1) + 1;
+    old.status = "done"; old.team = { ...old.team!, retired: true };
+    const id = `t261204-xiaoci${gen}`;
+    const next = mainTask(gen, id, 0);
+    next.instruction = `接手第 ${gen - 1} 代小刺的工作`;
+    tasksM.unshift(next);
+    mainId = id;
+    for (const n of notesM) if (n.state !== "closed") n.main_id = id;
+    pushEv(id, "user", { text: next.instruction }, 0);
+    pushEv(id, "result", { text: `我是第 ${gen} 代小刺，接手了 ${notesM.filter((n) => n.state !== "closed").length} 张没关的便签：告警排查还在等你批准一条 kubectl 命令，评测集那张等你定运行时。` }, 0);
+    return next;
+  },
+  noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) => {
+    const n = notesM.find((x) => x.id === id);
+    if (!n) throw new Error("not found");
+    if (action === "accept") Object.assign(n, { state: "closed", outcome: "accepted", closed_at: new Date().toISOString() });
+    if (action === "cancel") Object.assign(n, { state: "closed", outcome: "cancelled", closed_at: new Date().toISOString() });
+    if (action === "resume") Object.assign(n, { state: "running", reason: "", task_status: "running" });
+    n.updated_at = new Date().toISOString();
+    pushEv(mainId, "supervision", { lines: [`- \`${n.id}\`「${n.title}」用户${action === "accept" ? "亲自验收通过了" : action === "cancel" ? "取消了" : `让它继续了：${text || "继续"}`}`] }, 0);
   },
   taskEvents: (id: string, after: number): TaskEvent[] => (evs[id] ?? []).filter((e) => e.seq > after),
   createTask: (b: CreateTaskReq): Task => {

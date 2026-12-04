@@ -47,6 +47,14 @@ func (s *Server) workOK(w http.ResponseWriter) bool {
 	return true
 }
 
+func notFoundOr400(w http.ResponseWriter, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, 404, "not found")
+		return
+	}
+	writeErr(w, 400, err.Error())
+}
+
 func notFoundOr500(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		writeErr(w, 404, "not found")

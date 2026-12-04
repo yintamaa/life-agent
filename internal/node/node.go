@@ -97,6 +97,9 @@ type TurnReq struct {
 	Prompt    string `json:"prompt"`
 	Model     string `json:"model,omitempty"`
 	SessionID string `json:"session_id,omitempty"` // resume this native session
+	// ReadOnly: the agent may only read (小刺, the main session). Anything
+	// else is refused on the spot instead of asking the user.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // ApprovalReq is sent to the hub when a tool call needs a human.
@@ -137,8 +140,9 @@ type Node struct {
 }
 
 type session struct {
-	workdir string
-	cancel  context.CancelFunc
+	workdir  string
+	cancel   context.CancelFunc
+	readOnly bool
 }
 
 // New creates a node. selfExe is this binary (used as the hook command).
@@ -329,7 +333,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.mu.Lock()
-	n.sessions[req.TaskID] = &session{workdir: workdir, cancel: cancel}
+	n.sessions[req.TaskID] = &session{workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
 	n.mu.Unlock()
 
 	model := req.Model
@@ -341,7 +345,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		}
 	}
 	spec := agent.Spec{
-		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, SessionID: req.SessionID, Model: model,
+		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, SessionID: req.SessionID, Model: model, ReadOnly: req.ReadOnly,
 		Env: []string{EnvHookSock + "=" + n.sock, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 		HookCommand: n.hookCmd,
@@ -462,6 +466,11 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 	n.mu.Unlock()
 	if !ok {
 		reply(Deny, "任务不在运行中")
+		return
+	}
+	if s.readOnly {
+		// Never interrupt the user for a read-only agent: allow reads, refuse the rest with a hint.
+		reply(DecideReadOnly(req.ToolName, req.ToolInput))
 		return
 	}
 	decision, reason := n.cfg.Approval.Decide(req.ToolName, req.ToolInput, s.workdir)

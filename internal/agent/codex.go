@@ -36,6 +36,9 @@ func (c *Codex) args(spec Spec) []string {
 	if sandbox == "" {
 		sandbox = "workspace-write"
 	}
+	if spec.ReadOnly {
+		sandbox = "read-only"
+	}
 	a := []string{"exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check",
 		"-c", `approval_policy="never"`, "-C", spec.Workdir}
 	if spec.Model != "" {

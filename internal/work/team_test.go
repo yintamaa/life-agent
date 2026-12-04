@@ -150,7 +150,7 @@ func TestTeamAcrossNodes(t *testing.T) {
 	if lead.Agent != "lead" || lead.Team == nil || lead.Team.Role != store.TeamLead {
 		t.Fatalf("lead %+v", lead)
 	}
-	brief := macRT.prompts(lead.ID)[0]
+	brief := promptsOf(t, macRT, lead.ID, 1)[0]
 	for _, want := range []string{"你是 Agent 团队的主 Agent", "`tos`（TOS 开发）：机器 laptop", "当前不可用", "```team-plan", "就是你自己所在的环境"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("lead brief missing %q:\n%s", want, brief)

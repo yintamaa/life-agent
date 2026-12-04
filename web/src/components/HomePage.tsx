@@ -1,4 +1,4 @@
-import { AlertTriangle, AtSign, ChevronRight, Loader, ShieldAlert, Users } from "lucide-react";
+import { AlertTriangle, AtSign, ChevronRight, ClipboardList, Loader, Send, ShieldAlert, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
@@ -9,7 +9,7 @@ import { isLead, RUNTIME_LABEL, STATUS, TEAM_PHASE } from "../lib/task";
 import { Avatar } from "./Avatar";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { Approval, Conversation, Counts, Source, Task } from "../types";
+import type { Approval, Conversation, Counts, Note, Source, Task } from "../types";
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
@@ -28,6 +28,9 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   onNavigate: (route: string) => void;
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
+  const [ask, setAsk] = useState("");
+  const [asking, setAsking] = useState(false);
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -43,6 +46,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
+      api.assistant().then((s) => setNotes(s.notes.filter((n) => n.state === "needs_user"))).catch(() => setNotes([])),
     ]).then((rs) => {
       // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
       const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
@@ -85,12 +89,13 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   const workFailed = failedFeeds.work || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
-  const working = tasks.filter((t) => t.status === "running" || t.status === "queued" || t.status === "waiting_approval");
+  const working = tasks.filter((t) => (t.status === "running" || t.status === "queued" || t.status === "waiting_approval") && t.team?.role !== "main");
   const errors = sources.filter((s) => s.state === "error");
   const hour = new Date().getHours();
   const read = readMood({
     approvals: approvals.length || (counts?.approvals ?? 0),
     plans: planReady.length,
+    notes: notes.length,
     failed: failed.length,
     running: working.length,
     needs: counts?.needs ?? needs.length,
@@ -100,7 +105,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   });
   // The needs list is capped at 50; the counter is the real total.
   const needsTotal = Math.max(counts?.needs ?? 0, needs.length);
-  const askCount = approvals.length + failed.length + planReady.length + needsTotal;
+  const askCount = approvals.length + notes.length + failed.length + planReady.length + needsTotal;
   const loadFailed = failedFeeds.needs || workFailed;
   const sh = failedFeeds.sources ? { health: "off" as const, label: "渠道状态未知" } : sourceHealth(sources);
 
@@ -127,6 +132,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
               </button>
               <span className={`fact is-static health-${sh.health}`}><span className="status-dot" aria-hidden /> {sh.label}</span>
             </div>
+            <form className="home-ask" onSubmit={(e) => {
+              e.preventDefault();
+              const t = ask.trim();
+              if (!t || asking) return;
+              setAsking(true);
+              api.ask(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
+            }}>
+              <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="让小刺去办点什么…" aria-label="让小刺去办" />
+              <button className="btn btn-primary" disabled={!ask.trim() || asking} aria-label="交给小刺"><Send size={14} /></button>
+            </form>
           </div>
         </section>
 
@@ -156,6 +171,18 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
                       <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>拒绝</button>
                       <button className="btn btn-quiet" onClick={() => onOpenTask(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
                     </div>
+                  </li>
+                ))}
+                {notes.map((n) => (
+                  <li key={n.id}>
+                    <button className="ask ask-row" onClick={() => onNavigate("xiaoci")}>
+                      <ClipboardList size={15} className="ask-icon tone-warn" />
+                      <span className="ask-main">
+                        <span className="ask-title"><b className="ask-kind">便签等你拍板</b> · {n.title}</span>
+                        {n.reason && <span className="ask-sub">{n.reason}</span>}
+                      </span>
+                      <span className="ask-time">{relTime(n.updated_at)}</span>
+                    </button>
                   </li>
                 ))}
                 {planReady.map((t) => (

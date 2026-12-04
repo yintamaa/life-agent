@@ -121,6 +121,9 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	if err := s.migratePush(); err != nil {
 		return nil, fmt.Errorf("migrate push: %w", err)
 	}
+	if err := s.migrateNotes(); err != nil {
+		return nil, fmt.Errorf("migrate notes: %w", err)
+	}
 	// Additive column migrations (ignore "duplicate column" on existing DBs).
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`)

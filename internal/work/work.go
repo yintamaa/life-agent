@@ -53,15 +53,17 @@ type Notice struct {
 // Manager implements node.Hub and the task API.
 type Manager struct {
 	store   *store.Store
-	Presets []Preset
-	Team    TeamConfig
+	Presets   []Preset
+	Team      TeamConfig
+	Assistant AssistantConfig
 	// OnNotice, if set, is called (async-safe, must not block) for events a
 	// person should hear about even when no page is open.
 	OnNotice func(Notice)
 
-	mu    sync.RWMutex
-	nodes map[string]NodeLink
-	seen  map[string]time.Time
+	mu        sync.RWMutex
+	nodes     map[string]NodeLink
+	seen      map[string]time.Time
+	supervise *time.Timer // pending batched 督办 delivery (under mu)
 
 	// teamMu serializes team state transitions (plan → dispatch → summary),
 	// so two subtasks finishing at once can't summarize a round twice.
@@ -203,8 +205,12 @@ type CreateReq struct {
 	Team      bool `json:"team"`
 	AutoStart bool `json:"auto_start"` // dispatch plans without waiting for 开始
 
-	parent *store.Task // set when a lead dispatches a subtask
+	parent *store.Task // set when a lead (or 小刺) dispatches a subtask
 	round  int
+	note   *store.Note // set when 小刺 starts a note (parent is the main session)
+	// main session (小刺): its own prompt and generation instead of buildPrompt.
+	mainGen    int
+	mainPrompt string
 }
 
 func newTaskID() string {
@@ -264,9 +270,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if !hasWorkspace(info, req.Workspace) {
 		return store.Task{}, fmt.Errorf("节点 %s 上没有工作区 %s", req.Node, req.Workspace)
 	}
-	prompt, convTitle, err := m.buildPrompt(ctx, req, standing)
-	if err != nil {
-		return store.Task{}, err
+	prompt, convTitle := req.mainPrompt, ""
+	if req.mainGen == 0 {
+		if prompt, convTitle, err = m.buildPrompt(ctx, req, standing); err != nil {
+			return store.Task{}, err
+		}
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
@@ -278,8 +286,12 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	t := store.Task{ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
 		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, ConversationID: req.ConversationID}
 	switch {
+	case req.parent != nil && req.note != nil:
+		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote}
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
+	case req.mainGen > 0:
+		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen}
 	case req.Team:
 		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
 	}
@@ -287,7 +299,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": req.Instruction}, time.Now())
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model}); err != nil {
+	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, ReadOnly: req.mainGen > 0}); err != nil {
 		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskFailed), Error: ptr(err.Error())})
 		return t, err
 	}
@@ -326,7 +338,12 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 	if s := strings.TrimSpace(standing); s != "" {
 		b.WriteString("\n## 你的设定\n" + s + "\n")
 	}
-	if req.parent != nil {
+	if req.note != nil {
+		b.WriteString("\n## 便签任务\n小刺（用户的主 Agent）把一件事交给了你。它会对照下面的完成标准逐条验收你的结果，不达标会打回让你接着改。你只负责这一件事，不要越界。\n\n完成标准：\n")
+		for i, c := range req.note.DoneWhen {
+			fmt.Fprintf(&b, "%d. %s\n", i+1, c)
+		}
+	} else if req.parent != nil {
 		fmt.Fprintf(&b, "\n## 团队任务\n你是团队任务「%s」的第 %d 轮子任务之一。主 Agent 把目标拆给了分布在多台机器上的多个 Agent 并行执行，你只负责下面这一项；其他子任务由别的 Agent 完成，你看不到它们，也不要越界去做。\n你的总结会交回主 Agent 汇总，所以请写清楚产物（分支、文件路径、链接）、验证情况和遗留问题。\n", req.parent.Title, req.round)
 	}
 	b.WriteString("\n## 用户的指示\n")
@@ -368,6 +385,9 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 ## 输出要求
 - 完成后用简洁的中文总结：做了什么、结论是什么、产物在哪（文件路径、分支、链接）。
 - 不要自己发送任何 IM 消息或邮件。`)
+	if req.note != nil {
+		b.WriteString("\n- 最后逐条对照完成标准，写明每一条是否达到、证据是什么（文件路径、命令输出、链接）；做不到的写清楚卡在哪、需要谁做什么决定。")
+	}
 	if req.ConversationID != "" {
 		b.WriteString("\n- 如果需要回复来源会话，在最后给出建议回复，放在 ```reply 代码块里，只放要发出去的正文；用户确认后才会发送。")
 	}
@@ -530,6 +550,11 @@ func (m *Manager) ApprovalRequest(ctx context.Context, req node.ApprovalReq) err
 func (m *Manager) noticeTask(ctx context.Context, taskID, kind, detail string) {
 	t, err := m.store.GetTask(ctx, taskID)
 	if err != nil {
+		return
+	}
+	// 小刺's own turns and its notes don't ping per turn: 小刺 reviews notes
+	// and only "accepted" (assistant_done) or "needs you" reach the user.
+	if t.Team != nil && (t.Team.Role == store.TeamMain || t.Team.Role == store.TeamNote) {
 		return
 	}
 	body := clip(t.Result, 120)

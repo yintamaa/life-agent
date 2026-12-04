@@ -23,6 +23,25 @@ type fakeRT struct {
 	specs []agent.Spec
 }
 
+// firstSpec waits for the runtime's first turn: nodes start runtimes asynchronously.
+func (f *fakeRT) firstSpec(t *testing.T) agent.Spec {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.mu.Lock()
+		if len(f.specs) > 0 {
+			sp := f.specs[0]
+			f.mu.Unlock()
+			return sp
+		}
+		f.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("runtime never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func (f *fakeRT) Name() string                           { return "claude-code" }
 func (f *fakeRT) Detect(context.Context) (string, error) { return "test", nil }
 func (f *fakeRT) Run(ctx context.Context, spec agent.Spec, emit func(agent.Event)) error {
@@ -95,9 +114,7 @@ func TestMessageToTaskFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The agent sees the conversation.
-	rt.mu.Lock()
-	prompt := rt.specs[0].Prompt
-	rt.mu.Unlock()
+	prompt := rt.firstSpec(t).Prompt
 	for _, want := range []string{"排查这个 500", "飞书 · 群聊「存储值班群」", "王五: bucket 列表接口 500 了", "```reply"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
@@ -215,9 +232,7 @@ func TestPresetsAndNotices(t *testing.T) {
 	if task.Agent != "dev" || task.Node != "mac" || task.Workspace != "repo" {
 		t.Fatalf("preset not applied: %+v", task)
 	}
-	rt.mu.Lock()
-	prompt := rt.specs[0].Prompt
-	rt.mu.Unlock()
+	prompt := rt.firstSpec(t).Prompt
 	if !strings.Contains(prompt, "## 你的设定\n保持实现精简") {
 		t.Fatalf("standing instructions missing:\n%s", prompt)
 	}

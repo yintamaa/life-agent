@@ -11,7 +11,7 @@ export interface Source {
   error: string;
 }
 
-export type Counts = Record<View, number> & { tasks_active?: number; approvals?: number };
+export type Counts = Record<View, number> & { tasks_active?: number; approvals?: number; notes_needs?: number; notes_open?: number };
 
 export interface Conversation {
   id: string;
@@ -112,7 +112,11 @@ export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
 export interface TeamState {
-  role: "lead" | "sub";
+  /** main = 小刺 (main session); note = a task running one of its notes */
+  role: "lead" | "sub" | "main" | "note";
+  generation?: number;
+  turns?: number;
+  retired?: boolean;
   phase?: TeamPhase;
   round?: number;
   max_rounds?: number;
@@ -122,7 +126,8 @@ export interface TeamState {
 
 export type TaskEventType =
   | "user" | "session" | "state" | "text" | "thinking" | "tool" | "tool_result"
-  | "approval" | "approval_decided" | "log" | "error" | "result" | "team_round" | "team_results";
+  | "approval" | "approval_decided" | "log" | "error" | "result" | "team_round" | "team_results"
+  | "supervision" | "assistant_actions";
 
 export interface TaskEventPayload {
   text?: string;
@@ -139,6 +144,13 @@ export interface TaskEventPayload {
   // approval_decided
   status?: "allowed" | "denied";
   by?: string;
+  // user (小刺 inbox): sent while 小刺 was busy
+  queued?: boolean;
+  // supervision
+  lines?: string[];
+  // assistant_actions
+  applied?: string[];
+  errors?: string[];
   // team_round / team_results
   round?: number;
   summary?: string;
@@ -184,3 +196,43 @@ export interface CreateTaskReq {
 }
 
 export type TaskFilter = "active" | "approvals" | "done" | "all";
+
+// ---------- 小刺 (main session) ----------
+
+export type NoteState = "running" | "review" | "needs_user" | "closed";
+
+export interface NoteCheck { criterion: string; met: boolean; evidence?: string }
+
+/** One work item 小刺 handed to an agent, reviewed against done_when. */
+export interface Note {
+  id: string;
+  main_id: string;
+  task_id: string;
+  title: string;
+  instruction: string;
+  done_when: string[];
+  agent: string;
+  agent_title: string;
+  state: NoteState;
+  outcome?: "accepted" | "cancelled";
+  round: number;
+  reason?: string;
+  checks: NoteCheck[];
+  created_at: string;
+  updated_at: string;
+  closed_at?: string;
+  task_status: TaskStatus | "";
+  pending_approvals: number;
+  node: string;
+}
+
+export interface AssistantState {
+  main: Task | null;
+  busy: boolean;
+  queued: number;
+  suggest_handoff: boolean;
+  agent: string;
+  agent_ready: boolean;
+  agent_reason?: string;
+  notes: Note[];
+}
