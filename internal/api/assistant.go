@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
 )
@@ -26,10 +27,13 @@ func (s *Server) registerAssistant(mux *http.ServeMux) {
 // noteView adds what the note board needs from the note's task.
 type noteView struct {
 	store.Note
-	TaskStatus       string `json:"task_status"`
-	PendingApprovals int    `json:"pending_approvals"`
-	Node             string `json:"node"`
-	AgentTitle       string `json:"agent_title"`
+	TaskStatus       string     `json:"task_status"`
+	PendingApprovals int        `json:"pending_approvals"`
+	Node             string     `json:"node"`
+	AgentTitle       string     `json:"agent_title"`
+	Activity         string     `json:"activity,omitempty"`
+	ActivityAt       *time.Time `json:"activity_at,omitempty"`
+	TurnAt           *time.Time `json:"turn_at,omitempty"`
 }
 
 type assistantState struct {
@@ -70,6 +74,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		v := noteView{Note: n, AgentTitle: titles[n.Agent]}
 		if t, err := s.Store.GetTask(ctx, n.TaskID); err == nil {
 			v.TaskStatus, v.PendingApprovals, v.Node = t.Status, t.PendingApprovals, t.Node
+			v.Activity, v.ActivityAt, v.TurnAt = t.Activity, t.ActivityAt, t.TurnAt
 		}
 		out.Notes = append(out.Notes, v)
 	}

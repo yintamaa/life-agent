@@ -5,8 +5,9 @@ import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
-import { isLead, RUNTIME_LABEL, STATUS, TEAM_PHASE } from "../lib/task";
+import { isLead, RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { Avatar } from "./Avatar";
+import { AgentRow, taskItem } from "./AgentRow";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
 import type { Approval, Conversation, Counts, Note, Source, Task } from "../types";
@@ -16,7 +17,7 @@ import type { Approval, Conversation, Counts, Note, Source, Task } from "../type
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onNavigate, tasks, tasksState, onRefreshTasks }: {
+export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, agentTitles = {}, onNavigate, tasks, tasksState, onRefreshTasks }: {
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
   tasks: Task[];
@@ -25,6 +26,9 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
   onOpenTask: (id: string) => void;
+  /** open an agent's live session in the side panel */
+  onPeek: (id: string) => void;
+  agentTitles?: Record<string, string>;
   onNavigate: (route: string) => void;
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -234,19 +238,10 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onN
                 : (
                   <ul className="work-list">
                     {working.map((t) => {
-                      const st = isLead(t) && t.team?.phase ? TEAM_PHASE[t.team.phase] : STATUS[t.status];
-                      return (
-                        <li key={t.id}>
-                          <button className="work-row" onClick={() => onOpenTask(t.id)}>
-                            <span className={`task-dot tone-${st.tone}`} aria-hidden />
-                            <span className="work-main">
-                              <span className="work-title">{t.title}</span>
-                              <span className="work-sub">{st.label} · {t.node} · {RUNTIME_LABEL[t.runtime] ?? t.runtime}</span>
-                            </span>
-                            <span className="ask-time">{relTime(t.updated_at)}</span>
-                          </button>
-                        </li>
-                      );
+                      const a = taskItem(t, agentTitles);
+                      if (isLead(t) && t.team?.phase) a.fallback = TEAM_PHASE[t.team.phase].label;
+                      a.meta = [a.meta, RUNTIME_LABEL[t.runtime] ?? t.runtime].filter(Boolean).join(" · ");
+                      return <li key={t.id}><AgentRow a={a} onOpen={onPeek} /></li>;
                     })}
                   </ul>
                 )}

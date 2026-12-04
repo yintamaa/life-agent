@@ -377,14 +377,14 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	}
 	if answered {
 		acts, found, perr := parseActions(t.Result)
-		var applied, errs []string
+		var applied, errs, started []string
 		if perr != nil {
 			errs = append(errs, perr.Error())
 		} else if found {
-			applied, errs = m.applyActions(ctx, t, acts)
+			applied, errs, started = m.applyActions(ctx, t, acts)
 		}
 		if found {
-			_, _ = m.store.AppendTaskEvent(ctx, t.ID, EvActions, map[string]any{"applied": applied, "errors": errs}, time.Now())
+			_, _ = m.store.AppendTaskEvent(ctx, t.ID, EvActions, map[string]any{"applied": applied, "errors": errs, "notes": started}, time.Now())
 		}
 		cur, err := m.store.GetTask(ctx, t.ID)
 		if err != nil || cur.Team == nil {
@@ -468,22 +468,36 @@ func StripActions(s string) string {
 	return strings.TrimSpace(s)
 }
 
-func (m *Manager) applyActions(ctx context.Context, main store.Task, acts []action) (applied, errs []string) {
+// applyActions runs an action block; started lists the notes it dispatched
+// (the timeline shows a live card for each).
+func (m *Manager) applyActions(ctx context.Context, main store.Task, acts []action) (applied, errs, started []string) {
 	for i, a := range acts {
-		msg, err := m.applyAction(ctx, main, a)
+		var msg, noteID string
+		var err error
+		if a.Op == "start" {
+			msg, noteID, err = m.startNote(ctx, main, a)
+		} else {
+			msg, err = m.applyAction(ctx, main, a)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("第 %d 个动作（%s）：%v", i+1, a.Op, err))
-		} else if msg != "" {
+			continue
+		}
+		if msg != "" {
 			applied = append(applied, msg)
 		}
+		if noteID != "" {
+			started = append(started, noteID)
+		}
 	}
-	return applied, errs
+	return applied, errs, started
 }
 
 func (m *Manager) applyAction(ctx context.Context, main store.Task, a action) (string, error) {
 	switch a.Op {
 	case "start":
-		return m.startNote(ctx, main, a)
+		msg, _, err := m.startNote(ctx, main, a)
+		return msg, err
 	case "review":
 		n, err := m.lockedNote(ctx, a.Note)
 		if err != nil {
@@ -578,7 +592,7 @@ func alignChecks(n store.Note, checks []store.Check) ([]store.Check, error) {
 	return out, nil
 }
 
-func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (string, error) {
+func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg, noteID string, err error) {
 	title := strings.TrimSpace(a.Title)
 	var problems []string
 	if title == "" {
@@ -612,14 +626,14 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (str
 		problems = append(problems, fmt.Sprintf("已经有 %d 张没关的便签，达到上限，先验收或取消一些", len(open)))
 	}
 	if len(problems) > 0 {
-		return "", errors.New(strings.Join(problems, "；"))
+		return "", "", errors.New(strings.Join(problems, "；"))
 	}
 	if r := []rune(title); len(r) > 30 {
 		title = string(r[:30])
 	}
 	n := store.Note{ID: newNoteID(), MainID: main.ID, Title: title, Instruction: strings.TrimSpace(a.Instruction), DoneWhen: done, Agent: a.Agent, State: store.NoteRunning}
 	if err := m.store.CreateNote(ctx, n); err != nil {
-		return "", err
+		return "", "", err
 	}
 	t, err := m.create(ctx, CreateReq{Agent: a.Agent, Title: title, Instruction: n.Instruction, parent: &main, note: &n})
 	if t.ID != "" {
@@ -628,9 +642,9 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (str
 	if err != nil {
 		reason := "没能启动：" + err.Error()
 		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteClosed), Outcome: ptr(store.OutcomeCancelled), Reason: ptr(reason)})
-		return "", fmt.Errorf("便签「%s」%s", title, reason)
+		return "", "", fmt.Errorf("便签「%s」%s", title, reason)
 	}
-	return fmt.Sprintf("派出便签「%s」（%s）给 %s", title, n.ID, a.Agent), nil
+	return fmt.Sprintf("派出便签「%s」（%s）给 %s", title, n.ID, a.Agent), n.ID, nil
 }
 
 // review applies a verdict on a note, from 小刺 or from the user (by).

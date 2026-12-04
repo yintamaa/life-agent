@@ -172,7 +172,7 @@ const tasksM: Task[] = [
     status: "waiting_approval", node: "work-laptop", workspace: "tos-increment", runtime: "claude-code", model: "",
     conversation_id: "feishu:c0", session_id: "fdaa0743-e65d-42bb-a042-bb90640d4070",
     workdir: "/Users/me/life-agent/data/node/worktrees/tos-increment/t261119-a1b2c3", result: "", error: "", cost_usd: 0.42,
-    created_at: ago(9), updated_at: ago(0.5), pending_approvals: 1,
+    created_at: ago(9), updated_at: ago(0.5), pending_approvals: 1, turn_at: ago(9), activity: "等你批准：跑 kubectl -n tos get pods -l app=metering…",
   },
   {
     id: "t261119-d4e5f6", title: "补计量方案的风险项 · 存储产品周会", instruction: "按群里的需求补一下计量方案的风险项，并起草回复",
@@ -273,12 +273,66 @@ const notesM: Note[] = [
   const m = MAIN;
   pushEv(m, "user", { text: "今天帮我盯三件事：计量告警查一下原因；周会要的风险项补到方案里；skill-hub 的 eat 评测集补 5 条用例。" }, 70);
   pushEv(m, "result", { text: "好，拆成三张便签：告警交给 TOS 开发（要在工作电脑上跑 kubectl，可能会找你批准），风险项和评测集交给 life-agent 开发。做完我逐条验收，有需要你定的再找你。\n```xiaoci\n[]\n```" }, 69);
-  pushEv(m, "assistant_actions", { applied: ["派出便签「排查计量异动告警」给 tos-dev", "派出便签「补计量方案的风险项」给 life-agent-dev", "派出便签「补 eat 技能评测集」给 life-agent-dev"], errors: [] }, 69);
+  pushEv(m, "assistant_actions", { applied: ["派出便签「排查计量异动告警」（n1204-a1）给 tos-dev", "派出便签「补计量方案的风险项」（n1204-b2）给 life-agent-dev", "派出便签「补 eat 技能评测集」（n1204-c3）给 life-agent-dev"], errors: [], notes: ["n1204-a1", "n1204-b2", "n1204-c3"] }, 69);
   pushEv(m, "supervision", { lines: ["- `n1204-b2`「补计量方案的风险项」做完一轮，待你验收。", "- `n1204-c3`「补 eat 技能评测集」失败了：codex 退出：sandbox denied network access。"] }, 22);
   pushEv(m, "result", { text: "风险项那张验收通过：四类风险和缓解方案都在 docs/billing-risk.md，给群里的回复也起草好了，你在待办里点发送就行。\n\n评测集那张失败了：Codex 的沙箱不让联网，拉不到线上样本。这个得你定：换成 Claude Code 跑，还是给 Codex 放开网络？" }, 21);
   pushEv(m, "assistant_actions", { applied: ["小刺验收通过「补计量方案的风险项」", "「补 eat 技能评测集」转给用户：要换运行时还是放开网络"], errors: [] }, 21);
 }
 const findTask = (id: string) => tasksM.find((t) => t.id === id);
+// Two agents at work right now, so the live views have something to show.
+const liveTask = (id: string, title: string, agent: string, node: string, workspace: string, runtime: "claude-code" | "codex", startedMin: number): Task => ({
+  id, title, agent, instruction: title, status: "running", node, workspace, runtime, model: "", conversation_id: "", session_id: `sess-${id}`,
+  workdir: `/Users/me/life-agent/data/node/worktrees/${workspace}/${id}`, result: "", error: "", cost_usd: 0,
+  created_at: ago(startedMin), updated_at: ago(0.1), pending_approvals: 0, parent_id: MAIN, team: { role: "note" },
+  turn_at: ago(startedMin), activity: "", activity_at: ago(0.1),
+});
+const LIVE_STEPS: Record<string, Array<[string, string, string]>> = {
+  "t261204-e7a1": [
+    ["Read", "web/src/components/TasksPage.tsx", "读 TasksPage.tsx"], ["Grep", "ListTasks", "搜索 ListTasks"],
+    ["Read", "internal/store/tasks.go", "读 tasks.go"], ["Edit", "internal/store/tasks.go", "改 tasks.go"],
+    ["Edit", "internal/api/tasks.go", "改 tasks.go"], ["Bash", "go test ./internal/store ./internal/api", "跑测试"],
+    ["Edit", "web/src/components/TasksPage.tsx", "改 TasksPage.tsx"], ["Bash", "npx tsc -b", "构建"],
+  ],
+  "t261204-f8b2": [
+    ["shell", "bash -lc 'rg -n reconnect android/'", "搜索代码"], ["shell", "bash -lc 'sed -n 1,120p android/app/src/main/java/la/HubSocket.kt'", "读 HubSocket.kt"],
+    ["edit", '[{"path":"android/app/src/main/java/la/HubSocket.kt"}]', "改 HubSocket.kt"], ["shell", "bash -lc './gradlew test'", "跑测试"],
+  ],
+};
+tasksM.push(
+  liveTask("t261204-e7a1", "任务列表加分页", "life-agent-dev", "mac-mini", "life-agent", "claude-code", 3.2),
+  liveTask("t261204-f8b2", "查 Android 推送断线重连", "life-agent-dev", "mac-mini", "life-agent", "codex", 1.1),
+);
+notesM.unshift(
+  { ...noteBase, id: "n1204-e5", task_id: "t261204-e7a1", title: "任务列表加分页", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+    instruction: "待办列表加分页，前后端一起改", done_when: ["接口支持 cursor 分页并有测试", "页面滚到底自动加载下一页", "go test 与前端构建通过"],
+    state: "running", task_status: "running", pending_approvals: 0, created_at: ago(3.5), updated_at: ago(0.1) },
+  { ...noteBase, id: "n1204-f6", task_id: "t261204-f8b2", title: "查 Android 推送断线重连", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+    instruction: "排查 Android 端长连接断开后不重连的问题", done_when: ["复现并说明断线原因", "修复后重连有单测覆盖"],
+    state: "running", task_status: "running", pending_approvals: 0, created_at: ago(1.5), updated_at: ago(0.1) },
+);
+{
+  const m = MAIN;
+  pushEv(m, "user", { text: "再帮我做两件：待办列表加个分页；Android 推送断线后不重连，查一下。" }, 3.6);
+  pushEv(m, "result", { text: "好，两张便签都交给 life-agent 开发：分页那张前后端一起改，断线那张先复现再修。做完我逐条验收。\n```xiaoci\n[]\n```" }, 3.5);
+  pushEv(m, "assistant_actions", { applied: ["派出便签「任务列表加分页」（n1204-e5）给 life-agent-dev", "派出便签「查 Android 推送断线重连」（n1204-f6）给 life-agent-dev"], errors: [], notes: ["n1204-e5", "n1204-f6"] }, 3.5);
+  for (const [id, steps] of Object.entries(LIVE_STEPS)) {
+    const t = findTask(id)!;
+    pushEv(id, "user", { text: t.instruction }, 3.2);
+    pushEv(id, "state", { text: "running", input: t.workdir }, 3.2);
+    pushEv(id, "text", { text: "先看一下现有实现。" }, 3.1);
+    // The first half of the steps already happened; the rest play out live.
+    const done = Math.ceil(steps.length / 2);
+    steps.slice(0, done).forEach(([tool, input], i) => { pushEv(id, "tool", { tool, input }, 3 - i * 0.3); pushEv(id, "tool_result", { text: "…" }, 3 - i * 0.3); });
+    t.activity = steps[done - 1][2];
+    let i = done;
+    setInterval(() => {
+      const [tool, input, act] = steps[i % steps.length];
+      pushEv(id, "tool", { tool, input }, 0);
+      t.activity = act; t.activity_at = new Date().toISOString(); t.updated_at = t.activity_at;
+      i++;
+    }, id.endsWith("a1") ? 4000 : 6500);
+  }
+}
 
 export const mock = {
   sources: (): Source[] => mockSources.map((s) => (s.state === "ok" ? { ...s, last_sync_at: new Date(Date.now() - Math.random() * 12000).toISOString() } : s)),
@@ -332,7 +386,11 @@ export const mock = {
     const main = findTask(mainId) ?? null;
     return {
       main, busy: main?.status === "running" || main?.status === "queued", queued: 0,
-      suggest_handoff: (main?.team?.turns ?? 0) >= 40, agent: "life-agent-dev", agent_ready: true, notes: notesM,
+      suggest_handoff: (main?.team?.turns ?? 0) >= 40, agent: "life-agent-dev", agent_ready: true,
+      notes: notesM.map((n) => {
+        const t = findTask(n.task_id);
+        return t ? { ...n, activity: t.activity, activity_at: t.activity_at, turn_at: t.turn_at } : n;
+      }),
     };
   },
   ask: (text: string): Task => {

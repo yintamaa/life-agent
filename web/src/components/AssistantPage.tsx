@@ -1,10 +1,14 @@
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, ExternalLink, RefreshCw, Send, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Send, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
+import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
 import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
+import { useNow } from "../lib/useNow";
 import type { AssistantState, Note, TaskEvent } from "../types";
+import { AgentRow, type AgentItem } from "./AgentRow";
+import { StatusMark } from "./StatusMark";
 
 // Same rule as the hub: the last ```xiaoci block that starts a line is the action block; text after it stays.
 const stripActions = (s: string) => {
@@ -39,7 +43,56 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
 
 const STATE_LABEL: Record<ReturnType<typeof column>, string> = { needs: "需要你", review: "待验收", running: "进行中", closed: "已完成" };
 
-function NoteCard({ n, onOpenTask, onChanged }: { n: Note; onOpenTask: (id: string) => void; onChanged: () => void }) {
+function noteItem(n: Note): AgentItem {
+  const state = noteAgentState(n);
+  return {
+    id: n.task_id, title: n.title, state, activity: n.activity,
+    fallback: state === "needs" ? n.reason || (n.pending_approvals ? `${n.pending_approvals} 个操作等你批准` : "需要你决定")
+      : state === "review" ? "做完了，等小刺验收" : n.state === "closed" ? (n.outcome === "accepted" ? "已验收" : "已取消") : undefined,
+    meta: [n.agent_title || n.agent, n.node].filter(Boolean).join(" · "),
+    turnAt: n.turn_at, updatedAt: n.closed_at || n.updated_at,
+  };
+}
+
+/** Live line on a note card: status mark, what the agent is doing, how long this turn has run. */
+function NoteLive({ n }: { n: Note }) {
+  const st = noteAgentState(n);
+  const live = isLiveAgent(st);
+  const now = useNow(live && st !== "needs");
+  // "needs you" already has its own reason line on the card.
+  if ((!live && st !== "review") || st === "needs") return null;
+  return (
+    <div className={`note-live is-${st}`}>
+      <StatusMark state={st} size={12} />
+      <span className="note-live-what">{activityLine(st, n.activity, st === "review" ? "做完了，等小刺验收" : undefined)}</span>
+      {live && n.turn_at && <span className="note-live-time">{elapsed(n.turn_at, now)}</span>}
+    </div>
+  );
+}
+
+/** One card per note 小刺 dispatched, live: where it is and what it is doing. */
+function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) => void; selected: boolean }) {
+  const st = noteAgentState(n);
+  const live = isLiveAgent(st);
+  const now = useNow(live && st !== "needs");
+  const line = activityLine(st, n.activity, noteItem(n).fallback);
+  return (
+    <button className={`handoff-card is-${st}${selected ? " is-selected" : ""}`} onClick={() => n.task_id && onPeek(n.task_id)} disabled={!n.task_id}>
+      <span className="handoff-mark"><StatusMark state={st} /></span>
+      <span className="handoff-main">
+        <span className="handoff-title">{n.title}</span>
+        <span className="handoff-sub">{line}</span>
+        <span className="handoff-meta">
+          {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {AGENT_STATE[st].label}
+          {live && n.turn_at ? ` · ${elapsed(n.turn_at, now)}` : ""}
+        </span>
+      </span>
+      <ChevronRight size={14} className="handoff-chev" aria-hidden />
+    </button>
+  );
+}
+
+function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
   const col = column(n);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
@@ -62,6 +115,7 @@ function NoteCard({ n, onOpenTask, onChanged }: { n: Note; onOpenTask: (id: stri
         {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {relTime(n.closed_at || n.updated_at)}
         {n.outcome === "cancelled" && " · 已取消"}
       </div>
+      <NoteLive n={n} />
       {col === "needs" && (
         <div className="note-reason">
           {n.pending_approvals > 0 && n.state !== "needs_user"
@@ -92,7 +146,7 @@ function NoteCard({ n, onOpenTask, onChanged }: { n: Note; onOpenTask: (id: stri
       {err && <div className="note-err">{err}</div>}
       <div className="note-actions">
         {col === "needs" && n.pending_approvals > 0 && n.state !== "needs_user" && (
-          <button className="btn btn-primary btn-sm" onClick={() => onOpenTask(n.task_id)}>去批准</button>
+          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>去批准</button>
         )}
         {n.state === "needs_user" && reply === null && (
           <>
@@ -102,14 +156,14 @@ function NoteCard({ n, onOpenTask, onChanged }: { n: Note; onOpenTask: (id: stri
           </>
         )}
         {n.task_id && (
-          <button className="btn btn-quiet btn-sm note-open" onClick={() => onOpenTask(n.task_id)}>过程 <ExternalLink size={12} /></button>
+          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>看过程 <ChevronRight size={12} /></button>
         )}
       </div>
     </li>
   );
 }
 
-function Wall({ notes, onOpenTask, onChanged }: { notes: Note[]; onOpenTask: (id: string) => void; onChanged: () => void }) {
+function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
   const [showClosed, setShowClosed] = useState(() => !notes.some((n) => n.state !== "closed"));
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
   if (!notes.length) return <div className="wall-empty">还没有便签。小刺派活时，每件事会变成一张便签贴在这里。</div>;
@@ -129,7 +183,7 @@ function Wall({ notes, onOpenTask, onChanged }: { notes: Note[]; onOpenTask: (id
               <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
-              {shown.map((n) => <NoteCard key={n.id} n={n} onOpenTask={onOpenTask} onChanged={onChanged} />)}
+              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
             </ul>
           </section>
         );
@@ -138,7 +192,8 @@ function Wall({ notes, onOpenTask, onChanged }: { notes: Note[]; onOpenTask: (id
   );
 }
 
-function Timeline({ events, busy }: { events: TaskEvent[]; busy: boolean }) {
+function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; busy: boolean; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
+  const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error"].includes(e.type));
   return (
@@ -162,13 +217,27 @@ function Timeline({ events, busy }: { events: TaskEvent[]; busy: boolean }) {
               </div>
             );
           }
-          case "assistant_actions":
+          case "assistant_actions": {
+            // Dispatched notes still on the board get a live card; everything else stays a one-line record.
+            const cards = (p.notes ?? []).map((id) => byId.get(id)).filter((n): n is Note => !!n);
+            const carded = new Set(cards.map((n) => n.id));
+            const lines = (p.applied ?? []).filter((a) => ![...carded].some((id) => a.includes(`（${id}）`)));
             return (
-              <ul key={e.seq} className="chat-actions">
-                {(p.applied ?? []).map((a, i) => <li key={i}><ClipboardList size={12} /> {a}</li>)}
-                {(p.errors ?? []).map((a, i) => <li key={`e${i}`} className="is-error"><AlertTriangle size={12} /> {a}</li>)}
-              </ul>
+              <div key={e.seq} className="chat-dispatch">
+                {cards.length > 0 && (
+                  <div className="handoff-list">
+                    {cards.map((n) => <HandoffCard key={n.id} n={n} onPeek={onPeek} selected={peek === n.task_id} />)}
+                  </div>
+                )}
+                {(lines.length > 0 || (p.errors ?? []).length > 0) && (
+                  <ul className="chat-actions">
+                    {lines.map((a, i) => <li key={i}><ClipboardList size={12} /> {a}</li>)}
+                    {(p.errors ?? []).map((a, i) => <li key={`e${i}`} className="is-error"><AlertTriangle size={12} /> {a}</li>)}
+                  </ul>
+                )}
+              </div>
             );
+          }
           case "supervision": {
             const lines = p.lines ?? [];
             const isOpen = open[e.seq];
@@ -200,7 +269,39 @@ function Timeline({ events, busy }: { events: TaskEvent[]; busy: boolean }) {
  * 小刺：常驻的主会话。你只管说需求，它拆成便签派给各台机器上的 Agent，
  * 逐条验收，有事才找你。左边是和它的对话，右边是便签墙。
  */
-export function AssistantPage({ onOpenTask, onCountsChanged }: { onOpenTask: (id: string) => void; onCountsChanged?: () => void }) {
+/** "3 个 Agent 在跑 · 1 个等你" above the composer; opens into the list of live agents. */
+function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
+  const [open, setOpen] = useState(false);
+  const live = notes.filter((n) => n.state !== "closed" && n.task_id).map(noteItem)
+    .filter((a) => isLiveAgent(a.state) || a.state === "review")
+    .sort((a, b) => Number(b.state === "needs") - Number(a.state === "needs"));
+  if (!live.length) return null;
+  const needs = live.filter((a) => a.state === "needs").length;
+  const working = live.filter((a) => a.state === "working" || a.state === "queued").length;
+  const review = live.length - needs - working;
+  const head = [working && `${working} 个 Agent 在跑`, needs && `${needs} 个等你`, review && `${review} 个待验收`].filter(Boolean).join(" · ");
+  return (
+    <div className={`run-tray${open ? " is-open" : ""}`}>
+      <button className="run-tray-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <StatusMark state={needs ? "needs" : working ? "working" : "review"} />
+        <span>{head}</span>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+      </button>
+      {open && (
+        <div className="run-tray-list">
+          {live.map((a) => <AgentRow key={a.id} a={a} onOpen={onPeek} selected={peek === a.id} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AssistantPage({ onCountsChanged, onPeek, peek }: {
+  onCountsChanged?: () => void;
+  /** open an agent's live session in the side panel */
+  onPeek: (id: string) => void;
+  peek: string | null;
+}) {
   const [state, setState] = useState<AssistantState | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
@@ -291,7 +392,7 @@ export function AssistantPage({ onOpenTask, onCountsChanged }: { onOpenTask: (id
       <div className={`assistant-body show-${tab}`}>
         <section className="assistant-chat" aria-label="和小刺的对话">
           <div className="assistant-scroll" ref={scroller}>
-            {state?.main ? <Timeline events={events} busy={state.busy} /> : (
+            {state?.main ? <Timeline events={events} busy={state.busy} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
                 <Hedgehog mood="happy" size={96} />
                 <h2>你说需求，小刺去办</h2>
@@ -304,6 +405,7 @@ export function AssistantPage({ onOpenTask, onCountsChanged }: { onOpenTask: (id
               </div>
             )}
           </div>
+          <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
             <textarea rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
               placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : state?.busy ? "小刺在想事情，你说的会排在它想完之后" : "跟小刺说要办什么…"}
@@ -316,7 +418,7 @@ export function AssistantPage({ onOpenTask, onCountsChanged }: { onOpenTask: (id
           </div>
         </section>
         <aside className="assistant-wall" aria-label="便签墙">
-          <Wall notes={notes} onOpenTask={onOpenTask} onChanged={changed} />
+          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
         </aside>
       </div>
     </div>

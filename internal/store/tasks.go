@@ -91,6 +91,12 @@ type Task struct {
 	ParentID string `json:"parent_id,omitempty"`
 	// Team: set on team leads and their subtasks.
 	Team *Team `json:"team,omitempty"`
+	// Activity: what the agent is doing right now, in a few words ("改 work.go"),
+	// from its latest tool call; cleared when it writes text or the turn ends.
+	Activity   string     `json:"activity,omitempty"`
+	ActivityAt *time.Time `json:"activity_at,omitempty"`
+	// TurnAt: when the current (or last) turn started running.
+	TurnAt *time.Time `json:"turn_at,omitempty"`
 }
 
 // Team roles and lead phases.
@@ -216,6 +222,9 @@ type TaskPatch struct {
 	Status, SessionID, Workdir, Result, Error *string
 	CostUSD                                   *float64
 	Team                                      *Team
+	// Activity sets the activity line and stamps activity_at ("" clears it).
+	Activity *string
+	TurnAt   *time.Time
 }
 
 func sp(s string) *string { return &s }
@@ -253,6 +262,13 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	if p.CostUSD != nil {
 		add("cost_usd", *p.CostUSD)
 	}
+	if p.Activity != nil {
+		add("activity", *p.Activity)
+		add("activity_at", time.Now().UnixMilli())
+	}
+	if p.TurnAt != nil {
+		add("turn_at", p.TurnAt.UnixMilli())
+	}
 	if p.Team != nil {
 		team, err := teamJSON(p.Team)
 		if err != nil {
@@ -272,16 +288,24 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	return nil
 }
 
-const taskCols = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team,
+const taskCols = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	var created, updated int64
+	var created, updated, activityAt, turnAt int64
 	var team string
 	err := sc.Scan(&t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.ConversationID,
-		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.ParentID, &team, &t.PendingApprovals)
+		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.ParentID, &team, &t.Activity, &activityAt, &turnAt, &t.PendingApprovals)
 	t.CreatedAt, t.UpdatedAt = fromMS(created), fromMS(updated)
+	if activityAt > 0 {
+		at := fromMS(activityAt)
+		t.ActivityAt = &at
+	}
+	if turnAt > 0 {
+		at := fromMS(turnAt)
+		t.TurnAt = &at
+	}
 	if err == nil && team != "" {
 		t.Team = &Team{}
 		if jerr := json.Unmarshal([]byte(team), t.Team); jerr != nil {
