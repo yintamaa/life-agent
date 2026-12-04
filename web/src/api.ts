@@ -1,6 +1,6 @@
 import { mock } from "./mock";
 import type {
-  AgentPreset, Approval, Conversation, Counts, CreateTaskReq, Message, NodeStatus, SearchHit, Source, Task, TaskEvent, View,
+  AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, SearchHit, Source, Task, TaskEvent, View,
 } from "./types";
 
 let useMock = import.meta.env.VITE_MOCK === "1";
@@ -93,6 +93,13 @@ export const api = {
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/start`), () => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
+  // ---- 小刺 (main session) ----
+  assistant: () => call(() => req<AssistantState>("/api/assistant"), mock.assistant),
+  /** Talk to 小刺; queued while it is busy. */
+  ask: (text: string) => call(() => postJSON<Task>("/api/assistant/messages", { text }), () => mock.ask(text)),
+  handoff: () => call(() => postJSON<Task>("/api/assistant/handoff", {}), mock.handoff),
+  noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>
+    call(() => post(`/api/assistant/notes/${enc(id)}`, { action, text }), () => mock.noteAction(id, action, text)),
   approvals: (pendingOnly: boolean, taskId?: string) =>
     call(
       () => req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`),

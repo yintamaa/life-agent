@@ -4,6 +4,7 @@ import type { HedgehogMood } from "./sprites";
 export interface HubPulse {
   approvals: number;      // agent operations waiting for you
   plans?: number;         // team plans waiting for your go
+  notes?: number;         // 小刺's notes waiting for you
   failed: number;         // tasks that failed and were not looked at
   running: number;        // tasks working right now
   needs: number;          // conversations in 需要看
@@ -28,8 +29,9 @@ export function readMood(p: HubPulse): MoodRead {
   const hour = p.hour ?? new Date().getHours();
   const asks = p.approvals + p.needs;
   const plans = p.plans ?? 0;
-  if (p.approvals > 0 || plans > 0) {
-    const what = [p.approvals ? `${p.approvals} 个操作` : "", plans ? `${plans} 个团队计划` : ""].filter(Boolean).join("、");
+  const notes = p.notes ?? 0;
+  if (p.approvals > 0 || plans > 0 || notes > 0) {
+    const what = [p.approvals ? `${p.approvals} 个操作` : "", plans ? `${plans} 个团队计划` : "", notes ? `${notes} 张便签` : ""].filter(Boolean).join("、");
     return { mood: "waiting", label: "小刺在等你拍板", headline: `${what}等你拍板` + (p.needs ? `，还有 ${p.needs} 条消息要看` : "") };
   }
   if (p.failed > 0 || p.sourceErrors.length > 0) {

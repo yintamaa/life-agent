@@ -1,6 +1,6 @@
 import {
   AppWindow, Bell, BookOpen, ChevronRight, CircleGauge, Footprints, HeartPulse, House, Inbox,
-  Landmark, ListTodo, MessageSquareText, Network, Radar, Receipt, Repeat, Search, Settings2, Sun, Video, Wallet,
+  Landmark, ListTodo, MessageSquareText, Network, Radar, Receipt, Repeat, Search, Settings2, Sparkles, Sun, Video, Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
@@ -38,12 +38,14 @@ export const PLANNED: Array<{ group: string; items: Item[] }> = [
 const PLANNED_OPEN_KEY = "la.nav.planned";
 const readOpen = () => { try { return localStorage.getItem(PLANNED_OPEN_KEY) === "1"; } catch { return false; } };
 
-export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood }: {
+export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
   /** things that need you across types (approvals + 需要看) */
   homeBadge?: number;
+  /** 小刺's notes waiting for you */
+  xiaociBadge?: number;
   messageBadge: number;
   /** pending approvals, else active tasks */
   todoBadge?: number;
@@ -87,6 +89,7 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, messageBa
           <kbd className="nav-kbd">⌘K</kbd>
         </button>
         {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: todoAlert })}
+        {row({ key: "xiaoci", label: "小刺", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
         {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
         {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
 

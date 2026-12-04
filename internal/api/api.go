@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerWork(mux)
 	s.registerPush(mux)
 	s.registerDevice(mux)
+	s.registerAssistant(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if s.Static != nil {
 		mux.Handle("/", spa(s.Static))
@@ -185,6 +186,10 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Work != nil {
 		if c["tasks_active"], c["approvals"], err = s.Store.WorkCounts(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if c["notes_needs"], c["notes_open"], err = s.Store.NoteCounts(r.Context()); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

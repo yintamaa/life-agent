@@ -193,6 +193,14 @@ func (m *Manager) afterTurn(taskID string) {
 	if err != nil || t.Team == nil {
 		return
 	}
+	switch t.Team.Role {
+	case store.TeamMain:
+		m.afterMainTurn(ctx, t)
+		return
+	case store.TeamNote:
+		m.afterNoteTurn(ctx, t)
+		return
+	}
 	if t.Team.Role == store.TeamSub {
 		if err := m.advanceRound(ctx, t.ParentID); err != nil {
 			slog.Warn("team: advance round", "lead", t.ParentID, "err", err)
@@ -453,11 +461,14 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	if err != nil {
 		return err
 	}
-	_, _ = m.store.AppendTaskEvent(ctx, lead.ID, evType, payload, time.Now())
+	if evType != "" {
+		_, _ = m.store.AppendTaskEvent(ctx, lead.ID, evType, payload, time.Now())
+	}
 	if err := m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: lead.ID, Runtime: lead.Runtime, Workspace: lead.Workspace, Prompt: prompt, Model: lead.Model, SessionID: lead.SessionID}); err != nil {
+	readOnly := lead.Team != nil && lead.Team.Role == store.TeamMain
+	if err := l.RunTurn(ctx, node.TurnReq{TaskID: lead.ID, Runtime: lead.Runtime, Workspace: lead.Workspace, Prompt: prompt, Model: lead.Model, SessionID: lead.SessionID, ReadOnly: readOnly}); err != nil {
 		_ = m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(lead.Status)})
 		return err
 	}

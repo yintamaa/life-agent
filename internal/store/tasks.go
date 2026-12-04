@@ -97,6 +97,8 @@ type Task struct {
 const (
 	TeamLead = "lead"
 	TeamSub  = "sub"
+	TeamMain = "main" // the main session (小刺), see work/assistant.go
+	TeamNote = "note" // a task that runs one of 小刺's notes
 
 	PhasePlanning       = "planning"        // lead is working out a plan
 	PhasePlanReady      = "plan_ready"      // plan stored, waiting for the user to start it
@@ -115,6 +117,15 @@ type Team struct {
 	AutoStart bool      `json:"auto_start,omitempty"`
 	Fixes     int       `json:"fixes,omitempty"` // automatic "your plan is invalid" retries used
 	Plan      *TeamPlan `json:"plan,omitempty"`
+
+	// Main session (Role == TeamMain) only.
+	Generation int      `json:"generation,omitempty"` // 第几代小刺
+	Turns      int      `json:"turns,omitempty"`      // turns run so far (drives the handoff hint)
+	Inbox      []string `json:"inbox,omitempty"`      // user messages waiting for the current turn to end
+	Signals    []string `json:"signals,omitempty"`    // supervision lines not yet delivered
+	Retired    bool     `json:"retired,omitempty"`    // replaced by a newer generation
+	// Problems with its last action block, handed back on the next turn.
+	ActionErrors []string `json:"action_errors,omitempty"`
 }
 
 // TeamPlan is what a lead proposes for the next round.
@@ -463,7 +474,7 @@ func (s *Store) ListApprovals(ctx context.Context, taskID string, pendingOnly bo
 func (s *Store) WorkCounts(ctx context.Context) (int, int, error) {
 	var active, pending int
 	err := s.db.QueryRowContext(ctx, `SELECT
-  (SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled')),
+  (SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND team NOT LIKE '%"role":"main"%'),
   (SELECT COUNT(*) FROM approvals WHERE status = 'pending' AND expires_at > ?)`, time.Now().UnixMilli()).Scan(&active, &pending)
 	return active, pending, err
 }
@@ -481,4 +492,14 @@ func (s *Store) ExpireTaskApprovals(ctx context.Context, taskID string) error {
 		s.changed("tasks")
 	}
 	return nil
+}
+
+// LastEventAt is when the task last reported anything (zero if never).
+func (s *Store) LastEventAt(ctx context.Context, taskID string) (time.Time, error) {
+	var at sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT MAX(at) FROM task_events WHERE task_id = ?`, taskID).Scan(&at)
+	if err != nil || !at.Valid {
+		return time.Time{}, err
+	}
+	return fromMS(at.Int64), nil
 }

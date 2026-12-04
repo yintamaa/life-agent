@@ -42,6 +42,7 @@ function TaskRow({ t, selected, onSelect, agentTitle, kids = [], child = false }
           <span className="conv-line2">
             <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
             {isLead(t) && <span className="task-team" title="团队任务"><Users size={11} /> {kids.length || ""}</span>}
+            {t.team?.role === "note" && <span className="task-team" title="小刺派出的便签">便签</span>}
             {agentTitle && <span className="task-agent">{agentTitle}</span>}
             <span className="task-chips">{t.node} · {t.workspace} · {RUNTIME_LABEL[t.runtime] ?? t.runtime}</span>
             {approvals > 0 && <span className="task-approvals" title="等待审批"><ShieldAlert size={12} /> {approvals}</span>}
@@ -87,6 +88,8 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
   const loadList = useCallback(() => {
     const status = filter === "approvals" || filter === "all" ? (filter === "all" ? "" : "active") : filter;
     return api.tasks(status)
+      // 小刺 itself lives on its own page; its notes stay here as ordinary tasks.
+      .then((list) => list.filter((t) => t.team?.role !== "main"))
       .then((list) => setTasks(filter === "approvals" ? list.filter((t) => t.pending_approvals > 0) : list))
       .catch((e) => { if (e instanceof ApiError && e.status === 503) setDisabled(e.message); })
       .finally(() => setLoading(false));

@@ -1,6 +1,7 @@
-import { ListTodo, MessageSquareText, Search, Sun } from "lucide-react";
+import { ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
+import { AssistantPage } from "./components/AssistantPage";
 import { HandoffModal } from "./components/HandoffModal";
 import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
@@ -12,7 +13,7 @@ import { readMood } from "./hedgehog/mood";
 import type { Conversation, Counts, Source, Task, TaskFilter } from "./types";
 
 const LABELS: Record<string, string> = {
-  today: "今天", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
+  today: "今天", xiaoci: "小刺", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
   subscriptions: "订阅", reimburse: "报销", bills: "账单", finance: "财务", home: "智能家居", camera: "摄像头",
   overview: "概览", apps: "应用", network: "路由 · 代理", tailscale: "Tailscale", events: "事件 · 告警",
   settings: "设置", shortcuts: "快捷键",
@@ -76,15 +77,17 @@ export default function App() {
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const todoBadge = approvals || (counts?.tasks_active ?? 0);
-  const homeBadge = approvals + (counts?.needs ?? 0);
+  const notesNeeds = counts?.notes_needs ?? 0;
+  const homeBadge = approvals + notesNeeds + (counts?.needs ?? 0);
   const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
   const mood = readMood({
     approvals,
+    notes: notesNeeds,
     plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
     failed: ts.filter((t) => t.status === "failed").length,
-    running: ts.filter((t) => t.status === "running" || t.status === "queued").length,
+    running: ts.filter((t) => (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length,
     needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
   }).mood;
@@ -92,6 +95,7 @@ export default function App() {
 
   const tabs = [
     { key: "today", label: "今天", icon: Sun, badge: homeBadge },
+    { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
     { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
   ];
@@ -99,12 +103,15 @@ export default function App() {
   return (
     <div className="app">
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
-        homeBadge={homeBadge} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
+        homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork}
             onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onNavigate={navigate} />
+        ) : route === "xiaoci" ? (
+          <AssistantPage onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)}
+            onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />

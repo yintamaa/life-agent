@@ -39,6 +39,8 @@ type Config struct {
 	// Team bounds agent teams (a lead splitting work across presets).
 	Team work.TeamConfig `yaml:"team"`
 	Push   PushConfig    `yaml:"push"`
+	// Assistant is 小刺, the main session (work.AssistantConfig).
+	Assistant work.AssistantConfig `yaml:"assistant"`
 }
 
 // PushConfig controls Web Push notifications.

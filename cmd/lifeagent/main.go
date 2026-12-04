@@ -126,6 +126,8 @@ func run(cfgPath string) error {
 	srv.Work = work.New(st)
 	srv.Work.Presets = cfg.Agents
 	srv.Work.Team = cfg.Team
+	srv.Work.Assistant = cfg.Assistant
+	go srv.Work.RunAssistant(ctx)
 	if !cfg.Push.Disabled {
 		ps, err := push.New(st, cfg.DataDir, cfg.Push.Subject)
 		if err != nil {
@@ -248,6 +250,12 @@ func runNode(path string) error {
 // same task replace the older one instead of piling up.
 func noticeToPush(n work.Notice) push.Notification {
 	switch n.Kind {
+	case "assistant_done":
+		return push.Notification{Title: "小刺验收通过 · " + n.Title, Body: n.Body, Kind: n.Kind,
+			Tag: "note-" + n.TaskID, URL: "#/xiaoci", Data: map[string]string{"task_id": n.TaskID}}
+	case "assistant":
+		return push.Notification{Title: "小刺需要你 · " + n.Title, Body: n.Body, Kind: n.Kind, Urgent: true,
+			Tag: "note-" + n.TaskID, URL: "#/xiaoci", Data: map[string]string{"task_id": n.TaskID}}
 	case "approval":
 		return push.Notification{
 			Title: "需要审批 · " + n.Title, Body: n.Body, Kind: n.Kind, Urgent: true,
