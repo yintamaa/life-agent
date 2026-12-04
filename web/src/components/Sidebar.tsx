@@ -5,6 +5,9 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
+import { isLiveAgent, taskAgentState } from "../lib/agents";
+import type { Task } from "../types";
+import { AgentRow, taskItem } from "./AgentRow";
 
 export type NavKey = string;
 
@@ -38,7 +41,12 @@ export const PLANNED: Array<{ group: string; items: Item[] }> = [
 const PLANNED_OPEN_KEY = "la.nav.planned";
 const readOpen = () => { try { return localStorage.getItem(PLANNED_OPEN_KEY) === "1"; } catch { return false; } };
 
-export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood }: {
+/** Rank for the rail's agent list: needs you, then working, then the rest by recency. */
+const RANK: Record<string, number> = { needs: 0, working: 1, queued: 2 };
+const RAIL_MAX = 8;
+
+export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
+  agents = [], agentTitles = {}, peek, onPeek }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
@@ -52,7 +60,15 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
   /** badge counts approvals → warning tone */
   todoAlert?: boolean;
   mood: HedgehogMood;
+  /** open agent tasks (小刺 itself excluded) */
+  agents?: Task[];
+  agentTitles?: Record<string, string>;
+  peek?: string | null;
+  onPeek?: (id: string) => void;
 }) {
+  const items = agents.map((t) => taskItem(t, agentTitles))
+    .sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  const live = agents.filter((t) => isLiveAgent(taskAgentState(t.status, t.pending_approvals))).length;
   const plannedActive = PLANNED.some((g) => g.items.some((i) => i.key === active));
   const [open, setOpen] = useState(() => readOpen() || plannedActive);
   const toggle = () => setOpen((o) => {
@@ -92,6 +108,23 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
         {row({ key: "xiaoci", label: "小刺", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
         {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
         {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
+
+        <section className="rail-agents" aria-label="Agent">
+          <div className="rail-agents-title">
+            <span>Agent</span>
+            <span className="nav-group-hint">{live ? `${live} 个在跑` : "都闲着"}</span>
+          </div>
+          {items.length > 0 && (
+            <div className="rail-agents-list">
+              {items.slice(0, RAIL_MAX).map((a) => (
+                <AgentRow key={a.id} a={a} compact selected={peek === a.id} onOpen={(id) => onPeek?.(id)} />
+              ))}
+              {items.length > RAIL_MAX && (
+                <button className="rail-agents-more" onClick={() => onNavigate("todo")}>还有 {items.length - RAIL_MAX} 个，去待办看</button>
+              )}
+            </div>
+          )}
+        </section>
 
         <div className="nav-group">
           <button className="nav-group-title" onClick={toggle} aria-expanded={open}>

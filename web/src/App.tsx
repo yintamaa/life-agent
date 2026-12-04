@@ -1,6 +1,7 @@
 import { ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
+import { AgentPanel } from "./components/AgentPanel";
 import { AssistantPage } from "./components/AssistantPage";
 import { HandoffModal } from "./components/HandoffModal";
 import { HomePage } from "./components/HomePage";
@@ -10,6 +11,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TasksPage } from "./components/TasksPage";
 import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
+import { isAgentTask } from "./lib/agents";
 import type { Conversation, Counts, Source, Task, TaskFilter } from "./types";
 
 const LABELS: Record<string, string> = {
@@ -40,6 +42,9 @@ export default function App() {
   const [handoff, setHandoff] = useState<{ conv?: Conversation } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
+  // The agent whose live session is open in the side panel, on any page.
+  const [peek, setPeek] = useState<string | null>(() => parseHash().params.get("agent"));
+  const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
@@ -57,6 +62,7 @@ export default function App() {
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
     load(); loadNodes(); loadSources(); loadWork();
+    api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
@@ -64,7 +70,12 @@ export default function App() {
   }, [loadWork]);
 
   useEffect(() => {
-    const onHash = () => setHash(parseHash());
+    const onHash = () => {
+      const h = parseHash();
+      setHash(h);
+      const a = h.params.get("agent");
+      if (a) setPeek(a); // links like #/xiaoci?agent=<task id> open the live panel
+    };
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
@@ -101,16 +112,17 @@ export default function App() {
   ];
 
   return (
-    <div className="app">
+    <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
+        agents={ts.filter(isAgentTask)} agentTitles={agentTitles} peek={peek} onPeek={setPeek}
         homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork}
-            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onNavigate={navigate} />
+            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={setPeek} agentTitles={agentTitles} onNavigate={navigate} />
         ) : route === "xiaoci" ? (
-          <AssistantPage onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)}
+          <AssistantPage onPeek={setPeek} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
@@ -127,6 +139,10 @@ export default function App() {
           </div>
         )}
       </main>
+      {peek && (
+        <AgentPanel taskId={peek} onClose={() => setPeek(null)} onOpen={setPeek} agentTitles={agentTitles}
+          onOpenFull={(id) => { setPeek(null); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
+      )}
       <nav className="tabbar" aria-label="主导航">
         {tabs.map(({ key, label, icon: Icon, badge, alert }) => (
           <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}

@@ -68,7 +68,9 @@ type Manager struct {
 	// teamMu serializes team state transitions (plan → dispatch → summary),
 	// so two subtasks finishing at once can't summarize a round twice.
 	teamMu sync.Mutex
-	bg     sync.WaitGroup // background team work, see Wait
+	// activity caches each task's last activity line to skip redundant writes.
+	activity sync.Map
+	bg       sync.WaitGroup // background team work, see Wait
 }
 
 // Wait blocks until background team work has finished (shutdown, tests).
@@ -498,7 +500,12 @@ func (m *Manager) Decide(ctx context.Context, approvalID string, allow bool, by 
 	verdict := map[bool]string{true: "allowed", false: "denied"}[allow]
 	_, _ = m.store.AppendTaskEvent(ctx, a.TaskID, "approval_decided", map[string]string{"id": approvalID, "status": verdict, "by": by}, time.Now())
 	if t.Status == store.TaskWaiting {
-		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskRunning)})
+		act := ""
+		if allow {
+			act = Activity(a.Tool, a.Input)
+		}
+		m.activity.Store(t.ID, act)
+		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskRunning), Activity: &act})
 	}
 	return a, nil
 }
@@ -512,12 +519,23 @@ func (m *Manager) SessionEvent(ctx context.Context, taskID string, ev agent.Even
 	}
 	var p store.TaskPatch
 	switch ev.Type {
+	case agent.EvTool:
+		return m.setActivity(ctx, taskID, Activity(ev.Tool, ev.Input))
+	case agent.EvText:
+		return m.setActivity(ctx, taskID, "")
 	case agent.EvSession:
 		p.SessionID = ptr(ev.SessionID)
 	case node.EvState:
+		m.activity.Delete(taskID)
+		p.Activity = ptr("")
 		switch ev.Text {
 		case node.StateRunning:
 			p.Status = ptr(store.TaskRunning)
+			at := ev.At
+			if at.IsZero() {
+				at = time.Now()
+			}
+			p.TurnAt = &at
 			if ev.Input != "" {
 				p.Workdir = ptr(ev.Input)
 			}
@@ -555,6 +573,16 @@ func (m *Manager) SessionEvent(ctx context.Context, taskID string, ev agent.Even
 	return m.store.UpdateTask(ctx, taskID, p)
 }
 
+// setActivity updates the activity line, skipping writes when it is unchanged
+// (text arrives in many small events).
+func (m *Manager) setActivity(ctx context.Context, taskID, a string) error {
+	if prev, ok := m.activity.Load(taskID); ok && prev.(string) == a {
+		return nil
+	}
+	m.activity.Store(taskID, a)
+	return m.store.UpdateTask(ctx, taskID, store.TaskPatch{Activity: &a})
+}
+
 // ApprovalRequest records a pending approval and flags the task.
 func (m *Manager) ApprovalRequest(ctx context.Context, req node.ApprovalReq) error {
 	if err := m.store.CreateApproval(ctx, store.Approval{ID: req.ID, TaskID: req.TaskID, Tool: req.Tool, Input: req.Input, Reason: req.Reason, ExpiresAt: req.ExpiresAt}); err != nil {
@@ -566,7 +594,9 @@ func (m *Manager) ApprovalRequest(ctx context.Context, req node.ApprovalReq) err
 		title = t.Title
 	}
 	m.notice(Notice{Kind: "approval", TaskID: req.TaskID, ID: req.ID, Title: title, Body: req.Tool + "：" + clip(req.Input, 120)})
-	return m.store.UpdateTask(ctx, req.TaskID, store.TaskPatch{Status: ptr(store.TaskWaiting)})
+	act := "等你批准：" + Activity(req.Tool, req.Input)
+	m.activity.Store(req.TaskID, act)
+	return m.store.UpdateTask(ctx, req.TaskID, store.TaskPatch{Status: ptr(store.TaskWaiting), Activity: &act})
 }
 
 func (m *Manager) noticeTask(ctx context.Context, taskID, kind, detail string) {

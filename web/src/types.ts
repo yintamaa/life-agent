@@ -105,6 +105,11 @@ export interface Task {
   /** team lead this subtask belongs to */
   parent_id?: string;
   team?: TeamState;
+  /** what the agent is doing right now ("改 work.go"); empty between steps */
+  activity?: string;
+  activity_at?: string;
+  /** when the current / last turn started */
+  turn_at?: string;
 }
 
 export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done";
@@ -151,6 +156,8 @@ export interface TaskEventPayload {
   // assistant_actions
   applied?: string[];
   errors?: string[];
+  /** note ids an action block dispatched */
+  notes?: string[];
   // team_round / team_results
   round?: number;
   summary?: string;
@@ -224,6 +231,9 @@ export interface Note {
   task_status: TaskStatus | "";
   pending_approvals: number;
   node: string;
+  activity?: string;
+  activity_at?: string;
+  turn_at?: string;
 }
 
 export interface AssistantState {

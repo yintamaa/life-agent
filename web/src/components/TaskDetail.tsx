@@ -6,6 +6,10 @@ import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { clockTime } from "../lib/time";
+import { useNow } from "../lib/useNow";
+import { Md } from "../lib/md";
+import { activityLine, elapsed, taskAgentState } from "../lib/agents";
+import { StatusMark } from "./StatusMark";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
 import type { Approval, Task, TaskEvent } from "../types";
 
@@ -22,16 +26,6 @@ export function RichText({ text }: { text: string }) {
       )}
     </>
   );
-}
-
-function useNow(active: boolean, ms = 1000) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [active, ms]);
-  return now;
 }
 
 const TOOL_ICON: Record<string, typeof Terminal> = { Bash: Terminal, shell: Terminal, Read: FileText, Edit: FileText, Write: FileText };
@@ -74,6 +68,75 @@ function ToolRow({ ev, result }: { ev: TaskEvent; result?: TaskEvent }) {
         {result?.payload.text ? <ChevronRight size={13} className={`tl-chev${open ? " is-open" : ""}`} /> : null}
       </button>
       {open && result?.payload.text && <pre className="tl-pre tl-tool-out">{result.payload.text}</pre>}
+    </div>
+  );
+}
+
+type ToolItem = Extract<Item, { kind: "tool" }>;
+type Row = { kind: "one"; it: Item } | { kind: "steps"; tools: ToolItem[]; tail: boolean };
+
+/** Fold each run of tool calls into one row of steps. */
+function toRows(items: Item[]): Row[] {
+  const rows: Row[] = [];
+  for (const it of items) {
+    const last = rows[rows.length - 1];
+    if (it.kind === "tool") {
+      if (last?.kind === "steps") last.tools.push(it);
+      else rows.push({ kind: "steps", tools: [it], tail: false });
+    } else rows.push({ kind: "one", it });
+  }
+  const last = rows[rows.length - 1];
+  if (last?.kind === "steps") last.tail = true;
+  return rows;
+}
+
+const STEP_KIND: Array<[RegExp, string]> = [
+  [/^(Read|NotebookRead)$/, "读文件"],
+  [/^(Edit|MultiEdit|Write|NotebookEdit|edit)$/, "改文件"],
+  [/^(Bash|shell)$/, "跑命令"],
+  [/^(Grep|Glob|LS)$/, "搜索"],
+  [/^(WebSearch|WebFetch|web_search)$/, "查资料"],
+];
+
+function stepsSummary(tools: ToolItem[]): string {
+  const n: Record<string, number> = {};
+  for (const t of tools) {
+    const k = STEP_KIND.find(([re]) => re.test(t.ev.payload.tool ?? ""))?.[1] ?? "其他";
+    n[k] = (n[k] ?? 0) + 1;
+  }
+  return Object.entries(n).map(([k, c]) => `${k} ${c}`).join(" · ");
+}
+
+/** A run of steps: folded once done; while live, the newest few stay in view. */
+function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
+  const SHOW = 3;
+  const [open, setOpen] = useState(false);
+  if (tools.length <= (live ? SHOW : 2)) {
+    return <>{tools.map((t) => <ToolRow key={t.ev.seq} ev={t.ev} result={t.result} />)}</>;
+  }
+  const shown = open ? tools : live ? tools.slice(-SHOW) : [];
+  const hidden = tools.length - shown.length;
+  return (
+    <div className={`tl-steps${open ? " is-open" : ""}`}>
+      <button className="tl-steps-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <ChevronRight size={13} className={`tl-chev${open ? " is-open" : ""}`} />
+        <span>{open || !live ? `${tools.length} 步` : `前面还有 ${hidden} 步`}</span>
+        <span className="tl-steps-sum">{stepsSummary(tools)}</span>
+      </button>
+      {shown.map((t) => <ToolRow key={t.ev.seq} ev={t.ev} result={t.result} />)}
+    </div>
+  );
+}
+
+/** Current step and elapsed time above the composer while a turn runs. */
+function RunningBar({ task }: { task: Task }) {
+  const now = useNow(true);
+  const st = taskAgentState(task.status, task.pending_approvals);
+  return (
+    <div className={`run-bar is-${st}`} role="status">
+      <StatusMark state={st} />
+      <span className="run-bar-what">{activityLine(st, task.activity)}</span>
+      {task.turn_at && <span className="run-bar-time">已运行 {elapsed(task.turn_at, now)}</span>}
     </div>
   );
 }
@@ -151,7 +214,7 @@ function EventView({ ev }: { ev: TaskEvent }) {
     case "user":
       return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} /></div></div>;
     case "text":
-      return <div className="tl-text"><RichText text={p.text ?? ""} /></div>;
+      return <div className="tl-text"><Md text={p.text ?? ""} /></div>;
     case "thinking":
       return (
         <details className="tl-thinking">
@@ -184,7 +247,7 @@ function EventView({ ev }: { ev: TaskEvent }) {
       return (
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
           <div className="tl-result-head">{p.is_error ? "失败" : "结果"}{p.cost_usd ? <span className="tl-cost">${p.cost_usd.toFixed(2)}</span> : null}</div>
-          <RichText text={p.text ?? ""} />
+          <Md text={p.text ?? ""} />
         </div>
       );
   }
@@ -284,7 +347,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [events]);
 
-  const items = useMemo(() => toItems(events), [events]);
+  const rows = useMemo(() => toRows(toItems(events)), [events]);
   const byId = useMemo(() => Object.fromEntries(approvals.map((a) => [a.id, a])), [approvals]);
   const reply = task?.conversation_id ? extractReply(task.result) : null;
 
@@ -325,7 +388,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
           )}
         </div>
       </header>
-      {task.parent_id && (
+      {task.parent_id && task.team?.role !== "note" && (
         <button className="task-parent" onClick={() => onOpen(task.parent_id!)}>
           <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
         </button>
@@ -341,12 +404,14 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
 
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {items.length === 0 && <div className="thread-empty">等待 Agent 输出…</div>}
-        {items.map((it) => (
-          <Fragment key={it.ev.seq}>
-            {it.kind === "tool" ? <ToolRow ev={it.ev} result={it.result} />
-              : it.ev.type === "approval" ? <ApprovalCard ev={it.ev} approval={it.ev.payload.id ? byId[it.ev.payload.id] : undefined} onDecided={onChanged} />
-              : <EventView ev={it.ev} />}
+        {rows.length === 0 && <div className="thread-empty">等待 Agent 输出…</div>}
+        {rows.map((r) => r.kind === "steps" ? (
+          <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && isLive(task.status)} />
+        ) : (
+          <Fragment key={r.it.ev.seq}>
+            {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
+              : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
+              : <EventView ev={r.it.ev} />}
           </Fragment>
         ))}
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (
@@ -355,6 +420,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
         {reply && <ReplyCard task={task} reply={reply} />}
       </div>
 
+      {isLive(task.status) && <RunningBar task={task} />}
       <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
         title={canContinue(task.status) ? undefined : "Agent 正在运行，这一轮结束后可继续追问"}>
         <textarea rows={1} value={input} disabled={!canContinue(task.status) || busy}
