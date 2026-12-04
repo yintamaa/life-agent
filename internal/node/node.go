@@ -73,6 +73,9 @@ type Info struct {
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
 	Workspaces    []WorkspaceInfo `json:"workspaces"`
 	MaxConcurrent int             `json:"max_concurrent,omitempty"`
+	// ReadOnlyTurns: this node enforces TurnReq.ReadOnly. Older nodes ignore
+	// the field, so the hub must not run a read-only agent (小刺) on them.
+	ReadOnlyTurns bool `json:"read_only_turns,omitempty"`
 }
 
 // RuntimeInfo describes one detected CLI.
@@ -222,7 +225,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent}
+	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ReadOnlyTurns: true}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)

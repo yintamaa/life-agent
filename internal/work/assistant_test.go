@@ -294,13 +294,88 @@ func TestAssistantHandoff(t *testing.T) {
 			t.Fatalf("handoff prompt missing %q:\n%s", want, p)
 		}
 	}
+	// Let generation 2's first turn finish before the rig shuts down.
+	waitFor(t, "gen 2 settled", func() bool {
+		nt, _ := st.GetTask(ctx, next.ID)
+		return nt.Status == store.TaskIdle && !nt.Team.Awaiting
+	})
+}
+
+// 小刺 can't pass a note with an unmet criterion, and can't touch a note
+// that waits for the user.
+func TestAssistantReviewGuards(t *testing.T) {
+	var st *store.Store
+	var m *Manager
+	var mu sync.Mutex
+	reviews := 0
+	m, st, rt := assistantRig(t, func(sp agent.Spec) string {
+		switch {
+		case strings.Contains(sp.Prompt, "你是「小刺」"):
+			return startDev
+		case strings.Contains(sp.Prompt, "有完成标准没达到"):
+			id := onlyNote(t, st).ID
+			return "```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"needs_user","feedback":"测试没写，需要你决定要不要补"}]` + "\n```"
+		case strings.Contains(sp.Prompt, "用户说"):
+			id := onlyNote(t, st).ID // tries to sneak past the user
+			return "```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"accepted","checks":[{"criterion":"x","met":true},{"criterion":"y","met":true}]}]` + "\n```"
+		case strings.Contains(sp.Prompt, "待你验收"):
+			id := onlyNote(t, st).ID
+			mu.Lock()
+			reviews++
+			mu.Unlock()
+			return "```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"accepted","checks":[{"criterion":"a","met":true},{"criterion":"b","met":false}]}]` + "\n```"
+		}
+		return "做了"
+	})
+	ctx := context.Background()
+	main, err := m.Ask(ctx, "做")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "needs user", func() bool {
+		ns, _ := st.ListNotes(ctx, 10)
+		return len(ns) == 1 && ns[0].State == store.NoteNeedsUser
+	})
+	waitFor(t, "main settled", func() bool {
+		mt, _ := st.GetTask(ctx, main.ID)
+		return !mainBusy(mt)
+	})
+	if _, err := m.Ask(ctx, "那就算了，直接通过吧"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "guard reported", func() bool {
+		for _, p := range rt.prompts(main.ID) {
+			if strings.Contains(p, "在等用户决定，只有用户能处理它") {
+				return true
+			}
+		}
+		return false
+	})
+	if n := onlyNote(t, st); n.State != store.NoteNeedsUser {
+		t.Fatalf("小刺 moved a note waiting for the user: %+v", n)
+	}
+	waitFor(t, "main settled again", func() bool {
+		mt, _ := st.GetTask(ctx, main.ID)
+		return !mainBusy(mt)
+	})
 }
 
 func TestParseActions(t *testing.T) {
+	// Real answers often go on after the block: it still counts.
+	acts, found, err := parseActions("派活：\n```xiaoci\n[{\"op\":\"cancel\",\"note\":\"n1\"}]\n```\n等它回报后我再验收。")
+	if err != nil || !found || len(acts) != 1 {
+		t.Fatalf("block followed by text: %+v %v", acts, err)
+	}
+	if got := StripActions("派活：\n```xiaoci\n[]\n```\n等它回报。"); got != "派活：\n\n等它回报。" {
+		t.Fatalf("strip keeps the text after the block: %q", got)
+	}
+	if _, found, _ := parseActions("inline ```xiaoci\n[]\n``` is not at a line start"); found {
+		t.Fatal("block must start a line")
+	}
 	if _, found, _ := parseActions("没有代码块"); found {
 		t.Fatal("no block")
 	}
-	acts, found, err := parseActions("x\n```xiaoci\n{\"actions\":[{\"op\":\"cancel\",\"note\":\"n1\"}]}\n```")
+	acts, found, err = parseActions("x\n```xiaoci\n{\"actions\":[{\"op\":\"cancel\",\"note\":\"n1\"}]}\n```")
 	if err != nil || !found || len(acts) != 1 || acts[0].Op != "cancel" {
 		t.Fatalf("wrapped: %+v %v", acts, err)
 	}

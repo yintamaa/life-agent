@@ -110,9 +110,10 @@ func (m *Manager) mainBrief(ctx context.Context, gen int) string {
 `+"```"+`
 规则：
 - 同时最多 %d 张没关的便签；互相依赖的事情等前一张通过再派下一张。
-- 同一张便签最多打回 %d 次，再不达标就转给用户。
+- 验收时 checks 按 done_when 的顺序一条对一条给出；有任何一条没达到就不能通过（accepted）。
+- 同一张便签最多打回 %d 次，再不达标就转给用户。转给用户的便签只有用户能处理，你不要再动它。
 - 公司代码只能派给能访问对应工作区的 Agent；不要在指示里指定分支名或你自己的路径，Agent 会在结果里报告。
-- 不需要操作时不要输出 xiaoci 代码块；只是聊天或回答问题就直接回答。
+- 不需要操作时不要输出 xiaoci 代码块；只是聊天或回答问题就直接回答。不要在回答里展示 xiaoci 代码块的示例：只要出现就会被执行。
 `, m.Assistant.maxOpen(), m.Assistant.maxRework())
 	return b.String()
 }
@@ -173,6 +174,9 @@ func busyStatus(s string) bool {
 	return s == store.TaskQueued || s == store.TaskRunning || s == store.TaskWaiting
 }
 
+// mainBusy: 小刺 is mid-turn, or its last answer hasn't been applied yet.
+func mainBusy(t store.Task) bool { return busyStatus(t.Status) || (t.Team != nil && t.Team.Awaiting) }
+
 func newNoteID() string {
 	var b [3]byte
 	_, _ = rand.Read(b[:])
@@ -225,13 +229,13 @@ func (m *Manager) Ask(ctx context.Context, text string) (store.Task, error) {
 		return m.startMain(ctx, gen, text, "")
 	}
 	tm := *main.Team
-	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": busyStatus(main.Status)}, time.Now())
+	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main)}, time.Now())
 	tm.Inbox = append(tm.Inbox, text)
 	if err := m.setTeam(ctx, main.ID, tm); err != nil {
 		return main, err
 	}
 	main.Team = &tm
-	if !busyStatus(main.Status) {
+	if !mainBusy(main) {
 		if err := m.deliver(ctx, main); err != nil {
 			return main, err
 		}
@@ -255,10 +259,13 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string)
 		instruction = fmt.Sprintf("接手第 %d 代小刺的工作", gen-1)
 	}
 	t, err := m.create(ctx, CreateReq{Agent: agentName, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainPrompt: prompt})
-	if t.ID != "" {
-		_ = m.store.SetCursor(ctx, cursorSource, cursorMain, t.ID)
+	if err != nil {
+		return t, err // the pointer stays on the generation that works
 	}
-	return t, err
+	if err := m.store.SetCursor(ctx, cursorSource, cursorMain, t.ID); err != nil {
+		return t, err
+	}
+	return t, nil
 }
 
 // deliver runs one 小刺 turn with whatever is waiting: user messages,
@@ -274,6 +281,7 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 	}
 	sent := tm
 	tm.Inbox, tm.Signals, tm.ActionErrors = nil, nil, nil
+	tm.Awaiting = true
 	if err := m.setTeam(ctx, main.ID, tm); err != nil {
 		return err
 	}
@@ -289,7 +297,11 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 // afterMainTurn applies the action block of a finished 小刺 turn, then
 // delivers anything that arrived meanwhile.
 func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
+	if !t.Team.Awaiting || busyStatus(t.Status) {
+		return // nothing new to apply (already handled, or a turn is still running)
+	}
 	tm := *t.Team
+	tm.Awaiting = false
 	tm.Turns++
 	if t.Status == store.TaskIdle {
 		acts, found, perr := parseActions(t.Result)
@@ -340,15 +352,30 @@ type action struct {
 	Text        string        `json:"text"`
 }
 
-var actionsRe = regexp.MustCompile("(?s)```xiaoci[ \\t]*\\r?\\n(.*?)```")
+var actionsBlockRe = regexp.MustCompile("(?s)^```xiaoci[ \\t]*\\r?\\n(.*?)```")
+
+// lastActions finds the last ```xiaoci block that starts a line. Text may
+// follow it: real models often add a sentence after the block (seen with
+// haiku), so requiring the block to end the answer would drop real actions.
+func lastActions(result string) (body string, start, end int, ok bool) {
+	for i := strings.LastIndex(result, "```xiaoci"); i >= 0; i = strings.LastIndex(result[:i], "```xiaoci") {
+		if i > 0 && result[i-1] != '\n' {
+			continue
+		}
+		if m := actionsBlockRe.FindStringSubmatchIndex(result[i:]); m != nil {
+			return result[i+m[2] : i+m[3]], i, i + m[1], true
+		}
+	}
+	return "", 0, 0, false
+}
 
 // parseActions reads the last ```xiaoci block: a JSON array, or {"actions": [...]}.
 func parseActions(result string) ([]action, bool, error) {
-	all := actionsRe.FindAllStringSubmatch(result, -1)
-	if len(all) == 0 {
+	raw, _, _, ok := lastActions(result)
+	if !ok {
 		return nil, false, nil
 	}
-	body := strings.TrimSpace(all[len(all)-1][1])
+	body := strings.TrimSpace(raw)
 	var acts []action
 	if err := json.Unmarshal([]byte(body), &acts); err != nil {
 		var wrapped struct {
@@ -363,7 +390,12 @@ func parseActions(result string) ([]action, bool, error) {
 }
 
 // StripActions removes the action block from an answer shown to the user.
-func StripActions(s string) string { return strings.TrimSpace(actionsRe.ReplaceAllString(s, "")) }
+func StripActions(s string) string {
+	if _, i, j, ok := lastActions(s); ok {
+		s = s[:i] + s[j:]
+	}
+	return strings.TrimSpace(s)
+}
 
 func (m *Manager) applyActions(ctx context.Context, main store.Task, acts []action) (applied, errs []string) {
 	for i, a := range acts {
@@ -382,15 +414,26 @@ func (m *Manager) applyAction(ctx context.Context, main store.Task, a action) (s
 	case "start":
 		return m.startNote(ctx, main, a)
 	case "review":
-		n, err := m.store.GetNote(ctx, a.Note)
+		n, err := m.lockedNote(ctx, a.Note)
 		if err != nil {
-			return "", fmt.Errorf("没有便签 %s", a.Note)
+			return "", err
 		}
-		return m.review(ctx, n, a.Verdict, a.Checks, a.Feedback, "小刺")
+		checks, err := alignChecks(n, a.Checks)
+		if err != nil && a.Verdict == "accepted" {
+			return "", err
+		}
+		if a.Verdict == "accepted" {
+			for _, c := range checks {
+				if !c.Met {
+					return "", fmt.Errorf("「%s」有完成标准没达到（%s），不能通过：要么打回（rework），要么转给用户", n.Title, c.Criterion)
+				}
+			}
+		}
+		return m.review(ctx, n, a.Verdict, checks, a.Feedback, "小刺")
 	case "message":
-		n, err := m.store.GetNote(ctx, a.Note)
+		n, err := m.lockedNote(ctx, a.Note)
 		if err != nil {
-			return "", fmt.Errorf("没有便签 %s", a.Note)
+			return "", err
 		}
 		if strings.TrimSpace(a.Text) == "" {
 			return "", errors.New("text 不能为空")
@@ -404,13 +447,60 @@ func (m *Manager) applyAction(ctx context.Context, main store.Task, a action) (s
 		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteRunning), Reason: ptr("")})
 		return fmt.Sprintf("给「%s」的 Agent 发了话", n.Title), nil
 	case "cancel":
-		n, err := m.store.GetNote(ctx, a.Note)
+		n, err := m.lockedNote(ctx, a.Note)
 		if err != nil {
-			return "", fmt.Errorf("没有便签 %s", a.Note)
+			return "", err
 		}
 		return m.review(ctx, n, "cancelled", nil, a.Feedback, "小刺")
 	}
 	return "", fmt.Errorf("不认识的 op %q（只能是 start / review / message / cancel）", a.Op)
+}
+
+// lockedNote loads a note 小刺 wants to act on. A note waiting for the user
+// is the user's until they decide (NoteAction); 小刺 can't move it.
+func (m *Manager) lockedNote(ctx context.Context, id string) (store.Note, error) {
+	n, err := m.store.GetNote(ctx, id)
+	if err != nil {
+		return n, fmt.Errorf("没有便签 %s", id)
+	}
+	if n.State == store.NoteNeedsUser {
+		return n, fmt.Errorf("便签「%s」在等用户决定，只有用户能处理它", n.Title)
+	}
+	return n, nil
+}
+
+// alignChecks puts a review's checks in the note's own criteria and order:
+// same wording first; otherwise, with one check per criterion, by position
+// (the brief asks for done_when order). Anything else can't back a pass.
+func alignChecks(n store.Note, checks []store.Check) ([]store.Check, error) {
+	if len(checks) == 0 {
+		return nil, fmt.Errorf("要通过「%s」，checks 必须逐条给出每条完成标准的结论和证据", n.Title)
+	}
+	byText := map[string]store.Check{}
+	for _, c := range checks {
+		byText[strings.TrimSpace(c.Criterion)] = c
+	}
+	out := make([]store.Check, len(n.DoneWhen))
+	exact := true
+	for i, crit := range n.DoneWhen {
+		c, ok := byText[crit]
+		if !ok {
+			exact = false
+			break
+		}
+		out[i] = c
+	}
+	if exact {
+		return out, nil
+	}
+	if len(checks) != len(n.DoneWhen) {
+		return checks, fmt.Errorf("「%s」有 %d 条完成标准，checks 给了 %d 条，要按 done_when 的顺序一条对一条", n.Title, len(n.DoneWhen), len(checks))
+	}
+	for i := range checks {
+		out[i] = checks[i]
+		out[i].Criterion = n.DoneWhen[i]
+	}
+	return out, nil
 }
 
 func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (string, error) {
@@ -477,13 +567,6 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 	running := terr == nil && busyStatus(t.Status)
 	patch := store.NotePatch{}
 	if checks != nil {
-		// Reviewers paraphrase criteria; when the count matches, keep the note's
-		// own wording so each verdict lines up with what was asked.
-		if len(checks) == len(n.DoneWhen) {
-			for i := range checks {
-				checks[i].Criterion = n.DoneWhen[i]
-			}
-		}
 		patch.Checks = &checks
 	}
 	switch verdict {
@@ -552,9 +635,17 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 		return fmt.Sprintf("「%s」转给用户：%s", n.Title, clip(reason, 60)), nil
 	case "cancelled":
 		if running {
-			if l, err := m.link(t.Node); err == nil {
-				_ = l.Cancel(ctx, t.ID)
+			// Only close it once the node has stopped the agent; otherwise it
+			// would keep working on a note nobody tracks any more.
+			l, err := m.link(t.Node)
+			if err == nil {
+				err = l.Cancel(ctx, t.ID)
 			}
+			if err != nil {
+				return "", fmt.Errorf("没能停下「%s」：%v", n.Title, err)
+			}
+		} else if terr == nil && t.Status != store.TaskDone {
+			_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskDone)})
 		}
 		patch.State, patch.Outcome, patch.Reason = ptr(store.NoteClosed), ptr(store.OutcomeCancelled), ptr(clip(feedback, 200))
 		if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
@@ -586,6 +677,11 @@ func evidenceOf(checks []store.Check, result string) string {
 func (m *Manager) afterNoteTurn(ctx context.Context, t store.Task) {
 	n, err := m.store.NoteByTask(ctx, t.ID)
 	if err != nil || n.State == store.NoteClosed {
+		return
+	}
+	// Idempotent: a turn's end is applied once, while the note is running.
+	// (The user closing the task in 待办 closes the note from any state.)
+	if n.State != store.NoteRunning && t.Status != store.TaskDone {
 		return
 	}
 	var line string
@@ -629,12 +725,12 @@ func (m *Manager) signal(ctx context.Context, mainID, line string) {
 	}
 	m.mu.Lock()
 	if m.supervise == nil {
+		m.bg.Add(1) // Wait() covers a pending delivery, so nothing touches the store after it returns
 		m.supervise = time.AfterFunc(supervisionDelay, func() {
+			defer m.bg.Done()
 			m.mu.Lock()
 			m.supervise = nil
 			m.mu.Unlock()
-			m.bg.Add(1)
-			defer m.bg.Done()
 			m.flushSupervision()
 		})
 	}
@@ -646,7 +742,7 @@ func (m *Manager) flushSupervision() {
 	defer m.teamMu.Unlock()
 	ctx := context.Background()
 	main, ok := m.Main(ctx)
-	if !ok || busyStatus(main.Status) {
+	if !ok || mainBusy(main) {
 		return // delivered when its current turn ends
 	}
 	if err := m.deliver(ctx, main); err != nil {
@@ -681,7 +777,15 @@ func (m *Manager) assistantTick(ctx context.Context) {
 			continue
 		}
 		t, err := m.store.GetTask(ctx, n.TaskID)
-		if err != nil || (t.Status != store.TaskRunning && t.Status != store.TaskQueued) {
+		if err != nil {
+			continue
+		}
+		if settled(t.Status) {
+			// The task ended but its note wasn't updated (hub stopped in between).
+			m.afterNoteTurn(ctx, t)
+			continue
+		}
+		if t.Status != store.TaskRunning && t.Status != store.TaskQueued {
 			continue // waiting on an approval is the user's move, not a stall
 		}
 		last, _ := m.store.LastEventAt(ctx, t.ID)
@@ -693,7 +797,24 @@ func (m *Manager) assistantTick(ctx context.Context) {
 		m.notice(Notice{Kind: "assistant", TaskID: t.ID, Title: n.Title, Body: fmt.Sprintf("%d 分钟没有进展，可能卡住了", mins)})
 		m.signal(ctx, n.MainID, fmt.Sprintf("- `%s`「%s」已经 %d 分钟没有进展，已转给用户。", n.ID, n.Title, mins))
 	}
-	if main, ok := m.Main(ctx); ok && !busyStatus(main.Status) {
+	main, ok := m.Main(ctx)
+	if !ok {
+		return
+	}
+	if busyStatus(main.Status) {
+		// A turn that went silent this long died with a restart of the hub or
+		// its node: mark it failed so 小刺 can take messages again.
+		if last, _ := m.store.LastEventAt(ctx, main.ID); !last.IsZero() && time.Since(last) > m.Assistant.stall() {
+			_ = m.store.UpdateTask(ctx, main.ID, store.TaskPatch{Status: ptr(store.TaskFailed), Error: ptr("这一轮中断了（hub 或节点重启过）")})
+			_, _ = m.store.AppendTaskEvent(ctx, main.ID, "error", map[string]string{"text": "上一轮中断了，小刺已恢复，可以接着说"}, time.Now())
+			main, _ = m.store.GetTask(ctx, main.ID)
+		}
+	}
+	if !busyStatus(main.Status) && main.Team.Awaiting {
+		m.afterMainTurn(ctx, main) // a finished turn whose answer was never applied; delivers what waits
+		return
+	}
+	if !mainBusy(main) {
 		_ = m.deliver(ctx, main) // retries anything a failed delivery kept
 	}
 }
@@ -755,7 +876,7 @@ func (m *Manager) Handoff(ctx context.Context) (store.Task, error) {
 	if !ok {
 		return store.Task{}, errors.New("还没有小刺")
 	}
-	if busyStatus(old.Status) {
+	if mainBusy(old) {
 		return store.Task{}, errors.New("小刺正在想事情，等这一轮结束再交接")
 	}
 	tm := *old.Team

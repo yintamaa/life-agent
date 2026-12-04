@@ -156,34 +156,15 @@ var readOnlyTools = map[string]bool{
 	"WebSearch": true, "WebFetch": true, "ToolSearch": true,
 }
 
-// readOnlyBash: shell commands that only look. Stricter than the default
-// allowlist (no find -delete/-exec, git branch -D, builds that write files).
-var readOnlyBash = []string{"git status", "git diff", "git log", "git show", "ls", "pwd", "cat ", "head ", "tail ", "wc ", "rg ", "grep "}
-
 // ReadOnlyHint is what a read-only agent hears when it tries to act.
-const ReadOnlyHint = "你是小刺：只派活和验收，不亲自执行或修改。需要做的事写成便签（xiaoci 代码块里的 start）交给 Agent。"
+const ReadOnlyHint = "你是小刺：只派活和验收，不亲自执行或修改，也不能跑 shell 命令（看代码用 Read / Grep / Glob）。需要做的事写成便签（xiaoci 代码块里的 start）交给 Agent。"
 
-// DecideReadOnly allows reads and the default read-only shell commands, and
-// refuses everything else (no approval prompt).
+// DecideReadOnly allows the read-only tools and refuses everything else,
+// shell included (no approval prompt). Shell is out entirely: even "read"
+// commands like git or rg have options that run other programs.
 func DecideReadOnly(tool string, input map[string]any) (string, string) {
 	if readOnlyTools[tool] {
 		return Allow, "只读工具"
-	}
-	if tool == "Bash" {
-		cmd, _ := input["command"].(string)
-		ro := Policy{AutoAllowBash: readOnlyBash}
-		if parts, ok := splitSimple(strings.TrimSpace(cmd)); ok && len(parts) > 0 {
-			all := true
-			for _, seg := range parts {
-				if !ro.allowlisted(seg) {
-					all = false
-					break
-				}
-			}
-			if all {
-				return Allow, "只读命令"
-			}
-		}
 	}
 	return Deny, ReadOnlyHint
 }

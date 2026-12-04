@@ -126,6 +126,10 @@ type Team struct {
 	Retired    bool     `json:"retired,omitempty"`    // replaced by a newer generation
 	// Problems with its last action block, handed back on the next turn.
 	ActionErrors []string `json:"action_errors,omitempty"`
+	// Awaiting: a turn was started whose answer (action block) hasn't been
+	// applied yet. 小刺 counts as busy until it has, so a new turn can't
+	// start in between and lose the old one's actions.
+	Awaiting bool `json:"awaiting,omitempty"`
 }
 
 // TeamPlan is what a lead proposes for the next round.

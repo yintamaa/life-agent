@@ -6,7 +6,15 @@ import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import type { AssistantState, Note, TaskEvent } from "../types";
 
-const stripActions = (s: string) => s.replace(/```xiaoci[ \t]*\r?\n[\s\S]*?```/g, "").replace(/\n{3,}/g, "\n\n").trim();
+// Same rule as the hub: the last ```xiaoci block that starts a line is the action block; text after it stays.
+const stripActions = (s: string) => {
+  for (let i = s.lastIndexOf("```xiaoci"); i >= 0; i = i > 0 ? s.lastIndexOf("```xiaoci", i - 1) : -1) {
+    if (i > 0 && s[i - 1] !== "\n") continue;
+    const m = /^```xiaoci[ \t]*\r?\n[\s\S]*?```/.exec(s.slice(i));
+    if (m) { s = s.slice(0, i) + s.slice(i + m[0].length); break; }
+  }
+  return s.replace(/\n{3,}/g, "\n\n").trim();
+};
 
 /** Which column of the wall a note belongs in. */
 function column(n: Note): "needs" | "review" | "running" | "closed" {

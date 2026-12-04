@@ -72,7 +72,7 @@ type Note struct {
 	Checks      []Check   `json:"checks"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
-	ClosedAt    time.Time `json:"closed_at,omitempty"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
 }
 
 func (s *Store) migrateNotes() error {
@@ -176,7 +176,8 @@ func scanNote(sc interface{ Scan(...any) error }) (Note, error) {
 	}
 	n.CreatedAt, n.UpdatedAt = fromMS(created), fromMS(updated)
 	if closed > 0 {
-		n.ClosedAt = fromMS(closed)
+		at := fromMS(closed)
+		n.ClosedAt = &at
 	}
 	return n, nil
 }
