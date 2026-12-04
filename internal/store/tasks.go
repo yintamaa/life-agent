@@ -130,6 +130,15 @@ type Team struct {
 	// applied yet. 小刺 counts as busy until it has, so a new turn can't
 	// start in between and lose the old one's actions.
 	Awaiting bool `json:"awaiting,omitempty"`
+	// What the turn in flight was given, kept until it answers: if it never
+	// reached the node (hub stopped in between) it goes back to the queue.
+	InFlightInbox   []string `json:"inflight_inbox,omitempty"`
+	InFlightSignals []string `json:"inflight_signals,omitempty"`
+	// AppliedResult is the seq of the last "result" event whose actions were
+	// applied. Recorded before applying: a crash halfway loses the rest of
+	// that answer's actions rather than dispatching any of them twice.
+	AppliedResult int64 `json:"applied_result,omitempty"`
+	TurnRetries   int   `json:"turn_retries,omitempty"` // unanswered turns in a row whose messages were requeued
 }
 
 // TeamPlan is what a lead proposes for the next round.
@@ -506,4 +515,11 @@ func (s *Store) LastEventAt(ctx context.Context, taskID string) (time.Time, erro
 		return time.Time{}, err
 	}
 	return fromMS(at.Int64), nil
+}
+
+// LastEventSeq is the seq of the task's latest event of type typ (0 if none).
+func (s *Store) LastEventSeq(ctx context.Context, taskID, typ string) (int64, error) {
+	var seq sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM task_events WHERE task_id = ? AND type = ?`, taskID, typ).Scan(&seq)
+	return seq.Int64, err
 }

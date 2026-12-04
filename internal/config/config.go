@@ -38,7 +38,7 @@ type Config struct {
 	Agents []work.Preset `yaml:"agents"`
 	// Team bounds agent teams (a lead splitting work across presets).
 	Team work.TeamConfig `yaml:"team"`
-	Push   PushConfig    `yaml:"push"`
+	Push PushConfig      `yaml:"push"`
 	// Assistant is 小刺, the main session (work.AssistantConfig).
 	Assistant work.AssistantConfig `yaml:"assistant"`
 }

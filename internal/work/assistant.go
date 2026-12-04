@@ -42,8 +42,8 @@ type AssistantConfig struct {
 	HandoffTurns int    `yaml:"handoff_turns"` // suggest a new generation after this many turns, default 40
 }
 
-func (c AssistantConfig) maxOpen() int     { return orDefault(c.MaxOpen, 8) }
-func (c AssistantConfig) maxRework() int   { return orDefault(c.MaxRework, 2) }
+func (c AssistantConfig) maxOpen() int   { return orDefault(c.MaxOpen, 8) }
+func (c AssistantConfig) maxRework() int { return orDefault(c.MaxRework, 2) }
 func (c AssistantConfig) stall() time.Duration {
 	return time.Duration(orDefault(c.StallMinutes, 20)) * time.Minute
 }
@@ -183,12 +183,49 @@ func newNoteID() string {
 	return "n" + time.Now().Format("0102") + "-" + hex.EncodeToString(b[:])
 }
 
-// AssistantAgent is the preset 小刺 runs as.
+// AssistantAgent is the preset 小刺 runs as: the configured one, else
+// team.lead, else the first available preset on a node that enforces
+// read-only turns.
 func (m *Manager) AssistantAgent(ctx context.Context) (string, error) {
 	if m.Assistant.Agent != "" {
 		return m.Assistant.Agent, nil
 	}
-	return m.defaultLead(ctx)
+	if m.Team.Lead != "" {
+		return m.Team.Lead, nil
+	}
+	for _, a := range m.Agents(ctx) {
+		if a.Available && m.readOnlyNode(ctx, a.Node) {
+			return a.Name, nil
+		}
+	}
+	return "", errors.New("没有可用的 Agent 能运行小刺（检查 agents 预设、节点是否在线、节点上的 lifeagent 是否是新版）")
+}
+
+// readOnlyNode: the node is online and enforces read-only turns.
+func (m *Manager) readOnlyNode(ctx context.Context, name string) bool {
+	l, err := m.link(name)
+	return err == nil && l.Info(ctx).ReadOnlyTurns
+}
+
+// AssistantReady reports whether 小刺 can run now, and why not.
+func (m *Manager) AssistantReady(ctx context.Context) (agentName string, ready bool, reason string) {
+	name, err := m.AssistantAgent(ctx)
+	if err != nil {
+		return "", false, err.Error()
+	}
+	for _, a := range m.Agents(ctx) {
+		if a.Name != name {
+			continue
+		}
+		if !a.Available {
+			return name, false, a.Reason
+		}
+		if !m.readOnlyNode(ctx, a.Node) {
+			return name, false, errNoReadOnly(a.Node).Error()
+		}
+		return name, true, ""
+	}
+	return name, false, "没有名为 " + name + " 的 Agent"
 }
 
 // Main returns the current main session, if there is one.
@@ -236,9 +273,9 @@ func (m *Manager) Ask(ctx context.Context, text string) (store.Task, error) {
 	}
 	main.Team = &tm
 	if !mainBusy(main) {
-		if err := m.deliver(ctx, main); err != nil {
-			return main, err
-		}
+		// A failed delivery keeps the message queued and retries; the
+		// timeline says so. Reporting failure here would invite a resend.
+		_ = m.deliver(ctx, main)
 	}
 	return m.store.GetTask(ctx, main.ID)
 }
@@ -253,12 +290,14 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string)
 		prompt += "\n" + briefing
 	}
 	instruction := text
+	var inbox []string
 	if text != "" {
 		prompt += "\n## 用户说\n" + text + "\n"
+		inbox = []string{text}
 	} else {
 		instruction = fmt.Sprintf("接手第 %d 代小刺的工作", gen-1)
 	}
-	t, err := m.create(ctx, CreateReq{Agent: agentName, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainPrompt: prompt})
+	t, err := m.create(ctx, CreateReq{Agent: agentName, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainPrompt: prompt, mainInbox: inbox})
 	if err != nil {
 		return t, err // the pointer stays on the generation that works
 	}
@@ -270,16 +309,15 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string)
 
 // deliver runs one 小刺 turn with whatever is waiting: user messages,
 // supervision and action errors. Call with teamMu held and 小刺 not busy.
+// What it sends stays "in flight" until the turn answers.
 func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 	tm := *main.Team
 	if len(tm.Inbox) == 0 && len(tm.Signals) == 0 && len(tm.ActionErrors) == 0 {
 		return nil
 	}
 	prompt := m.turnPrompt(ctx, &tm, tm.Inbox)
-	if len(tm.Signals) > 0 {
-		_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvSupervision, map[string]any{"lines": tm.Signals}, time.Now())
-	}
 	sent := tm
+	tm.InFlightInbox, tm.InFlightSignals = tm.Inbox, tm.Signals
 	tm.Inbox, tm.Signals, tm.ActionErrors = nil, nil, nil
 	tm.Awaiting = true
 	if err := m.setTeam(ctx, main.ID, tm); err != nil {
@@ -291,19 +329,53 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 		_, _ = m.store.AppendTaskEvent(ctx, main.ID, "error", map[string]string{"text": "小刺暂时联系不上，稍后自动重试：" + err.Error()}, time.Now())
 		return err
 	}
+	if len(sent.Signals) > 0 {
+		_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvSupervision, map[string]any{"lines": sent.Signals}, time.Now())
+	}
 	return nil
 }
 
-// afterMainTurn applies the action block of a finished 小刺 turn, then
-// delivers anything that arrived meanwhile.
+// maxTurnRetries: a turn that failed without answering gets its messages
+// back this often before they are dropped (with a note in the timeline).
+const maxTurnRetries = 2
+
+// afterMainTurn handles a 小刺 turn that has ended: applies its action block
+// once, puts unanswered messages back in the queue, then delivers whatever
+// is waiting.
 func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	if !t.Team.Awaiting || busyStatus(t.Status) {
 		return // nothing new to apply (already handled, or a turn is still running)
 	}
 	tm := *t.Team
+	resSeq, err := m.store.LastEventSeq(ctx, t.ID, "result")
+	if err != nil {
+		return
+	}
+	answered := resSeq > tm.AppliedResult && t.Status == store.TaskIdle
 	tm.Awaiting = false
-	tm.Turns++
-	if t.Status == store.TaskIdle {
+	switch {
+	case answered:
+		tm.AppliedResult, tm.TurnRetries = resSeq, 0
+		tm.Turns++
+	case tm.TurnRetries < maxTurnRetries:
+		// No answer: the turn failed or never reached the node. Its messages
+		// weren't answered, so they go back to the front of the queue.
+		tm.TurnRetries++
+		tm.Inbox = append(append([]string{}, tm.InFlightInbox...), tm.Inbox...)
+		tm.Signals = append(append([]string{}, tm.InFlightSignals...), tm.Signals...)
+	default:
+		tm.TurnRetries = 0
+		if len(tm.InFlightInbox)+len(tm.InFlightSignals) > 0 {
+			_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": "小刺连续几轮没能回答，这批消息先放下了；检查一下它所在的机器，再重新说一遍"}, time.Now())
+		}
+	}
+	tm.InFlightInbox, tm.InFlightSignals = nil, nil
+	// Bookkeeping first: a crash while applying must not apply this answer again.
+	if err := m.setTeam(ctx, t.ID, tm); err != nil {
+		slog.Warn("assistant: save main", "err", err)
+		return
+	}
+	if answered {
 		acts, found, perr := parseActions(t.Result)
 		var applied, errs []string
 		if perr != nil {
@@ -314,24 +386,23 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		if found {
 			_, _ = m.store.AppendTaskEvent(ctx, t.ID, EvActions, map[string]any{"applied": applied, "errors": errs}, time.Now())
 		}
+		cur, err := m.store.GetTask(ctx, t.ID)
+		if err != nil || cur.Team == nil {
+			return
+		}
+		tm = *cur.Team
 		if len(errs) > 0 && tm.Fixes < maxPlanFixes {
 			tm.Fixes++
 			tm.ActionErrors = errs
 		} else {
 			tm.Fixes = 0
 		}
+		if err := m.setTeam(ctx, t.ID, tm); err != nil {
+			return
+		}
 	}
-	// Signals may have been added while the turn ran (they are stored on the task).
 	if cur, err := m.store.GetTask(ctx, t.ID); err == nil && cur.Team != nil {
-		tm.Signals, tm.Inbox = cur.Team.Signals, cur.Team.Inbox
-	}
-	if err := m.setTeam(ctx, t.ID, tm); err != nil {
-		slog.Warn("assistant: save main", "err", err)
-		return
-	}
-	t.Team = &tm
-	if t.Status == store.TaskIdle || t.Status == store.TaskFailed || t.Status == store.TaskCanceled {
-		if err := m.deliver(ctx, t); err != nil {
+		if err := m.deliver(ctx, cur); err != nil {
 			slog.Warn("assistant: deliver", "err", err)
 		}
 	}
@@ -476,9 +547,16 @@ func alignChecks(n store.Note, checks []store.Check) ([]store.Check, error) {
 	if len(checks) == 0 {
 		return nil, fmt.Errorf("要通过「%s」，checks 必须逐条给出每条完成标准的结论和证据", n.Title)
 	}
+	if len(checks) != len(n.DoneWhen) {
+		return checks, fmt.Errorf("「%s」有 %d 条完成标准，checks 给了 %d 条，要按 done_when 的顺序一条对一条", n.Title, len(n.DoneWhen), len(checks))
+	}
 	byText := map[string]store.Check{}
 	for _, c := range checks {
-		byText[strings.TrimSpace(c.Criterion)] = c
+		k := strings.TrimSpace(c.Criterion)
+		if _, dup := byText[k]; dup {
+			return checks, fmt.Errorf("「%s」的 checks 里「%s」出现了两次", n.Title, clip(k, 30))
+		}
+		byText[k] = c
 	}
 	out := make([]store.Check, len(n.DoneWhen))
 	exact := true
@@ -492,9 +570,6 @@ func alignChecks(n store.Note, checks []store.Check) ([]store.Check, error) {
 	}
 	if exact {
 		return out, nil
-	}
-	if len(checks) != len(n.DoneWhen) {
-		return checks, fmt.Errorf("「%s」有 %d 条完成标准，checks 给了 %d 条，要按 done_when 的顺序一条对一条", n.Title, len(n.DoneWhen), len(checks))
 	}
 	for i := range checks {
 		out[i] = checks[i]
@@ -685,25 +760,34 @@ func (m *Manager) afterNoteTurn(ctx context.Context, t store.Task) {
 		return
 	}
 	var line string
+	var patch store.NotePatch
 	switch t.Status {
 	case store.TaskIdle:
-		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteReview), Reason: ptr("")})
+		patch = store.NotePatch{State: ptr(store.NoteReview), Reason: ptr("")}
 		line = fmt.Sprintf("- `%s`「%s」做完一轮，待你验收。\n  完成标准：%s\n  Agent 的结果：\n%s", n.ID, n.Title,
 			strings.Join(n.DoneWhen, "；"), indent(clipKeepLines(strings.TrimSpace(t.Result), 2500), "    "))
 	case store.TaskFailed:
-		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteReview), Reason: ptr(clip(t.Error, 200))})
+		patch = store.NotePatch{State: ptr(store.NoteReview), Reason: ptr(clip(t.Error, 200))}
 		line = fmt.Sprintf("- `%s`「%s」失败了：%s。可以打回让它重试（rework），或转给用户。", n.ID, n.Title, clip(t.Error, 300))
 	case store.TaskCanceled:
-		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteNeedsUser), Reason: ptr("任务被停止了")})
+		patch = store.NotePatch{State: ptr(store.NoteNeedsUser), Reason: ptr("任务被停止了")}
 		line = fmt.Sprintf("- `%s`「%s」被停止了（可能是用户手动停的），已转给用户，不要自动重启。", n.ID, n.Title)
-		m.notice(Notice{Kind: "assistant", TaskID: t.ID, Title: n.Title, Body: "任务被停止，需要你决定怎么办"})
 	case store.TaskDone:
-		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteClosed), Outcome: ptr(store.OutcomeAccepted), Reason: ptr("用户在待办里关闭了它")})
+		patch = store.NotePatch{State: ptr(store.NoteClosed), Outcome: ptr(store.OutcomeAccepted), Reason: ptr("用户在待办里关闭了它")}
 		line = fmt.Sprintf("- `%s`「%s」用户已在待办里直接关闭，视为通过，不用再验收。", n.ID, n.Title)
 	default:
 		return
 	}
-	m.signal(ctx, n.MainID, line)
+	// 督办 first, note state second: if the hub stops in between, the note is
+	// still running and the next tick redoes this (小刺 may hear it twice);
+	// the other order could leave a note in review that nobody is told about.
+	if err := m.signal(ctx, n.MainID, line); err != nil {
+		return
+	}
+	_ = m.store.UpdateNote(ctx, n.ID, patch)
+	if t.Status == store.TaskCanceled {
+		m.notice(Notice{Kind: "assistant", TaskID: t.ID, Title: n.Title, Body: "任务被停止，需要你决定怎么办"})
+	}
 }
 
 func indent(s, pad string) string {
@@ -712,16 +796,16 @@ func indent(s, pad string) string {
 
 // signal queues a 督办 line on the main session and schedules delivery.
 // Nearby changes are batched into one turn.
-func (m *Manager) signal(ctx context.Context, mainID, line string) {
+func (m *Manager) signal(ctx context.Context, mainID, line string) error {
 	main, ok := m.Main(ctx)
 	if !ok {
-		return
+		return nil // nobody to tell (no 小刺 yet)
 	}
 	// A note of an older generation goes to the current one: it inherited it.
 	tm := *main.Team
 	tm.Signals = append(tm.Signals, line)
 	if err := m.setTeam(ctx, main.ID, tm); err != nil {
-		return
+		return err
 	}
 	m.mu.Lock()
 	if m.supervise == nil {
@@ -735,6 +819,7 @@ func (m *Manager) signal(ctx context.Context, mainID, line string) {
 		})
 	}
 	m.mu.Unlock()
+	return nil
 }
 
 func (m *Manager) flushSupervision() {
@@ -789,25 +874,43 @@ func (m *Manager) assistantTick(ctx context.Context) {
 			continue // waiting on an approval is the user's move, not a stall
 		}
 		last, _ := m.store.LastEventAt(ctx, t.ID)
-		if last.IsZero() || time.Since(last) < m.Assistant.stall() {
+		if !silentTooLong(t.Status, last, m.Assistant.stall()) {
 			continue
 		}
 		mins := int(time.Since(last).Minutes())
-		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteNeedsUser), Reason: ptr(fmt.Sprintf("%d 分钟没有进展", mins))})
+		// Stop it (best effort: the node may have lost it in a restart) and mark
+		// the task interrupted, so the user can resume, accept or cancel it.
+		if l, err := m.link(t.Node); err == nil {
+			_ = l.Cancel(ctx, t.ID)
+		}
+		reason := fmt.Sprintf("%d 分钟没有进展，已中断", mins)
+		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskFailed), Error: ptr(reason)})
+		if err := m.signal(ctx, n.MainID, fmt.Sprintf("- `%s`「%s」已经 %d 分钟没有进展，已中断并转给用户。", n.ID, n.Title, mins)); err != nil {
+			continue
+		}
+		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteNeedsUser), Reason: ptr(reason)})
 		m.notice(Notice{Kind: "assistant", TaskID: t.ID, Title: n.Title, Body: fmt.Sprintf("%d 分钟没有进展，可能卡住了", mins)})
-		m.signal(ctx, n.MainID, fmt.Sprintf("- `%s`「%s」已经 %d 分钟没有进展，已转给用户。", n.ID, n.Title, mins))
 	}
 	main, ok := m.Main(ctx)
 	if !ok {
 		return
 	}
 	if busyStatus(main.Status) {
-		// A turn that went silent this long died with a restart of the hub or
-		// its node: mark it failed so 小刺 can take messages again.
-		if last, _ := m.store.LastEventAt(ctx, main.ID); !last.IsZero() && time.Since(last) > m.Assistant.stall() {
+		// A turn silent this long died with a restart of the hub or its node:
+		// mark it failed so 小刺 can take messages again. (Its messages go back
+		// to the queue.) An answer arriving after that is not applied.
+		last, _ := m.store.LastEventAt(ctx, main.ID)
+		if silentTooLong(main.Status, last, m.Assistant.stall()) {
+			if l, err := m.link(main.Node); err == nil {
+				_ = l.Cancel(ctx, main.ID)
+			}
 			_ = m.store.UpdateTask(ctx, main.ID, store.TaskPatch{Status: ptr(store.TaskFailed), Error: ptr("这一轮中断了（hub 或节点重启过）")})
 			_, _ = m.store.AppendTaskEvent(ctx, main.ID, "error", map[string]string{"text": "上一轮中断了，小刺已恢复，可以接着说"}, time.Now())
-			main, _ = m.store.GetTask(ctx, main.ID)
+			cur, err := m.store.GetTask(ctx, main.ID)
+			if err != nil || cur.Team == nil {
+				return
+			}
+			main = cur
 		}
 	}
 	if !busyStatus(main.Status) && main.Team.Awaiting {
@@ -817,6 +920,22 @@ func (m *Manager) assistantTick(ctx context.Context) {
 	if !mainBusy(main) {
 		_ = m.deliver(ctx, main) // retries anything a failed delivery kept
 	}
+}
+
+// silentTooLong: a running turn with no events for longer than stall is
+// presumed dead. A queued one may be waiting for a free slot on its node
+// (max_concurrent), so it gets three times as long.
+func silentTooLong(status string, last time.Time, stall time.Duration) bool {
+	if last.IsZero() {
+		return false
+	}
+	switch status {
+	case store.TaskRunning:
+		return time.Since(last) > stall
+	case store.TaskQueued:
+		return time.Since(last) > 3*stall
+	}
+	return false
 }
 
 // ---- user actions on notes ----

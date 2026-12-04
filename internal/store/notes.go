@@ -58,20 +58,20 @@ type Check struct {
 
 // Note is one work item of the main session.
 type Note struct {
-	ID          string    `json:"id"`
-	MainID      string    `json:"main_id"`
-	TaskID      string    `json:"task_id"`
-	Title       string    `json:"title"`
-	Instruction string    `json:"instruction"`
-	DoneWhen    []string  `json:"done_when"`
-	Agent       string    `json:"agent"`
-	State       string    `json:"state"`
-	Outcome     string    `json:"outcome,omitempty"`
-	Round       int       `json:"round"` // reworks so far
-	Reason      string    `json:"reason,omitempty"`
-	Checks      []Check   `json:"checks"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string     `json:"id"`
+	MainID      string     `json:"main_id"`
+	TaskID      string     `json:"task_id"`
+	Title       string     `json:"title"`
+	Instruction string     `json:"instruction"`
+	DoneWhen    []string   `json:"done_when"`
+	Agent       string     `json:"agent"`
+	State       string     `json:"state"`
+	Outcome     string     `json:"outcome,omitempty"`
+	Round       int        `json:"round"` // reworks so far
+	Reason      string     `json:"reason,omitempty"`
+	Checks      []Check    `json:"checks"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 	ClosedAt    *time.Time `json:"closed_at,omitempty"`
 }
 

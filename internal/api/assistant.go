@@ -54,19 +54,10 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	for _, a := range agents {
 		titles[a.Name] = a.Title
 	}
-	if name, err := s.Work.AssistantAgent(ctx); err != nil {
-		out.AgentReason = err.Error()
-	} else {
-		out.Agent, out.AgentReason = name, "没有名为 "+name+" 的 Agent"
-		for _, a := range agents {
-			if a.Name == name {
-				out.AgentReady, out.AgentReason = a.Available, a.Reason
-			}
-		}
-	}
+	out.Agent, out.AgentReady, out.AgentReason = s.Work.AssistantReady(ctx)
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
-		out.Busy = main.Status == store.TaskRunning || main.Status == store.TaskQueued || main.Status == store.TaskWaiting
+		out.Busy = main.Status == store.TaskRunning || main.Status == store.TaskQueued || main.Status == store.TaskWaiting || main.Team.Awaiting
 		out.Queued = len(main.Team.Inbox)
 		out.SuggestHandoff = s.Work.SuggestHandoff(main) && !main.Team.Retired
 	}

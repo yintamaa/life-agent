@@ -52,7 +52,7 @@ type Notice struct {
 
 // Manager implements node.Hub and the task API.
 type Manager struct {
-	store   *store.Store
+	store     *store.Store
 	Presets   []Preset
 	Team      TeamConfig
 	Assistant AssistantConfig
@@ -211,6 +211,7 @@ type CreateReq struct {
 	// main session (小刺): its own prompt and generation instead of buildPrompt.
 	mainGen    int
 	mainPrompt string
+	mainInbox  []string // the user's first words, in flight until the first turn answers
 }
 
 func newTaskID() string {
@@ -294,7 +295,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
-		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Awaiting: true}
+		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Awaiting: true, InFlightInbox: req.mainInbox}
 	case req.Team:
 		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
 	}
@@ -431,6 +432,13 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: text, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}); err != nil {
 		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(t.Status)})
 		return err
+	}
+	// A note's task continued from anywhere (also 待办's input box) is running
+	// again: its next result must reach 小刺 instead of the old one.
+	if t.Team != nil && t.Team.Role == store.TeamNote {
+		if n, err := m.store.NoteByTask(ctx, t.ID); err == nil && n.State != store.NoteClosed && n.State != store.NoteRunning {
+			_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteRunning), Reason: ptr("")})
+		}
 	}
 	return nil
 }
