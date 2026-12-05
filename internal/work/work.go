@@ -504,8 +504,10 @@ func (m *Manager) Decide(ctx context.Context, approvalID string, allow bool, by 
 		if allow {
 			act = Activity(a.Tool, a.Input)
 		}
-		m.activity.Store(t.ID, act)
-		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskRunning), Activity: &act})
+		m.activity.Delete(t.ID)
+		if m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskRunning), Activity: &act}) == nil {
+			m.activity.Store(t.ID, act)
+		}
 	}
 	return a, nil
 }
@@ -579,8 +581,13 @@ func (m *Manager) setActivity(ctx context.Context, taskID, a string) error {
 	if prev, ok := m.activity.Load(taskID); ok && prev.(string) == a {
 		return nil
 	}
+	if err := m.store.UpdateTask(ctx, taskID, store.TaskPatch{Activity: &a}); err != nil {
+		// Unknown what the row holds now: the next event must write again.
+		m.activity.Delete(taskID)
+		return err
+	}
 	m.activity.Store(taskID, a)
-	return m.store.UpdateTask(ctx, taskID, store.TaskPatch{Activity: &a})
+	return nil
 }
 
 // ApprovalRequest records a pending approval and flags the task.
@@ -594,9 +601,13 @@ func (m *Manager) ApprovalRequest(ctx context.Context, req node.ApprovalReq) err
 		title = t.Title
 	}
 	m.notice(Notice{Kind: "approval", TaskID: req.TaskID, ID: req.ID, Title: title, Body: req.Tool + "：" + clip(req.Input, 120)})
-	act := "等你批准：" + Activity(req.Tool, req.Input)
+	act := ApprovalActivity(req.Tool, req.Input)
+	m.activity.Delete(req.TaskID)
+	if err := m.store.UpdateTask(ctx, req.TaskID, store.TaskPatch{Status: ptr(store.TaskWaiting), Activity: &act}); err != nil {
+		return err
+	}
 	m.activity.Store(req.TaskID, act)
-	return m.store.UpdateTask(ctx, req.TaskID, store.TaskPatch{Status: ptr(store.TaskWaiting), Activity: &act})
+	return nil
 }
 
 func (m *Manager) noticeTask(ctx context.Context, taskID, kind, detail string) {

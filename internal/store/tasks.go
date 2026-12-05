@@ -326,17 +326,19 @@ func (s *Store) ListTasks(ctx context.Context, status string, limit int) ([]Task
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	where, args := "1=1", []any{time.Now().UnixMilli()}
+	where, args, order := "1=1", []any{time.Now().UnixMilli()}, "t.updated_at DESC"
 	switch status {
 	case "":
 	case "active":
 		where = "t.status NOT IN ('done', 'cancelled')"
+		// Live tasks first, so a long-waiting approval is never cut off by the limit.
+		order = "CASE WHEN t.status IN ('running', 'queued', 'waiting_approval') THEN 0 ELSE 1 END, t.updated_at DESC"
 	default:
 		where = "t.status = ?"
 		args = append(args, status)
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t WHERE `+where+` ORDER BY t.updated_at DESC LIMIT ?`, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t WHERE `+where+` ORDER BY `+order+` LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

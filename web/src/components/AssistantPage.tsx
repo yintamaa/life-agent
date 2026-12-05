@@ -7,7 +7,7 @@ import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import type { AssistantState, Note, TaskEvent } from "../types";
-import { AgentRow, type AgentItem } from "./AgentRow";
+import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
 
 // Same rule as the hub: the last ```xiaoci block that starts a line is the action block; text after it stays.
@@ -50,7 +50,7 @@ function noteItem(n: Note): AgentItem {
     fallback: state === "needs" ? n.reason || (n.pending_approvals ? `${n.pending_approvals} 个操作等你批准` : "需要你决定")
       : state === "review" ? "做完了，等小刺验收" : n.state === "closed" ? (n.outcome === "accepted" ? "已验收" : "已取消") : undefined,
     meta: [n.agent_title || n.agent, n.node].filter(Boolean).join(" · "),
-    turnAt: n.turn_at, updatedAt: n.closed_at || n.updated_at,
+    turnAt: n.turn_at, inTurn: n.state !== "closed" && inTurn(n.task_status), updatedAt: n.closed_at || n.updated_at,
   };
 }
 
@@ -58,14 +58,15 @@ function noteItem(n: Note): AgentItem {
 function NoteLive({ n }: { n: Note }) {
   const st = noteAgentState(n);
   const live = isLiveAgent(st);
-  const now = useNow(live && st !== "needs");
+  const timing = !!n.turn_at && inTurn(n.task_status);
+  const now = useNow(timing);
   // "needs you" already has its own reason line on the card.
   if ((!live && st !== "review") || st === "needs") return null;
   return (
     <div className={`note-live is-${st}`}>
       <StatusMark state={st} size={12} />
       <span className="note-live-what">{activityLine(st, n.activity, st === "review" ? "做完了，等小刺验收" : undefined)}</span>
-      {live && n.turn_at && <span className="note-live-time">{elapsed(n.turn_at, now)}</span>}
+      {timing && <span className="note-live-time">{elapsed(n.turn_at, now)}</span>}
     </div>
   );
 }
@@ -73,8 +74,8 @@ function NoteLive({ n }: { n: Note }) {
 /** One card per note 小刺 dispatched, live: where it is and what it is doing. */
 function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) => void; selected: boolean }) {
   const st = noteAgentState(n);
-  const live = isLiveAgent(st);
-  const now = useNow(live && st !== "needs");
+  const timing = n.state !== "closed" && !!n.turn_at && inTurn(n.task_status);
+  const now = useNow(timing);
   const line = activityLine(st, n.activity, noteItem(n).fallback);
   return (
     <button className={`handoff-card is-${st}${selected ? " is-selected" : ""}`} onClick={() => n.task_id && onPeek(n.task_id)} disabled={!n.task_id}>
@@ -84,7 +85,7 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
         <span className="handoff-sub">{line}</span>
         <span className="handoff-meta">
           {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {AGENT_STATE[st].label}
-          {live && n.turn_at ? ` · ${elapsed(n.turn_at, now)}` : ""}
+          {timing ? ` · ${elapsed(n.turn_at, now)}` : ""}
         </span>
       </span>
       <ChevronRight size={14} className="handoff-chev" aria-hidden />

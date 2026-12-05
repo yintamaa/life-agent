@@ -18,6 +18,10 @@ func TestActivity(t *testing.T) {
 		{"Read", "README.md", "读 README.md"},
 		{"Write", "docs/a.md", "写 a.md"},
 		{"Bash", "go test ./internal/... -count=1", "跑测试"},
+		{"Bash", "git commit -m 'fix go test'", "提交代码"},
+		{"Bash", "cat tsconfig.json", "读 tsconfig.json"},
+		{"Bash", "go test ./... && rm -rf /tmp/x", "跑 go test ./... && rm -rf /tmp/x"},
+		{"Bash", "npx tsc -b", "构建"},
 		{"Bash", "cd /repo && git commit -m x", "提交代码"},
 		{"shell", "bash -lc 'git status --short'", "看改动"},
 		{"Bash", "ls -la", "跑 ls -la"},
@@ -64,7 +68,7 @@ func TestActivityFollowsEvents(t *testing.T) {
 		t.Fatalf("after tool: %q", tk.Activity)
 	}
 	_ = m.ApprovalRequest(ctx, node.ApprovalReq{ID: "a1", TaskID: "t-0001", Tool: "Bash", Input: "git push origin x", ExpiresAt: time.Now().Add(time.Hour)})
-	if tk := get(); tk.Activity != "等你批准：推送代码" {
+	if tk := get(); tk.Activity != "等你批准：跑 git push origin x" {
 		t.Fatalf("waiting: %q", tk.Activity)
 	}
 	_ = m.SessionEvent(ctx, "t-0001", agent.Event{Type: agent.EvText, Text: "好了", At: time.Now()})

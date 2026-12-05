@@ -10,6 +10,7 @@ import { useNow } from "../lib/useNow";
 import { Md } from "../lib/md";
 import { activityLine, elapsed, taskAgentState } from "../lib/agents";
 import { StatusMark } from "./StatusMark";
+import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
 import type { Approval, Task, TaskEvent } from "../types";
 
@@ -136,7 +137,7 @@ function RunningBar({ task }: { task: Task }) {
     <div className={`run-bar is-${st}`} role="status">
       <StatusMark state={st} />
       <span className="run-bar-what">{activityLine(st, task.activity)}</span>
-      {task.turn_at && <span className="run-bar-time">已运行 {elapsed(task.turn_at, now)}</span>}
+      {task.turn_at && inTurn(task.status) && <span className="run-bar-time">已运行 {elapsed(task.turn_at, now)}</span>}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
-import { activityLine, elapsed, isLiveAgent, taskAgentState, type AgentState } from "../lib/agents";
+import { activityLine, elapsed, taskAgentState, type AgentState } from "../lib/agents";
+import { TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import type { Task } from "../types";
@@ -15,15 +16,31 @@ export interface AgentItem {
   fallback?: string;
   meta?: string; // "Claude Code · mac"
   turnAt?: string;
+  /** a turn is running right now (turnAt is this turn's start); false while queued or between turns */
+  inTurn?: boolean;
   updatedAt?: string;
 }
 
+/** The turn is actually running (queued follow-ups still carry the previous turn's start). */
+export const inTurn = (status: string) => status === "running" || status === "waiting_approval";
+
+/** A team lead is judged by its phase: a plan or summary waiting for you is "needs", subtasks running is "working". */
+function leadState(t: Task): { state: AgentState; label: string } | null {
+  const ph = t.team?.role === "lead" ? t.team.phase : undefined;
+  if (!ph || t.status === "failed" || inTurn(t.status)) return null;
+  if (ph === "plan_ready" || ph === "summary_pending") return { state: "needs", label: TEAM_PHASE[ph].label };
+  if (ph === "running" || ph === "planning" || ph === "summarizing") return { state: "working", label: TEAM_PHASE[ph].label };
+  return { state: "done", label: TEAM_PHASE[ph].label };
+}
+
 export function taskItem(t: Task, agentTitles: Record<string, string> = {}): AgentItem {
+  const lead = leadState(t);
   return {
-    id: t.id, title: t.title, state: taskAgentState(t.status, t.pending_approvals), activity: t.activity,
+    id: t.id, title: t.title, state: lead?.state ?? taskAgentState(t.status, t.pending_approvals),
+    activity: lead ? lead.label : t.activity,
     meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", t.node].filter(Boolean).join(" · "),
-    turnAt: t.turn_at, updatedAt: t.updated_at,
-    fallback: t.status === "failed" ? t.error || undefined : undefined,
+    turnAt: t.turn_at, inTurn: inTurn(t.status), updatedAt: t.updated_at,
+    fallback: lead?.label ?? (t.status === "failed" ? t.error || undefined : undefined),
   };
 }
 
@@ -32,10 +49,10 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}): Age
  * this turn has been running (ticking) — or when it last changed.
  */
 export function AgentRow({ a, onOpen, selected, compact }: { a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
-  const live = isLiveAgent(a.state);
-  const now = useNow(live && a.state !== "needs");
+  const timing = !!(a.inTurn && a.turnAt);
+  const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
-  const time = live && a.turnAt ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
+  const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
   return (
     <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`}
       onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
