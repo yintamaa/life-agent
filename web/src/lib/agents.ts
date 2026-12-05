@@ -55,7 +55,7 @@ export function elapsed(iso: string | undefined, now = Date.now()): string {
 
 /** The one-line "what is it doing" for a row: activity while live, else the state. */
 export function activityLine(state: AgentState, activity?: string, fallback?: string): string {
-  if (state === "needs") return activity?.startsWith("等你批准") ? activity : fallback || "等你批准操作";
+  if (state === "needs") return activity?.startsWith("等你批准") ? activity : fallback || activity || "等你批准操作";
   if (state === "working") return activity || "在想…";
   if (state === "queued") return "等机器空出来";
   return fallback || AGENT_STATE[state].label;

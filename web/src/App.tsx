@@ -70,11 +70,16 @@ export default function App() {
   }, [loadWork]);
 
   useEffect(() => {
+    // Links like #/xiaoci?agent=<task id> open the live panel; dropping the
+    // parameter (back button) closes it.
+    let had = parseHash().params.has("agent");
     const onHash = () => {
       const h = parseHash();
       setHash(h);
       const a = h.params.get("agent");
-      if (a) setPeek(a); // links like #/xiaoci?agent=<task id> open the live panel
+      if (a) setPeek(a);
+      else if (had) setPeek(null);
+      had = !!a;
     };
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
@@ -85,6 +90,16 @@ export default function App() {
   }, []);
 
   const navigate = (k: string) => { location.hash = `/${k}`; };
+  // Closing also drops ?agent= from the URL, so a reload doesn't reopen the panel.
+  const closePeek = useCallback(() => {
+    setPeek(null);
+    const h = parseHash();
+    if (h.params.has("agent")) {
+      h.params.delete("agent");
+      const q = h.params.toString();
+      history.replaceState(null, "", `#/${h.route}${q ? `?${q}` : ""}`);
+    }
+  }, []);
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const todoBadge = approvals || (counts?.tasks_active ?? 0);
@@ -140,8 +155,8 @@ export default function App() {
         )}
       </main>
       {peek && (
-        <AgentPanel taskId={peek} onClose={() => setPeek(null)} onOpen={setPeek} agentTitles={agentTitles}
-          onOpenFull={(id) => { setPeek(null); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
+        <AgentPanel taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles}
+          onOpenFull={(id) => { closePeek(); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
       )}
       <nav className="tabbar" aria-label="主导航">
         {tabs.map(({ key, label, icon: Icon, badge, alert }) => (
