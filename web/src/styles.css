@@ -316,6 +316,15 @@ button.status-item:hover { background: var(--surface-2); }
 .task-workdir { display: flex; align-items: center; gap: 6px; padding: 5px 24px; border-bottom: 1px solid var(--border); color: var(--muted); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: left; min-width: 0; }
 .task-workdir span:not(.task-copied) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-workdir:hover { color: var(--text-2); background: var(--surface-2); }
+.task-workdir.is-static:hover { color: var(--muted); background: none; }
+
+/* A session you run yourself: read-only footer in place of the composer. */
+.outside-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 24px 16px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.outside-foot-icon { color: var(--muted); flex-shrink: 0; }
+.outside-foot-text { flex: 1 1 200px; min-width: 0; }
+.outside-resume { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; min-width: 0; }
+.outside-resume code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
+.outside-copy { flex-shrink: 0; }
 .task-copied { color: var(--ok); font-family: var(--font); flex-shrink: 0; }
 .task-body { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; }
 
@@ -583,7 +592,7 @@ button.fact:hover { border-color: var(--border-strong); color: var(--text); }
   .back-mobile { display: flex; align-items: center; gap: 4px; text-align: left; padding: 10px 16px 0; color: var(--accent); font-size: 13.5px; }
   .thread-head, .thread-body { padding-left: 16px; padding-right: 16px; }
   .task-workdir { padding: 5px 16px; }
-  .composer { margin: 0 12px 12px; }
+  .composer, .outside-foot { margin: 0 12px 12px; }
   .msg-col { max-width: 85%; }
   .tl-user .bubble { max-width: 88%; }
   .handoff-grid { grid-template-columns: 1fr 1fr; }
@@ -726,6 +735,7 @@ button.wall-title:hover { color: var(--text); }
 .smark-done .smark-fill { fill: var(--ok); stroke: none; }
 .smark-failed .smark-x { stroke: var(--err); stroke-width: 2; stroke-linecap: round; }
 .smark-stopped .smark-line { stroke: var(--off); }
+.smark-idle .smark-fill { fill: var(--muted); stroke: none; }
 @keyframes smark-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .smark-working .smark-arc { animation: none; } }
 
@@ -766,7 +776,7 @@ button.wall-title:hover { color: var(--text); }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .agent-panel .thread-head { padding: 10px 16px; }
 .agent-panel .task-body { padding-left: 16px; padding-right: 16px; }
-.agent-panel .composer { margin: 0 16px 14px; }
+.agent-panel .composer, .agent-panel .outside-foot { margin: 0 16px 14px; }
 .agent-panel .run-bar { margin: 0 16px 6px; }
 .agent-panel .task-workdir, .agent-panel .task-parent { margin-left: 16px; margin-right: 16px; }
 @media (max-width: 1100px) {

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -95,6 +96,8 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 		switch f.Type {
 		case "res":
 			link.resolve(f)
+		case "outside":
+			m.SetOutside(hello.Node, link, f.Outside)
 		case "event":
 			if f.Seq <= acked { // duplicate after reconnect: already persisted
 				_ = conn.send(node.Frame{Type: "ack", Seq: f.Seq})
@@ -184,16 +187,22 @@ func (l *remoteLink) Name() string                   { return l.name }
 func (l *remoteLink) Info(context.Context) node.Info { return l.info }
 
 func (l *remoteLink) call(ctx context.Context, method string, params any) error {
+	_, err := l.callResult(ctx, method, params)
+	return err
+}
+
+// callResult sends a request and returns the node's result payload.
+func (l *remoteLink) callResult(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	b, err := json.Marshal(params)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	id := strconv.FormatInt(l.seq.Add(1), 10)
 	ch := make(chan node.Frame, 1)
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
-		return fmt.Errorf("节点 %s 已断开", l.name)
+		return nil, fmt.Errorf("节点 %s 已断开", l.name)
 	}
 	l.pending[id] = ch
 	l.mu.Unlock()
@@ -203,21 +212,21 @@ func (l *remoteLink) call(ctx context.Context, method string, params any) error 
 		l.mu.Unlock()
 	}()
 	if err := l.conn.send(node.Frame{Type: "req", ID: id, Method: method, Params: b}); err != nil {
-		return err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("节点 %s 未响应 %s：%w", l.name, method, ctx.Err())
+		return nil, fmt.Errorf("节点 %s 未响应 %s：%w", l.name, method, ctx.Err())
 	case res, ok := <-ch:
 		if !ok {
-			return fmt.Errorf("节点 %s 已断开", l.name)
+			return nil, fmt.Errorf("节点 %s 已断开", l.name)
 		}
 		if !res.OK {
-			return errors.New(res.Error)
+			return nil, errors.New(res.Error)
 		}
-		return nil
+		return res.Result, nil
 	}
 }
 
@@ -250,4 +259,19 @@ func (l *remoteLink) Cancel(ctx context.Context, taskID string) error {
 
 func (l *remoteLink) Decide(ctx context.Context, id string, allow bool, reason string) error {
 	return l.call(ctx, "decide", node.DecideParams{ID: id, Allow: allow, Reason: reason})
+}
+
+func (l *remoteLink) OutsideEvents(ctx context.Context, id string, after int64) ([]node.OutsideEvent, error) {
+	raw, err := l.callResult(ctx, "outside_events", node.OutsideEventsParams{ID: id, After: after})
+	if err != nil {
+		if strings.HasPrefix(err.Error(), "unknown method") {
+			return nil, fmt.Errorf("节点 %s 版本较旧，升级后才能查看外部会话", l.name)
+		}
+		return nil, err
+	}
+	var evs []node.OutsideEvent
+	if err := json.Unmarshal(raw, &evs); err != nil {
+		return nil, err
+	}
+	return evs, nil
 }

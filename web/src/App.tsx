@@ -12,7 +12,7 @@ import { TasksPage } from "./components/TasksPage";
 import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { isAgentTask } from "./lib/agents";
-import type { Conversation, Counts, Source, Task, TaskFilter } from "./types";
+import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter } from "./types";
 
 const LABELS: Record<string, string> = {
   today: "今天", xiaoci: "小刺", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
@@ -48,9 +48,14 @@ export default function App() {
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
-  const loadWork = useCallback(() => api.tasks("active")
-    .then((tasks) => setTaskFeed({ tasks, state: "ok" }))
-    .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }))), []);
+  // Sessions you run yourself on each machine (null until the first answer).
+  const [outside, setOutside] = useState<OutsideSession[] | null>(null);
+  const loadWork = useCallback(() => {
+    api.outside().then(setOutside).catch(() => {});
+    return api.tasks("active")
+      .then((tasks) => setTaskFeed({ tasks, state: "ok" }))
+      .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
+  }, []);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -66,7 +71,9 @@ export default function App() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
-    return () => { clearTimeout(timer); unsub(); clearInterval(t); };
+    // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
+    const o = setInterval(() => { if (document.visibilityState === "visible") api.outside().then(setOutside).catch(() => {}); }, 10_000);
+    return () => { clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
   }, [loadWork]);
 
   useEffect(() => {
@@ -113,7 +120,8 @@ export default function App() {
     notes: notesNeeds,
     plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
     failed: ts.filter((t) => t.status === "failed").length,
-    running: ts.filter((t) => (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length,
+    running: ts.filter((t) => (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
+      + (outside ?? []).filter((o) => o.state === "working").length,
     needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
   }).mood;
@@ -129,12 +137,12 @@ export default function App() {
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
-        agents={ts.filter(isAgentTask)} agentTitles={agentTitles} peek={peek} onPeek={setPeek}
+        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={setPeek}
         homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork}
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} outside={outside ?? []}
             onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={setPeek} agentTitles={agentTitles} onNavigate={navigate} />
         ) : route === "xiaoci" ? (
           <AssistantPage onPeek={setPeek} peek={peek}
@@ -155,7 +163,7 @@ export default function App() {
         )}
       </main>
       {peek && (
-        <AgentPanel taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles}
+        <AgentPanel taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles} outside={outside}
           onOpenFull={(id) => { closePeek(); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
       )}
       <nav className="tabbar" aria-label="主导航">

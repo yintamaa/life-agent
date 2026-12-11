@@ -49,6 +49,8 @@ func Activity(tool, input string) string {
 		s = "派子任务 " + firstLine(in)
 	case "Bash", "shell":
 		s = shellActivity(in)
+	case "exec": // codex: a script that runs commands
+		s = "跑命令"
 	default:
 		if tool == "" {
 			return ""

@@ -198,6 +198,20 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 这次验证还暴露并修复了三个问题：只读限制、验收措辞和完成标准对不上、按回合推送刷屏。
 
+### 3.7 你自己开的会话（外部会话）
+
+你在终端、VS Code、桌面 App 里自己开的 Claude Code / Codex，也出现在侧栏的 Agent 列表里，点开能看到实时过程（[TASK-006](../tasks/context/TASK-006.md)，对齐 Persona 的做法）。
+
+- **只读发现，不装 hook**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
+  - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 为 `sdk-*` 的无头会话不列出，包括我们 node 自己起的 `claude -p`；pid 已退出、或 pid 被别的程序复用的登记也跳过。标题取会话记录里的 `ai-title`。
+  - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有，用 `lsof` 只读地查。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
+  - 两种格式都是 CLI 的内部实现，随版本可能变；解析一律宽松，读不懂的行直接跳过。
+- **上报**：快照有变化，或者距上次上报满 1 分钟时，推给 hub（帧类型 `outside`）。快照不进 outbox，hub 只存在内存里；断线重连后重发最新的一份，node 离线时 hub 清掉它的列表。“正在做什么”由 hub 用 `work.Activity` 从最近一步算出，措辞和任务一致。
+- **看过程**：面板按需请求 `outside_events`，node 从会话记录末尾读最近约 1 MB、最多 400 条事件，不落库。事件序号是“行的字节偏移 × 16 + 行内序号”，之后按序号增量读取。node 只打开扫描时发现的文件，前端传来的 ID 只用来查表。
+- **能做和不能做**：只能看。权限确认、提问、中断都要回到原窗口处理；空闲的会话给出 `claude --resume` / `codex resume` 命令，要先退出原进程再用，避免两个进程同时写一份记录。
+- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）；`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
+- **已验证**（2026-12-11，本机 Claude Code 2.1.330、Codex 0.177.1）：5 个 Claude Code 和 2 个 Codex 会话都列了出来，状态、标题、当前步骤正确，面板能增量刷新。Codex 的“等你批准”靠 `*_approval_request` 事件判断，**未实测**。
+
 ## 4. 和竞品的关系（Agent 这一侧）
 
 | | Persona | botmux | Multica | life-agent |

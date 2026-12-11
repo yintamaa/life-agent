@@ -29,14 +29,14 @@ export function RichText({ text }: { text: string }) {
   );
 }
 
-const TOOL_ICON: Record<string, typeof Terminal> = { Bash: Terminal, shell: Terminal, Read: FileText, Edit: FileText, Write: FileText };
+const TOOL_ICON: Record<string, typeof Terminal> = { Bash: Terminal, shell: Terminal, exec: Terminal, Read: FileText, Edit: FileText, Write: FileText };
 
 type Item =
   | { kind: "event"; ev: TaskEvent }
   | { kind: "tool"; ev: TaskEvent; result?: TaskEvent };
 
 /** Pair each tool call with the tool_result that follows it. */
-function toItems(events: TaskEvent[]): Item[] {
+export function toItems(events: TaskEvent[]): Item[] {
   const items: Item[] = [];
   for (const ev of events) {
     if (ev.type === "session") continue;
@@ -55,7 +55,7 @@ function toItems(events: TaskEvent[]): Item[] {
   return items;
 }
 
-function ToolRow({ ev, result }: { ev: TaskEvent; result?: TaskEvent }) {
+export function ToolRow({ ev, result }: { ev: TaskEvent; result?: TaskEvent }) {
   const [open, setOpen] = useState(false);
   const tool = ev.payload.tool ?? "tool";
   const Icon = TOOL_ICON[tool] ?? Wrench;
@@ -77,7 +77,7 @@ type ToolItem = Extract<Item, { kind: "tool" }>;
 type Row = { kind: "one"; it: Item } | { kind: "steps"; tools: ToolItem[]; tail: boolean };
 
 /** Fold each run of tool calls into one row of steps. */
-function toRows(items: Item[]): Row[] {
+export function toRows(items: Item[]): Row[] {
   const rows: Row[] = [];
   for (const it of items) {
     const last = rows[rows.length - 1];
@@ -94,7 +94,7 @@ function toRows(items: Item[]): Row[] {
 const STEP_KIND: Array<[RegExp, string]> = [
   [/^(Read|NotebookRead)$/, "读文件"],
   [/^(Edit|MultiEdit|Write|NotebookEdit|edit)$/, "改文件"],
-  [/^(Bash|shell)$/, "跑命令"],
+  [/^(Bash|shell|exec)$/, "跑命令"],
   [/^(Grep|Glob|LS)$/, "搜索"],
   [/^(WebSearch|WebFetch|web_search)$/, "查资料"],
 ];
@@ -109,7 +109,7 @@ function stepsSummary(tools: ToolItem[]): string {
 }
 
 /** A run of steps: folded once done; while live, the newest few stay in view. */
-function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
+export function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
   const SHOW = 3;
   const [open, setOpen] = useState(false);
   if (tools.length <= (live ? SHOW : 2)) {
@@ -209,7 +209,7 @@ function StateDivider({ ev }: { ev: TaskEvent }) {
   );
 }
 
-function EventView({ ev }: { ev: TaskEvent }) {
+export function EventView({ ev }: { ev: TaskEvent }) {
   const p = ev.payload;
   switch (ev.type) {
     case "user":

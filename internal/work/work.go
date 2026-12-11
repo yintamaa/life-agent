@@ -27,6 +27,8 @@ type NodeLink interface {
 	RunTurn(ctx context.Context, req node.TurnReq) error
 	Cancel(ctx context.Context, taskID string) error
 	Decide(ctx context.Context, approvalID string, allow bool, reason string) error
+	// OutsideEvents reads an outside session's transcript (see node/outside.go).
+	OutsideEvents(ctx context.Context, id string, after int64) ([]node.OutsideEvent, error)
 }
 
 // Preset is a named agent: where it runs, with which CLI, plus standing
@@ -59,11 +61,14 @@ type Manager struct {
 	// OnNotice, if set, is called (async-safe, must not block) for events a
 	// person should hear about even when no page is open.
 	OnNotice func(Notice)
+	// OnOutside, if set, is called when a node's outside sessions change.
+	OnOutside func()
 
 	mu        sync.RWMutex
 	nodes     map[string]NodeLink
 	seen      map[string]time.Time
 	supervise *time.Timer // pending batched 督办 delivery (under mu)
+	outside   map[string]outsideSnap
 
 	// teamMu serializes team state transitions (plan → dispatch → summary),
 	// so two subtasks finishing at once can't summarize a round twice.
@@ -83,7 +88,7 @@ func (m *Manager) goTeam(taskID string) {
 
 // New creates a manager.
 func New(st *store.Store) *Manager {
-	return &Manager{store: st, nodes: map[string]NodeLink{}, seen: map[string]time.Time{}}
+	return &Manager{store: st, nodes: map[string]NodeLink{}, seen: map[string]time.Time{}, outside: map[string]outsideSnap{}}
 }
 
 // Attach registers a node (replacing an older link with the same name).
@@ -100,11 +105,19 @@ func (m *Manager) Attach(l NodeLink) {
 // Detach removes a node link if it is still the registered one.
 func (m *Manager) Detach(l NodeLink) {
 	m.mu.Lock()
-	if m.nodes[l.Name()] == l {
+	removed := m.nodes[l.Name()] == l
+	if removed {
 		delete(m.nodes, l.Name())
+	}
+	_, hadOutside := m.outside[l.Name()]
+	if removed {
+		delete(m.outside, l.Name()) // what an offline node reported is no longer live
 	}
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
+	if removed && hadOutside && m.OnOutside != nil {
+		m.OnOutside()
+	}
 	slog.Info("node detached", "node", l.Name())
 }
 
@@ -636,4 +649,7 @@ func (l LocalLink) RunTurn(ctx context.Context, r node.TurnReq) error { return l
 func (l LocalLink) Cancel(_ context.Context, id string) error         { return l.N.Cancel(id) }
 func (l LocalLink) Decide(_ context.Context, id string, allow bool, reason string) error {
 	return l.N.Decide(id, allow, reason)
+}
+func (l LocalLink) OutsideEvents(_ context.Context, id string, after int64) ([]node.OutsideEvent, error) {
+	return l.N.OutsideEvents(id, after)
 }

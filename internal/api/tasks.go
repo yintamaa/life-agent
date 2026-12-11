@@ -30,6 +30,16 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/children", s.taskChildren)
 	mux.HandleFunc("POST /api/tasks/{id}/team/start", s.teamAction((*work.Manager).StartTeam))
 	mux.HandleFunc("POST /api/tasks/{id}/team/summarize", s.teamAction((*work.Manager).SummarizeTeam))
+	mux.HandleFunc("GET /api/outside", func(w http.ResponseWriter, r *http.Request) {
+		if s.workOK(w) {
+			list := s.Work.Outside()
+			if list == nil {
+				list = []work.OutsideSession{}
+			}
+			writeJSON(w, list)
+		}
+	})
+	mux.HandleFunc("GET /api/outside/{node}/{id}/events", s.outsideEvents)
 	mux.HandleFunc("GET /api/approvals", s.listApprovals)
 	mux.HandleFunc("POST /api/approvals/{id}", s.decideApproval)
 	mux.HandleFunc("GET /api/node", func(w http.ResponseWriter, r *http.Request) {
@@ -289,4 +299,33 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, a)
 	}
+}
+
+// outsideEvents serves an outside session's transcript in the task event shape, read live from its node.
+func (s *Server) outsideEvents(w http.ResponseWriter, r *http.Request) {
+	if !s.workOK(w) {
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	evs, err := s.Work.OutsideEvents(r.Context(), r.PathValue("node"), r.PathValue("id"), after)
+	if err != nil {
+		if errors.Is(err, work.ErrOutsideGone) {
+			writeErr(w, 404, err.Error())
+			return
+		}
+		writeErr(w, 502, err.Error())
+		return
+	}
+	type payload struct {
+		Text    string `json:"text,omitempty"`
+		Tool    string `json:"tool,omitempty"`
+		Input   string `json:"input,omitempty"`
+		IsError bool   `json:"is_error,omitempty"`
+	}
+	out := make([]store.TaskEvent, 0, len(evs))
+	for _, e := range evs {
+		b, _ := json.Marshal(payload{Text: e.Text, Tool: e.Tool, Input: e.Input, IsError: e.IsError})
+		out = append(out, store.TaskEvent{Seq: e.Seq, Type: e.Type, Payload: b, At: e.At})
+	}
+	writeJSON(w, out)
 }
