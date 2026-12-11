@@ -27,17 +27,21 @@ type OutsideSession struct {
 // OutsideSessions implements the node's outsideReporter for the in-process node.
 func (m *Manager) OutsideSessions(_ context.Context, nodeName string, list []node.OutsideSession) error {
 	m.mu.RLock()
-	l := m.nodes[nodeName]
+	l, local := m.nodes[nodeName].(LocalLink) // only the in-process node reports this way
 	m.mu.RUnlock()
-	m.SetOutside(nodeName, l, list)
+	if local {
+		m.SetOutside(nodeName, l, list)
+	}
 	return nil
 }
 
 // SetOutside replaces what node reported about its outside sessions. from is
-// the link that sent it: a report from a link that was replaced is dropped.
+// the link that sent it: a report from a link that is not (or no longer) the
+// node's current one is dropped, and only that link's report is ever listed.
 func (m *Manager) SetOutside(nodeName string, from NodeLink, list []node.OutsideSession) {
+	list = validOutside(list)
 	m.mu.Lock()
-	if cur, ok := m.nodes[nodeName]; ok && from != nil && cur != from {
+	if cur, ok := m.nodes[nodeName]; !ok || from == nil || cur != from {
 		m.mu.Unlock()
 		return
 	}
@@ -52,6 +56,19 @@ func (m *Manager) SetOutside(nodeName string, from NodeLink, list []node.Outside
 	}
 }
 
+// validOutside drops entries whose ids are malformed: a remote node is not
+// trusted to keep them to the shape the UI builds commands from.
+func validOutside(list []node.OutsideSession) []node.OutsideSession {
+	out := make([]node.OutsideSession, 0, len(list))
+	for _, o := range list {
+		rt := map[string]string{"claude-code": "claude:", "codex": "codex:"}[o.Runtime]
+		if rt != "" && node.ValidOutsideID(o.SessionID) && o.ID == rt+o.SessionID {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 func sameOutside(a, b []node.OutsideSession) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
@@ -63,8 +80,8 @@ func (m *Manager) Outside() []OutsideSession {
 	m.mu.RLock()
 	var out []OutsideSession
 	for name, s := range m.outside {
-		if _, online := m.nodes[name]; !online {
-			continue
+		if cur, online := m.nodes[name]; !online || cur != s.link {
+			continue // offline, or listed by a connection since replaced
 		}
 		for _, o := range s.list {
 			item := OutsideSession{OutsideSession: o, Node: name}
@@ -95,8 +112,10 @@ var ErrOutsideGone = errors.New("会话已结束或节点不在线")
 func (m *Manager) OutsideEvents(ctx context.Context, nodeName, id string, after int64) ([]node.OutsideEvent, error) {
 	m.mu.RLock()
 	l, online := m.nodes[nodeName]
+	snap := m.outside[nodeName]
+	online = online && snap.link == l
 	listed := false
-	for _, o := range m.outside[nodeName].list {
+	for _, o := range snap.list {
 		if o.ID == id {
 			listed = true
 			break

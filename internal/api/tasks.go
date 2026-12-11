@@ -321,10 +321,11 @@ func (s *Server) outsideEvents(w http.ResponseWriter, r *http.Request) {
 		Tool    string `json:"tool,omitempty"`
 		Input   string `json:"input,omitempty"`
 		IsError bool   `json:"is_error,omitempty"`
+		CallID  string `json:"call_id,omitempty"`
 	}
 	out := make([]store.TaskEvent, 0, len(evs))
 	for _, e := range evs {
-		b, _ := json.Marshal(payload{Text: e.Text, Tool: e.Tool, Input: e.Input, IsError: e.IsError})
+		b, _ := json.Marshal(payload{Text: e.Text, Tool: e.Tool, Input: e.Input, IsError: e.IsError, CallID: e.CallID})
 		out = append(out, store.TaskEvent{Seq: e.Seq, Type: e.Type, Payload: b, At: e.At})
 	}
 	writeJSON(w, out)

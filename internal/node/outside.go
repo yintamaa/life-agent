@@ -89,15 +89,26 @@ type outsideReporter interface {
 	OutsideSessions(ctx context.Context, node string, list []OutsideSession) error
 }
 
+// ValidOutsideID: what a session id may look like (UUIDs and Codex thread ids).
+// The hub also checks reports from remote nodes against it.
+var ValidOutsideID = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`).MatchString
+
 const (
 	outsideEvery     = 5 * time.Second
 	outsideHeartbeat = time.Minute
-	// seqShift: Seq = line offset << seqShift | index of the event in the line.
-	seqShift      = 4
-	summaryTail   = 512 << 10 // bytes read from the end to sum a session up
-	eventsTail    = 1 << 20   // first read of a transcript
-	eventsChunk   = 4 << 20   // incremental read
-	eventsMax     = 400
+	// Seq = (line offset + 1) << seqShift | index of the event in the line:
+	// never 0, and unique for up to 256 events in one line.
+	seqShift = 8
+	seqLine  = 1<<seqShift - 1
+	// sumWindow: how much of a transcript's end is read the first time it is
+	// seen; after that only what was appended. sumRestart: growth beyond this
+	// since the last scan is read as a fresh window instead.
+	sumWindow  = 4 << 20
+	sumRestart = 32 << 20
+	eventsTail = 1 << 20 // first read of a transcript in the panel
+	eventsMax  = 400
+	// maxLine: longer lines (inline images) are skipped, not parsed.
+	maxLine       = 8 << 20
 	outsideMaxRow = 50
 )
 
@@ -136,28 +147,30 @@ func (n *Node) OutsideEvents(id string, after int64) ([]OutsideEvent, error) {
 	return n.outside.events(id, after)
 }
 
+// procInfo is a running process as ps reports it.
+type procInfo struct {
+	comm  string
+	start time.Time // zero when unknown
+}
+
 // outsideScanner finds outside sessions; the zero value uses the default directories.
 type outsideScanner struct {
 	claudeDir, codexDir string
-	// procs: pid → command name of the processes alive among pids.
-	procs func(ctx context.Context, pids []int) map[int]string
-	// held: base names of the files some process holds open.
-	held func(ctx context.Context, files []string) map[string]bool
+	// procs: the processes alive among pids.
+	procs func(ctx context.Context, pids []int) map[int]procInfo
+	// held: base names of the files some process holds open; an error means it could not tell.
+	held func(ctx context.Context, files []string) (map[string]bool, error)
 
-	mu    sync.Mutex
-	files map[string]outsideFile // session id → its transcript (only these are ever read)
-	sums  map[string]outsideSum  // transcript path → summary at a size
-	paths map[string]string      // session id → transcript path (found once)
+	mu      sync.Mutex
+	files   map[string]outsideFile // session id → its transcript (only these are ever read)
+	sums    map[string]*outsideSum // transcript path → running summary
+	paths   map[string]string      // session id → transcript path (found once)
+	heldErr bool                   // the last lock probe failed (logged once)
 }
 
 type outsideFile struct {
-	path    string
+	path    string // "" while the session has no transcript yet
 	runtime string
-}
-
-type outsideSum struct {
-	size, mod int64
-	sum       transcriptSum
 }
 
 func (s *outsideScanner) init() {
@@ -183,7 +196,7 @@ func (s *outsideScanner) init() {
 	if s.held == nil {
 		s.held = lsofHeld
 	}
-	s.files, s.sums, s.paths = map[string]outsideFile{}, map[string]outsideSum{}, map[string]string{}
+	s.files, s.sums, s.paths = map[string]outsideFile{}, map[string]*outsideSum{}, map[string]string{}
 }
 
 func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
@@ -195,15 +208,12 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	out = append(out, s.scanClaude(ctx, files)...)
 	out = append(out, s.scanCodex(ctx, files)...)
 	s.files = files
+	live := map[string]bool{}
+	for _, f := range files {
+		live[f.path] = true
+	}
 	for p := range s.sums { // forget sessions that ended
-		found := false
-		for _, f := range files {
-			if f.path == p {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !live[p] {
 			delete(s.sums, p)
 		}
 	}
@@ -220,13 +230,12 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	return out
 }
 
-var sessionIDRe = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
-
 type claudeEntry struct {
 	PID             int    `json:"pid"`
 	SessionID       string `json:"sessionId"`
 	Cwd             string `json:"cwd"`
 	StartedAt       int64  `json:"startedAt"`
+	ProcStart       string `json:"procStart"`
 	Kind            string `json:"kind"`
 	Entrypoint      string `json:"entrypoint"`
 	Status          string `json:"status"`
@@ -246,7 +255,7 @@ func (s *outsideScanner) scanClaude(ctx context.Context, files map[string]outsid
 			continue
 		}
 		var e claudeEntry
-		if json.Unmarshal(b, &e) != nil || e.PID <= 0 || !sessionIDRe.MatchString(e.SessionID) {
+		if json.Unmarshal(b, &e) != nil || e.PID <= 0 || !ValidOutsideID(e.SessionID) {
 			continue
 		}
 		if strconv.Itoa(e.PID)+".json" != filepath.Base(p) || e.ParkedJobID != "" ||
@@ -263,9 +272,9 @@ func (s *outsideScanner) scanClaude(ctx context.Context, files map[string]outsid
 	var out []OutsideSession
 	seen := map[string]bool{}
 	for _, e := range entries {
-		comm, ok := alive[e.PID]
-		if !ok || !looksLikeClaude(comm) || seen[e.SessionID] {
-			continue // gone (a stale file), or the pid now belongs to something else
+		p, ok := alive[e.PID]
+		if !ok || !sameClaude(e, p) || seen[e.SessionID] {
+			continue // gone (a stale file), or the pid now belongs to another process
 		}
 		seen[e.SessionID] = true
 		o := OutsideSession{
@@ -273,12 +282,13 @@ func (s *outsideScanner) scanClaude(ctx context.Context, files map[string]outsid
 			Title: e.Name, Cwd: e.Cwd, Where: claudeWhere(e), State: claudeState(e.Status),
 			StartedAt: msTime(e.StartedAt), UpdatedAt: msTime(max(e.UpdatedAt, e.StatusUpdatedAt)),
 		}
-		if path := s.claudeTranscript(e.SessionID); path != "" {
-			files[o.ID] = outsideFile{path: path, runtime: o.Runtime}
+		path := s.claudeTranscript(e.SessionID)
+		files[o.ID] = outsideFile{path: path, runtime: o.Runtime} // listed even before its first prompt
+		if path != "" {
 			s.apply(&o, path, agent.ParseClaudeTranscript)
 		}
 		if o.TurnAt.IsZero() && o.State != OutsideIdle {
-			// The prompt is further back than the tail we read (a long turn):
+			// The prompt is further back than what was read (a long turn):
 			// the registry's last status change is the closest we have.
 			o.TurnAt = msTime(e.StatusUpdatedAt)
 		}
@@ -287,9 +297,24 @@ func (s *outsideScanner) scanClaude(ctx context.Context, files map[string]outsid
 	return out
 }
 
-func looksLikeClaude(comm string) bool {
-	c := strings.ToLower(filepath.Base(comm))
-	return strings.Contains(c, "claude") || c == "node" || c == "bun"
+// sameClaude: the live process is the one that wrote the registry entry, not
+// an unrelated one that got its pid after a crash left the file behind.
+func sameClaude(e claudeEntry, p procInfo) bool {
+	c := strings.ToLower(filepath.Base(p.comm))
+	if !strings.Contains(c, "claude") && c != "node" && c != "bun" {
+		return false
+	}
+	if p.start.IsZero() {
+		return true // ps could not say; the name has to do
+	}
+	// procStart is the process start Claude Code recorded (UTC, ps lstart format).
+	if t, err := time.ParseInLocation(lstartLayout, strings.Join(strings.Fields(e.ProcStart), " "), time.UTC); err == nil {
+		d := p.start.Sub(t)
+		return d > -2*time.Second && d < 2*time.Second
+	}
+	// Otherwise: a session starts after its process; a process that started
+	// later than the session cannot be the one that wrote it.
+	return e.StartedAt <= 0 || !p.start.After(msTime(e.StartedAt).Add(2*time.Second))
 }
 
 func claudeState(status string) string {
@@ -350,14 +375,22 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 	locks, _ := filepath.Glob(filepath.Join(s.codexDir, "thread-writer-locks", "*.lock"))
 	var cands []string
 	for _, l := range locks {
-		if id := strings.TrimSuffix(filepath.Base(l), ".lock"); sessionIDRe.MatchString(id) {
+		if id := strings.TrimSuffix(filepath.Base(l), ".lock"); ValidOutsideID(id) {
 			cands = append(cands, l)
 		}
 	}
 	if len(cands) == 0 {
 		return nil
 	}
-	held := s.held(ctx, cands)
+	held, err := s.held(ctx, cands)
+	if err != nil {
+		if !s.heldErr {
+			slog.Warn("outside sessions: can't tell which Codex threads are live; Codex sessions are not listed", "err", err)
+		}
+		s.heldErr = true
+		return nil
+	}
+	s.heldErr = false
 	var titles map[string]string
 	var out []OutsideSession
 	for _, l := range cands {
@@ -379,9 +412,6 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 		o := OutsideSession{
 			ID: "codex:" + id, Runtime: "codex", SessionID: id, Title: titles[id], Cwd: meta.Cwd,
 			Where: codexWhere(meta), State: OutsideIdle, StartedAt: meta.Timestamp,
-		}
-		if fi, err := os.Stat(path); err == nil {
-			o.UpdatedAt = fi.ModTime()
 		}
 		files[o.ID] = outsideFile{path: path, runtime: o.Runtime}
 		s.apply(&o, path, agent.ParseCodexRollout)
@@ -415,28 +445,21 @@ func (s *outsideScanner) codexRollout(id string) string {
 	return m[len(m)-1]
 }
 
+// readCodexMeta reads the first line (session_meta; it carries the base
+// instructions and can be long).
 func readCodexMeta(path string) (codexMeta, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return codexMeta{}, false
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 64<<10)
-	line, err := r.ReadSlice('\n')
-	if err != nil && !errors.Is(err, bufio.ErrBufferFull) && !errors.Is(err, io.EOF) {
+	line, err := bufio.NewReader(io.LimitReader(f, maxLine)).ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
 		return codexMeta{}, false
 	}
-	// session_meta carries the base instructions and can be long: read just its fields.
 	var v struct {
 		Type    string    `json:"type"`
 		Payload codexMeta `json:"payload"`
-	}
-	if errors.Is(err, bufio.ErrBufferFull) {
-		rest, _ := io.ReadAll(io.LimitReader(r, 4<<20))
-		line = append(append([]byte{}, line...), rest...)
-		if i := bytes.IndexByte(line, '\n'); i >= 0 {
-			line = line[:i]
-		}
 	}
 	if json.Unmarshal(line, &v) != nil || v.Type != "session_meta" {
 		return codexMeta{}, false
@@ -447,11 +470,15 @@ func readCodexMeta(path string) (codexMeta, bool) {
 // codexTitles reads thread names from session_index.jsonl (its tail; the latest name wins).
 func (s *outsideScanner) codexTitles() map[string]string {
 	out := map[string]string{}
-	b, _, err := readTail(filepath.Join(s.codexDir, "session_index.jsonl"), summaryTail)
+	f, err := os.Open(filepath.Join(s.codexDir, "session_index.jsonl"))
 	if err != nil {
 		return out
 	}
-	for _, line := range bytes.Split(b, []byte{'\n'}) {
+	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Size() > sumWindow {
+		_, _ = f.Seek(fi.Size()-sumWindow, io.SeekStart)
+	}
+	_ = eachLine(f, func(_ int64, line []byte) bool {
 		var v struct {
 			ID   string `json:"id"`
 			Name string `json:"thread_name"`
@@ -459,12 +486,19 @@ func (s *outsideScanner) codexTitles() map[string]string {
 		if json.Unmarshal(line, &v) == nil && v.ID != "" && v.Name != "" {
 			out[v.ID] = v.Name
 		}
-	}
+		return true
+	})
 	return out
 }
 
-// transcriptSum is what the end of a transcript says about the session now.
-type transcriptSum struct {
+// outsideSum is a running summary of one transcript: what the lines read so
+// far (up to off) say about the session now. Each scan reads only what was
+// appended, so a long turn's start is never lost behind a fixed window.
+type outsideSum struct {
+	off      int64 // where to read next (end of the last complete line, once aligned)
+	aligned  bool  // off is at a line start
+	partial  bool  // reading started mid-file: turn boundaries before it are unknown
+	boundary bool  // a turn start or end was seen
 	title    string
 	custom   bool
 	lastText string
@@ -480,12 +514,15 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	if err != nil {
 		return
 	}
-	c, ok := s.sums[path]
-	if !ok || c.size != fi.Size() || c.mod != fi.ModTime().UnixNano() {
-		c = outsideSum{size: fi.Size(), mod: fi.ModTime().UnixNano(), sum: summarize(path, parse)}
-		s.sums[path] = c
+	sum := s.sums[path]
+	if sum == nil || fi.Size() < sum.off || fi.Size()-sum.off > sumRestart {
+		sum = &outsideSum{off: max(0, fi.Size()-sumWindow)}
+		sum.partial, sum.aligned = sum.off > 0, sum.off == 0
+		s.sums[path] = sum
 	}
-	sum := c.sum
+	if fi.Size() > sum.off {
+		sum.read(path, parse)
+	}
 	if sum.title != "" && (sum.custom || o.Runtime == "claude-code" || o.Title == "") {
 		o.Title = sum.title
 	}
@@ -494,11 +531,20 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	if sum.lastAt.After(o.UpdatedAt) {
 		o.UpdatedAt = sum.lastAt
 	}
+	if fi.ModTime().After(o.UpdatedAt) && o.Runtime == "codex" {
+		o.UpdatedAt = fi.ModTime()
+	}
 	if o.Runtime == "codex" {
+		inTurn := sum.inTurn
+		if !sum.boundary && sum.partial {
+			// Nothing in the window says whether a turn is open (one very long
+			// turn): a file still being written means it is.
+			inTurn = time.Since(fi.ModTime()) < 90*time.Second
+		}
 		switch {
-		case sum.inTurn && sum.approval:
+		case inTurn && sum.approval:
 			o.State = OutsideNeeds
-		case sum.inTurn:
+		case inTurn:
 			o.State = OutsideWorking
 		}
 	}
@@ -510,48 +556,56 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	}
 }
 
-func summarize(path string, parse func([]byte) agent.TranscriptLine) transcriptSum {
-	var sum transcriptSum
-	b, _, err := readTail(path, summaryTail)
+// read folds the lines appended since off into the summary.
+func (sum *outsideSum) read(path string, parse func([]byte) agent.TranscriptLine) {
+	f, err := os.Open(path)
 	if err != nil {
-		return sum
+		return
 	}
-	for _, line := range bytes.Split(b, []byte{'\n'}) {
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		l := parse(line)
-		if l.Title != "" && (l.Custom || !sum.custom) {
-			sum.title, sum.custom = l.Title, l.Custom || sum.custom
-		}
-		if l.TurnStart {
-			sum.turnAt, sum.inTurn, sum.approval, sum.tool = l.At, true, false, agent.Event{}
-		}
-		if l.TurnEnd {
-			sum.inTurn, sum.approval = false, false
-		}
-		if l.Approval {
-			sum.approval = true
-		}
-		for _, ev := range l.Events {
-			switch ev.Type {
-			case agent.EvTool:
-				sum.tool, sum.approval = ev, false
-			case agent.EvToolResult:
-				sum.approval = false
-			case agent.EvText:
-				sum.lastText, sum.tool = clipText(ev.Text, 200), agent.Event{}
-			case agent.EvUser:
-				if !l.TurnStart { // Codex: the prompt's own line; the turn started on task_started
-					sum.lastText = ""
-				}
+	defer f.Close()
+	start := sum.off
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return
+	}
+	end, _ := eachLineFrom(f, start, !sum.aligned, func(_ int64, line []byte) bool {
+		sum.fold(parse(line))
+		return true
+	})
+	if end > start {
+		sum.off, sum.aligned = end, true
+	}
+}
+
+func (sum *outsideSum) fold(l agent.TranscriptLine) {
+	if l.Title != "" && (l.Custom || !sum.custom) {
+		sum.title, sum.custom = l.Title, l.Custom || sum.custom
+	}
+	if l.TurnStart {
+		sum.turnAt, sum.inTurn, sum.approval, sum.tool, sum.boundary = l.At, true, false, agent.Event{}, true
+	}
+	if l.TurnEnd {
+		sum.inTurn, sum.approval, sum.boundary = false, false, true
+	}
+	if l.Approval {
+		sum.approval = true
+	}
+	for _, ev := range l.Events {
+		switch ev.Type {
+		case agent.EvTool:
+			sum.tool, sum.approval = ev, false
+		case agent.EvToolResult:
+			sum.approval = false
+		case agent.EvText:
+			sum.lastText, sum.tool = clipText(ev.Text, 200), agent.Event{}
+		case agent.EvUser:
+			if !l.TurnStart { // Codex: the prompt's own line; the turn started on task_started
+				sum.lastText = ""
 			}
-			if !ev.At.IsZero() {
-				sum.lastAt = ev.At
-			}
+		}
+		if !ev.At.IsZero() {
+			sum.lastAt = ev.At
 		}
 	}
-	return sum
 }
 
 var (
@@ -569,6 +623,10 @@ func clipText(s string, n int) string {
 	return s
 }
 
+// events reads a listed session's transcript. after = 0: the latest events
+// (up to eventsMax from the last eventsTail bytes). Otherwise the first
+// eventsMax events after that seq, scanning past any stretch of lines with
+// nothing to show.
 func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) {
 	s.mu.Lock()
 	f, ok := s.files[id]
@@ -576,39 +634,47 @@ func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) 
 	if !ok {
 		return nil, errors.New("会话已结束或不在这台机器上")
 	}
+	if f.path == "" {
+		return []OutsideEvent{}, nil // listed, but nothing said yet
+	}
 	parse := agent.ParseClaudeTranscript
 	if f.runtime == "codex" {
 		parse = agent.ParseCodexRollout
 	}
-	var b []byte
-	var start int64
-	var err error
-	if after <= 0 {
-		b, start, err = readTail(f.path, eventsTail)
-	} else {
-		b, start, err = readFrom(f.path, after>>seqShift, eventsChunk)
-	}
+	file, err := os.Open(f.path)
 	if err != nil {
 		return nil, err
 	}
-	var out []OutsideEvent
-	off := start
-	for len(b) > 0 {
-		i := bytes.IndexByte(b, '\n')
-		if i < 0 {
-			break // a line still being written: read it next time
+	defer file.Close()
+	fi, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	start, skipFirst := int64(0), false
+	if after <= 0 {
+		start = max(0, fi.Size()-eventsTail)
+		skipFirst = start > 0
+	} else {
+		start = after>>seqShift - 1 // the line the cursor event is in
+		if start < 0 || start > fi.Size() {
+			return nil, errors.New("读取位置无效")
 		}
-		line := b[:i]
-		if len(line) > 0 && line[0] == '{' {
-			for k, ev := range parse(line).Events {
-				seq := off<<seqShift | int64(min(k, 1<<seqShift-1))
-				if seq > after {
-					out = append(out, OutsideEvent{Seq: seq, Event: ev})
-				}
+	}
+	if _, err := file.Seek(start, io.SeekStart); err != nil {
+		return nil, err
+	}
+	out := []OutsideEvent{}
+	_, err = eachLineFrom(file, start, skipFirst, func(off int64, line []byte) bool {
+		for k, ev := range parse(line).Events {
+			seq := (off+1)<<seqShift | int64(min(k, seqLine))
+			if seq > after {
+				out = append(out, OutsideEvent{Seq: seq, Event: ev})
 			}
 		}
-		off += int64(i) + 1
-		b = b[i+1:]
+		return after <= 0 || len(out) < eventsMax // an incremental read returns its first page
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(out) > eventsMax {
 		out = out[len(out)-eventsMax:]
@@ -616,57 +682,58 @@ func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) 
 	return out, nil
 }
 
-// readTail returns up to n bytes from the end of the file, starting on a line
-// boundary, and the offset they start at.
-func readTail(path string, n int64) ([]byte, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, 0, err
-	}
-	start := max(0, fi.Size()-n)
-	b := make([]byte, fi.Size()-start)
-	if _, err := f.ReadAt(b, start); err != nil && !errors.Is(err, io.EOF) {
-		return nil, 0, err
-	}
-	if start > 0 { // drop the partial first line
-		i := bytes.IndexByte(b, '\n')
-		if i < 0 {
-			return nil, fi.Size(), nil
+func eachLine(r io.Reader, fn func(off int64, line []byte) bool) error {
+	_, err := eachLineFrom(r, 0, false, fn)
+	return err
+}
+
+// eachLineFrom calls fn with each complete JSON line of r (which starts at
+// file offset base) and the line's offset, until fn returns false. skipFirst
+// drops the first line (a partial one, when reading starts mid-file). Lines
+// over maxLine are skipped; an unfinished last line is left for later. It
+// returns the offset just past the last line consumed.
+func eachLineFrom(r io.Reader, base int64, skipFirst bool, fn func(off int64, line []byte) bool) (int64, error) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	off := base // start of the current line
+	var buf []byte
+	var n int64 // bytes of the current line so far
+	long := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		n += int64(len(chunk))
+		if !long {
+			if len(buf)+len(chunk) > maxLine {
+				long, buf = true, nil
+			} else {
+				buf = append(buf, chunk...)
+			}
 		}
-		b, start = b[i+1:], start+int64(i)+1
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return off, nil // an unfinished line (or none) is not consumed
+			}
+			return off, err
+		}
+		lineOff := off
+		off += n
+		line := bytes.TrimRight(buf, "\r\n")
+		skip := long || skipFirst
+		buf, n, long, skipFirst = buf[:0], 0, false, false
+		if !skip && len(line) > 0 && line[0] == '{' && !fn(lineOff, line) {
+			return off, nil
+		}
 	}
-	return b, start, nil
 }
 
-// readFrom returns up to n bytes starting at the line that begins at off.
-func readFrom(path string, off, n int64) ([]byte, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, 0, err
-	}
-	if off >= fi.Size() {
-		return nil, off, nil
-	}
-	b := make([]byte, min(n, fi.Size()-off))
-	if _, err := f.ReadAt(b, off); err != nil && !errors.Is(err, io.EOF) {
-		return nil, 0, err
-	}
-	return b, off, nil
-}
+// lstartLayout is ps's lstart format (also Claude Code's procStart).
+const lstartLayout = "Mon Jan 2 15:04:05 2006"
 
-// psAlive asks ps which of pids are running, with their command names.
-func psAlive(ctx context.Context, pids []int) map[int]string {
-	out := map[int]string{}
+// psAlive asks ps which of pids are running, with their names and start times.
+func psAlive(ctx context.Context, pids []int) map[int]procInfo {
+	out := map[int]procInfo{}
 	if len(pids) == 0 {
 		return out
 	}
@@ -677,30 +744,63 @@ func psAlive(ctx context.Context, pids []int) map[int]string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	// ps exits 1 when some pids are gone; the rows it printed still count.
-	b, _ := exec.CommandContext(ctx, "ps", "-o", "pid=,comm=", "-p", strings.Join(list, ",")).Output()
+	cmd := exec.CommandContext(ctx, systemTool("ps"), "-o", "pid=,lstart=,comm=", "-p", strings.Join(list, ","))
+	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month and day names
+	b, _ := cmd.Output()
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 2 {
+		if len(f) < 7 { // pid, 5 lstart fields, comm
 			continue
 		}
-		if pid, err := strconv.Atoi(f[0]); err == nil {
-			out[pid] = strings.Join(f[1:], " ")
+		pid, err := strconv.Atoi(f[0])
+		if err != nil {
+			continue
 		}
+		p := procInfo{comm: strings.Join(f[6:], " ")}
+		if t, err := time.ParseInLocation(lstartLayout, strings.Join(f[1:6], " "), time.Local); err == nil {
+			p.start = t
+		}
+		out[pid] = p
 	}
 	return out
 }
 
+// systemTool finds ps / lsof even when PATH lacks the system directories
+// (a LaunchAgent's PATH often does: lsof is in /usr/sbin on macOS).
+func systemTool(name string) string {
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	for _, dir := range []string{"/usr/sbin", "/usr/bin", "/bin", "/sbin"} {
+		if p := filepath.Join(dir, name); fileExists(p) {
+			return p
+		}
+	}
+	return name
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}
+
 // lsofHeld asks lsof which of files some process has open, by base name (lsof
-// may print a resolved path). It only reads; nothing is locked here.
-func lsofHeld(ctx context.Context, files []string) map[string]bool {
+// may print a resolved path). It only reads; nothing is locked here. lsof
+// exits 1 when some of the files are not open: that is an answer, not a
+// failure; not being able to run it is.
+func lsofHeld(ctx context.Context, files []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	b, _ := exec.CommandContext(ctx, "lsof", append([]string{"-F", "n", "--"}, files...)...).Output()
+	b, err := exec.CommandContext(ctx, systemTool("lsof"), append([]string{"-F", "n", "--"}, files...)...).Output()
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || ctx.Err() != nil) {
+		return nil, err
+	}
 	for _, line := range strings.Split(string(b), "\n") {
 		if strings.HasPrefix(line, "n") {
 			out[filepath.Base(line[1:])] = true
 		}
 	}
-	return out
+	return out, nil
 }

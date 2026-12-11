@@ -177,9 +177,9 @@ func claudeBlocks(blocks []map[string]any) []Event {
 				out = append(out, Event{Type: EvThinking, Text: clip(t, 2000)})
 			}
 		case "tool_use":
-			out = append(out, Event{Type: EvTool, Tool: str("name"), Input: toolInput(str("name"), b["input"])})
+			out = append(out, Event{Type: EvTool, Tool: str("name"), Input: toolInput(str("name"), b["input"]), CallID: str("id")})
 		case "tool_result":
-			out = append(out, Event{Type: EvToolResult, Text: clip(toolResultText(b["content"]), 2000), IsError: b["is_error"] == true})
+			out = append(out, Event{Type: EvToolResult, Text: clip(toolResultText(b["content"]), 2000), IsError: b["is_error"] == true, CallID: str("tool_use_id")})
 		}
 	}
 	return out

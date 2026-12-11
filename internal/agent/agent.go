@@ -38,6 +38,8 @@ type Event struct {
 	Tool      string    `json:"tool,omitempty"`
 	Input     string    `json:"input,omitempty"`
 	SessionID string    `json:"session_id,omitempty"`
+	// CallID pairs a tool call with its result (calls can run in parallel).
+	CallID string `json:"call_id,omitempty"`
 	CostUSD   float64   `json:"cost_usd,omitempty"`
 	IsError   bool      `json:"is_error,omitempty"`
 	At        time.Time `json:"at"`

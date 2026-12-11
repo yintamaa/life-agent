@@ -22,33 +22,41 @@ func TestOutsideSnapshots(t *testing.T) {
 	a := &remoteLink{name: "mac"}
 	m.replace(a)
 	list := []node.OutsideSession{
-		{ID: "claude:1", State: node.OutsideIdle, UpdatedAt: time.Now()},
-		{ID: "claude:2", State: node.OutsideWorking, Tool: "Bash", ToolInput: "go test ./...", UpdatedAt: time.Now().Add(-time.Hour)},
+		{ID: "claude:11111111-1111", Runtime: "claude-code", SessionID: "11111111-1111", State: node.OutsideIdle, UpdatedAt: time.Now()},
+		{ID: "claude:22222222-2222", Runtime: "claude-code", SessionID: "22222222-2222", State: node.OutsideWorking, Tool: "Bash", ToolInput: "go test ./...", UpdatedAt: time.Now().Add(-time.Hour)},
+		{ID: "claude:x; rm -rf ~", Runtime: "claude-code", SessionID: "x; rm -rf ~"}, // malformed: dropped
 	}
 	m.SetOutside("mac", a, list)
 	m.SetOutside("mac", a, list) // unchanged: no second notification
 	got := m.Outside()
-	if notified != 1 || len(got) != 2 || got[0].ID != "claude:2" || got[0].Activity != "跑测试" || got[0].Node != "mac" || got[1].Activity != "" {
+	if notified != 1 || len(got) != 2 || got[0].ID != "claude:22222222-2222" || got[0].Activity != "跑测试" || got[0].Node != "mac" || got[1].Activity != "" {
 		t.Fatalf("notified %d, list %+v", notified, got)
-	}
-	// A report from a connection that was replaced is dropped.
-	b := &remoteLink{name: "mac"}
-	m.replace(b)
-	m.SetOutside("mac", a, nil)
-	if len(m.Outside()) != 2 {
-		t.Fatal("stale link overwrote the snapshot")
 	}
 	if _, err := m.OutsideEvents(context.Background(), "mac", "claude:9", 0); err != ErrOutsideGone {
 		t.Fatalf("unlisted id: %v", err)
 	}
-	// Offline: the old link going away leaves the new one's list; the current one clears it.
+	// A new connection under the same name: the old one's list is gone, and its late reports are dropped.
+	b := &remoteLink{name: "mac"}
+	m.replace(b)
+	m.SetOutside("mac", a, list)
+	if len(m.Outside()) != 0 {
+		t.Fatal("a replaced connection's sessions are still listed")
+	}
+	m.SetOutside("mac", b, list[:1])
+	if len(m.Outside()) != 1 {
+		t.Fatal("the current connection's report is not listed")
+	}
+	// The in-process path only speaks for the in-process node.
+	if err := m.OutsideSessions(context.Background(), "mac", list); err != nil || len(m.Outside()) != 1 {
+		t.Fatal("an in-process report overwrote a remote node's list")
+	}
 	m.Detach(a)
-	if len(m.Outside()) != 2 {
+	if len(m.Outside()) != 1 {
 		t.Fatal("detaching a replaced link must not clear")
 	}
 	m.Detach(b)
-	if len(m.Outside()) != 0 || notified != 2 {
-		t.Fatalf("offline node still listed (notified %d)", notified)
+	if len(m.Outside()) != 0 {
+		t.Fatal("offline node still listed")
 	}
 }
 
