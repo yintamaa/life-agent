@@ -1,6 +1,9 @@
 package feishu
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestRenderContent(t *testing.T) {
 	cases := []struct{ typ, raw, wantType, want string }{
@@ -15,5 +18,15 @@ func TestRenderContent(t *testing.T) {
 		if gt != c.wantType || g != c.want {
 			t.Errorf("%s: got (%s,%q) want (%s,%q)", c.typ, gt, g, c.wantType, c.want)
 		}
+	}
+}
+
+func TestIsRestricted(t *testing.T) {
+	restricted := errors.New(`lark-cli api: exit status 1: {"ok": false, "error": {"code": 231203, "message": "The chat type is not supported, ext=Chat open Restricted Mode, don't allow copying or forwarding messages"}}`)
+	if !isRestricted(restricted) {
+		t.Fatal("restricted chat not recognized")
+	}
+	if isRestricted(errors.New("lark-cli: token expired (auth)")) {
+		t.Fatal("an auth failure must still fail the round")
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -51,8 +52,11 @@ type Connector struct {
 	names   sync.Map // open_id -> display name
 	members sync.Map // chat_id -> true once its member list was loaded
 	learned sync.Map // open_id -> name learned this round, to back-fill
-	lastPos map[string]int
-	round   int
+	// restricted: chats whose messages the API refuses to hand out (restricted
+	// mode, no copying or forwarding). Skipped instead of failing every round.
+	restricted sync.Map
+	lastPos    map[string]int
+	round      int
 	// initialized is false until the first full round completes; messages
 	// fetched before that are history backfill and are marked already-read.
 	initialized bool
@@ -246,11 +250,19 @@ func (c *Connector) sync(ctx context.Context, sink connector.Sink) error {
 		if !(sweep || i < c.cfg.HotChats || !seen || i < prev) {
 			continue
 		}
+		if _, skip := c.restricted.Load(ch.ChatID); skip {
+			continue
+		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(conv model.Conversation) {
 			defer func() { <-sem; wg.Done() }()
 			if err := c.syncChat(ctx, sink, conv); err != nil {
+				if isRestricted(err) {
+					c.restricted.Store(conv.NativeID, true)
+					slog.Info("feishu: chat in restricted mode, its messages can't be read; skipping it", "chat", conv.Title)
+					return
+				}
 				emu.Lock()
 				errs = append(errs, fmt.Errorf("%s: %w", conv.Title, err))
 				emu.Unlock()
@@ -278,6 +290,13 @@ func (c *Connector) sync(ctx context.Context, sink connector.Sink) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// isRestricted: the chat is in restricted mode (code 231203: no copying or
+// forwarding), so the API never returns its messages. Not a connector failure.
+func isRestricted(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "231203") || strings.Contains(s, "Restricted Mode")
 }
 
 type message struct {
