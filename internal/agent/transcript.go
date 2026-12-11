@@ -132,6 +132,7 @@ func ParseCodexRollout(line []byte) TranscriptLine {
 			Text string `json:"text"`
 		} `json:"content"`
 		Name      string          `json:"name"`
+		CallID    string          `json:"call_id"`
 		Arguments string          `json:"arguments"`
 		Input     string          `json:"input"`
 		Output    json.RawMessage `json:"output"`
@@ -191,6 +192,9 @@ func ParseCodexRollout(line []byte) TranscriptLine {
 			}
 		}
 		if ev != nil {
+			if ev.Type == EvTool || ev.Type == EvToolResult {
+				ev.CallID = p.CallID
+			}
 			ev.At = v.Timestamp
 			out.Events = []Event{*ev}
 		}

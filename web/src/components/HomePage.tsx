@@ -97,6 +97,9 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
   const working = tasks.filter((t) => (t.status === "running" || t.status === "queued" || t.status === "waiting_approval") && t.team?.role !== "main");
   const busyOutside = outside.filter((o) => o.state !== "idle");
+  const idleOutside = outside.filter((o) => o.state === "idle");
+  // On a phone the rail is hidden: your idle sessions unfold here.
+  const [showIdle, setShowIdle] = useState(false);
   const errors = sources.filter((s) => s.state === "error");
   const hour = new Date().getHours();
   const read = readMood({
@@ -237,7 +240,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
               <h2 className="home-h2" id="h-work">Agent 在做</h2>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
                 : workFailed && working.length === 0 && busyOutside.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 && busyOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
+                : working.length === 0 && busyOutside.length === 0 && idleOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
                 : (
                   <ul className="work-list">
                     {working.map((t) => {
@@ -247,6 +250,18 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                       return <li key={t.id}><AgentRow a={a} onOpen={onPeek} /></li>;
                     })}
                     {busyOutside.map((o) => {
+                      const a = outsideItem(o);
+                      return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
+                    })}
+                    {working.length === 0 && busyOutside.length === 0 && <li className="home-empty">Agent 们都闲着</li>}
+                    {idleOutside.length > 0 && (
+                      <li>
+                        <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
+                          {showIdle ? "收起" : `你开的会话还有 ${idleOutside.length} 个空闲`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
+                        </button>
+                      </li>
+                    )}
+                    {showIdle && idleOutside.map((o) => {
                       const a = outsideItem(o);
                       return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
                     })}

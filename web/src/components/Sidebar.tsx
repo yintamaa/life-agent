@@ -71,6 +71,9 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
   const items = [...agents.map((t) => taskItem(t, agentTitles)), ...outside.map(outsideItem)]
     .sort((a, b) => (RANK[a.state] ?? 3) - (RANK[b.state] ?? 3) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
   const live = items.filter((a) => isLiveAgent(a.state)).length;
+  // Everything here opens in the panel, your own sessions too, so "more" unfolds the list in place.
+  const [allAgents, setAllAgents] = useState(false);
+  const shown = allAgents ? items : items.slice(0, RAIL_MAX);
   const plannedActive = PLANNED.some((g) => g.items.some((i) => i.key === active));
   const [open, setOpen] = useState(() => readOpen() || plannedActive);
   const toggle = () => setOpen((o) => {
@@ -118,11 +121,13 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
           </div>
           {items.length > 0 && (
             <div className="rail-agents-list">
-              {items.slice(0, RAIL_MAX).map((a) => (
+              {shown.map((a) => (
                 <AgentRow key={a.id} a={a} compact selected={peek === a.id} onOpen={(id) => onPeek?.(id)} />
               ))}
               {items.length > RAIL_MAX && (
-                <button className="rail-agents-more" onClick={() => onNavigate("todo")}>还有 {items.length - RAIL_MAX} 个，去待办看</button>
+                <button className="rail-agents-more" onClick={() => setAllAgents((v) => !v)} aria-expanded={allAgents}>
+                  {allAgents ? "收起" : `还有 ${items.length - RAIL_MAX} 个`}
+                </button>
               )}
             </div>
           )}

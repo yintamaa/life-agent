@@ -140,6 +140,7 @@ func (m *Manager) replace(l NodeLink) *remoteLink {
 	m.mu.Lock()
 	old, _ := m.nodes[l.Name()].(*remoteLink)
 	m.nodes[l.Name()] = l
+	delete(m.outside, l.Name()) // the old connection's report; the new one sends its own
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())

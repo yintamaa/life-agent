@@ -18,13 +18,14 @@ export const AGENT_STATE: Record<AgentState, { label: string; tone: "run" | "war
   idle: { label: "空闲", tone: "off" },
 };
 
-/** Peek ids of outside sessions: "x:<node>:<session id>" (task ids never contain ":"). */
-export const outsideKey = (o: Pick<OutsideSession, "node" | "id">) => `x:${o.node}:${o.id}`;
+/** Peek ids of outside sessions: "x:<node, URI-encoded>:<session id>" (task ids never contain ":"). */
+export const outsideKey = (o: Pick<OutsideSession, "node" | "id">) => `x:${encodeURIComponent(o.node)}:${o.id}`;
 export function parseOutsideKey(key: string): { node: string; id: string } | null {
   if (!key.startsWith("x:")) return null;
   const rest = key.slice(2);
   const i = rest.indexOf(":");
-  return i > 0 ? { node: rest.slice(0, i), id: rest.slice(i + 1) } : null;
+  if (i <= 0) return null;
+  try { return { node: decodeURIComponent(rest.slice(0, i)), id: rest.slice(i + 1) }; } catch { return null; }
 }
 
 /** Last path segment, for showing a cwd in a row. */

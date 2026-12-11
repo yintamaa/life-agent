@@ -250,19 +250,22 @@ func (c *Connector) sync(ctx context.Context, sink connector.Sink) error {
 		if !(sweep || i < c.cfg.HotChats || !seen || i < prev) {
 			continue
 		}
-		if _, skip := c.restricted.Load(ch.ChatID); skip {
-			continue
+		if _, skip := c.restricted.Load(ch.ChatID); skip && !sweep {
+			continue // tried again on sweep rounds, in case restricted mode was turned off
 		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(conv model.Conversation) {
 			defer func() { <-sem; wg.Done() }()
-			if err := c.syncChat(ctx, sink, conv); err != nil {
-				if isRestricted(err) {
-					c.restricted.Store(conv.NativeID, true)
+			err := c.syncChat(ctx, sink, conv)
+			if err != nil && isRestricted(err) {
+				if _, known := c.restricted.LoadOrStore(conv.NativeID, true); !known {
 					slog.Info("feishu: chat in restricted mode, its messages can't be read; skipping it", "chat", conv.Title)
-					return
 				}
+				return
+			}
+			c.restricted.Delete(conv.NativeID) // readable again
+			if err != nil {
 				emu.Lock()
 				errs = append(errs, fmt.Errorf("%s: %w", conv.Title, err))
 				emu.Unlock()

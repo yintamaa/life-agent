@@ -15,7 +15,7 @@ const spaced = (w: string) => (/^[\x00-\x7f]+$/.test(w) ? ` ${w} ` : w);
 /** The command that continues the session in another terminal (after quitting the original). */
 function resumeCommand(o: OutsideSession): string {
   const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-  const cli = o.runtime === "codex" ? `codex resume ${o.session_id}` : `claude --resume ${o.session_id}`;
+  const cli = o.runtime === "codex" ? `codex resume ${q(o.session_id)}` : `claude --resume ${q(o.session_id)}`;
   return `cd ${q(o.cwd)} && ${cli}`;
 }
 
@@ -48,6 +48,8 @@ export function OutsideDetail({ node, id, session, listed, version }: {
   const [gone, setGone] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const lastSeq = useRef(0);
+  // One read at a time: a poll tick while a slow read is out waits for it instead of discarding it.
+  const inflight = useRef<string | null>(null);
   const key = `${node}:${id}`;
   const current = useRef(key);
   const scroller = useRef<HTMLDivElement>(null);
@@ -64,22 +66,22 @@ export function OutsideDetail({ node, id, session, listed, version }: {
   }, [key]);
 
   useEffect(() => {
-    let live = true;
     const k = key;
+    if (inflight.current === k) return;
+    inflight.current = k;
     api.outsideEvents(node, id, lastSeq.current).then((evs) => {
-      if (!live || current.current !== k) return;
-      setLoaded(true); setErr("");
+      if (current.current !== k) return;
+      setLoaded(true); setErr(""); setGone(false);
       const fresh = evs.filter((e) => e.seq > lastSeq.current);
       if (!fresh.length) return;
       lastSeq.current = fresh[fresh.length - 1].seq;
       setEvents((prev) => [...prev, ...fresh]);
     }).catch((e) => {
-      if (!live || current.current !== k) return;
+      if (current.current !== k) return;
       setLoaded(true);
       if (e instanceof ApiError && e.status === 404) setGone(true);
       else setErr(String((e as Error).message ?? e));
-    });
-    return () => { live = false; };
+    }).finally(() => { if (inflight.current === k) inflight.current = null; });
   }, [key, node, id, version]);
 
   useEffect(() => {
@@ -89,7 +91,8 @@ export function OutsideDetail({ node, id, session, listed, version }: {
 
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const o = session ?? last;
-  const ended = gone || (!session && listed);
+  // Listed again (a node that reconnected) wins over an earlier 404.
+  const ended = session ? false : gone || listed;
   const st: AgentState = ended ? "stopped" : (o?.state ?? "idle");
   const live = st === "working" || st === "needs";
   const item = o ? outsideItem(o) : undefined;

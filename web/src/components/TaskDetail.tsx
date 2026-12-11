@@ -42,6 +42,15 @@ export function toItems(events: TaskEvent[]): Item[] {
     if (ev.type === "session") continue;
     if (ev.type === "tool") { items.push({ kind: "tool", ev }); continue; }
     if (ev.type === "tool_result") {
+      const id = ev.payload.call_id;
+      if (id) { // parallel calls: pair by id
+        let paired = false;
+        for (let i = items.length - 1; i >= 0 && !paired; i--) {
+          const it = items[i];
+          if (it.kind === "tool" && !it.result && it.ev.payload.call_id === id) { it.result = ev; paired = true; }
+        }
+        if (paired) continue;
+      }
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
         if (it.kind === "tool" && !it.result) { it.result = ev; break; }

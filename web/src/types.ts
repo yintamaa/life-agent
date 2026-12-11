@@ -139,6 +139,8 @@ export interface TaskEventPayload {
   tool?: string;
   input?: string;
   session_id?: string;
+  /** pairs a tool call with its result (parallel calls) */
+  call_id?: string;
   cost_usd?: number;
   is_error?: boolean;
   // approval

@@ -139,13 +139,12 @@ func (c *Client) ApprovalRequest(ctx context.Context, req ApprovalReq) error {
 // send it now if the link is up (otherwise on the next connect).
 func (c *Client) OutsideSessions(_ context.Context, _ string, list []OutsideSession) error {
 	c.mu.Lock()
+	defer c.mu.Unlock() // held while sending: snapshots go out in order
 	c.outside, c.hasOut = list, true
-	conn := c.conn
-	c.mu.Unlock()
-	if conn == nil {
+	if c.conn == nil {
 		return nil
 	}
-	return conn.send(outsideFrame(list))
+	return c.conn.send(outsideFrame(list))
 }
 
 func outsideFrame(list []OutsideSession) Frame {
@@ -227,9 +226,16 @@ func (c *Client) session(ctx context.Context) error {
 		return err
 	}
 	slog.Info("hub link up", "hub", c.hubURL, "node", c.node.Name(), "hub_acked", welcome.Acked)
+	// Send the latest snapshot and publish the connection in one step, so a
+	// newer snapshot can't go out first and then be overwritten by this one.
 	c.mu.Lock()
+	if c.hasOut {
+		if err := conn.send(outsideFrame(c.outside)); err != nil {
+			c.mu.Unlock()
+			return err
+		}
+	}
 	c.conn = conn
-	list, has := c.outside, c.hasOut
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -238,11 +244,6 @@ func (c *Client) session(ctx context.Context) error {
 		}
 		c.mu.Unlock()
 	}()
-	if has {
-		if err := conn.send(outsideFrame(list)); err != nil {
-			return err
-		}
-	}
 
 	// Liveness: hub pings; we also ping. 60s without any frame = dead.
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(60 * time.Second)) })
