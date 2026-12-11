@@ -1,6 +1,6 @@
 import type {
   AgentPreset,
-  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View,
+  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View,
 } from "./types";
 
 const now = Date.now();
@@ -138,6 +138,53 @@ function match(c: Conversation, v: View): boolean {
 }
 
 // ---------- agent orchestration mock ----------
+
+// Sessions the user started themselves (a terminal, VS Code): read-only in the UI.
+const mockOutside: OutsideSession[] = [
+  {
+    id: "claude:7c1e9a20-5b44-4d1a-9f0e-2d8c6f1b3a77", node: "mac-mini", runtime: "claude-code", session_id: "7c1e9a20-5b44-4d1a-9f0e-2d8c6f1b3a77",
+    pid: 4821, title: "账单解析支持招行信用卡", cwd: "~/Project/life-agent", where: "终端", state: "working",
+    activity: "改 bills.go", tool: "Edit", tool_input: "internal/bills/bills.go",
+    last_text: "招行的账单邮件是 HTML 表格，我改成按列名取值。", started_at: ago(52), turn_at: ago(3.4), updated_at: ago(0.1),
+  },
+  {
+    id: "codex:01a26489-37f7-7572-8274-22dcfa0e0c67", node: "mac-mini", runtime: "codex", session_id: "01a26489-37f7-7572-8274-22dcfa0e0c67",
+    title: "Android 通知去重", cwd: "~/Project/life-agent/android", where: "VS Code", state: "needs",
+    activity: "跑 ./gradlew testDebugUnitTest", tool: "shell", tool_input: "./gradlew testDebugUnitTest",
+    started_at: ago(30), turn_at: ago(6), updated_at: ago(1.2),
+  },
+  {
+    id: "claude:2b0d3f61-8e4c-4c38-a6b1-0f5e9d2c7a11", node: "mac-mini", runtime: "claude-code", session_id: "2b0d3f61-8e4c-4c38-a6b1-0f5e9d2c7a11",
+    pid: 3310, title: "skill-hub 同步脚本", cwd: "~/project/skill-hub", where: "终端", state: "idle",
+    last_text: "符号链接都重建好了，已推送到远端。", started_at: ago(240), updated_at: ago(38),
+  },
+];
+
+const outsideEvents: Record<string, TaskEvent[]> = {
+  "claude:7c1e9a20-5b44-4d1a-9f0e-2d8c6f1b3a77": [
+    { seq: 16, type: "user", payload: { text: "账单解析加上招行信用卡，样例邮件在 testdata/cmb/ 下" }, at: ago(3.4) },
+    { seq: 32, type: "text", payload: { text: "先看现有的解析器和样例邮件。" }, at: ago(3.3) },
+    { seq: 48, type: "tool", payload: { tool: "Read", input: "internal/bills/bills.go" }, at: ago(3.2) },
+    { seq: 64, type: "tool_result", payload: { text: "package bills\n…" }, at: ago(3.2) },
+    { seq: 80, type: "tool", payload: { tool: "Bash", input: "ls testdata/cmb/" }, at: ago(3.0) },
+    { seq: 96, type: "tool_result", payload: { text: "2026-11.eml\n2026-12.eml" }, at: ago(3.0) },
+    { seq: 112, type: "text", payload: { text: "招行的账单邮件是 HTML 表格，我改成按列名取值。" }, at: ago(1.0) },
+    { seq: 128, type: "tool", payload: { tool: "Edit", input: "internal/bills/bills.go" }, at: ago(0.1) },
+  ],
+  "codex:01a26489-37f7-7572-8274-22dcfa0e0c67": [
+    { seq: 16, type: "user", payload: { text: "同一条通知会推两次，查一下去重" }, at: ago(6) },
+    { seq: 32, type: "text", payload: { text: "去重键只用了包名和标题，同一秒内的两条更新被当成了两条。我加上通知 key，再跑单测。" }, at: ago(2) },
+    { seq: 48, type: "tool", payload: { tool: "edit", input: '{"path":"app/src/main/java/NotificationDedup.kt"}' }, at: ago(1.6) },
+    { seq: 64, type: "tool_result", payload: { text: "Success." }, at: ago(1.6) },
+    { seq: 80, type: "tool", payload: { tool: "shell", input: "./gradlew testDebugUnitTest" }, at: ago(1.2) },
+  ],
+  "claude:2b0d3f61-8e4c-4c38-a6b1-0f5e9d2c7a11": [
+    { seq: 16, type: "user", payload: { text: "重建各 agent 入口的符号链接并推送" }, at: ago(45) },
+    { seq: 32, type: "tool", payload: { tool: "Bash", input: "scripts/sync-links.sh" }, at: ago(44) },
+    { seq: 48, type: "tool_result", payload: { text: "linked 42 skills" }, at: ago(44) },
+    { seq: 64, type: "text", payload: { text: "符号链接都重建好了，已推送到远端。" }, at: ago(38) },
+  ],
+};
 
 const mockNodes: NodeStatus[] = [
   {
@@ -367,6 +414,11 @@ export const mock = {
   },
 
   nodes: (): NodeStatus[] => mockNodes,
+  outside: (): OutsideSession[] => mockOutside,
+  outsideEvents: (node: string, id: string, after: number): TaskEvent[] => {
+    if (!mockOutside.some((o) => o.node === node && o.id === id)) throw new Error("会话已结束");
+    return (outsideEvents[id] ?? []).filter((e) => e.seq > after);
+  },
   agents: (): AgentPreset[] => mockAgents,
   tasks: (status: string): Task[] => {
     refreshPending();

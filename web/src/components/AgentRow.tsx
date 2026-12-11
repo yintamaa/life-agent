@@ -1,9 +1,9 @@
 import { ChevronRight } from "lucide-react";
-import { activityLine, elapsed, taskAgentState, type AgentState } from "../lib/agents";
-import { TEAM_PHASE } from "../lib/task";
+import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
+import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
-import type { Task } from "../types";
+import type { OutsideSession, Task } from "../types";
 import { StatusMark } from "./StatusMark";
 
 /** What every agent row needs, whether it comes from a task or a note. */
@@ -41,6 +41,18 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}): Age
     meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", t.node].filter(Boolean).join(" · "),
     turnAt: t.turn_at, inTurn: inTurn(t.status), updatedAt: t.updated_at,
     fallback: lead?.label ?? (t.status === "failed" ? t.error || undefined : undefined),
+  };
+}
+
+/** A session you run yourself: same row, its "where" and folder as meta. */
+export function outsideItem(o: OutsideSession): AgentItem {
+  const live = o.state !== "idle";
+  return {
+    id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
+    activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
+    fallback: o.last_text || undefined,
+    meta: [RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean).join(" · "),
+    turnAt: live ? o.turn_at : undefined, inTurn: live && !!o.turn_at, updatedAt: o.updated_at,
   };
 }
 

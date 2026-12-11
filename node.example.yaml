@@ -13,3 +13,5 @@ workspaces:
 max_concurrent: 2                # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
 approval:
   timeout: 30m
+outside:                         # 列出你在这台机器上自己开的 Claude Code / Codex 会话（只读）
+  disabled: false                # 不想让这台机器的会话内容经过 hub 时设为 true

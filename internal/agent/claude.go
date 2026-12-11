@@ -157,27 +157,32 @@ func parseClaude(line []byte) []Event {
 		if json.Unmarshal(v.Message.Content, &blocks) != nil {
 			return nil // plain string content (user prompt echo)
 		}
-		var out []Event
-		for _, b := range blocks {
-			str := func(k string) string { s, _ := b[k].(string); return s }
-			switch str("type") {
-			case "text":
-				if t := str("text"); t != "" {
-					out = append(out, Event{Type: EvText, Text: t})
-				}
-			case "thinking":
-				if t := str("thinking"); t != "" {
-					out = append(out, Event{Type: EvThinking, Text: clip(t, 2000)})
-				}
-			case "tool_use":
-				out = append(out, Event{Type: EvTool, Tool: str("name"), Input: toolInput(str("name"), b["input"])})
-			case "tool_result":
-				out = append(out, Event{Type: EvToolResult, Text: clip(toolResultText(b["content"]), 2000), IsError: b["is_error"] == true})
-			}
-		}
-		return out
+		return claudeBlocks(blocks)
 	}
 	return nil
+}
+
+// claudeBlocks maps the content blocks of one Claude message to Events.
+func claudeBlocks(blocks []map[string]any) []Event {
+	var out []Event
+	for _, b := range blocks {
+		str := func(k string) string { s, _ := b[k].(string); return s }
+		switch str("type") {
+		case "text":
+			if t := str("text"); t != "" {
+				out = append(out, Event{Type: EvText, Text: t})
+			}
+		case "thinking":
+			if t := str("thinking"); t != "" {
+				out = append(out, Event{Type: EvThinking, Text: clip(t, 2000)})
+			}
+		case "tool_use":
+			out = append(out, Event{Type: EvTool, Tool: str("name"), Input: toolInput(str("name"), b["input"])})
+		case "tool_result":
+			out = append(out, Event{Type: EvToolResult, Text: clip(toolResultText(b["content"]), 2000), IsError: b["is_error"] == true})
+		}
+	}
+	return out
 }
 
 // toolInput renders the most useful part of a tool call for humans.

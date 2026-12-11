@@ -5,9 +5,9 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
-import { isLiveAgent, taskAgentState } from "../lib/agents";
-import type { Task } from "../types";
-import { AgentRow, taskItem } from "./AgentRow";
+import { isLiveAgent } from "../lib/agents";
+import type { OutsideSession, Task } from "../types";
+import { AgentRow, outsideItem, taskItem } from "./AgentRow";
 
 export type NavKey = string;
 
@@ -41,12 +41,12 @@ export const PLANNED: Array<{ group: string; items: Item[] }> = [
 const PLANNED_OPEN_KEY = "la.nav.planned";
 const readOpen = () => { try { return localStorage.getItem(PLANNED_OPEN_KEY) === "1"; } catch { return false; } };
 
-/** Rank for the rail's agent list: needs you, then working, then the rest by recency. */
-const RANK: Record<string, number> = { needs: 0, working: 1, queued: 2 };
+/** Rank for the rail's agent list: needs you, then working, then the rest by recency; your idle sessions last. */
+const RANK: Record<string, number> = { needs: 0, working: 1, queued: 2, idle: 4 };
 const RAIL_MAX = 8;
 
 export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
-  agents = [], agentTitles = {}, peek, onPeek }: {
+  agents = [], outside = [], agentTitles = {}, peek, onPeek }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
@@ -62,13 +62,15 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
   mood: HedgehogMood;
   /** open agent tasks (小刺 itself excluded) */
   agents?: Task[];
+  /** sessions you started yourself in a terminal / VS Code / the desktop app */
+  outside?: OutsideSession[];
   agentTitles?: Record<string, string>;
   peek?: string | null;
   onPeek?: (id: string) => void;
 }) {
-  const items = agents.map((t) => taskItem(t, agentTitles))
-    .sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-  const live = agents.filter((t) => isLiveAgent(taskAgentState(t.status, t.pending_approvals))).length;
+  const items = [...agents.map((t) => taskItem(t, agentTitles)), ...outside.map(outsideItem)]
+    .sort((a, b) => (RANK[a.state] ?? 3) - (RANK[b.state] ?? 3) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  const live = items.filter((a) => isLiveAgent(a.state)).length;
   const plannedActive = PLANNED.some((g) => g.items.some((i) => i.key === active));
   const [open, setOpen] = useState(() => readOpen() || plannedActive);
   const toggle = () => setOpen((o) => {

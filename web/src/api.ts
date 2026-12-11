@@ -1,6 +1,7 @@
 import { mock } from "./mock";
 import type {
-  AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, SearchHit, Source, Task, TaskEvent, View,
+  AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, OutsideSession, SearchHit, Source, Task,
+  TaskEvent, View,
 } from "./types";
 
 let useMock = import.meta.env.VITE_MOCK === "1";
@@ -93,6 +94,11 @@ export const api = {
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/start`), () => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
+  /** Sessions the user runs themselves on each node (read-only). */
+  outside: () => call(() => req<OutsideSession[]>("/api/outside"), mock.outside),
+  /** Incremental like taskEvents; read live from the node. 404 once the session ended. */
+  outsideEvents: (node: string, id: string, after: number) =>
+    call(() => req<TaskEvent[]>(`/api/outside/${enc(node)}/${enc(id)}/events?after=${after}`), () => mock.outsideEvents(node, id, after)),
   // ---- 小刺 (main session) ----
   assistant: () => call(() => req<AssistantState>("/api/assistant"), mock.assistant),
   /** Talk to 小刺; queued while it is busy. */

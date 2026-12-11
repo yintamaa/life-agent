@@ -246,3 +246,26 @@ export interface AssistantState {
   agent_reason?: string;
   notes: Note[];
 }
+
+/** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
+export type OutsideState = "working" | "needs" | "idle";
+export interface OutsideSession {
+  /** "claude:<session>" / "codex:<thread>", unique per node */
+  id: string;
+  node: string;
+  runtime: RuntimeName;
+  session_id: string;
+  pid?: number;
+  title: string;
+  cwd: string;
+  /** 终端 / VS Code / 桌面 App / 后台 */
+  where: string;
+  state: OutsideState;
+  activity?: string;
+  tool?: string;
+  tool_input?: string;
+  last_text?: string;
+  started_at: string;
+  turn_at?: string;
+  updated_at: string;
+}

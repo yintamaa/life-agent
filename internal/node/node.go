@@ -51,6 +51,9 @@ type Config struct {
 	// MaxConcurrent caps how many turns run at once on this machine; the
 	// rest wait here in order (the hub shows them as queued). 0 = no limit.
 	MaxConcurrent int `yaml:"max_concurrent"`
+	// Outside: list the Claude Code / Codex sessions the user started here
+	// themselves (see outside.go).
+	Outside OutsideConfig `yaml:"outside"`
 }
 
 // RuntimeConfig enables one agent CLI.
@@ -138,6 +141,8 @@ type Node struct {
 
 	slots chan struct{} // nil = unlimited; see Config.MaxConcurrent
 
+	outside outsideScanner
+
 	infoMu sync.Mutex
 	info   *Info
 }
@@ -174,6 +179,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.Codex.Enabled {
 		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
 	}
+	n.outside.claudeDir, n.outside.codexDir = expandHome(cfg.Outside.ClaudeDir), expandHome(cfg.Outside.CodexDir)
 	for i, ws := range cfg.Workspaces {
 		if ws.Name == "" || ws.Path == "" {
 			return nil, fmt.Errorf("workspace #%d needs name and path", i+1)

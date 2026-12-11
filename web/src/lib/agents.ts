@@ -1,11 +1,11 @@
-import type { Note, Task, TaskStatus } from "../types";
+import type { Note, OutsideSession, Task, TaskStatus } from "../types";
 
 /**
  * One status vocabulary for every place an agent shows up (rail list, home,
  * 小刺's hand-off cards, note cards, the live panel). Shape carries the state,
  * colour only reinforces it (see StatusMark).
  */
-export type AgentState = "working" | "queued" | "needs" | "review" | "done" | "failed" | "stopped";
+export type AgentState = "working" | "queued" | "needs" | "review" | "done" | "failed" | "stopped" | "idle";
 
 export const AGENT_STATE: Record<AgentState, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
   working: { label: "在做", tone: "run" },
@@ -15,7 +15,20 @@ export const AGENT_STATE: Record<AgentState, { label: string; tone: "run" | "war
   done: { label: "做完了", tone: "ok" },
   failed: { label: "失败", tone: "err" },
   stopped: { label: "已停", tone: "off" },
+  idle: { label: "空闲", tone: "off" },
 };
+
+/** Peek ids of outside sessions: "x:<node>:<session id>" (task ids never contain ":"). */
+export const outsideKey = (o: Pick<OutsideSession, "node" | "id">) => `x:${o.node}:${o.id}`;
+export function parseOutsideKey(key: string): { node: string; id: string } | null {
+  if (!key.startsWith("x:")) return null;
+  const rest = key.slice(2);
+  const i = rest.indexOf(":");
+  return i > 0 ? { node: rest.slice(0, i), id: rest.slice(i + 1) } : null;
+}
+
+/** Last path segment, for showing a cwd in a row. */
+export const dirName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
 export function taskAgentState(status: TaskStatus | "", pendingApprovals = 0): AgentState {
   if (pendingApprovals > 0 || status === "waiting_approval") return "needs";
@@ -55,8 +68,9 @@ export function elapsed(iso: string | undefined, now = Date.now()): string {
 
 /** The one-line "what is it doing" for a row: activity while live, else the state. */
 export function activityLine(state: AgentState, activity?: string, fallback?: string): string {
-  if (state === "needs") return activity?.startsWith("等你批准") ? activity : fallback || activity || "等你批准操作";
+  if (state === "needs") return activity?.startsWith("等你") ? activity : fallback || activity || "等你批准操作";
   if (state === "working") return activity || "在想…";
   if (state === "queued") return "等机器空出来";
+  if (state === "idle") return fallback || "空闲";
   return fallback || AGENT_STATE[state].label;
 }

@@ -127,6 +127,7 @@ func run(cfgPath string) error {
 	srv.Work.Presets = cfg.Agents
 	srv.Work.Team = cfg.Team
 	srv.Work.Assistant = cfg.Assistant
+	srv.Work.OnOutside = func() { srv.Notify("outside") }
 	go srv.Work.RunAssistant(ctx)
 	if !cfg.Push.Disabled {
 		ps, err := push.New(st, cfg.DataDir, cfg.Push.Subject)
@@ -160,6 +161,7 @@ func run(cfgPath string) error {
 			}
 		}()
 		srv.Work.Attach(work.LocalLink{N: n})
+		go n.WatchOutside(ctx)
 	}
 	for _, c := range conns {
 		go func(c connector.Connector) {
@@ -237,6 +239,7 @@ func runNode(path string) error {
 			stop()
 		}
 	}()
+	go n.WatchOutside(ctx)
 	info := n.Info(ctx)
 	slog.Info("node starting", "name", info.Name, "hub", cfg.HubURL, "runtimes", len(info.Runtimes), "workspaces", len(info.Workspaces))
 	if err := cl.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {

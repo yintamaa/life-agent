@@ -27,27 +27,31 @@ import (
 //	node → hub  {"type":"event","seq":N,"kind":"session_event"|"approval_request",...}
 //	hub  → node {"type":"ack","seq":N}               // persisted; node drops ≤ N from its outbox
 //	hub  → node {"type":"req","id":"…","method":"run_turn"|"cancel"|"decide","params":{…}}
-//	node → hub  {"type":"res","id":"…","ok":true,"error":""}
+//	node → hub  {"type":"res","id":"…","ok":true,"error":"","result":…}
+//	node → hub  {"type":"outside","outside":[…]}     // snapshot of outside sessions (outside.go)
 //
 // Events go through a durable SQLite outbox, so nothing a node reports is
 // lost across disconnects or restarts of either side (at-least-once; the hub
 // dedupes by seq). Requests are not queued: if the link is down the hub
-// reports the node offline.
+// reports the node offline. Outside-session snapshots are not queued either:
+// only the latest matters, and it is sent again on every reconnect.
 type Frame struct {
-	Type     string          `json:"type"`
-	Node     string          `json:"node,omitempty"`
-	Info     *Info           `json:"info,omitempty"`
-	Acked    int64           `json:"acked,omitempty"`
-	Seq      int64           `json:"seq,omitempty"`
-	Kind     string          `json:"kind,omitempty"`
-	TaskID   string          `json:"task_id,omitempty"`
-	Event    *agent.Event    `json:"event,omitempty"`
-	Approval *ApprovalReq    `json:"approval,omitempty"`
-	ID       string          `json:"id,omitempty"`
-	Method   string          `json:"method,omitempty"`
-	Params   json.RawMessage `json:"params,omitempty"`
-	OK       bool            `json:"ok,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	Type     string           `json:"type"`
+	Node     string           `json:"node,omitempty"`
+	Info     *Info            `json:"info,omitempty"`
+	Acked    int64            `json:"acked,omitempty"`
+	Seq      int64            `json:"seq,omitempty"`
+	Kind     string           `json:"kind,omitempty"`
+	TaskID   string           `json:"task_id,omitempty"`
+	Event    *agent.Event     `json:"event,omitempty"`
+	Approval *ApprovalReq     `json:"approval,omitempty"`
+	ID       string           `json:"id,omitempty"`
+	Method   string           `json:"method,omitempty"`
+	Params   json.RawMessage  `json:"params,omitempty"`
+	OK       bool             `json:"ok,omitempty"`
+	Error    string           `json:"error,omitempty"`
+	Result   json.RawMessage  `json:"result,omitempty"`
+	Outside  []OutsideSession `json:"outside,omitempty"`
 }
 
 // DecideParams is the payload of the "decide" request.
@@ -68,6 +72,11 @@ type Client struct {
 	node          *Node
 	db            *sql.DB
 	kick          chan struct{}
+
+	mu      sync.Mutex
+	conn    *wsConn          // the live link, nil while down
+	outside []OutsideSession // latest snapshot, resent on reconnect
+	hasOut  bool
 }
 
 // NewClient opens the outbox under dataDir and wires itself as the node's hub.
@@ -124,6 +133,26 @@ func (c *Client) SessionEvent(ctx context.Context, taskID string, ev agent.Event
 // ApprovalRequest implements Hub (durably queued).
 func (c *Client) ApprovalRequest(ctx context.Context, req ApprovalReq) error {
 	return c.enqueue(ctx, Frame{Type: "event", Kind: "approval_request", TaskID: req.TaskID, Approval: &req})
+}
+
+// OutsideSessions implements outsideReporter: keep the latest snapshot and
+// send it now if the link is up (otherwise on the next connect).
+func (c *Client) OutsideSessions(_ context.Context, _ string, list []OutsideSession) error {
+	c.mu.Lock()
+	c.outside, c.hasOut = list, true
+	conn := c.conn
+	c.mu.Unlock()
+	if conn == nil {
+		return nil
+	}
+	return conn.send(outsideFrame(list))
+}
+
+func outsideFrame(list []OutsideSession) Frame {
+	if list == nil {
+		list = []OutsideSession{} // "outside":[] (not omitted): the list is empty now
+	}
+	return Frame{Type: "outside", Outside: list}
 }
 
 // Run keeps the link up until ctx is done (exponential backoff 1s → 30s).
@@ -198,6 +227,22 @@ func (c *Client) session(ctx context.Context) error {
 		return err
 	}
 	slog.Info("hub link up", "hub", c.hubURL, "node", c.node.Name(), "hub_acked", welcome.Acked)
+	c.mu.Lock()
+	c.conn = conn
+	list, has := c.outside, c.hasOut
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		if c.conn == conn {
+			c.conn = nil
+		}
+		c.mu.Unlock()
+	}()
+	if has {
+		if err := conn.send(outsideFrame(list)); err != nil {
+			return err
+		}
+	}
 
 	// Liveness: hub pings; we also ping. 60s without any frame = dead.
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(60 * time.Second)) })
@@ -286,10 +331,12 @@ func (c *Client) reader(ctx context.Context, conn *wsConn) error {
 			}
 		case "req":
 			go func(f Frame) {
-				err := c.handle(ctx, f)
+				result, err := c.handle(ctx, f)
 				res := Frame{Type: "res", ID: f.ID, OK: err == nil}
 				if err != nil {
 					res.Error = err.Error()
+				} else if result != nil {
+					res.Result, _ = json.Marshal(result)
 				}
 				if err := conn.send(res); err != nil {
 					slog.Warn("send response", "err", err)
@@ -299,28 +346,38 @@ func (c *Client) reader(ctx context.Context, conn *wsConn) error {
 	}
 }
 
-func (c *Client) handle(ctx context.Context, f Frame) error {
+func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 	switch f.Method {
 	case "run_turn":
 		var r TurnReq
 		if err := json.Unmarshal(f.Params, &r); err != nil {
-			return err
+			return nil, err
 		}
-		return c.node.RunTurn(ctx, r)
+		return nil, c.node.RunTurn(ctx, r)
 	case "cancel":
 		var p CancelParams
 		if err := json.Unmarshal(f.Params, &p); err != nil {
-			return err
+			return nil, err
 		}
-		return c.node.Cancel(p.TaskID)
+		return nil, c.node.Cancel(p.TaskID)
 	case "decide":
 		var p DecideParams
 		if err := json.Unmarshal(f.Params, &p); err != nil {
-			return err
+			return nil, err
 		}
-		return c.node.Decide(p.ID, p.Allow, p.Reason)
+		return nil, c.node.Decide(p.ID, p.Allow, p.Reason)
+	case "outside_events":
+		var p OutsideEventsParams
+		if err := json.Unmarshal(f.Params, &p); err != nil {
+			return nil, err
+		}
+		evs, err := c.node.OutsideEvents(p.ID, p.After)
+		if evs == nil {
+			evs = []OutsideEvent{}
+		}
+		return evs, err
 	}
-	return errors.New("unknown method " + f.Method)
+	return nil, errors.New("unknown method " + f.Method)
 }
 
 // Close closes the outbox.

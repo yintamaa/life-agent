@@ -7,21 +7,23 @@ import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
 import { isLead, RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { Avatar } from "./Avatar";
-import { AgentRow, taskItem } from "./AgentRow";
+import { AgentRow, outsideItem, taskItem } from "./AgentRow";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { Approval, Conversation, Counts, Note, Source, Task } from "../types";
+import type { Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, agentTitles = {}, onNavigate, tasks, tasksState, onRefreshTasks }: {
+export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, agentTitles = {}, onNavigate, tasks, tasksState, onRefreshTasks, outside = [] }: {
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
   tasks: Task[];
   tasksState: "loading" | "ok" | "off" | "error";
+  /** sessions you run yourself; the busy ones are listed with the agents */
+  outside?: OutsideSession[];
   onRefreshTasks: () => void;
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
@@ -94,6 +96,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
   const working = tasks.filter((t) => (t.status === "running" || t.status === "queued" || t.status === "waiting_approval") && t.team?.role !== "main");
+  const busyOutside = outside.filter((o) => o.state !== "idle");
   const errors = sources.filter((s) => s.state === "error");
   const hour = new Date().getHours();
   const read = readMood({
@@ -101,7 +104,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
     plans: planReady.length,
     notes: notes.length,
     failed: failed.length,
-    running: working.length,
+    running: working.length + busyOutside.filter((o) => o.state === "working").length,
     needs: counts?.needs ?? needs.length,
     mentions: counts?.mention ?? 0,
     sourceErrors: errors.map((s) => s.name),
@@ -233,8 +236,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             <section aria-labelledby="h-work">
               <h2 className="home-h2" id="h-work">Agent 在做</h2>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
-                : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
+                : workFailed && working.length === 0 && busyOutside.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
+                : working.length === 0 && busyOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
                 : (
                   <ul className="work-list">
                     {working.map((t) => {
@@ -242,6 +245,10 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                       if (isLead(t) && t.team?.phase) a.fallback = TEAM_PHASE[t.team.phase].label;
                       a.meta = [a.meta, RUNTIME_LABEL[t.runtime] ?? t.runtime].filter(Boolean).join(" · ");
                       return <li key={t.id}><AgentRow a={a} onOpen={onPeek} /></li>;
+                    })}
+                    {busyOutside.map((o) => {
+                      const a = outsideItem(o);
+                      return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
                     })}
                   </ul>
                 )}

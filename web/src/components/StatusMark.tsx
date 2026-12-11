@@ -3,7 +3,8 @@ import { AGENT_STATE, type AgentState } from "../lib/agents";
 /**
  * Agent status mark. Each state has its own shape so colour is never the only
  * cue: working = turning arc, needs you = dot with a ring, queued = dashed ring,
- * review = half-filled dot, done = solid dot, failed = cross, stopped = hollow ring.
+ * review = half-filled dot, done = solid dot, failed = cross, stopped = hollow ring,
+ * idle (a session of yours waiting for your next prompt) = small muted dot.
  */
 export function StatusMark({ state, size = 14 }: { state: AgentState; size?: number }) {
   const label = AGENT_STATE[state].label;
@@ -32,6 +33,7 @@ export function StatusMark({ state, size = 14 }: { state: AgentState; size?: num
       {state === "done" && <circle cx={c} cy={c} r={4} className="smark-fill" />}
       {state === "failed" && <path d="M4 4 L10 10 M10 4 L4 10" className="smark-x" />}
       {state === "stopped" && <circle cx={c} cy={c} r={4} className="smark-line" />}
+      {state === "idle" && <circle cx={c} cy={c} r={2.5} className="smark-fill" />}
     </svg>
   );
 }

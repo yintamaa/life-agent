@@ -24,6 +24,7 @@ func TestActivity(t *testing.T) {
 		{"Bash", "npx tsc -b", "构建"},
 		{"Bash", "cd /repo && git commit -m x", "提交代码"},
 		{"shell", "bash -lc 'git status --short'", "看改动"},
+		{"exec", "await Promise.allSettled([[\"files\", \"ls\"]])", "跑命令"},
 		{"Bash", "ls -la", "跑 ls -la"},
 		{"shell", "bash -lc 'sed -n 1,120p android/app/HubSocket.kt'", "读 HubSocket.kt"},
 		{"Bash", "cat README.md", "读 README.md"},
