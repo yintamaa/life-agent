@@ -4,7 +4,7 @@
 > - 运行时：Claude Code + Codex；
 > - 执行位置：一开始就做 node 模式；
 > - 第一个入口：消息一键转任务；
-> - 放权：执行但每步审批。
+> - 放权取决于运行时和任务策略，见 3.2。
 >
 > 已在真实 CLI 上验证：Claude Code 的批准和拒绝两条路径、会话续接；Codex 两轮续接。
 
@@ -37,7 +37,7 @@ life-agent 是**个人工作平台**，由两块能力组成：
 2. **hub 只负责编排，执行留在节点上。** 代码、凭据和 CLI 都留在执行它的机器上。公司代码只在工作电脑上跑，hub 上只有任务元数据和事件流。
 3. **节点是统一概念。** 每台机器上跑同一个二进制的 `node` 模式，同时承载连接器（这台机器上的 IM，比如工作电脑上的飞书）和 Agent 运行时（这台机器上的 CLI 与代码仓库）。上一轮规划的"agent 模式"并入这里。
 4. **多端同步复用 v1 的机制**：变更序号、断线补齐、操作幂等、先到者生效。Agent 会话的事件流和收件箱走同一套。
-5. **默认需要你审批。** 有副作用的操作（发消息、写远程、执行危险命令）都要求批准；放权要显式配置。
+5. **控制执行权限。** Claude Code 按工具策略审批，Codex 通过沙箱限制执行范围。
 
 ## 3. 架构
 
@@ -68,22 +68,14 @@ life-agent 是**个人工作平台**，由两块能力组成：
 
 ### 3.2 运行时适配
 
-```go
-type Runtime interface {
-    Name() string                           // "claude-code" | "codex" | ...
-    Detect(ctx) (version string, ok bool)   // 在 PATH 里自动发现
-    Start(ctx, Spec) (Session, error)       // Spec: 工作目录、prompt、skills、权限模式
-}
-type Session interface {
-    Events() <-chan Event   // 文本增量、工具调用、审批请求、用量、结束
-    Send(input string) error
-    Cancel() error
-}
-```
+[小刺派活](../tasks/context/TASK-004.md)和手动新建的任务都由 node 按轮执行。每次调用 `Runtime.Run` 启动一个 CLI 进程。可以取消当前轮，续聊会用原会话 ID 启动下一轮。排队、执行或等待审批期间不能直接追加输入。自己在其他窗口开的会话见第 3.7 节。
 
-- **Claude Code**：以无交互模式运行，输出为流式 JSON；审批通过 PreToolUse hook 回调 node，node 再转给 hub，推送到手机。实现前要对照官方文档，确认参数和 hook 协议。
-- **Codex**：以 `codex exec` 的 JSON 输出模式运行。
-- **工作区隔离**：每个任务一个 git worktree，参照你常用的 `wt-*` 目录习惯，避免并行任务互相踩踏。
+- **Claude Code** 以无交互模式运行，输出流式 JSON。node 通过每轮注册的 PreToolUse hook 按策略放行、拒绝或转交用户审批。
+- **Codex** 以 `codex exec --json` 运行，默认使用 `workspace-write` 沙箱，小刺主会话使用 `read-only`。不支持逐步审批。
+- **工作区隔离** 由工作区的 `worktree` 控制。开启时每个任务创建独立的 git worktree 和分支，关闭时直接使用配置的目录。
+
+2026-12-12 核对了 `internal/agent/{agent,claude,codex}.go`、`internal/node/node.go` 和 `internal/work/work.go`。
+
 - **单机并发上限**：node 配置 `max_concurrent`（0 或不填表示不限），超出的轮次在 node 本地按到达顺序排队，hub 上显示为"排队中"，取消会把它移出队列且不再启动。限制放在 node 而不是 hub：资源和订阅速率都属于那台机器，手动任务、团队子任务和续聊走同一个入口，hub 不需要额外的队列和持久化。代价是排队状态只在 node 内存里，node 重启后丢失，和正在运行的轮次一样。
 - **skills**：直接复用 `~/project/skill-hub/skills/`。节点上的 CLI 本来就加载这些 skills，任务里只需要指明用哪个。
 
@@ -91,13 +83,11 @@ type Session interface {
 
 | 表 | 关键字段 |
 |---|---|
-| `tasks` | id、title、status（todo/running/waiting_approval/done/failed）、source_conversation_id、source_message_id、node、runtime、workdir、change_seq |
-| `agent_sessions` | id、task_id、node、runtime、native_session_id、status、started_at、usage |
-| `session_events` | (session_id, seq) 主键、type、payload；一律先落库再推送 |
-| `approvals` | id、session_id、request、status、decided_by、decided_at；先到者生效，后到者返回 `already` |
-| `nodes` | id、name、capabilities（连接器和运行时清单）、last_seen、version |
+| `tasks` | id、title、status、conversation_id、node、workspace、runtime、workdir、session_id（CLI 的会话 ID） |
+| `task_events` | (task_id, seq) 主键、type、payload、at |
+| `approvals` | id、task_id、tool、input、reason、status、decided_by、decided_at |
 
-`tasks` 也就是侧栏的「待办」模块。和收件箱一样带变更序号，所以多端同步机制直接复用。
+平台任务一轮正常完成后进入 `idle`，手动关闭后为 `done`。节点连接和[外部会话](../tasks/context/TASK-006.md)快照由 hub 在内存中维护。外部会话不进任务表，读取其过程也不会写入 `task_events`。2026-12-12 核对了 `internal/store/tasks.go`、`internal/work/work.go` 和 `internal/work/outside.go`。
 
 ### 3.4 调度的分阶段
 
@@ -123,7 +113,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
   - 不需要改 node 协议，也不需要 MCP；
   - Claude Code 和 Codex 都能当主 Agent；
   - 状态全在 hub 的 SQLite 里（`tasks.team` 和 `parent_id`），重启或节点离线后都能接上：节点重新连上时会补做没完成的状态转换。
-- **先确认再执行**：默认出计划后推送"计划待确认"，用户点「开始」才分派。这对应 Persona"改代码前先出计划卡"那一档。勾选 `auto_start` 则直接分派。子任务里的每一步照常审批。
+- **先确认再执行**：默认出计划后推送"计划待确认"，用户点「开始」才分派。这对应 Persona"改代码前先出计划卡"那一档。勾选 `auto_start` 则直接分派。子任务沿用各自运行时的权限策略。
 - **轮次**：同一轮内的子任务并行执行，互不依赖；有依赖的放到下一轮。本轮全部结束（完成、失败、取消或关闭都算）后，hub 把每个子任务的结果、状态、工作目录和错误交回主 Agent 的同一个会话。主 Agent 可以给出最终汇总，也可以输出下一轮计划。上限由 `team.max_rounds`（默认 3）和 `team.max_subtasks`（默认 6）控制。
 - **主 Agent 忙或离线**：结果先存为 `summary_pending`，等主 Agent 这一轮结束、它的节点重新连上，或者用户点「汇总」时再交过去。
 - **用户随时可以和主 Agent 对话**：在计划待确认或已完成时追问，主 Agent 的下一次回答可以修改计划；只是问个问题、没有给新计划时，原计划保留。
@@ -203,7 +193,8 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 你在终端、VS Code、桌面 App 里自己开的 Claude Code / Codex，也出现在侧栏的 Agent 列表里，点开能看到实时过程（[TASK-006](../tasks/context/TASK-006.md)，对齐 Persona 的做法）。
 
 - **只读发现，不装 hook**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
-  - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 为 `sdk-*` 的无头会话不列出，包括我们 node 自己起的 `claude -p`。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
+  - 2026-12-12 核对了 `internal/api/tasks.go` 与 `internal/node/outside.go`。外部会话只有列表和事件两个 GET 接口，任务的续聊、取消和审批接口只适用于平台管理的任务。扫描仅覆盖以下两种运行时。
+  - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 以 `sdk` 开头的无头会话不列出，包括我们 node 自己起的 `claude -p`。只接受 `kind` 为空、`interactive` 或 `bg` 且没有 `parkedJobId` 的登记。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
   - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有，用 `lsof` 只读地查。macOS 的 `lsof` 在 `/usr/sbin`，LaunchAgent 的 PATH 里常常没有，所以找不到时会回退到系统目录（`deploy/` 两份 plist 也已补上）；`lsof` 跑不起来时不列 Codex 会话并记一条警告，不会当成“没有会话”。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
   - 两种格式都是 CLI 的内部实现，随版本可能变；解析一律宽松，读不懂的行直接跳过。
 - **摘要是增量的**：第一次看到一份记录时读末尾 4 MB，之后每次只读新追加的部分，所以一轮很长的回合不会因为开头滑出窗口而被当成空闲。第一次读的窗口里没有轮次边界时，Codex 会话按“文件 90 秒内还在写”判断在做。

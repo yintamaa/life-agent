@@ -15,6 +15,8 @@ lark-cli auth login --scope "im:chat:read im:message:readonly im:message.p2p_msg
 
 **同步策略**：按活跃度列出前 `chat_limit` 个会话；每轮只拉头部 `hot_chats` 个和“排名上升”的会话（有新消息的会话会跳到顶部），每 `sweep_every` 轮全量扫一遍兜底。4 路并发。
 
+遇到开启保密模式的群（错误码 `231203`）时，只跳过该群，其他会话继续同步。全量扫描时重试，恢复可读后清除跳过标记。见 [TASK-006](../tasks/context/TASK-006.md)，2026-12-12 核对了 `internal/connector/feishu/feishu.go`。
+
 **发送者名字**：先查通讯录；查不到（大租户里很常见）就拉群成员列表；大群成员接口只返回前 100 人，剩下的名字在后续从 @ 提及里学到后，会**回填到历史消息**上。如果额外授权 `im:message.reactions:read`，以后可以改用 `+messages-mget` 拿到全部名字。
 
 **刷新令牌**：refresh token 有效期 7 天，hub 常驻轮询期间会持续刷新；hub 停机超过 7 天就要重新 `lark-cli auth login`。
