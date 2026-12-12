@@ -1,7 +1,7 @@
 import { mock } from "./mock";
 import type {
   AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, OutsideSession, SearchHit, Source, Task,
-  TaskEvent, View,
+  TaskEvent, View, Template, TemplateSpec, WorkflowRun,
 } from "./types";
 
 let useMock = import.meta.env.VITE_MOCK === "1";
@@ -58,13 +58,15 @@ export const newOpKey = () =>
   (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export const api = {
-  sources: () => call(() => req<Source[]>("/api/sources"), mock.sources),
+  sources: (counts = false) => call(() => req<Source[]>(counts ? "/api/sources?counts=1" : "/api/sources"), mock.sources),
   counts: () => call(() => req<Counts>("/api/counts"), mock.counts),
-  conversations: (view: View, source?: string) =>
-    call(
-      () => req<Conversation[]>(`/api/conversations?view=${view}&limit=50${source ? `&source=${enc(source)}` : ""}`),
-      () => mock.conversations(view, source),
-    ),
+  conversation: (id: string) => call(() => req<Conversation>(`/api/conversations/${enc(id)}`), () => mock.conversation(id)),
+  conversations: (view: View, sources: string[] = [], before?: Conversation) => {
+    const q = new URLSearchParams({ view, limit: "50" });
+    sources.forEach((s) => q.append("source", s));
+    if (before) { q.set("before", before.last_message_at); q.set("before_id", before.id); }
+    return call(() => req<Conversation[]>(`/api/conversations?${q}`), () => mock.conversations(view, sources, before));
+  },
   messages: (id: string) => call(() => req<Message[]>(`/api/conversations/${enc(id)}/messages?limit=50`), () => mock.messages(id)),
   /** seenAt = newest message the user had on screen; newer messages stay unread. */
   read: (id: string, seenAt?: string) =>
@@ -75,6 +77,21 @@ export const api = {
   send: (id: string, text: string, opKey: string, reply_to?: string) =>
     call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }), () => mock.send(id, text)),
   search: (q: string) => call(() => req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`), () => mock.search(q)),
+
+  templates: () => call(() => req<Template[]>("/api/templates"), mock.templates),
+  saveTemplate: (spec: TemplateSpec, id?: string) => call(() =>
+    req<Template>(id ? `/api/templates/${enc(id)}` : "/api/templates", {
+      method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec),
+    }), () => mock.saveTemplate(spec, id)),
+  deleteTemplate: (id: string) => call(() => req<void>(`/api/templates/${enc(id)}`, { method: "DELETE" }), () => mock.deleteTemplate(id)),
+  schedule: (id: string, paused: boolean) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/schedule`, { paused }), () => mock.schedule(id, paused)),
+  workflowRuns: () => call(() => req<WorkflowRun[]>("/api/workflow-runs"), mock.workflowRuns),
+  startWorkflow: (id: string, instruction: string, key: string, conversation_id?: string) =>
+    call(() => postJSON<WorkflowRun>(`/api/templates/${enc(id)}/runs`, { instruction, conversation_id }, { "Idempotency-Key": key }),
+      () => mock.startWorkflow(id, instruction)),
+  workflowAction: (r: WorkflowRun, action: "confirm" | "retry" | "cancel") =>
+    call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }),
+      () => mock.workflowAction(r, action)),
 
   // ---- agent orchestration ----
   nodes: () => call(() => req<NodeStatus[]>("/api/nodes"), mock.nodes),

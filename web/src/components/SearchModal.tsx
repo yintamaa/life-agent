@@ -46,7 +46,7 @@ export function SearchModal({ open, onClose, onPick }: { open: boolean; onClose:
           <kbd className="nav-kbd">Esc</kbd>
         </div>
         <ul className="modal-results">
-          {!q.trim() && <li className="modal-hint">输入关键词，跨微信 / 飞书 / QQ / 邮件全文搜索</li>}
+          {!q.trim() && <li className="modal-hint">输入关键词，搜索所有渠道的消息</li>}
           {q.trim() && !busy && hits.length === 0 && <li className="modal-hint">没有找到“{q}”</li>}
           {hits.map((h, i) => (
             <li key={h.id}>

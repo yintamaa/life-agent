@@ -1,0 +1,36 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestMessagingConfig(t *testing.T) {
+	sample, err := Load("../../config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sample.Telegram.Enabled || sample.Telegram.Send || sample.Slack.Enabled || sample.Slack.Send || sample.WeCom.Enabled || sample.WeCom.Send || sample.DingTalk.Enabled || sample.DingTalk.Send || sample.IMessage.Enabled {
+		t.Fatal("sample must keep additional accounts off by default")
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(`
+telegram: {enabled: true, token_env: TEST_TOKEN}
+slack: {enabled: true, interval: 90s, channels: {D1: test}}
+imessage: {enabled: true, path: custom.db, interval: 12s}
+wecom: {enabled: true, bot_id_env: TEST_BOT}
+dingtalk: {enabled: true, client_id_env: TEST_CLIENT}
+device: {enabled: true, im_apps: {example.chat: Example}}
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Telegram.Enabled || c.Telegram.TokenEnv != "TEST_TOKEN" || c.Slack.Interval != 90*time.Second || c.Slack.Channels["D1"] != "test" || c.IMessage.Path != "custom.db" || c.IMessage.Interval != 12*time.Second || c.WeCom.BotIDEnv != "TEST_BOT" || c.DingTalk.ClientIDEnv != "TEST_CLIENT" || c.Device.IMApps["example.chat"] != "Example" {
+		t.Fatal("new connector config not parsed")
+	}
+}

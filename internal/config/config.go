@@ -10,9 +10,13 @@ import (
 	"github.com/yintamaa/life-agent/internal/api"
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/connector/discord"
+	"github.com/yintamaa/life-agent/internal/connector/enterprise"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
+	"github.com/yintamaa/life-agent/internal/connector/imessage"
 	"github.com/yintamaa/life-agent/internal/connector/mail"
 	"github.com/yintamaa/life-agent/internal/connector/qq"
+	"github.com/yintamaa/life-agent/internal/connector/slack"
+	"github.com/yintamaa/life-agent/internal/connector/telegram"
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -21,15 +25,20 @@ import (
 
 // Config is the whole file.
 type Config struct {
-	Listen  string         `yaml:"listen"`
-	DataDir string         `yaml:"data_dir"`
-	Auth    api.AuthConfig `yaml:"auth"`
-	Triage  triage.Config  `yaml:"triage"`
-	Feishu  feishu.Config  `yaml:"feishu"`
-	WeChat  wechat.Config  `yaml:"wechat"`
-	QQ      qq.Config      `yaml:"qq"`
-	Discord discord.Config `yaml:"discord"`
-	Mail    []mail.Account `yaml:"mail"`
+	WeCom    enterprise.WeComConfig    `yaml:"wecom"`
+	DingTalk enterprise.DingTalkConfig `yaml:"dingtalk"`
+	Listen   string                    `yaml:"listen"`
+	DataDir  string                    `yaml:"data_dir"`
+	Auth     api.AuthConfig            `yaml:"auth"`
+	Triage   triage.Config             `yaml:"triage"`
+	Feishu   feishu.Config             `yaml:"feishu"`
+	WeChat   wechat.Config             `yaml:"wechat"`
+	QQ       qq.Config                 `yaml:"qq"`
+	Discord  discord.Config            `yaml:"discord"`
+	Telegram telegram.Config           `yaml:"telegram"`
+	Slack    slack.Config              `yaml:"slack"`
+	IMessage imessage.Config           `yaml:"imessage"`
+	Mail     []mail.Account            `yaml:"mail"`
 	// Device accepts SMS and notifications reported by the Android app.
 	Device device.Config `yaml:"device"`
 	// Node runs agents on the hub machine itself (in-process node).

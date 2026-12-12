@@ -6,11 +6,16 @@ import "time"
 
 // Platform identifiers.
 const (
-	PlatformFeishu  = "feishu"
-	PlatformWeChat  = "wechat"
-	PlatformQQ      = "qq"
-	PlatformMail    = "mail"
-	PlatformDiscord = "discord"
+	PlatformFeishu   = "feishu"
+	PlatformWeChat   = "wechat"
+	PlatformQQ       = "qq"
+	PlatformMail     = "mail"
+	PlatformWeCom    = "wecom"
+	PlatformDingTalk = "dingtalk"
+	PlatformDiscord  = "discord"
+	PlatformTelegram = "telegram"
+	PlatformSlack    = "slack"
+	PlatformIMessage = "imessage"
 	// Reported by the Android app (internal/connector/device).
 	PlatformSMS          = "sms"
 	PlatformNotification = "notification"

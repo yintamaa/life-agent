@@ -116,6 +116,8 @@ const (
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
+	Name      string    `json:"name,omitempty"`
+	Members   []string  `json:"members,omitempty"`
 	Role      string    `json:"role"`
 	Phase     string    `json:"phase,omitempty"`
 	Round     int       `json:"round,omitempty"`
@@ -219,6 +221,7 @@ func teamJSON(t *Team) (string, error) {
 
 // TaskPatch updates selected fields; nil means unchanged.
 type TaskPatch struct {
+	ConversationID                            *string
 	Status, SessionID, Workdir, Result, Error *string
 	CostUSD                                   *float64
 	Team                                      *Team
@@ -246,6 +249,9 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	add := func(col string, v any) { sets = append(sets, col+" = ?"); args = append(args, v) }
 	if p.Status != nil {
 		add("status", *p.Status)
+	}
+	if p.ConversationID != nil {
+		add("conversation_id", *p.ConversationID)
 	}
 	if p.SessionID != nil {
 		add("session_id", *p.SessionID)

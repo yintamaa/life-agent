@@ -19,7 +19,7 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
 }) {
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
-  const interactive = ["feishu", "qq", "discord"].includes(conv.platform);
+  const interactive = ["feishu", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -53,8 +53,8 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
           <span className="thread-name">{conv.title}</span>
           <span className="thread-meta">
             <span className="thread-chip" style={{ color: p.color }}>{p.label}</span>
-            {conv.kind === "group" ? "群聊" : conv.kind === "p2p" ? "私聊" : "邮件"}
-            {conv.source.includes(":") ? ` · ${conv.source.split(":")[1]}` : ""}
+            {conv.platform === "notification" ? "通知摘要 · 只读" : conv.kind === "group" ? "群聊" : conv.kind === "p2p" ? "私聊" : "邮件"}
+            {conv.platform !== "notification" && conv.source.includes(":") ? ` · ${conv.source.split(":")[1]}` : ""}
           </span>
         </div>
         <div className="thread-actions">
@@ -193,15 +193,16 @@ function Composer({ conv, onSent, quote, clearQuote, busy, setBusy }: {
       <button className="icon-btn" aria-label="取消引用" disabled={busy} onClick={clearQuote}><X size={14} /></button>
     </div>}
     {sent && <div role="status" className="im-quote"><Check size={14} /> 已发送，消息记录随同步更新</div>}
-    {disabled && ["feishu", "qq", "discord"].includes(conv.platform) && <div className="im-quote">
-      在 config.yaml 启用 {conv.platform}.send 并重启服务{conv.platform === "feishu" && "，需授权 im:message 和 im:message.send_as_user"}
+    {disabled && ["feishu", "qq", "discord", "telegram", "slack", "wecom", "dingtalk"].includes(conv.platform) && <div className="im-quote">
+      {conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
+        <>需启用 {conv.platform}.send 并连接渠道{conv.platform === "feishu" && "，需授权 im:message 和 im:message.send_as_user"}</>}
     </div>}
     <div className={`composer${disabled ? " is-disabled" : ""}`} title={disabled ? "该渠道暂不支持发送" : undefined}>
       <textarea
         rows={1}
         value={text}
         ref={input} disabled={disabled || busy}
-        placeholder={disabled ? `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${conv.platform === "discord" ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
+        placeholder={disabled ? conv.platform === "notification" ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
         onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }

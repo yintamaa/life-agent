@@ -1,4 +1,4 @@
-export type Platform = "feishu" | "wechat" | "qq" | "discord" | "mail" | "sms" | "notification";
+export type Platform = "feishu" | "wechat" | "qq" | "discord" | "telegram" | "wecom" | "dingtalk" | "slack" | "imessage" | "mail" | "sms" | "notification";
 export type SourceState = "ok" | "syncing" | "connecting" | "error" | "disabled";
 export type View = "needs" | "all" | "unread" | "mention" | "p2p" | "group" | "alert";
 
@@ -8,10 +8,12 @@ export interface Source {
   name: string;
   state: SourceState;
   last_sync_at: string | null;
+  can_send?: boolean;
+  counts?: Counts;
   error: string;
 }
 
-export type Counts = Record<View, number> & { tasks_active?: number; approvals?: number; notes_needs?: number; notes_open?: number };
+export type Counts = Record<View, number> & { workflow_waiting?: number; tasks_active?: number; approvals?: number; notes_needs?: number; notes_open?: number };
 
 export interface Conversation {
   id: string;
@@ -118,6 +120,8 @@ export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
 export interface TeamState {
+  name?: string;
+  members?: string[];
   /** main = 小刺 (main session); note = a task running one of its notes */
   role: "lead" | "sub" | "main" | "note";
   generation?: number;
@@ -190,6 +194,8 @@ export interface Approval {
 }
 
 export interface CreateTaskReq {
+  team_id?: string;
+  resident_id?: string;
   outside_id?: string;
   resume_original?: boolean;
   title?: string;
@@ -273,5 +279,43 @@ export interface OutsideSession {
   last_text?: string;
   started_at: string;
   turn_at?: string;
+  updated_at: string;
+}
+
+// Hub-managed Agent sessions, rosters and sequential workflows.
+export type TemplateKind = "resident" | "team" | "workflow";
+export interface Step {
+  agent: string;
+  instruction: string;
+  confirm?: boolean;
+}
+export interface TemplateSpec {
+  kind: TemplateKind;
+  name: string;
+  agent?: string;
+  members?: string[];
+  steps?: Step[];
+  prompt?: string;
+  interval_minutes?: number;
+}
+export interface Template extends TemplateSpec {
+  id: string;
+  task_id?: string;
+  paused?: boolean;
+  next_at?: string;
+  last_error?: string;
+}
+export interface WorkflowRun {
+  id: string;
+  template_id: string;
+  name: string;
+  instruction: string;
+  conversation_id?: string;
+  steps: (Step & { task_id?: string; previous?: string[]; output?: string })[];
+  state: "running" | "waiting" | "failed" | "done" | "cancelled";
+  current: number;
+  error?: string;
+  revision: number;
+  created_at: string;
   updated_at: string;
 }

@@ -123,6 +123,9 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	if err := s.migrateTasks(); err != nil {
 		return nil, fmt.Errorf("migrate tasks: %w", err)
 	}
+	if _, err := db.Exec(automationSchema); err != nil {
+		return nil, fmt.Errorf("migrate automation: %w", err)
+	}
 	if err := s.migratePush(); err != nil {
 		return nil, fmt.Errorf("migrate push: %w", err)
 	}
@@ -404,27 +407,62 @@ var Views = map[string]string{
 
 // ListConversations returns conversations for a view, newest first.
 func (s *Store) ListConversations(ctx context.Context, view, source string, before time.Time, limit int) ([]ConversationRow, error) {
+	var sources []string
+	if source != "" {
+		sources = []string{source}
+	}
+	return s.Inbox(ctx, view, sources, before, "", limit)
+}
+
+const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, ` + isAlert + ` FROM conversations `
+
+func (s *Store) ConversationDetail(ctx context.Context, id string) (ConversationRow, error) {
+	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE id=?", id)
+	if err != nil {
+		return ConversationRow{}, err
+	}
+	defer rows.Close()
+	out, err := scanConvRows(rows)
+	if err != nil {
+		return ConversationRow{}, err
+	}
+	if len(out) == 0 {
+		return ConversationRow{}, sql.ErrNoRows
+	}
+	return out[0], nil
+}
+
+// Inbox accepts multiple sources. The ID breaks ties when chats share a timestamp.
+func (s *Store) Inbox(ctx context.Context, view string, sources []string, before time.Time, beforeID string, limit int) ([]ConversationRow, error) {
 	where, ok := Views[view]
 	if !ok {
 		return nil, fmt.Errorf("unknown view %q", view)
 	}
 	conds := []string{where, "last_message_at > 0"}
 	var args []any
-	if source != "" {
-		conds = append(conds, "source = ?")
-		args = append(args, source)
+	if len(sources) > 0 {
+		if len(sources) > 200 {
+			return nil, errors.New("too many sources")
+		}
+		conds = append(conds, "source IN (?"+strings.Repeat(",?", len(sources)-1)+")")
+		for _, id := range sources {
+			args = append(args, id)
+		}
 	}
 	if !before.IsZero() {
-		conds = append(conds, "last_message_at < ?")
-		args = append(args, ms(before))
+		if beforeID != "" {
+			conds = append(conds, "(last_message_at < ? OR (last_message_at = ? AND id > ?))")
+			args = append(args, ms(before), ms(before), beforeID)
+		} else {
+			conds = append(conds, "last_message_at < ?")
+			args = append(args, ms(before))
+		}
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, `+isAlert+`
-FROM conversations WHERE `+strings.Join(conds, " AND ")+` ORDER BY last_message_at DESC LIMIT ?`, args...)
+	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE "+strings.Join(conds, " AND ")+" ORDER BY last_message_at DESC, id ASC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -445,6 +483,37 @@ func scanConvRows(rows *sql.Rows) ([]ConversationRow, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// SourceCounts uses the same predicates as Inbox, including the separate alert lane.
+func (s *Store) SourceCounts(ctx context.Context) (map[string]map[string]int, error) {
+	var names, cols []string
+	for name, where := range Views {
+		names = append(names, name)
+		cols = append(cols, "COUNT(*) FILTER (WHERE "+where+")")
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT source,"+strings.Join(cols, ",")+" FROM conversations WHERE last_message_at>0 GROUP BY source")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string]map[string]int{}
+	for rows.Next() {
+		var source string
+		values := make([]int, len(names))
+		dst := []any{&source}
+		for i := range values {
+			dst = append(dst, &values[i])
+		}
+		if err := rows.Scan(dst...); err != nil {
+			return nil, err
+		}
+		result[source] = map[string]int{}
+		for i, key := range names {
+			result[source][key] = values[i]
+		}
+	}
+	return result, rows.Err()
 }
 
 // Counts returns the badge number for every view.

@@ -47,7 +47,7 @@ export function SourceStrip({ sources, active, onPick }: { sources: Source[]; ac
                     <span className="status-item-sub">
                       {s.state === "error" && s.error ? s.error
                         : waitingForPhone(s) ? "等手机上的 App 连上 hub"
-                        : `${STATE_LABEL[s.state]}${s.state !== "disabled" ? ` · ${s.state === "error" ? "上次" : "同步"} ${relTime(s.last_sync_at)}` : ""}`}
+                        : `${STATE_LABEL[s.state]}${s.state !== "disabled" ? ` · ${s.state === "error" ? "上次" : "同步"} ${relTime(s.last_sync_at)}` : ""} · ${s.can_send ? "发送已启用" : "只读"}`}
                     </span>
                   </span>
                   <span className="source-dot" aria-label={STATE_LABEL[s.state]} />

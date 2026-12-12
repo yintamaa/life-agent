@@ -135,8 +135,47 @@ mail:
 
 ---
 
-## 后续渠道（接口已就绪）
+---
 
-- **iMessage**：读 `~/Library/Messages/chat.db`（需要“完全磁盘访问”权限），用 AppleScript 发送。
-- **Telegram**：gotd/td 用户身份客户端，可读可发，官方允许。
-- **企业微信**：自建应用回调，或会话存档（需要管理员开通）。
+## Telegram Bot
+
+启用 `telegram.enabled`，在 hub 进程环境设置 `TELEGRAM_BOT_TOKEN`，变量名可由 `telegram.token_env` 指定。需要本人消息标识可填数字 `self_user_id`，识别群内提及可填个人 `username`。启用 `telegram.send` 后以 Bot 身份发送文字和引用，收到的单张照片支持按需预览。
+
+使用独立 Bot。连接器用 [getUpdates](https://core.telegram.org/bots/api#getupdates) 长轮询收取消息和频道帖子，入库成功才推进游标。请勿与 webhook、其他轮询程序共用。只能收 Bot 有权看到的消息，不能读取个人账号的聊天历史。暂未同步编辑、撤回及论坛话题结构。
+
+## Slack
+
+配置 `SLACK_TOKEN` 和下面的参数。把示例键换成实际会话 ID。授权需要对应会话类型的历史读取权限，发送还需 `chat:write`。使用哪种身份取决于 token。
+
+```yaml
+slack:
+  enabled: true
+  token_env: SLACK_TOKEN
+  self_user_id: ""      # 可选，用于识别本人和直接提及
+  channels:
+    CHANNEL_ID: 项目讨论
+    DIRECT_ID: 私聊
+  interval: 1m
+  send: false
+```
+
+[主时间线](https://docs.slack.dev/reference/methods/conversations.history/)首次取最近一页并标为已读，之后分页补拉增量。视应用的限流策略调整间隔。点击引用时使用 [线程回复](https://docs.slack.dev/reference/methods/chat.postMessage/)，不回填线程内的其他回复。历史会话从清单移除后仍可看，服务端拒绝继续发送。
+
+## 企业微信和钉钉
+
+两者都用向外发起的 WebSocket 连接，不需要公开 hub。只接收机器人获准看到的消息，不能同步整个员工收件箱。文字以外的内容可能只显示占位，不补拉离线历史。仅在用户提交回复后尝试发送。
+
+- [企业微信智能机器人](https://github.com/WecomTeam/aibot-node-sdk) 选择长连接模式，配置环境变量 `WECOM_BOT_ID` 和 `WECOM_BOT_SECRET`，启用 `wecom.enabled`。单聊按发送人、群聊按群 ID 分开。打开 `wecom.send` 后使用机器人主动发送 Markdown 消息，等待平台回执。显示发送人 ID，暂不查通讯录。
+- [钉钉 Stream 机器人](https://github.com/open-dingtalk/dingtalk-stream-sdk-go) 启用 Stream 消息接收，设置 `DINGTALK_CLIENT_ID` 和 `DINGTALK_CLIENT_SECRET`，启用 `dingtalk.enabled`。打开 `dingtalk.send` 后只在回调给出的会话有效期内允许文字回复。临时地址只缓存在内存，重启后需要收到新消息才能继续回复。
+
+## iMessage 与手机通知
+
+Mac 上启用 `imessage.enabled`。默认只读 `~/Library/Messages/chat.db`，也可以用 `imessage.path` 指向自备副本。需要运行 hub 的进程有读取权限。首次导入最近 500 个行号范围内的消息并标为已读，之后按行号增量同步。只导入明文 text，无法读取的富文本和附件显示占位，暂不支持发送。默认每 15 秒同步一次。
+
+Android 上可手动选择 WhatsApp 等 App 的通知，再用 `device.im_apps` 把这些通知分别列成只读渠道。见 [Android 说明](android.md)。通知标题不保证能唯一标识会话。
+
+## 多渠道收件箱与验证范围
+
+消息页点「接入渠道」查看能力和当前状态。多个来源的会话按时间混排，点击渠道可叠加或取消选择。未读数字统计会话数，告警仍有独立视图。停用的历史来源保持只读，发送目标由服务端按来源和会话再次核对。
+
+这些新渠道使用独立配置段，默认关闭。一个配置段只对应一个账号或机器人。同一数据库内不要直接把配置换成另一个账号，以免复用会话标识和游标。新增渠道已使用本地模拟 API、长连接帧或测试数据库验证，真实账号、授权、平台限流以及真机消息格式待验证。

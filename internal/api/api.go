@@ -121,6 +121,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sources", s.sources)
 	mux.HandleFunc("GET /api/counts", s.counts)
 	mux.HandleFunc("GET /api/conversations", s.conversations)
+	mux.HandleFunc("GET /api/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id"))
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		c.CanSend = s.canSendTo(c.Conversation)
+		writeJSON(w, c)
+	})
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.messages)
 	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/images/{index}", s.image)
 	mux.HandleFunc("POST /api/conversations/{id}/read", s.read)
@@ -131,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/whoami", s.whoami)
 	s.registerWork(mux)
+	s.registerAutomation(mux)
 	s.registerPush(mux)
 	s.registerDevice(mux)
 	s.registerAssistant(mux)
@@ -163,13 +173,34 @@ func parseTime(s string) time.Time {
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
 
-func (s *Server) sources(w http.ResponseWriter, _ *http.Request) {
-	out := make([]model.SourceStatus, 0, len(s.Statuses))
-	for _, st := range s.Statuses {
-		out = append(out, st.Snapshot())
+func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
+	type source struct {
+		model.SourceStatus
+		CanSend bool           `json:"can_send"`
+		Counts  map[string]int `json:"counts,omitempty"`
 	}
-	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformMail: 4,
-		model.PlatformSMS: 5, model.PlatformNotification: 6}
+	var counts map[string]map[string]int
+	if r.URL.Query().Get("counts") == "1" {
+		var err error
+		counts, err = s.Store.SourceCounts(r.Context())
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	out := make([]source, 0, len(s.Statuses))
+	for _, st := range s.Statuses {
+		snap := st.Snapshot()
+		out = append(out, source{snap, s.canSend(snap.ID), counts[snap.ID]})
+		delete(counts, snap.ID)
+	}
+	// Disconnected archives remain browsable and never accept sends.
+	for id, c := range counts {
+		platform, _, _ := strings.Cut(id, ":")
+		out = append(out, source{model.SourceStatus{ID: id, Name: id + " · 历史", Platform: platform, State: model.StateDisabled}, false, c})
+	}
+	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformTelegram: 4, model.PlatformSlack: 5, model.PlatformIMessage: 6, model.PlatformMail: 7,
+		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11}
 	sort.Slice(out, func(i, j int) bool {
 		if order[out[i].Platform] != order[out[j].Platform] {
 			return order[out[i].Platform] < order[out[j].Platform]
@@ -186,6 +217,10 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Work != nil {
+		if c["workflow_waiting"], err = s.Store.WaitingWorkflows(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 		if c["tasks_active"], c["approvals"], err = s.Store.WorkCounts(r.Context()); err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -204,7 +239,11 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 	if view == "" {
 		view = "all"
 	}
-	rows, err := s.Store.ListConversations(r.Context(), view, q.Get("source"), parseTime(q.Get("before")), atoi(q.Get("limit")))
+	sources := q["source"]
+	if len(sources) == 1 && sources[0] == "" {
+		sources = nil
+	}
+	rows, err := s.Store.Inbox(r.Context(), view, sources, parseTime(q.Get("before")), q.Get("before_id"), atoi(q.Get("limit")))
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
@@ -215,8 +254,15 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) fillCanSend(rows []store.ConversationRow) {
 	for i := range rows {
-		rows[i].CanSend = s.canSend(rows[i].Source)
+		rows[i].CanSend = s.canSendTo(rows[i].Conversation)
 	}
+}
+
+func (s *Server) canSendTo(conv model.Conversation) bool {
+	if g, ok := s.Connectors[conv.Source].(interface{ CanSendTo(string) bool }); ok {
+		return g.CanSendTo(conv.NativeID)
+	}
+	return s.canSend(conv.Source)
 }
 
 func (s *Server) canSend(source string) bool {
@@ -312,7 +358,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snd, ok := s.Connectors[conv.Source].(connector.Sender)
-	if !ok || !s.canSend(conv.Source) {
+	if !ok || !s.canSendTo(conv) {
 		writeErr(w, http.StatusNotImplemented, connector.ErrSendUnsupported.Error())
 		return
 	}

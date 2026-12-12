@@ -1,6 +1,6 @@
 # 知识库索引
 
-最近整理：2026-12-04
+最近整理：2026-12-13
 
 本目录沉淀跨任务复用的稳定事实。一次性排障细节、未验证猜想写入 `tasks/context/`。
 
@@ -12,8 +12,8 @@
 | [../design-ui.md](../design-ui.md) | 网页端结构、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、加新页面或空状态时 |
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
-| [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、你自己开的会话（3.7） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
-| [../connectors.md](../connectors.md) | 各消息连接器的接入方式与配置 | 接入或排查连接器时 |
+| [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、你自己开的会话（3.7）、常驻 Agent、团队与原生工作流（3.9） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
+| [../connectors.md](../connectors.md) | 各消息连接器的配置、机器人可见范围和多渠道筛选 | 接入或排查连接器时 |
 | [../competitive-analysis.md](../competitive-analysis.md) | 竞品调研、借鉴清单与跟踪机制 | 做产品取舍、引用竞品做法时 |
 
 ## 维护规则
