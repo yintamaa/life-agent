@@ -183,6 +183,9 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
 	}
 	n.outside.claudeDir, n.outside.codexDir = expandHome(cfg.Outside.ClaudeDir), expandHome(cfg.Outside.CodexDir)
+	if !cfg.Outside.Disabled && !cfg.Outside.LiveOnly {
+		n.outside.history = &outsideHistory{path: filepath.Join(cfg.DataDir, "outside-index.json")}
+	}
 	for i, ws := range cfg.Workspaces {
 		if ws.Name == "" || ws.Path == "" {
 			return nil, fmt.Errorf("workspace #%d needs name and path", i+1)
@@ -555,10 +558,16 @@ func (n *Node) validateFork(ctx context.Context, req TurnReq, ws Workspace) erro
 		return errors.New("无效的接管请求")
 	}
 	for _, o := range n.outside.scan(ctx) {
-		if o.Runtime == req.Runtime && o.SessionID == req.ForkFrom && o.State == OutsideIdle && o.Cwd == ws.Path {
+		if o.Runtime == req.Runtime && o.SessionID == req.ForkFrom && (o.State == OutsideIdle || o.State == OutsideStopped) && o.Cwd == ws.Path {
 			n.outside.mu.Lock()
 			file := n.outside.files[o.ID]
 			n.outside.mu.Unlock()
+			if file.stopped {
+				entry := readHistoryEntry(file.path, o.Runtime)
+				if entry.ID != o.ID || entry.Cwd != ws.Path {
+					return errors.New("原会话记录已变化，请刷新后再试")
+				}
+			}
 			if file.path == "" {
 				return errors.New("原会话还没有可接管的历史记录")
 			}

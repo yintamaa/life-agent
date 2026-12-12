@@ -252,7 +252,7 @@ export interface AssistantState {
 }
 
 /** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
-export type OutsideState = "working" | "needs" | "idle";
+export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface OutsideSession {
   /** "claude:<session>" / "codex:<thread>", unique per node */
   id: string;

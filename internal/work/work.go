@@ -274,7 +274,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		if source.ID == "" {
 			return store.Task{}, ErrOutsideGone
 		}
-		if source.State != node.OutsideIdle {
+		if source.State != node.OutsideIdle && source.State != node.OutsideStopped {
 			return store.Task{}, errors.New("请等原会话空闲后再接管")
 		}
 		req.Runtime = source.Runtime

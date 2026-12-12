@@ -158,9 +158,18 @@ const mockOutside: OutsideSession[] = [
     pid: 3310, title: "skill-hub 同步脚本", cwd: "~/project/skill-hub", where: "终端", state: "idle",
     last_text: "符号链接都重建好了，已推送到远端。", started_at: ago(240), updated_at: ago(38),
   },
+  {
+    id: "codex:abcd1234-1234", node: "mac-mini", runtime: "codex", session_id: "abcd1234-1234",
+    title: "整理发布说明", cwd: "/tmp/example", where: "终端", state: "stopped",
+    started_at: ago(320), updated_at: ago(300),
+  },
 ];
 
 const outsideEvents: Record<string, TaskEvent[]> = {
+  "codex:abcd1234-1234": [
+    { seq: 16, type: "user", payload: { text: "汇总这个版本的改动" }, at: ago(320) },
+    { seq: 32, type: "text", payload: { text: "我先核对提交记录。" }, at: ago(300) },
+  ],
   "claude:7c1e9a20-5b44-4d1a-9f0e-2d8c6f1b3a77": [
     { seq: 16, type: "user", payload: { text: "账单解析加上招行信用卡，样例邮件在 testdata/cmb/ 下" }, at: ago(3.4) },
     { seq: 32, type: "text", payload: { text: "先看现有的解析器和样例邮件。" }, at: ago(3.3) },

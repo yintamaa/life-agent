@@ -866,3 +866,9 @@ button.wall-title:hover { color: var(--text); }
   .msg:has(.im-reply) .msg-time { display: none; }
   .composer textarea { min-width: 0; }
 }
+
+.session-history input {
+  width: 100%; min-width: 0; padding: 7px 10px; margin-bottom: 4px;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 7px; font-size: 13px;
+}

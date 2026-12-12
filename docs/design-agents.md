@@ -207,11 +207,13 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
   - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有，用 `lsof` 只读地查。macOS 的 `lsof` 在 `/usr/sbin`，LaunchAgent 的 PATH 里常常没有，所以找不到时会回退到系统目录（`deploy/` 两份 plist 也已补上）；`lsof` 跑不起来时不列 Codex 会话并记一条警告，不会当成“没有会话”。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
   - 两种格式都是 CLI 的内部实现，随版本可能变；解析一律宽松，读不懂的行直接跳过。
 - **摘要是增量的**：第一次看到一份记录时读末尾 4 MB，之后每次只读新追加的部分，所以一轮很长的回合不会因为开头滑出窗口而被当成空闲。第一次读的窗口里没有轮次边界时，Codex 会话按“文件 90 秒内还在写”判断在做。
+- **重启与历史会话**（[TASK-008](../tasks/context/TASK-008.md)）：节点启动、发现进程退出时以及每分钟，扫描 Claude Code 的 `projects/*/*.jsonl` 与 Codex 的 `sessions/*/*/*/rollout-*.jsonl`。各取最近 200 个可识别会话，按文件修改时间排序。活跃 ID 优先，历史记录不占 50 个实时名额。Codex 锁探测失败时也隐藏其历史，避免把运行中的会话误判为已停。
+- **索引**：节点在自己的 `data_dir/outside-index.json` 缓存路径、会话 ID、目录、来源、标题、时间和大小。临时文件权限 0600，同步后原子替换。索引缺失或损坏时从原生文件重建。只打开节点本地扫描发现的文件，正文仍由 CLI 保存。文件删除后下次扫描移出列表。未落盘的输出、末尾不完整的行、内存中的审批和执行进度无法恢复，不自动重跑。
 - **上报**：快照有变化，或者距上次上报满 1 分钟时，推给 hub（帧类型 `outside`）。快照不进 outbox，hub 只存在内存里；断线重连后先重发最新的一份再接受新快照，保证顺序。hub 只列当前连接报上来的快照：同名节点换了连接、或 node 离线，旧列表随即清掉。远端快照里格式不对的会话 ID 直接丢弃，界面拼 `resume` 命令时也会转义。“正在做什么”由 hub 用 `work.Activity` 从最近一步算出，措辞和任务一致。
 - **看过程**：面板按需请求 `outside_events`，第一次从会话记录末尾读最近约 1 MB、最多 400 条事件，不落库。事件序号是“(行的字节偏移 + 1) × 256 + 行内序号”，之后按序号增量读取，每次返回游标之后的第一页（最多 400 条），中间没有可展示内容的行和超过 8 MB 的行（内嵌图片）会被跳过。工具调用和结果按 `call_id` 配对，并行调用不会串。还没有记录文件的新会话返回空列表。node 只打开扫描时发现的文件，前端传来的 ID 只用来查表。
-- **接管会话**：点开空闲会话，选择「接管会话」，输入下一步指令后点「接管并继续」。hub 根据 `outside_id` 和节点名查找会话，节点再次检查状态、目录和历史文件。要求节点支持 `fork_turns`，CLI 支持 `claude --resume … --fork-session` 或 `codex exec fork`。新任务沿用原会话历史，后续追问只续接新 ID。原进程仍在运行，原窗口的权限确认和中断仍需在原窗口操作。
+- **接管会话**：点开空闲会话，选择「接管会话」，输入下一步指令后点「接管并继续」。hub 根据 `outside_id` 和节点名查找会话，节点再次检查状态、目录和历史文件。要求节点支持 `fork_turns`，CLI 支持 `claude --resume … --fork-session` 或 `codex exec fork`。新任务沿用原会话历史，后续追问只续接新 ID。原进程仍在运行，原窗口的权限确认和中断仍需在原窗口操作。已停会话可在「历史会话」选择「从历史继续」，沿用同样的分支和工作区规则，执行前复查原生文件。要保留原 ID，可复制面板中的命令在原机器上恢复。
 - **工作目录**：在节点的 `workspaces` 中为原目录配置 `worktree: false` 的工作区，路径与面板显示的目录一致。可保留已有隔离工作区，另加一个不同名称的工作区。两个会话共享目录，请避免同时改同一批文件。需要继续使用原 ID 时，先退出原进程再用面板里的手动续聊命令。
-- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）；`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
+- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）。`live_only: true` 只上报实时列表，停止读写历史索引，已有索引不会自动删除。默认会向 hub 上报历史元数据，查看记录需要节点在线。`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
 - **已验证**（2026-12-11，本机 Claude Code 2.1.330、Codex 0.177.1）：5 个 Claude Code 和 2 个 Codex 会话都列了出来，状态、标题、当前步骤正确，面板能增量刷新。Codex 的“等你批准”靠 `*_approval_request` 事件判断，**未实测**。
 
 ## 4. 和竞品的关系（Agent 这一侧）

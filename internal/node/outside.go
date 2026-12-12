@@ -40,6 +40,7 @@ import (
 // OutsideConfig: outside-session discovery (on unless disabled).
 type OutsideConfig struct {
 	Disabled bool `yaml:"disabled"`
+	LiveOnly bool `yaml:"live_only"`
 	// Where the CLIs keep their files; default $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex.
 	ClaudeDir string `yaml:"claude_dir"`
 	CodexDir  string `yaml:"codex_dir"`
@@ -50,9 +51,10 @@ const (
 	OutsideWorking = "working"
 	OutsideNeeds   = "needs" // the CLI waits on a dialog of its own (permission, question)
 	OutsideIdle    = "idle"
+	OutsideStopped = "stopped"
 )
 
-// OutsideSession is one live session the user runs themselves.
+// OutsideSession is one live or stopped session the user runs themselves.
 type OutsideSession struct {
 	ID        string `json:"id"` // "claude:<session>" / "codex:<thread>"
 	Runtime   string `json:"runtime"`
@@ -161,6 +163,7 @@ type outsideScanner struct {
 	// held: base names of the files some process holds open; an error means it could not tell.
 	held func(ctx context.Context, files []string) (map[string]bool, error)
 
+	history *outsideHistory
 	mu      sync.Mutex
 	files   map[string]outsideFile // session id → its transcript (only these are ever read)
 	sums    map[string]*outsideSum // transcript path → running summary
@@ -169,6 +172,7 @@ type outsideScanner struct {
 }
 
 type outsideFile struct {
+	stopped bool
 	path    string // "" while the session has no transcript yet
 	runtime string
 }
@@ -207,7 +211,6 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	var out []OutsideSession
 	out = append(out, s.scanClaude(ctx, files)...)
 	out = append(out, s.scanCodex(ctx, files)...)
-	s.files = files
 	live := map[string]bool{}
 	for _, f := range files {
 		live[f.path] = true
@@ -227,6 +230,10 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	if len(out) > outsideMaxRow {
 		out = out[:outsideMaxRow]
 	}
+	if s.history != nil {
+		out = s.withHistory(ctx, out, files)
+	}
+	s.files = files
 	return out
 }
 
@@ -380,6 +387,7 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 		}
 	}
 	if len(cands) == 0 {
+		s.heldErr = false
 		return nil
 	}
 	held, err := s.held(ctx, cands)

@@ -75,7 +75,7 @@ func sameOutside(a, b []node.OutsideSession) bool {
 	return string(x) == string(y)
 }
 
-// Outside lists the live outside sessions of every online node: needs you, working, then the rest by recency.
+// Outside lists the live and stopped outside sessions of every online node: needs you, working, then the rest by recency.
 func (m *Manager) Outside() []OutsideSession {
 	m.mu.RLock()
 	var out []OutsideSession
@@ -92,7 +92,7 @@ func (m *Manager) Outside() []OutsideSession {
 		}
 	}
 	m.mu.RUnlock()
-	rank := map[string]int{node.OutsideNeeds: 0, node.OutsideWorking: 1, node.OutsideIdle: 2}
+	rank := map[string]int{node.OutsideNeeds: 0, node.OutsideWorking: 1, node.OutsideIdle: 2, node.OutsideStopped: 3}
 	sort.SliceStable(out, func(i, j int) bool {
 		if rank[out[i].State] != rank[out[j].State] {
 			return rank[out[i].State] < rank[out[j].State]

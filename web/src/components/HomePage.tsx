@@ -7,7 +7,7 @@ import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
 import { isLead, RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { Avatar } from "./Avatar";
-import { AgentRow, outsideItem, taskItem } from "./AgentRow";
+import { AgentRow, SessionHistory, outsideItem, taskItem } from "./AgentRow";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
 import type { Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
@@ -96,7 +96,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
   const working = tasks.filter((t) => (t.status === "running" || t.status === "queued" || t.status === "waiting_approval") && t.team?.role !== "main");
-  const busyOutside = outside.filter((o) => o.state !== "idle");
+  const busyOutside = outside.filter((o) => o.state === "working" || o.state === "needs");
   const idleOutside = outside.filter((o) => o.state === "idle");
   // On a phone the rail is hidden: your idle sessions unfold here.
   const [showIdle, setShowIdle] = useState(false);
@@ -267,6 +267,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                     })}
                   </ul>
                 )}
+              <SessionHistory outside={outside} onOpen={onPeek} />
             </section>
 
             <section aria-labelledby="h-src">
