@@ -1,10 +1,6 @@
-// Package qq connects to a OneBot v11 implementation (NapCatQQ recommended)
-// over a forward WebSocket and ingests private/group messages in real time.
-//
-// NapCat logs in as a desktop-class client: QQ only allows one desktop
-// session per account, so running it for your main account kicks the normal
-// Mac/PC QQ offline. Prefer a dedicated always-on machine/VM, and keep Send
-// off unless you accept the account-risk trade-off (see docs/connectors.md).
+// Package qq connects to a OneBot v11 forward WebSocket. NapCatQQ is one
+// possible third-party provider. Read-only operation still carries account
+// risk (see docs/connectors.md). The connector is disabled by default.
 package qq
 
 import (
@@ -101,7 +97,7 @@ func (c *Connector) session(ctx context.Context, sink connector.Sink, st *connec
 	}
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, c.cfg.WSURL, h)
 	if err != nil {
-		return fmt.Errorf("连接 OneBot %s 失败：%w（NapCat 是否在运行？）", c.cfg.WSURL, err)
+		return fmt.Errorf("连接 OneBot %s 失败：%w（请检查 OneBot 服务和配置）", c.cfg.WSURL, err)
 	}
 	c.mu.Lock()
 	c.selfID.Store(0)
