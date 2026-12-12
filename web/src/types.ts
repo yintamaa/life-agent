@@ -117,6 +117,7 @@ export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
 export interface TeamState {
+  outside_id?: string;
   /** main = 小刺 (main session); note = a task running one of its notes */
   role: "lead" | "sub" | "main" | "note";
   generation?: number;
@@ -252,6 +253,12 @@ export interface AssistantState {
 /** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
 export type OutsideState = "working" | "needs" | "idle";
 export interface OutsideSession {
+  control?: {
+    channel: "peer" | "app-server";
+    lease?: string;
+    delegate?: boolean;
+    pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; options?: string[] }[] }[];
+  };
   /** "claude:<session>" / "codex:<thread>", unique per node */
   id: string;
   node: string;

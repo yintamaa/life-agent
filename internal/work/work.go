@@ -27,6 +27,7 @@ type NodeLink interface {
 	RunTurn(ctx context.Context, req node.TurnReq) error
 	Cancel(ctx context.Context, taskID string) error
 	Decide(ctx context.Context, approvalID string, allow bool, reason string) error
+	ControlOutside(context.Context, node.ControlRequest) error
 	// OutsideEvents reads an outside session's transcript (see node/outside.go).
 	OutsideEvents(ctx context.Context, id string, after int64) ([]node.OutsideEvent, error)
 }
@@ -433,6 +434,16 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	case store.TaskRunning, store.TaskWaiting, store.TaskQueued:
 		return errors.New("任务正在运行，等这一轮结束再继续")
 	}
+	if t.Team != nil && t.Team.OutsideID != "" {
+		note, err := m.store.NoteByTask(ctx, t.ID)
+		if err != nil || note.State == store.NoteClosed {
+			return errors.New("便签已关闭")
+		}
+		if err = m.sendOutsideNote(ctx, t, text); err != nil {
+			return err
+		}
+		return m.store.UpdateNote(ctx, note.ID, store.NotePatch{State: ptr(store.NoteRunning), Reason: ptr("")})
+	}
 	l, err := m.link(t.Node)
 	if err != nil {
 		return err
@@ -466,6 +477,9 @@ func (m *Manager) Cancel(ctx context.Context, taskID string) error {
 	t, err := m.store.GetTask(ctx, taskID)
 	if err != nil {
 		return err
+	}
+	if t.Team != nil && t.Team.OutsideID != "" {
+		return errors.New("请在已接管的原会话中中断当前轮次")
 	}
 	m.cancelChildren(ctx, t)
 	l, err := m.link(t.Node)

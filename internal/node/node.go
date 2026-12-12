@@ -179,6 +179,8 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.Codex.Enabled {
 		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
 	}
+	n.outside.control = cfg.Outside.Control
+	n.outside.wake = make(chan struct{}, 1)
 	n.outside.claudeDir, n.outside.codexDir = expandHome(cfg.Outside.ClaudeDir), expandHome(cfg.Outside.CodexDir)
 	for i, ws := range cfg.Workspaces {
 		if ws.Name == "" || ws.Path == "" {

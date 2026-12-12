@@ -116,6 +116,8 @@ const (
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
+	OutsideID string    `json:"outside_id,omitempty"`
+	Receipt   string    `json:"receipt,omitempty"`
 	Role      string    `json:"role"`
 	Phase     string    `json:"phase,omitempty"`
 	Round     int       `json:"round,omitempty"`

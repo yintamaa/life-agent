@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/node"
@@ -50,6 +52,26 @@ func (m *Manager) SetOutside(nodeName string, from NodeLink, list []node.Outside
 	m.mu.Unlock()
 	if had && sameOutside(old.list, list) {
 		return
+	}
+	if m.OnNotice != nil {
+		seen := map[string]bool{}
+		for _, o := range old.list {
+			if o.Control != nil {
+				for _, p := range o.Control.Pending {
+					seen[p.ID] = true
+				}
+			}
+		}
+		for _, o := range list {
+			if o.Control == nil {
+				continue
+			}
+			for _, p := range o.Control.Pending {
+				if !seen[p.ID] {
+					m.notice(Notice{Kind: "outside", Title: o.Runtime + " 等你确认", Body: "打开原会话查看并处理请求", ID: p.ID, TaskID: "x:" + strings.ReplaceAll(url.QueryEscape(nodeName), "+", "%20") + ":" + o.ID})
+				}
+			}
+		}
 	}
 	if m.OnOutside != nil {
 		m.OnOutside()
@@ -128,4 +150,28 @@ func (m *Manager) OutsideEvents(ctx context.Context, nodeName, id string, after 
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	return l.OutsideEvents(ctx, id, after)
+}
+
+func (l LocalLink) ControlOutside(ctx context.Context, r node.ControlRequest) error {
+	return l.N.ControlOutside(ctx, r)
+}
+func (l *remoteLink) ControlOutside(ctx context.Context, r node.ControlRequest) error {
+	return l.call(ctx, "outside_control", r)
+}
+
+func (m *Manager) ControlOutside(ctx context.Context, name string, r node.ControlRequest) error {
+	m.mu.RLock()
+	l := m.nodes[name]
+	snap := m.outside[name]
+	m.mu.RUnlock()
+	if l != nil && l == snap.link {
+		for _, o := range snap.list {
+			if o.ID == r.ID && o.Control != nil && o.Control.Lease == r.Lease {
+				ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+				defer cancel()
+				return l.ControlOutside(ctx, r)
+			}
+		}
+	}
+	return errors.New("会话不可操作或连接已更换，请刷新")
 }

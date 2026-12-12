@@ -845,3 +845,15 @@ button.wall-title:hover { color: var(--text); }
   .app.has-panel .assistant-wall { display: none; }
   .app.has-panel .assistant-chat { border-right: 0; }
 }
+
+.outside-controls { flex: none; max-height: 56%; overflow: auto; padding-bottom: 4px; }
+.outside-controls .composer textarea { min-width: 0; }
+.outside-controls .composer-hint, .outside-controls .tl-error { margin: 0 16px 8px; overflow-wrap: anywhere; }
+.outside-actions, .outside-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.outside-actions { margin: 6px 16px 10px; align-items: center; }
+.outside-actions button:last-child { margin-left: auto; }
+.outside-question { margin: 0 16px 12px; padding: 12px; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.outside-question pre { white-space: pre-wrap; font-size: 12px; max-height: 20vh; overflow: auto; }
+.outside-question label { display: block; margin-bottom: 10px; }
+.outside-question input { width: 100%; padding: 7px; background: var(--surface); color: var(--text); border-radius: 6px; border: 1px solid var(--border-strong); }
+.outside-options button { white-space: normal; }

@@ -1,0 +1,256 @@
+package node
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Control is the node's view of one explicitly joined live session. Lease
+// changes on each join. A previous tab cannot act on a later connection.
+type Control struct {
+	Channel  string          `json:"channel"`
+	Lease    string          `json:"lease,omitempty"`
+	Delegate bool            `json:"delegate,omitempty"`
+	Pending  []OutsidePrompt `json:"pending,omitempty"`
+}
+
+type OutsideQuestion struct {
+	ID       string   `json:"id"`
+	Question string   `json:"question"`
+	Options  []string `json:"options,omitempty"`
+}
+type OutsidePrompt struct {
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	Detail    string            `json:"detail"`
+	Questions []OutsideQuestion `json:"questions,omitempty"`
+}
+type ControlRequest struct {
+	ID      string            `json:"id"`
+	Action  string            `json:"action"`
+	Lease   string            `json:"lease"`
+	Text    string            `json:"text"`
+	Request string            `json:"request"`
+	Answers map[string]string `json:"answers"`
+	TurnAt  time.Time         `json:"turn_at"`
+}
+
+type waitingPrompt struct {
+	OutsidePrompt
+	answer func(ControlRequest) error
+}
+type joinedSession struct {
+	pid      int
+	lease    string
+	delegate bool
+	cx       *codexClient
+	stop     func()
+	done     <-chan struct{}
+	mu       sync.Mutex
+	pending  map[string]waitingPrompt
+	wake     func()
+}
+
+func nonce() string {
+	var b [16]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func privateSocket(path string) bool {
+	f, err := os.Stat(path)
+	if err != nil || f.Mode()&os.ModeSocket == 0 || f.Mode().Perm()&0022 != 0 {
+		return false
+	}
+	owner, ok := f.Sys().(*syscall.Stat_t)
+	return ok && int(owner.Uid) == os.Getuid()
+}
+
+func (s *outsideScanner) notify() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+func (s *outsideScanner) decorate(list []OutsideSession) {
+	if !s.control {
+		return
+	}
+	live := map[string]bool{}
+	for i := range list {
+		o := &list[i]
+		channel := ""
+		if o.Runtime == "claude-code" && o.peer != "" && privateSocket(o.peer) {
+			channel = "peer"
+		}
+		if o.Runtime == "codex" && privateSocket(s.codexSocket()) {
+			channel = "app-server"
+		}
+		if channel == "" {
+			continue
+		}
+		o.Control = &Control{Channel: channel}
+		j := s.joined[o.ID]
+		if j == nil || j.pid != o.PID {
+			continue
+		}
+		select {
+		case <-j.done:
+			continue
+		default:
+		}
+		live[o.ID] = true
+		o.Control.Lease, o.Control.Delegate = j.lease, j.delegate
+		j.mu.Lock()
+		for _, p := range j.pending {
+			o.Control.Pending = append(o.Control.Pending, p.OutsidePrompt)
+		}
+		j.mu.Unlock()
+		sort.Slice(o.Control.Pending, func(i, k int) bool { return o.Control.Pending[i].ID < o.Control.Pending[k].ID })
+		if len(o.Control.Pending) > 0 {
+			o.State = OutsideNeeds
+		}
+	}
+	for id, j := range s.joined {
+		if !live[id] {
+			j.stop()
+			delete(s.joined, id)
+		}
+	}
+}
+func (j *joinedSession) resolve(r ControlRequest) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var p waitingPrompt
+	var key string
+	for k, item := range j.pending {
+		if item.ID == r.Request {
+			key, p = k, item
+			break
+		}
+	}
+	if key == "" {
+		return errors.New("请求已结束，请刷新")
+	}
+	if len(p.Questions) > 0 {
+		if r.Action != "answer" {
+			return errors.New("请回答问题")
+		}
+		for _, q := range p.Questions {
+			if strings.TrimSpace(r.Answers[q.ID]) == "" {
+				return errors.New("请逐项回答")
+			}
+		}
+	} else if r.Action != "allow" && r.Action != "deny" {
+		return errors.New("需要明确批准或拒绝")
+	}
+	delete(j.pending, key)
+	return p.answer(r)
+}
+
+func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
+	s := &n.outside
+	if n.cfg.Outside.Disabled || !s.control {
+		return errors.New("节点未开启外部会话控制")
+	}
+	s.acting.RLock()
+	defer s.acting.RUnlock()
+	if _, busy := s.inflight.LoadOrStore(r.ID, true); busy {
+		return errors.New("正在处理该会话的另一项操作，请稍后再试")
+	}
+	defer s.inflight.Delete(r.ID)
+	defer s.notify()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	// Revalidate the registration, PID/start time and writer lock at action time.
+	for _, o := range s.scan(ctx) {
+		if o.ID != r.ID || o.Control == nil {
+			continue
+		}
+		s.mu.Lock()
+		j := s.joined[o.ID]
+		file := s.files[o.ID]
+		s.mu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if r.Action == "attach" {
+			if j != nil {
+				return errors.New("已经接管，请刷新")
+			}
+			j = &joinedSession{pid: o.PID, lease: nonce(), pending: map[string]waitingPrompt{}, wake: s.notify}
+			if o.Runtime == "codex" {
+				c, err := joinCodex(ctx, s.codexSocket(), o.SessionID, j)
+				if err != nil {
+					return err
+				}
+				j.cx, j.stop, j.done = c, c.close, c.done
+			} else if err := j.listenClaude(s.claudeDir, o.SessionID); err != nil {
+				return err
+			}
+			s.mu.Lock()
+			if s.joined == nil {
+				s.joined = map[string]*joinedSession{}
+			}
+			s.joined[o.ID] = j
+			s.mu.Unlock()
+			return nil
+		}
+		if j == nil || j.lease != r.Lease || r.Lease == "" {
+			return errors.New("接管已失效，请重新连接")
+		}
+		switch r.Action {
+		case "detach", "delegate", "revoke":
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if r.Action == "detach" {
+				j.stop()
+				delete(s.joined, o.ID)
+			} else {
+				j.delegate = r.Action == "delegate"
+				if !j.delegate {
+					j.lease = nonce()
+				}
+			}
+			return nil
+		case "allow", "deny", "answer":
+			return j.resolve(r)
+		case "dispatch":
+			if !o.Control.Delegate || o.State != OutsideIdle {
+				return errors.New("派活需要已授权的空闲会话")
+			}
+		case "send":
+		case "interrupt":
+			if o.State == OutsideIdle || !r.TurnAt.Equal(o.TurnAt) {
+				return errors.New("轮次已变化，请刷新")
+			}
+		default:
+			return errors.New("未知会话操作")
+		}
+		if r.Action != "interrupt" {
+			if o.State == OutsideNeeds {
+				return errors.New("请先处理等待中的确认")
+			}
+			if strings.TrimSpace(r.Text) == "" || len(r.Text) > 64<<10 {
+				return errors.New("消息为空或超过 64 KiB")
+			}
+		}
+		if j.cx != nil {
+			return j.cx.act(ctx, r, o)
+		}
+		return sendPeer(ctx, o, r, file.path, s.claudeDir)
+	}
+	return errors.New("会话已离线或缺少本机控制通道")
+}
+func (s *outsideScanner) codexSocket() string {
+	return filepath.Join(s.codexDir, "app-server-control", "app-server-control.sock")
+}

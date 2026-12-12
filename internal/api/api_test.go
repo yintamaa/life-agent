@@ -14,8 +14,10 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/model"
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/internal/work"
 )
 
 type fakeConn struct {
@@ -218,5 +220,46 @@ func TestAuthPolicy(t *testing.T) {
 		if w.Code != c.code || (c.code == 200 && w.Body.String() != c.user) {
 			t.Errorf("%s: got %d %q, want %d %q", c.name, w.Code, w.Body.String(), c.code, c.user)
 		}
+	}
+}
+
+type testOutsideLink struct {
+	work.NodeLink
+	count int
+}
+
+func (l *testOutsideLink) Name() string { return "local" }
+func (l *testOutsideLink) ControlOutside(_ context.Context, cmd node.ControlRequest) error {
+	if cmd.ID != "codex:deadbeef" || cmd.Text != "继续" {
+		return errors.New("wrong session or body")
+	}
+	l.count++
+	return nil
+}
+func TestOutsideControlEndpoint(t *testing.T) {
+	srv, st, _ := setup(t)
+	srv.Work = work.New(st)
+	l := &testOutsideLink{}
+	srv.Work.Attach(l)
+	srv.Work.SetOutside(l.Name(), l, []node.OutsideSession{{ID: "codex:deadbeef", Runtime: "codex", SessionID: "deadbeef", Control: &node.Control{Lease: "fresh"}}})
+	h := srv.Handler()
+	path := "/api/outside/local/codex%3Adeadbeef/control"
+	for _, tc := range []struct {
+		key, body string
+		status    int
+	}{
+		{"", `{"action":"send"}`, 400},
+		{"old", `{"action":"send","lease":"old"}`, 409},
+		{"invalid", `{"action":"dispatch","lease":"fresh"}`, 400},
+		{"once", `{"action":"send","lease":"fresh","text":"继续"}`, 204},
+		{"once", `{"action":"send","lease":"fresh","text":"继续"}`, 204},
+	} {
+		w := do(h, "POST", path, tc.body, map[string]string{"Idempotency-Key": tc.key})
+		if w.Code != tc.status {
+			t.Fatalf("%s: %d %s", tc.key, w.Code, w.Body)
+		}
+	}
+	if l.count != 1 {
+		t.Fatal(l.count)
 	}
 }
