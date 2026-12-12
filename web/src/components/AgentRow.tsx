@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
@@ -46,11 +47,11 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}): Age
 
 /** A session you run yourself: same row, its "where" and folder as meta. */
 export function outsideItem(o: OutsideSession): AgentItem {
-  const live = o.state !== "idle";
+  const live = o.state === "working" || o.state === "needs";
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
     activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
-    fallback: o.last_text || undefined,
+    fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ") : o.last_text || undefined,
     meta: [RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean).join(" · "),
     turnAt: live ? o.turn_at : undefined, inTurn: live && !!o.turn_at, updatedAt: o.updated_at,
   };
@@ -77,5 +78,39 @@ export function AgentRow({ a, onOpen, selected, compact }: { a: AgentItem; onOpe
       <span className="agent-row-time">{time}</span>
       {!compact && <ChevronRight size={14} className="agent-row-chev" aria-hidden />}
     </button>
+  );
+}
+
+/** Kept separate so past sessions never push a live agent off the rail. */
+export function SessionHistory({ outside, selected, compact, onOpen }: {
+  outside: OutsideSession[];
+  selected?: string | null;
+  compact?: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(10);
+  const history = outside.filter((o) => o.state === "stopped");
+  if (!history.length) return null;
+  const matches = history.filter((o) =>
+    [o.title, o.cwd, o.runtime, o.node, o.session_id].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <div className="session-history">
+      <button className="ask-more" onClick={() => setOpen(!open)} aria-expanded={open}>
+        历史会话 · {history.length}
+        <ChevronRight size={13} className={`nav-chev${open ? " is-open" : ""}`} />
+      </button>
+      {open && <>
+        <input type="search" aria-label="筛选历史会话" placeholder="搜索标题、目录或 Agent"
+          value={query} onChange={(e) => { setQuery(e.target.value); setLimit(10); }} />
+        {matches.slice(0, limit).map((o) => {
+          const a = outsideItem(o);
+          return <AgentRow key={a.id} a={a} onOpen={onOpen} compact={compact} selected={selected === a.id} />;
+        })}
+        {!matches.length && <div className="home-empty">没有匹配的会话</div>}
+        {matches.length > limit && <button className="ask-more" onClick={() => setLimit(limit + 10)}>再显示 10 条</button>}
+      </>}
+    </div>
   );
 }

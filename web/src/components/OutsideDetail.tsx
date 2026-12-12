@@ -65,6 +65,8 @@ export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
     stick.current = true;
   }, [key]);
 
+  const stopped = session?.state === "stopped";
+  const revision = stopped && !err && !gone ? session.updated_at : version;
   useEffect(() => {
     const k = key;
     if (inflight.current === k) return;
@@ -82,7 +84,7 @@ export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
       if (e instanceof ApiError && e.status === 404) setGone(true);
       else setErr(String((e as Error).message ?? e));
     }).finally(() => { if (inflight.current === k) inflight.current = null; });
-  }, [key, node, id, version]);
+  }, [key, node, id, revision]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -139,10 +141,11 @@ export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
       <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
-          {ended ? "这个会话已经结束。"
+          {ended ? "会话已移出列表或节点已离线。"
+            : stopped ? "仅显示已保存的记录。用下方命令可在原机器上继续原会话。"
             : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
             : `这个会话在你的${spaced(o?.where ?? "终端")}里运行，${live ? "空闲后可接管。" : "接管会保留原窗口，两个会话共用工作目录。"}`}
-          {o && !live && " 手动续聊请先退出原进程。"}
+          {o && !live && !stopped && " 手动续聊请先退出原进程。"}
         </span>
         {o && !live && (
           <span className="outside-resume">
@@ -161,10 +164,11 @@ function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const operation = useRef({ text: "", key: "" });
-  const idle = session.state === "idle";
+  const stopped = session.state === "stopped";
+  const idle = session.state === "idle" || stopped;
   if (!expanded) return idle ? (
     <div className="takeover">
-      <button className="btn btn-primary" onClick={() => setExpanded(true)}>接管会话</button>
+      <button className="btn btn-primary" onClick={() => setExpanded(true)}>{stopped ? "从历史继续" : "接管会话"}</button>
     </div>
   ) : null;
 
@@ -197,7 +201,7 @@ function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: s
       <div>
         <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>取消</button>
         <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
-          {busy ? "接管中…" : idle ? "接管并继续" : "等待会话空闲"}
+          {busy ? "接管中…" : idle ? (stopped ? "创建任务并继续" : "接管并继续") : "等待会话空闲"}
         </button>
       </div>
     </div>

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { isLiveAgent } from "../lib/agents";
 import type { OutsideSession, Task } from "../types";
-import { AgentRow, outsideItem, taskItem } from "./AgentRow";
+import { AgentRow, SessionHistory, outsideItem, taskItem } from "./AgentRow";
 
 export type NavKey = string;
 
@@ -68,7 +68,7 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
   peek?: string | null;
   onPeek?: (id: string) => void;
 }) {
-  const items = [...agents.map((t) => taskItem(t, agentTitles)), ...outside.map(outsideItem)]
+  const items = [...agents.map((t) => taskItem(t, agentTitles)), ...outside.filter((o) => o.state !== "stopped").map(outsideItem)]
     .sort((a, b) => (RANK[a.state] ?? 3) - (RANK[b.state] ?? 3) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
   const live = items.filter((a) => isLiveAgent(a.state)).length;
   // Everything here opens in the panel, your own sessions too, so "more" unfolds the list in place.
@@ -131,6 +131,7 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
               )}
             </div>
           )}
+          <SessionHistory outside={outside} compact selected={peek} onOpen={(id) => onPeek?.(id)} />
         </section>
 
         <div className="nav-group">

@@ -142,6 +142,12 @@ func (l *forkLink) RunTurn(_ context.Context, r node.TurnReq) error {
 }
 
 func TestTakeover(t *testing.T) {
+	for _, state := range []string{node.OutsideIdle, node.OutsideStopped} {
+		t.Run(state, func(t *testing.T) { testTakeover(t, state) })
+	}
+}
+
+func testTakeover(t *testing.T, sourceState string) {
 	ctx := context.Background()
 	tri, _ := triage.New(triage.Config{})
 	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
@@ -172,7 +178,7 @@ func TestTakeover(t *testing.T) {
 		m.SetOutside("mac", l, []node.OutsideSession{o})
 		reject()
 	}
-	o.State = node.OutsideIdle
+	o.State = sourceState
 	m.SetOutside("mac", l, []node.OutsideSession{o})
 	task, err := m.Create(ctx, req)
 	if err != nil {
