@@ -555,6 +555,10 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	if resident, err := m.store.ResidentForTask(ctx, taskID); err != nil {
 		return err
 	} else if resident != nil {
+		preset, ok := m.preset(resident.Agent)
+		if !ok || t.Agent != resident.Agent || t.Node != preset.Node || t.Workspace != preset.Workspace || t.Runtime != preset.Runtime {
+			return errors.New("常驻 Agent 预设环境已变更，请先重置会话")
+		}
 		if resident.CostLimitUSD > 0 {
 			usage, err := m.store.ResidentUsage(ctx, *resident)
 			if err != nil {
@@ -590,7 +594,7 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 		return err
 	}
 	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}); err != nil {
-		_ = m.store.UpdateTask(ctx, t.ID, rollback)
+		_ = m.store.UpdateTask(context.WithoutCancel(ctx), t.ID, rollback)
 		return err
 	}
 	// A note's task continued from anywhere (also 待办's input box) is running
@@ -681,19 +685,27 @@ func (m *Manager) Decide(ctx context.Context, approvalID string, allow bool, by 
 
 // SessionEvent persists a node event and folds it into task state.
 func (m *Manager) SessionEvent(ctx context.Context, taskID string, ev agent.Event) error {
-	if _, err := m.store.AppendTaskEvent(ctx, taskID, ev.Type, ev, ev.At); err != nil {
-		return err
-	}
+	return m.sessionReceipt(ctx, taskID, ev, nil)
+}
+
+func (m *Manager) sessionReceipt(ctx context.Context, taskID string, ev agent.Event, cursor *store.NodeCursor) error {
 	var p store.TaskPatch
+	r := store.TaskReceipt{TaskID: taskID, Type: ev.Type, Payload: ev, At: ev.At, Cursor: cursor, Patch: &p}
 	switch ev.Type {
-	case agent.EvTool:
-		return m.setActivity(ctx, taskID, Activity(ev.Tool, ev.Input))
-	case agent.EvText:
-		return m.setActivity(ctx, taskID, "")
+	case agent.EvTool, agent.EvText:
+		// Avoid rewriting the task row for each streamed text fragment.
+		a := ""
+		if ev.Type == agent.EvTool {
+			a = Activity(ev.Tool, ev.Input)
+		}
+		if prev, ok := m.activity.Load(taskID); ok && prev == a {
+			r.Patch = nil
+		} else {
+			p.Activity = &a
+		}
 	case agent.EvSession:
-		p.SessionID = ptr(ev.SessionID)
+		p.SessionID = &ev.SessionID
 	case node.EvState:
-		m.activity.Delete(taskID)
 		p.Activity = ptr("")
 		switch ev.Text {
 		case node.StateRunning:
@@ -704,74 +716,73 @@ func (m *Manager) SessionEvent(ctx context.Context, taskID string, ev agent.Even
 			}
 			p.TurnAt = &at
 			if ev.Input != "" {
-				p.Workdir = ptr(ev.Input)
+				p.Workdir = &ev.Input
 			}
 		case node.StateIdle:
 			p.Status = ptr(store.TaskIdle)
-			m.noticeTask(ctx, taskID, "task_done", "")
 		case node.StateFailed:
-			p.Status, p.Error = ptr(store.TaskFailed), ptr(ev.Input)
-			m.noticeTask(ctx, taskID, "task_failed", ev.Input)
+			p.Status, p.Error = ptr(store.TaskFailed), &ev.Input
 		case node.StateCancelled:
 			p.Status = ptr(store.TaskCanceled)
 		}
-		if ev.Text != node.StateRunning {
-			// The turn is over: nothing waits on its approvals any more.
-			if err := m.store.ExpireTaskApprovals(ctx, taskID); err != nil {
-				return err
-			}
-			// Team bookkeeping runs async: it may start turns on nodes, and
-			// this call can be inside a node link's read loop.
-			if t, err := m.store.GetTask(ctx, taskID); err == nil && t.Team != nil {
-				defer m.goTeam(taskID)
-			}
-		}
+		r.EndTurn = ev.Text != node.StateRunning
 	case agent.EvResult:
-		p.Result = ptr(ev.Text)
+		p.Result = &ev.Text
 		if ev.CostUSD > 0 {
-			p.CostUSD = ptr(ev.CostUSD)
+			p.CostUSD = &ev.CostUSD
 		}
 		if ev.IsError {
 			p.Error = ptr(clip(ev.Text, 500))
 		}
 	default:
-		return nil
+		r.Patch = nil
 	}
-	return m.store.UpdateTask(ctx, taskID, p)
-}
-
-// setActivity updates the activity line, skipping writes when it is unchanged
-// (text arrives in many small events).
-func (m *Manager) setActivity(ctx context.Context, taskID, a string) error {
-	if prev, ok := m.activity.Load(taskID); ok && prev.(string) == a {
-		return nil
-	}
-	if err := m.store.UpdateTask(ctx, taskID, store.TaskPatch{Activity: &a}); err != nil {
-		// Unknown what the row holds now: the next event must write again.
-		m.activity.Delete(taskID)
+	applied, err := m.store.CommitReceipt(ctx, r)
+	if err != nil || !applied {
 		return err
 	}
-	m.activity.Store(taskID, a)
+	if ev.Type == node.EvState {
+		m.activity.Delete(taskID)
+	} else if p.Activity != nil {
+		m.activity.Store(taskID, *p.Activity)
+	}
+	if r.EndTurn {
+		// Only a committed transition may notify users or advance a team.
+		// Team work may contact the node, so keep it off the link reader.
+		if t, err := m.store.GetTask(ctx, taskID); err == nil && t.Team != nil {
+			defer m.goTeam(taskID)
+		}
+		switch ev.Text {
+		case node.StateIdle:
+			m.noticeTask(ctx, taskID, "task_done", "")
+		case node.StateFailed:
+			m.noticeTask(ctx, taskID, "task_failed", ev.Input)
+		}
+	}
 	return nil
 }
 
 // ApprovalRequest records a pending approval and flags the task.
 func (m *Manager) ApprovalRequest(ctx context.Context, req node.ApprovalReq) error {
-	if err := m.store.CreateApproval(ctx, store.Approval{ID: req.ID, TaskID: req.TaskID, Tool: req.Tool, Input: req.Input, Reason: req.Reason, ExpiresAt: req.ExpiresAt}); err != nil {
+	return m.approvalReceipt(ctx, req, nil)
+}
+
+func (m *Manager) approvalReceipt(ctx context.Context, req node.ApprovalReq, cursor *store.NodeCursor) error {
+	act := ApprovalActivity(req.Tool, req.Input)
+	applied, err := m.store.CommitReceipt(ctx, store.TaskReceipt{
+		Cursor: cursor, TaskID: req.TaskID, Type: agent.EvApproval, Payload: req, At: time.Now(),
+		Approval: &store.Approval{ID: req.ID, TaskID: req.TaskID, Tool: req.Tool, Input: req.Input, Reason: req.Reason, ExpiresAt: req.ExpiresAt},
+		Patch:    &store.TaskPatch{Status: ptr(store.TaskWaiting), Activity: &act},
+	})
+	if err != nil || !applied {
 		return err
 	}
-	_, _ = m.store.AppendTaskEvent(ctx, req.TaskID, agent.EvApproval, req, time.Now())
+	m.activity.Store(req.TaskID, act)
 	title := req.TaskID
 	if t, err := m.store.GetTask(ctx, req.TaskID); err == nil {
 		title = t.Title
 	}
 	m.notice(Notice{Kind: "approval", TaskID: req.TaskID, ID: req.ID, Title: title, Body: req.Tool + "：" + clip(req.Input, 120)})
-	act := ApprovalActivity(req.Tool, req.Input)
-	m.activity.Delete(req.TaskID)
-	if err := m.store.UpdateTask(ctx, req.TaskID, store.TaskPatch{Status: ptr(store.TaskWaiting), Activity: &act}); err != nil {
-		return err
-	}
-	m.activity.Store(req.TaskID, act)
 	return nil
 }
 

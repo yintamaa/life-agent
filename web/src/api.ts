@@ -99,9 +99,14 @@ export const api = {
   deleteTemplate: (id: string) => call(() => req<void>(`/api/templates/${enc(id)}`, { method: "DELETE" }), () => mock.deleteTemplate(id)),
   resetResident: (id: string, task_id: string) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/reset-session`, { task_id }), () => mock.resetResident(id, task_id)),
   schedule: (id: string, paused: boolean) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/schedule`, { paused }), () => mock.schedule(id, paused)),
-  workflowRuns: (conversation?: string | null) => call(() =>
-    req<WorkflowRun[]>("/api/workflow-runs" + (conversation ? `?conversation_id=${enc(conversation)}` : "")),
-    () => mock.workflowRuns().filter((r) => !conversation || r.conversation_id === conversation)),
+  workflowRuns: (conversation?: string | null, template?: string | null, include?: string | null) => {
+    const params = new URLSearchParams();
+    if (conversation) params.set("conversation_id", conversation);
+    if (template) params.set("template_id", template);
+    if (include) params.set("include", include);
+    return call(() => req<WorkflowRun[]>("/api/workflow-runs" + (params.size ? "?" + params : "")),
+      () => mock.workflowRuns().filter((r) => (!conversation || r.conversation_id === conversation) && (!template || r.template_id === template)));
+  },
   startWorkflow: (id: string, instruction: string, key: string, conversation_id?: string) =>
     call(() => postJSON<WorkflowRun>(`/api/templates/${enc(id)}/runs`, { instruction, conversation_id }, { "Idempotency-Key": key }),
       () => mock.startWorkflow(id, instruction, conversation_id)),

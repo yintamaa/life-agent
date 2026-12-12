@@ -170,7 +170,10 @@ func TestWorkflowHistoryScopeBeforeLimit(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	for i := range 55 {
-		r := WorkflowRun{ID: strconv.Itoa(i), State: RunDone, ConversationID: "loud"}
+		r := WorkflowRun{ID: strconv.Itoa(i), State: RunDone, ConversationID: "loud", TemplateID: "busy"}
+		if i == 2 {
+			r.TemplateID = "scheduled"
+		}
 		if i == 0 {
 			r.ConversationID = "quiet"
 		}
@@ -179,6 +182,21 @@ func TestWorkflowHistoryScopeBeforeLimit(t *testing.T) {
 		}
 		if err := s.SaveRun(ctx, &r); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		filter WorkflowFilter
+		want   int
+	}{
+		{WorkflowFilter{Template: "scheduled"}, 1},
+		{WorkflowFilter{Conversation: "quiet", Template: "busy", Include: "2"}, 1},
+		{WorkflowFilter{Conversation: "loud", Template: "scheduled", Include: "0"}, 1},
+		{WorkflowFilter{Conversation: "quiet", Template: "scheduled", Include: "0"}, 0},
+		{WorkflowFilter{Include: "0"}, 52},
+		{WorkflowFilter{Include: "54"}, 51},
+	} {
+		if rows, err := s.FilterWorkflowHistory(ctx, tc.filter); err != nil || len(rows) != tc.want {
+			t.Fatal(tc, len(rows), err)
 		}
 	}
 	if runs, err := s.WorkflowHistory(ctx, "quiet"); err != nil || len(runs) != 1 || runs[0].ID != "0" {

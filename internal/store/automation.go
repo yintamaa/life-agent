@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS workflow_runs(
  active_task TEXT NOT NULL, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS workflow_runs_state ON workflow_runs(state,updated_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_runs_template ON workflow_runs(json_extract(data,'$.template_id'),updated_at DESC);
 CREATE INDEX IF NOT EXISTS workflow_runs_conversation ON workflow_runs(json_extract(data,'$.conversation_id'),updated_at DESC);
 CREATE INDEX IF NOT EXISTS workflow_rule_waiting ON workflow_runs(json_extract(data,'$.trigger.rule_id')) WHERE state='waiting';
 CREATE INDEX IF NOT EXISTS workflow_runs_active ON workflow_runs(active_task) WHERE active_task!='';
@@ -194,12 +195,31 @@ func (s *Store) WorkflowRuns(ctx context.Context, runningOnly bool) ([]WorkflowR
 // Apply the source filter before limiting history. A busy channel should
 // not hide the last completed runs of a quieter one.
 func (s *Store) WorkflowHistory(ctx context.Context, conversation string) ([]WorkflowRun, error) {
+	return s.FilterWorkflowHistory(ctx, WorkflowFilter{Conversation: conversation})
+}
+
+// Include keeps a deep-linked record visible beyond the most recent 50,
+// without allowing the link to escape the current conversation or template.
+type WorkflowFilter struct{ Conversation, Template, Include string }
+
+func (s *Store) FilterWorkflowHistory(ctx context.Context, filter WorkflowFilter) ([]WorkflowRun, error) {
+	conversation := filter.Conversation
 	var where string
 	var args []any
 	if conversation != "" {
 		where = " WHERE json_extract(data,'$.conversation_id')=?"
 		args = append(args, conversation)
 	}
+	if filter.Template != "" {
+		if where != "" {
+			where += " AND "
+		} else {
+			where = " WHERE "
+		}
+		where += "json_extract(data,'$.template_id')=?"
+		args = append(args, filter.Template)
+	}
+	args = append(args, filter.Include)
 	// Keep large step outputs out of the history sort.
 	return listRecords[WorkflowRun](ctx, s.db, `WITH scoped AS (
  SELECT rowid AS position,id,state,updated_at FROM workflow_runs`+where+`
@@ -208,7 +228,7 @@ func (s *Store) WorkflowHistory(ctx context.Context, conversation string) ([]Wor
  )
  SELECT CASE WHEN t.team<>'' THEN json_set(w.data,'$.team_phase',json_extract(t.team,'$.phase')) ELSE w.data END
  FROM workflow_runs w LEFT JOIN tasks t ON t.id=w.active_task WHERE w.id IN (
- SELECT id FROM scoped WHERE state IN ('waiting','running','draft','sending','uncertain')
+ SELECT id FROM scoped WHERE state IN ('waiting','running','draft','sending','uncertain') OR id=?
  UNION ALL SELECT id FROM recent
  ) ORDER BY w.updated_at DESC,w.rowid DESC`, args...)
 }

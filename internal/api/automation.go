@@ -136,7 +136,10 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 		writeJSON(w, t)
 	})
 	handle("GET /api/workflow-runs", func(w http.ResponseWriter, r *http.Request) {
-		runs, err := s.Store.WorkflowHistory(r.Context(), r.URL.Query().Get("conversation_id"))
+		q := r.URL.Query()
+		runs, err := s.Store.FilterWorkflowHistory(r.Context(), store.WorkflowFilter{
+			Conversation: q.Get("conversation_id"), Template: q.Get("template_id"), Include: q.Get("include"),
+		})
 		if err != nil {
 			notFoundOr500(w, err)
 			return

@@ -22,7 +22,8 @@ const runStatus = {
   done: ["已完成", "ok"], cancelled: ["已取消", "off"],
 };
 
-export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, section, runID, conversation }: {
+export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, section, runID, conversation, templateID }: {
+  templateID: string | null;
   tasks: Task[];
   onOpenConversation: (conv: Conversation) => void;
   onLaunch: (t: Template) => void;
@@ -42,10 +43,10 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   const load = useCallback(async () => {
     const id = ++seq.current;
     try {
-      const [templates, presets, runs, rules] = await Promise.all([api.templates(), api.agents(), api.workflowRuns(conversation), api.messageRules()]);
+      const [templates, presets, runs, rules] = await Promise.all([api.templates(), api.agents(), api.workflowRuns(conversation, templateID, runID), api.messageRules()]);
       if (id === seq.current) { setData({ templates, presets, runs, rules }); setLoadError(""); }
     } catch (e) { if (id === seq.current) setLoadError((e as Error).message); }
-  }, [conversation]);
+  }, [conversation, templateID, runID]);
   useEffect(() => {
     setData(undefined); setPendingOnly(false);
     load();
@@ -54,7 +55,6 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
     const timer = setInterval(() => { if (!document.hidden) load(); }, 15000);
     return () => { ++seq.current; clearTimeout(tick); clearInterval(timer); unsub(); };
   }, [load]);
-  useEffect(() => { if (runID) { setPendingOnly(false); load(); } }, [runID, load]);
   const act = async (f: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true); setError("");
@@ -71,6 +71,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   const open = (id: string) => act(async () => onOpenConversation(await api.conversation(id)));
   const select = (key: Tab) => { setError(""); setPendingOnly(false); location.hash = "/agents?tab=" + key; };
   const scoped = data?.runs.filter((r) => !conversation || r.conversation_id === conversation) ?? [];
+  const flowName = data?.templates.find((t) => t.id === templateID)?.name || scoped[0]?.name;
   const channel = scoped.find((r) => r.trigger)?.trigger?.title || data?.rules.find((r) => r.conversation_id === conversation)?.title;
   const runs = scoped.filter((r) => !pendingOnly || pending(r)).sort((a, b) => Number(b.id === runID) - Number(a.id === runID) || Number(pending(b)) - Number(pending(a)));
   const kind = tab.key;
@@ -155,6 +156,12 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
                 }}>移除规则</button>
               </div>)}
             <div className="library-actions">
+              {t.kind === "workflow" && <>
+                <button className="btn btn-ghost" onClick={() => { location.hash = "/agents?tab=runs&template=" + encodeURIComponent(t.id); }}>查看运行记录</button>
+                {t.last_scheduled_id && <button className="btn btn-ghost" onClick={() => {
+                  location.hash = "/agents?template=" + encodeURIComponent(t.id) + "&run=" + encodeURIComponent(t.last_scheduled_id!);
+                }}>上次定时运行</button>}
+              </>}
               {t.kind === "resident" && t.task_id && <button className="btn btn-ghost" disabled={busy || (!!task && isLive(task.status))}
                 onClick={() => {
                   if (confirm(`重置「${t.name}」的会话？会保留旧任务和长期说明，解除来源绑定，下次派活新开会话并重新统计费用。${t.interval_minutes ? "定时执行会暂停。" : ""}`))
@@ -168,6 +175,9 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
           </article>;
         })}
         {kind === "runs" && <div className="run-filters">
+          {templateID && <><span>工作流 · {flowName || "已移除"}</span>
+            <button className="btn btn-ghost btn-sm" onClick={() => select("runs")}>显示全部工作流</button></>}
+          {runID && !scoped.some((r) => r.id === runID) && <span role="alert">当前范围内找不到指定运行记录</span>}
           {conversation && <><span>仅看「{channel || conversation}」</span>
             <button className="btn btn-ghost btn-sm" onClick={() => select("runs")}>显示全部会话</button></>}
           <label className="template-check"><input type="checkbox" checked={pendingOnly} onChange={(e) => setPendingOnly(e.target.checked)} />只看待确认</label>
