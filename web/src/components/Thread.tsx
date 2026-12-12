@@ -1,4 +1,4 @@
-import { Bot, Check, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, SendHorizontal, Video } from "lucide-react";
+import { Bot, Check, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
@@ -17,6 +17,9 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
   agentReady?: boolean;
   onHandoff?: (c: Conversation) => void;
 }) {
+  const [quote, setQuote] = useState<Message>();
+  const [sending, setSending] = useState(false);
+  const interactive = ["feishu", "qq", "discord"].includes(conv.platform);
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -81,18 +84,44 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
+              <MessageRow m={m} images={interactive ? imageCount(m, conv.platform) : 0}
+                onReply={interactive && conv.can_send && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
           );
         })}
       </div>
 
-      <Composer conv={conv} onSent={() => { onSent(); api.messages(conv.id).then(setMsgs).catch(() => {}); }} />
+      <Composer conv={conv} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); api.messages(conv.id).then(setMsgs).catch(() => {}); }} />
     </section>
   );
 }
 
-function MessageRow({ m, showName, compact }: { m: Message; showName: boolean; compact: boolean }) {
+function imageCount(m: Message, platform: string) {
+  if (m.image_count) return m.image_count;
+  if (m.type === "image" && m.text !== "[表情]") return 1;
+  return platform === "discord" && m.type === "file" && /\.(png|jpe?g|webp|gif)$/im.test(m.text) ? 1 : 0;
+}
+
+function Preview({ m, index }: { m: Message; index: number }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const url = `/api/conversations/${encodeURIComponent(m.conversation_id)}/messages/${encodeURIComponent(m.id)}/images/${index}?v=${attempt}`;
+  if (failed) return <button className="btn btn-ghost" onClick={() => { retry(attempt + 1); setFailed(false); }}>图片加载失败 · 重试</button>;
+  return (
+    <div className="im-photo">
+      <button type="button" aria-label="查看大图" onClick={() => dialog.current?.showModal()}>
+        <img loading="lazy" src={url} alt="消息图片" onError={() => setFailed(true)} />
+      </button>
+      <dialog ref={dialog} onClick={() => dialog.current?.close()} aria-label="查看大图">
+        <button className="icon-btn" aria-label="关闭大图"><X size={20} /></button>
+        <img loading="lazy" src={url} alt="消息大图" />
+      </dialog>
+    </div>
+  );
+}
+
+function MessageRow({ m, showName, compact, images, onReply }: { images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   return (
@@ -101,18 +130,30 @@ function MessageRow({ m, showName, compact }: { m: Message; showName: boolean; c
         {showName && <div className="msg-name">{m.sender_name}</div>}
         <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>
           {m.subject && <div className="bubble-subject">{m.subject}</div>}
-          {Icon && <Icon size={14} className="bubble-icon" />}
-          <span className="bubble-text">{m.text}</span>
+          {!images && Icon && <Icon size={14} className="bubble-icon" />}
+          {(!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
+          {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
         </div>
       </div>
+      {onReply && <button className="icon-btn im-reply" aria-label="引用回复" title="引用回复" onClick={onReply}><Reply size={15} /></button>}
       <time className="msg-time" dateTime={m.sent_at}>{clockTime(m.sent_at)}</time>
     </div>
   );
 }
 
-function Composer({ conv, onSent }: { conv: Conversation; onSent: () => void }) {
+function Composer({ conv, onSent, quote, clearQuote, busy, setBusy }: {
+  conv: Conversation; onSent: () => void; quote?: Message; clearQuote: () => void;
+  busy: boolean; setBusy: (busy: boolean) => void;
+}) {
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!sent) return;
+    const timer = setTimeout(() => setSent(false), 4000);
+    return () => clearTimeout(timer);
+  }, [sent]);
+  useEffect(() => { if (quote) { input.current?.focus(); setSent(false); } }, [quote]);
   const [err, setErr] = useState("");
   // One idempotency key per message the user means to send. It survives a
   // network-level retry (no response → maybe sent), so the hub dedupes it.
@@ -124,9 +165,12 @@ function Composer({ conv, onSent }: { conv: Conversation; onSent: () => void }) 
     const t = text.trim();
     if (!t || busy || disabled) return;
     setBusy(true); setErr("");
-    if (!opKey.current || opKey.current.text !== t) opKey.current = { key: newOpKey(), text: t };
+    const signature = JSON.stringify([quote?.id, t]);
+    if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
     try {
-      await api.send(conv.id, t, opKey.current.key);
+      await api.send(conv.id, t, opKey.current.key, quote?.id);
+      clearQuote();
+      setSent(true);
       setText("");
       opKey.current = null;
       onSent();
@@ -143,13 +187,22 @@ function Composer({ conv, onSent }: { conv: Conversation; onSent: () => void }) 
   };
 
   return (
+    <>
+    {quote && <div className="im-quote">
+      <Reply size={14} /><span>回复 {quote.is_self ? "自己" : quote.sender_name || "对方"} · {quote.text || "[图片]"}</span>
+      <button className="icon-btn" aria-label="取消引用" disabled={busy} onClick={clearQuote}><X size={14} /></button>
+    </div>}
+    {sent && <div role="status" className="im-quote"><Check size={14} /> 已发送，消息记录随同步更新</div>}
+    {disabled && ["feishu", "qq", "discord"].includes(conv.platform) && <div className="im-quote">
+      在 config.yaml 启用 {conv.platform}.send 并重启服务{conv.platform === "feishu" && "，需授权 im:message 和 im:message.send_as_user"}
+    </div>}
     <div className={`composer${disabled ? " is-disabled" : ""}`} title={disabled ? "该渠道暂不支持发送" : undefined}>
       <textarea
         rows={1}
         value={text}
-        disabled={disabled}
-        placeholder={disabled ? `该渠道暂不支持发送 · 请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}（Enter 发送，Shift+Enter 换行）`}
-        onChange={(e) => setText(e.target.value)}
+        ref={input} disabled={disabled || busy}
+        placeholder={disabled ? `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${conv.platform === "discord" ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
+        onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
@@ -163,5 +216,6 @@ function Composer({ conv, onSent }: { conv: Conversation; onSent: () => void }) 
         </button>
       )}
     </div>
+    </>
   );
 }

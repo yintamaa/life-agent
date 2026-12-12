@@ -307,6 +307,7 @@ func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) e
 	return sink.IngestMessages(ctx, []model.Message{{
 		ID:             model.ConvID(c.ID(), ev.MessageID.String()),
 		ConversationID: conv.ID,
+		ImageCount:     len(imageURLs(ev.Message)),
 		Source:         c.ID(),
 		SenderID:       strconv.FormatInt(ev.UserID, 10),
 		SenderName:     name,
@@ -380,6 +381,10 @@ func (c *Connector) render(ev event) (text, typ string, mention bool) {
 
 // Send sends a text message (disabled unless cfg.Send).
 func (c *Connector) Send(ctx context.Context, native, text string) error {
+	return c.Reply(ctx, native, "", text)
+}
+
+func (c *Connector) Reply(ctx context.Context, native, idToQuote, text string) error {
 	if !c.cfg.Send {
 		return connector.ErrSendUnsupported
 	}
@@ -391,7 +396,12 @@ func (c *Connector) Send(ctx context.Context, native, text string) error {
 	if err != nil {
 		return err
 	}
-	p := map[string]any{"message": text}
+	parts := []segment{}
+	if idToQuote != "" {
+		parts = append(parts, segment{Type: "reply", Data: map[string]any{"id": idToQuote}})
+	}
+	parts = append(parts, segment{Type: "text", Data: map[string]any{"text": text}})
+	p := map[string]any{"message": parts}
 	if kind == "group" {
 		p["message_type"], p["group_id"] = "group", n
 	} else {
@@ -402,3 +412,33 @@ func (c *Connector) Send(ctx context.Context, native, text string) error {
 
 // CanSend reports whether sending is enabled in config.
 func (c *Connector) CanSend() bool { return c.cfg.Send }
+
+func imageURLs(raw json.RawMessage) []string {
+	var segments []segment
+	if json.Unmarshal(raw, &segments) != nil {
+		return nil
+	}
+	var urls []string
+	for _, s := range segments {
+		if s.Type == "image" {
+			u, _ := s.Data["url"].(string)
+			urls = append(urls, u)
+		}
+	}
+	return urls
+}
+func (c *Connector) Image(ctx context.Context, _ string, m model.Message, i int) ([]byte, error) {
+	id, err := strconv.ParseInt(m.ID, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	var ev event
+	if err := c.call(ctx, "get_msg", map[string]any{"message_id": id}, &ev); err != nil {
+		return nil, err
+	}
+	urls := imageURLs(ev.Message)
+	if i < 0 || i >= len(urls) {
+		return nil, errors.New("没有图片")
+	}
+	return connector.FetchCDN(ctx, urls[i], "multimedia.nt.qq.com.cn", "gchat.qpic.cn", "c2cpicdw.qpic.cn")
+}

@@ -101,7 +101,9 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink, st *connector.
 	}
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
+	c.mu.Lock()
 	c.sess, c.sink, c.st = s, sink, st
+	c.mu.Unlock()
 	if v, _ := sink.Cursor(ctx, c.ID(), "init"); v != "" {
 		c.initialized = true
 	}
@@ -379,6 +381,7 @@ func (c *Connector) normalize(conv model.Conversation, m *discordgo.Message) mod
 			msg.MentionsMe = true
 		}
 	}
+	msg.ImageCount = len(imageURLs(m))
 	parts := []string{strings.TrimSpace(m.ContentWithMentionsReplaced())}
 	for _, a := range m.Attachments {
 		if a != nil {
@@ -412,13 +415,50 @@ func (c *Connector) normalize(conv model.Conversation, m *discordgo.Message) mod
 }
 
 // Send posts a message to a channel (disabled unless cfg.Send).
-func (c *Connector) Send(_ context.Context, channelID, text string) error {
+func (c *Connector) Send(ctx context.Context, channelID, text string) error {
+	return c.Reply(ctx, channelID, "", text)
+}
+func (c *Connector) Reply(ctx context.Context, channelID, id, text string) error {
 	if !c.cfg.Send {
 		return connector.ErrSendUnsupported
 	}
-	if c.sess == nil {
+	c.mu.Lock()
+	sess := c.sess
+	c.mu.Unlock()
+	if sess == nil {
 		return errors.New("Discord 未连接")
 	}
-	_, err := c.sess.ChannelMessageSend(channelID, text)
+	send := &discordgo.MessageSend{Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{}}
+	if id != "" {
+		send.Reference = &discordgo.MessageReference{MessageID: id, ChannelID: channelID}
+	}
+	_, err := sess.ChannelMessageSendComplex(channelID, send, discordgo.WithContext(ctx))
 	return err
+}
+
+func imageURLs(m *discordgo.Message) []string {
+	var urls []string
+	for _, a := range m.Attachments {
+		if a != nil && (strings.HasPrefix(a.ContentType, "image/") || (a.ContentType == "" && a.Width > 0 && a.Height > 0)) {
+			urls = append(urls, a.URL)
+		}
+	}
+	return urls
+}
+func (c *Connector) Image(ctx context.Context, channel string, m model.Message, i int) ([]byte, error) {
+	c.mu.Lock()
+	sess := c.sess
+	c.mu.Unlock()
+	if sess == nil {
+		return nil, errors.New("Discord 未连接")
+	}
+	msg, err := sess.ChannelMessage(channel, m.ID, discordgo.WithContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	urls := imageURLs(msg)
+	if i < 0 || i >= len(urls) {
+		return nil, errors.New("没有图片")
+	}
+	return connector.FetchCDN(ctx, urls[i], "cdn.discordapp.com", "media.discordapp.net")
 }

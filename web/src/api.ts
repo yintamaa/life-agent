@@ -72,8 +72,8 @@ export const api = {
   /** Rejects with ApiError 409 if messages arrived after seenAt (they won't be dismissed). */
   done: (id: string, seenAt?: string) =>
     call(() => post(`/api/conversations/${enc(id)}/done`, seenAt ? { seen_at: seenAt } : undefined), () => mock.done(id)),
-  send: (id: string, text: string, opKey: string) =>
-    call(() => post(`/api/conversations/${enc(id)}/send`, { text }, { "Idempotency-Key": opKey }), () => mock.send(id, text)),
+  send: (id: string, text: string, opKey: string, reply_to?: string) =>
+    call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }), () => mock.send(id, text)),
   search: (q: string) => call(() => req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`), () => mock.search(q)),
 
   // ---- agent orchestration ----

@@ -283,3 +283,16 @@ func TestSameClaude(t *testing.T) {
 		t.Fatal("startedAt fallback")
 	}
 }
+
+func TestValidateFork(t *testing.T) {
+	s := fixture(t)
+	n := &Node{}
+	n.outside.claudeDir, n.outside.codexDir, n.outside.procs, n.outside.held = s.claudeDir, s.codexDir, s.procs, s.held
+	ws := Workspace{Path: "/src/app"}
+	for _, id := range []string{sidIdle, sidWork, sidGone, sidNew, sidSDK} {
+		err := n.validateFork(context.Background(), TurnReq{Runtime: "claude-code", ForkFrom: id}, ws)
+		if (err == nil) != (id == sidIdle) {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+}

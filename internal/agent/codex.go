@@ -44,7 +44,9 @@ func (c *Codex) args(spec Spec) []string {
 	if spec.Model != "" {
 		a = append(a, "-m", spec.Model)
 	}
-	if spec.SessionID != "" {
+	if spec.ForkFrom != "" {
+		a = append(a, "fork", spec.ForkFrom, "--")
+	} else if spec.SessionID != "" {
 		a = append(a, "resume", spec.SessionID)
 	}
 	return append(a, spec.Prompt)

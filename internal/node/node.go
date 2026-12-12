@@ -76,6 +76,8 @@ type Info struct {
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
 	Workspaces    []WorkspaceInfo `json:"workspaces"`
 	MaxConcurrent int             `json:"max_concurrent,omitempty"`
+	// ForkTurns ensures an older node never silently starts an empty session.
+	ForkTurns bool `json:"fork_turns,omitempty"`
 	// ReadOnlyTurns: this node enforces TurnReq.ReadOnly. Older nodes ignore
 	// the field, so the hub must not run a read-only agent (小刺) on them.
 	ReadOnlyTurns bool `json:"read_only_turns,omitempty"`
@@ -97,6 +99,7 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
+	ForkFrom  string `json:"fork_from,omitempty"`
 	TaskID    string `json:"task_id"`
 	Runtime   string `json:"runtime"`
 	Workspace string `json:"workspace"`
@@ -231,7 +234,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ReadOnlyTurns: true}
+	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)
@@ -322,6 +325,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
+	if req.ForkFrom != "" {
+		if err := n.validateFork(ctx, req, ws); err != nil {
+			return err
+		}
+	}
 	n.mu.Lock()
 	if _, busy := n.sessions[req.TaskID]; busy {
 		n.mu.Unlock()
@@ -354,7 +362,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		}
 	}
 	spec := agent.Spec{
-		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, SessionID: req.SessionID, Model: model, ReadOnly: req.ReadOnly,
+		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, ReadOnly: req.ReadOnly,
 		Env: []string{EnvHookSock + "=" + n.sock, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 		HookCommand: n.hookCmd,
@@ -384,6 +392,13 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 		}
 		defer n.releaseSlot()
+		// The source may have resumed while the new task waited for a slot.
+		if !started && req.ForkFrom != "" {
+			if err := n.validateFork(runCtx, req, ws); err != nil {
+				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				return
+			}
+		}
 		err := rt.Run(runCtx, spec, emit)
 		switch {
 		case errors.Is(err, context.Canceled):
@@ -533,4 +548,22 @@ func agentInput(tool string, in map[string]any) string {
 		b = append(b[:2000], "…"...)
 	}
 	return string(b)
+}
+
+func (n *Node) validateFork(ctx context.Context, req TurnReq, ws Workspace) error {
+	if n.cfg.Outside.Disabled || req.SessionID != "" || !ValidOutsideID(req.ForkFrom) || strings.HasPrefix(req.ForkFrom, "-") || ws.Worktree || ws.Path == "" {
+		return errors.New("无效的接管请求")
+	}
+	for _, o := range n.outside.scan(ctx) {
+		if o.Runtime == req.Runtime && o.SessionID == req.ForkFrom && o.State == OutsideIdle && o.Cwd == ws.Path {
+			n.outside.mu.Lock()
+			file := n.outside.files[o.ID]
+			n.outside.mu.Unlock()
+			if file.path == "" {
+				return errors.New("原会话还没有可接管的历史记录")
+			}
+			return nil
+		}
+	}
+	return errors.New("会话已变化，请确认它仍空闲且位于原工作区")
 }

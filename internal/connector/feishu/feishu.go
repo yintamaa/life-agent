@@ -6,7 +6,7 @@
 //
 //	im:chat:read im:message:readonly im:message.p2p_msg:get_as_user
 //	im:message.group_msg:get_as_user contact:user.base:readonly
-//	im:message (only for sending)
+//	im:message im:message.send_as_user (only for sending)
 //
 // Sync strategy: chats are listed sorted by activity. A chat that received a
 // message jumps to the top, so each round only fetches messages for the top
@@ -483,6 +483,8 @@ func (c *Connector) normalize(conv model.Conversation, it message, t int64) mode
 		}
 	}
 	m.Type, m.Text = renderContent(it.MsgType, it.Body.Content)
+	m.ImageKeys = imageKeys(it)
+	m.ImageCount = len(m.ImageKeys)
 	for _, mt := range it.Mentions {
 		m.Text = strings.ReplaceAll(m.Text, mt.Key, "@"+mt.Name)
 	}
