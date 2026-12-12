@@ -15,12 +15,12 @@
 | TASK-007 | 接管外部会话、IM 回复与图片 | in_progress | P1 | agent | 2026-12-12 | [context](context/TASK-007.md) | Go 全量测试、构建及 DOM 交互通过，QQ 模拟集成 race 20 次通过，待真实账号和 CLI 验证 |
 | TASK-008 | 外部会话重启恢复与历史回看 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-008.md) | 构建、全量测试、race、模拟强杀重启、DOM 交互和本机历史抽查通过 |
 | TASK-009 | Antigravity CLI 会话发现和续聊 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-009.md) | 本机只读发现、构建、全量测试、race、DOM 和模拟 CLI 重启续聊通过 |
-| TASK-010 | IM 渠道扩展与多源消息页 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-010.md) | 五个新连接器、通知分流、多选收件箱，模拟服务和 race 通过，待真实账号验证 |
+| TASK-010 | IM 渠道扩展与多源消息页 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-010.md) | 五个新连接器、通知分流、多选收件箱、历史分页、可选 Slack 线程同步，待真实账号验证 |
 | TASK-011 | 常驻 Agent 和组建 AgentTeam | completed | P1 | agent | 2026-12-13 | [context](context/TASK-011.md) | Go 全量与 race、DOM、临时 hub 重启续聊和固定团队汇总通过 |
 | TASK-012 | 原生工作流 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-012.md) | 顺序步骤和确认点已实现，模拟 CLI、重启防重放、API 和 DOM 测试通过 |
 | TASK-013 | IM 消息触发工作流、团队步骤与确认回复 | completed | P0 | agent | 2026-12-13 | [context](context/TASK-013.md) | 会话规则、团队审批与原会话回复已打通，全量与 race、DOM 联调和独立 hub 四次重启验证通过 |
-| TASK-014 | 工作流定时触发 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-014.md) | 固定间隔、暂停恢复、错过与重叠策略、运行来源。 |
-| TASK-015 | 工作流条件与并行汇合 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-015.md) | 按结果筛选步骤，支持多 Agent 并行执行与结果汇合，保留团队审批和中断处理。 |
-| TASK-016 | 远程节点断线与团队恢复 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-016.md) | 区分节点暂离与进程丢失，保留在途回执，避免离线误判或自动重派。 |
+| TASK-014 | 工作流定时触发 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-014.md) | 五分钟定时联调 20 次，覆盖跨周期等待、取消暂停、恢复与历史直达 |
+| TASK-015 | 工作流条件与并行汇合 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-015.md) | 条件只匹配正文，按定义顺序汇合结果，四次重启只重试失败分支 |
+| TASK-016 | 远程节点断线与团队恢复 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-016.md) | 102 轮独立进程长测，离线补交和继续执行各 34 轮，丢失现场 34 轮正确标记失败 |
 | TASK-017 | 常驻 Agent 会话与用量管理 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 管理长期指令、会话隔离、重置与用量可见性，沿用节点权限。 |
 | TASK-018 | 跨 IM 和 Agent 联合长时验证 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 真实时间运行隔离 hub、模拟 IM 与 CLI，覆盖定时、消息、重启、去重、权限和回归。 |
