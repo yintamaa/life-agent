@@ -11,7 +11,7 @@
   - 状态映射：busy → 在做，waiting → 等你（Claude 自己的对话框，比如权限确认），idle / shell → 空闲。
   - 跳过 `entrypoint` 为 `sdk-*` 的（别的程序驱动的无头会话，包括我们 node 自己起的 `claude -p`）、`parkedJobId` 非空的。
   - 内容读 `~/.claude/projects/<目录>/<sessionId>.jsonl`；标题取 `ai-title` 行。
-  - 这类会话手机上只读：不能代答权限确认、不能中断。
+  - 2026-12-12 更正：这是当时 life-agent 的能力，Persona 另有 peer、插件、终端和共享服务等控制路径。见 [TASK-008](TASK-008.md)。
 - Codex 没有会话登记。2026-12-11 本机（Codex 0.177.1）核实：
   - 活着的会话在 `~/.codex/thread-writer-locks/<threadId>.lock` 上有锁，持有者是 app-server daemon，`lsof` 能查到；会话结束后锁文件被删。
   - 记录在 `~/.codex/sessions/YYYY/MM/DD/rollout-*-<threadId>.jsonl`，首行 `session_meta` 有 `cwd`、`originator`（codex-tui / codex_exec …）、`source`（vscode / cli …）；标题在 `~/.codex/session_index.jsonl` 的 `thread_name`。

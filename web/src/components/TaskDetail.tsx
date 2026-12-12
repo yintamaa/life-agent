@@ -390,7 +390,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
           </span>
         </div>
         <div className="thread-actions">
-          {isLive(task.status) && (
+          {isLive(task.status) && !task.team?.outside_id && (
             <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskCancel(task.id))}><Square size={13} /> 取消</button>
           )}
           {canContinue(task.status) && (
@@ -398,6 +398,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
           )}
         </div>
       </header>
+      {task.team?.outside_id && <a className="task-parent" href={`#/xiaoci?agent=${encodeURIComponent("x:" + encodeURIComponent(task.node) + ":" + task.team.outside_id)}`}>打开原会话 · 查看过程与处理审批</a>}
       {task.parent_id && task.team?.role !== "note" && (
         <button className="task-parent" onClick={() => onOpen(task.parent_id!)}>
           <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent

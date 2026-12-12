@@ -192,17 +192,34 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 你在终端、VS Code、桌面 App 里自己开的 Claude Code / Codex，也出现在侧栏的 Agent 列表里，点开能看到实时过程（[TASK-006](../tasks/context/TASK-006.md)，对齐 Persona 的做法）。
 
-- **只读发现，不装 hook**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
-  - 2026-12-12 核对了 `internal/api/tasks.go` 与 `internal/node/outside.go`。外部会话只有列表和事件两个 GET 接口，任务的续聊、取消和审批接口只适用于平台管理的任务。扫描仅覆盖以下两种运行时。
+- **发现阶段只读**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
+  - 2026-12-12 核对了 `internal/api/tasks.go` 与 `internal/node/outside.go`。列表和事件用 GET 读取。接管走下文单独的控制接口。扫描仅覆盖以下两种运行时。
   - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 以 `sdk` 开头的无头会话不列出，包括我们 node 自己起的 `claude -p`。只接受 `kind` 为空、`interactive` 或 `bg` 且没有 `parkedJobId` 的登记。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
   - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有，用 `lsof` 只读地查。macOS 的 `lsof` 在 `/usr/sbin`，LaunchAgent 的 PATH 里常常没有，所以找不到时会回退到系统目录（`deploy/` 两份 plist 也已补上）；`lsof` 跑不起来时不列 Codex 会话并记一条警告，不会当成“没有会话”。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
   - 两种格式都是 CLI 的内部实现，随版本可能变；解析一律宽松，读不懂的行直接跳过。
 - **摘要是增量的**：第一次看到一份记录时读末尾 4 MB，之后每次只读新追加的部分，所以一轮很长的回合不会因为开头滑出窗口而被当成空闲。第一次读的窗口里没有轮次边界时，Codex 会话按“文件 90 秒内还在写”判断在做。
 - **上报**：快照有变化，或者距上次上报满 1 分钟时，推给 hub（帧类型 `outside`）。快照不进 outbox，hub 只存在内存里；断线重连后先重发最新的一份再接受新快照，保证顺序。hub 只列当前连接报上来的快照：同名节点换了连接、或 node 离线，旧列表随即清掉。远端快照里格式不对的会话 ID 直接丢弃，界面拼 `resume` 命令时也会转义。“正在做什么”由 hub 用 `work.Activity` 从最近一步算出，措辞和任务一致。
 - **看过程**：面板按需请求 `outside_events`，第一次从会话记录末尾读最近约 1 MB、最多 400 条事件，不落库。事件序号是“(行的字节偏移 + 1) × 256 + 行内序号”，之后按序号增量读取，每次返回游标之后的第一页（最多 400 条），中间没有可展示内容的行和超过 8 MB 的行（内嵌图片）会被跳过。工具调用和结果按 `call_id` 配对，并行调用不会串。还没有记录文件的新会话返回空列表。node 只打开扫描时发现的文件，前端传来的 ID 只用来查表。
-- **能做和不能做**：只能看。权限确认、提问、中断都要回到原窗口处理；空闲的会话给出 `claude --resume` / `codex resume` 命令，要先退出原进程再用，避免两个进程同时写一份记录。
+- **默认只读**。没有控制通道时，在原窗口操作。空闲会话可复制 `claude --resume` 或 `codex resume` 命令，先退出旧进程再用，避免同时写入。
 - **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）；`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
 - **已验证**（2026-12-11，本机 Claude Code 2.1.330、Codex 0.177.1）：5 个 Claude Code 和 2 个 Codex 会话都列了出来，状态、标题、当前步骤正确，面板能增量刷新。Codex 的“等你批准”靠 `*_approval_request` 事件判断，**未实测**。
+
+#### 接管已有会话
+
+2026-12-12，[TASK-008](../tasks/context/TASK-008.md)。控制实现见 `internal/node/control*.go`、`internal/work/outside*.go`、`internal/api/tasks.go`。
+
+1. 仅在信任 hub 和所有可访问它的客户端时启用。内置节点设 `node.outside.control: true`，独立节点设 `outside.control: true`，重启对应节点。`disabled: true` 优先。接管的会话使用它原有的用户权限、目录和工具策略，不受平台任务工作区或并发限制约束。
+2. 在侧栏或首页打开会话，点“接管会话”。列表中的通道表示检测到本机 socket，连接时还要核对会话。关闭面板保留接管，点“断开接管”释放连接并撤销派活授权，不会结束原进程。节点进程重启后需要重新接管。
+3. 发送、追加、中断和答复走 `POST /api/outside/{node}/{id}/control`，要求 `Idempotency-Key`。hub 核对当前节点和接管编号，node 重查登记或持锁状态。审批和提问绑定一次性请求编号。支持的请求会触发设备提醒。不会模拟键盘输入或自动重发，遇到超时、审批已被处理或当前对话框不支持转发时，先检查原窗口。
+4. **Claude Code** 通过登记的本机 peer 消息通道发送，用新增的会话记录确认收取。消息来源是 life-agent，可能被 Claude 的跨会话消息策略拦下。运行时追加用普通优先级，“请求停止”使用优先消息来中断并请求一轮停止确认，不能保证立即停下。已弹出的本机对话框不能补接。
+5. **Claude 审批与答题** 需要该 CLI 加载额外的 [PermissionRequest hook](https://code.claude.com/docs/en/hooks)。在仓库根目录用下面的命令启动一场会话，或在原进程退出后附加 `--resume <会话 ID>`。不修改全局设置。仅已接管会话的新请求会等待网页决定，最多 90 秒。超时、断开或未接管时交回 Claude 原有流程。其他工具的同步 hook 仍可能影响等待时间。平台启动的 Claude 继续用独立的 PreToolUse 策略。
+
+   ```sh
+   claude --settings "$(./bin/lifeagent outside-settings)"
+   ```
+
+6. **Codex** 通过共享 [app-server](https://developers.openai.com/codex/app-server) 加入已加载的线程。使用 `turn/start`、`turn/steer` 和 `turn/interrupt`。支持一次性命令与文件变更审批、非敏感的 `requestUserInput` 提问。独立进程中未加载到共享服务的线程仍只能看。平台自身的 `codex exec` 仍然没有逐步审批。
+7. **小刺派活** 需要点“允许小刺派活”。随后在小刺对话中指明会话标题和任务。小刺会看到已授权会话的标题、目录、机器和状态。仅空闲会话接新便签，同一会话最多一张未关闭的便签。便签指令与带本轮回执标记的结果进入任务记录，完整会话记录不入库。每 30 秒检查，未确认收取、超时缺回执或撤销授权时转给用户核对，不会自动停止原窗口中的其他工作。派活授权可单独撤销。
 
 ## 4. 和竞品的关系（Agent 这一侧）
 
@@ -218,7 +235,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 ## 5. 实现要点与已知限制
 
 - **hook 不能放行失败的调用。** Claude Code 的 PreToolUse hook 超时或异常退出时，默认不阻止工具调用。所以 `lifeagent hook` 的任何错误路径都输出明确的拒绝并以 0 退出，并且在 Claude 自己的 hook 超时之前给出答复。
-- **Codex 没有逐步审批。** `codex exec` 没有让人审批的通道，只能靠 `workspace-write` 沙箱兜底。以后可以接实验性的 app-server，把审批请求也转到手机上。
+- **平台启动的 Codex 任务没有逐步审批。** 这些任务走 `codex exec` 和沙箱。第 3.7 节的共享 app-server 审批仅适用于已接管的外部线程。
 - **用户自己的 hooks 照样生效。** 每次运行通过 `--settings` 临时注册 hook，它会和 `~/.claude/settings.json` 里的 hooks 合并，而不是覆盖。
 - **每一轮都重新传入设置。** 用 `--resume` 续接时，`--settings` 和 `--permission-mode` 不会被恢复，每一轮都要重新传。
 - **花费是累计值。** Claude 续接后报告的 `total_cost_usd` 是整个会话的累计花费。

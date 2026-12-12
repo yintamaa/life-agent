@@ -23,6 +23,7 @@ export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, o
   outside?: OutsideSession[] | null;
 }) {
   const ext = parseOutsideKey(taskId);
+  const session = ext && outside?.find((o) => o.node === ext.node && o.id === ext.id);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,13 +44,13 @@ export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, o
       <div className="agent-panel-scrim" onClick={onClose} aria-hidden />
       <aside className="agent-panel" aria-label="Agent 实时过程">
         <div className="agent-panel-bar">
-          <span className="agent-panel-label">{ext ? "你开的会话 · 只读" : "Agent 实时过程"}</span>
+          <span className="agent-panel-label">{ext ? (session?.control?.lease ? "你开的会话 · 已接管" : "你开的会话 · 只读") : "Agent 实时过程"}</span>
           {!ext && <button className="icon-btn" onClick={() => onOpenFull(taskId)} title="在待办里打开"><Maximize2 size={14} /></button>}
           <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
         </div>
         {ext ? (
-          <OutsideDetail node={ext.node} id={ext.id} version={version} listed={outside != null}
-            session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
+          <OutsideDetail key={taskId} node={ext.node} id={ext.id} version={version} listed={outside != null}
+            session={session ?? undefined} />
         ) : (
           <TaskDetail taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} agentTitles={agentTitles} />
         )}

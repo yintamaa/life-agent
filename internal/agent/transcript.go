@@ -20,6 +20,7 @@ type TranscriptLine struct {
 	Custom bool
 	// TurnStart / TurnEnd: a turn began (a prompt) or finished.
 	TurnStart, TurnEnd bool
+	TurnID             string
 	// Approval: the agent asked for permission (Codex).
 	Approval bool
 }
@@ -125,6 +126,7 @@ func ParseCodexRollout(line []byte) TranscriptLine {
 	}
 	out.At = v.Timestamp
 	var p struct {
+		TurnID  string `json:"turn_id"`
 		Type    string `json:"type"`
 		Role    string `json:"role"`
 		Content []struct {
@@ -147,6 +149,7 @@ func ParseCodexRollout(line []byte) TranscriptLine {
 	case "event_msg":
 		switch {
 		case p.Type == "task_started":
+			out.TurnID = p.TurnID
 			out.TurnStart = true
 		case p.Type == "task_complete" || p.Type == "turn_aborted":
 			out.TurnEnd = true

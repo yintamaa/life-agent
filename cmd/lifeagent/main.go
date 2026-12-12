@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -34,6 +35,19 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "outside-settings" {
+		exe, err := os.Executable()
+		if err != nil {
+			slog.Error("outside-settings", "err", err)
+			os.Exit(1)
+		}
+		fmt.Println(node.OutsideSettings(exe))
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "outside-hook" {
+		node.RunOutsideHook(os.Stdin, os.Stdout)
+		return
+	}
 	// `lifeagent hook`: Claude Code PreToolUse hook (approvals). Must never fail open.
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		os.Exit(node.RunHook(os.Stdin, os.Stdout, 0))
@@ -253,6 +267,8 @@ func runNode(path string) error {
 // same task replace the older one instead of piling up.
 func noticeToPush(n work.Notice) push.Notification {
 	switch n.Kind {
+	case "outside":
+		return push.Notification{Title: n.Title, Body: n.Body, Kind: n.Kind, Urgent: true, Tag: "outside-" + n.ID, URL: "#/xiaoci?agent=" + url.QueryEscape(n.TaskID)}
 	case "assistant_done":
 		return push.Notification{Title: "小刺验收通过 · " + n.Title, Body: n.Body, Kind: n.Kind,
 			Tag: "note-" + n.TaskID, URL: "#/xiaoci", Data: map[string]string{"task_id": n.TaskID}}

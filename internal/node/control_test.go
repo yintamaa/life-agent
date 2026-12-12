@@ -1,0 +1,274 @@
+package node
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// Optional, read-only compatibility check. It never resumes or sends to any thread.
+func TestLocalControlDiscovery(t *testing.T) {
+	if os.Getenv("LIFEAGENT_CHECK_LOCAL") != "1" {
+		t.Skip("requires local CLI registrations")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	s := outsideScanner{control: true}
+	list := s.scan(ctx)
+	var peer, loaded, active int
+	for _, o := range list {
+		if o.Control == nil {
+			continue
+		}
+		if o.Runtime == "claude-code" {
+			peer++
+			continue
+		}
+		if o.turnID != "" {
+			active++
+		}
+		c, err := dialCodex(ctx, s.codexSocket(), o.SessionID, &joinedSession{wake: func() {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.loaded(ctx); err == nil {
+			loaded++
+		} else {
+			t.Log(err)
+		}
+		c.close()
+	}
+	t.Log("listed", len(list), "peer sockets", peer, "loaded threads", loaded, "turn IDs", active)
+}
+
+func TestOutsideClaudeControl(t *testing.T) {
+	ctx := context.Background()
+	root, err := os.MkdirTemp("/tmp", "la-control-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+	t.Setenv(EnvTaskID, "")
+	f := fixture(t)
+	n := &Node{}
+	s := &n.outside
+	s.claudeDir = root
+	s.codexDir = f.codexDir
+	s.procs = f.procs
+	s.held = f.held
+	sock := filepath.Join(root, "102.sock")
+	path := filepath.Join(root, "projects", "repo", sidIdle+".jsonl")
+	writeFile(t, path, "")
+	reg := filepath.Join(root, "sessions", "102.json")
+	writeFile(t, reg, fmt.Sprintf(`{"pid":102,"sessionId":"%s","kind":"interactive","status":"idle","peerProtocol":1,"messagingSocketPath":"%s"}`, sidIdle, sock))
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	os.Chmod(sock, 0600)
+	cmd := ControlRequest{ID: "claude:" + sidIdle, Action: "attach"}
+	if n.ControlOutside(ctx, cmd) == nil {
+		t.Fatal("control must be opt-in")
+	}
+	s.control = true
+	if err := n.ControlOutside(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	j := s.joined[cmd.ID]
+	defer j.stop()
+	cmd.Lease = j.lease
+	cmd.Action = "dispatch"
+	cmd.Text = "检查结果"
+	if n.ControlOutside(ctx, cmd) == nil {
+		t.Fatal("dispatch without grant")
+	}
+	cmd.Action = "delegate"
+	if err := n.ControlOutside(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var m struct {
+			Session  string `json:"session_id"`
+			Priority string
+			Message  struct{ Content string }
+		}
+		json.NewDecoder(c).Decode(&m)
+		if m.Session != sidIdle || m.Priority != "next" || !strings.Contains(m.Message.Content, "检查结果") {
+			return
+		}
+		b, _ := json.Marshal(map[string]string{"type": "queue-operation", "content": m.Message.Content})
+		os.WriteFile(path, append(b, '\n'), 0600)
+	}()
+	cmd.Action = "dispatch"
+	if err := n.ControlOutside(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	for _, act := range []string{"allow", "deny", "answer"} {
+		out := make(chan string, 1)
+		tool := "Bash"
+		if act == "answer" {
+			tool = "AskUserQuestion"
+		}
+		go func() {
+			var b bytes.Buffer
+			RunOutsideHook(strings.NewReader(fmt.Sprintf(`{"session_id":"%s","hook_event_name":"PermissionRequest","tool_name":"%s","tool_input":{"questions":[{"question":"哪个？"}]}}`, sidIdle, tool)), &b)
+			out <- b.String()
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		cmd.Request = ""
+		for time.Now().Before(deadline) {
+			for _, o := range s.scan(ctx) {
+				if o.ID == cmd.ID && len(o.Control.Pending) > 0 {
+					cmd.Request = o.Control.Pending[0].ID
+				}
+			}
+			if cmd.Request != "" {
+				break
+			}
+			time.Sleep(time.Millisecond * 10)
+		}
+		cmd.Action = act
+		cmd.Answers = map[string]string{"哪个？": "第一个"}
+		if err := n.ControlOutside(ctx, cmd); err != nil {
+			t.Fatal(err)
+		}
+		if n.ControlOutside(ctx, cmd) == nil {
+			t.Fatal("duplicate approval")
+		}
+		if v := <-out; !strings.Contains(v, act) {
+			t.Fatalf("%s: %s", act, v)
+		}
+	}
+	cmd.Action = "detach"
+	if err := n.ControlOutside(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Action = "send"
+	if n.ControlOutside(ctx, cmd) == nil {
+		t.Fatal("detached control accepted")
+	}
+}
+
+func TestOutsideCodexProtocol(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "la-cx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	path := filepath.Join(root, "app.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := make(chan rpcMessage, 12)
+	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := websocket.Upgrader{}
+		c, e := up.Upgrade(w, r, nil)
+		if e != nil {
+			return
+		}
+		defer c.Close()
+		status := "idle"
+		for {
+			var msg rpcMessage
+			if c.ReadJSON(&msg) != nil {
+				return
+			}
+			var result any = map[string]any{}
+			switch msg.Method {
+			case "initialized":
+				continue
+			case "initialize":
+			case "thread/loaded/list":
+				result = map[string]any{"data": []string{tidLive}}
+			case "thread/resume", "thread/read":
+				result = map[string]any{"thread": map[string]any{"id": tidLive, "status": map[string]string{"type": status}}}
+			case "turn/start":
+				status = "active"
+				c.WriteJSON(map[string]any{"id": 43, "method": "item/commandExecution/requestApproval", "params": map[string]string{"threadId": tidLive, "command": "make test"}})
+				wire <- msg
+			case "":
+				wire <- msg
+				continue
+			default:
+				wire <- msg
+			}
+			c.WriteJSON(map[string]any{"id": msg.ID, "result": result})
+		}
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	j := &joinedSession{wake: func() {}, pending: map[string]waitingPrompt{}}
+	if c, e := joinCodex(ctx, path, tidDone, j); e == nil {
+		c.close()
+		t.Fatal("joined unloaded thread")
+	}
+	c, err := joinCodex(ctx, path, tidLive, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.close()
+	o := OutsideSession{State: OutsideIdle}
+	cmd := ControlRequest{Action: "send", Text: "hi"}
+	if err = c.act(ctx, cmd, o); err != nil {
+		t.Fatal(err)
+	}
+	if (<-wire).Method != "turn/start" {
+		t.Fatal("wrong method")
+	}
+	j.mu.Lock()
+	p := j.pending["43"]
+	j.mu.Unlock()
+	if err = j.resolve(ControlRequest{Action: "allow", Request: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case v := <-wire:
+		if string(v.ID) != "43" || !strings.Contains(string(v.Result), "accept") {
+			t.Fatal(v)
+		}
+	case <-ctx.Done():
+		t.Fatal("no approval reply")
+	}
+	o.State = OutsideWorking
+	o.turnID = "turn-one"
+	for _, pair := range [][2]string{{"send", "turn/steer"}, {"interrupt", "turn/interrupt"}} {
+		cmd.Action = pair[0]
+		if err = c.act(ctx, cmd, o); err != nil {
+			t.Fatal(err)
+		}
+		if msg := <-wire; msg.Method != pair[1] || !strings.Contains(string(msg.Params), o.turnID) {
+			t.Fatal(msg.Method)
+		}
+	}
+	c.prompt(rpcMessage{ID: json.RawMessage("9"), Method: "item/tool/requestUserInput", Params: json.RawMessage(`{"threadId":"` + tidLive + `","questions":[{"id":"a","question":"why"}]}`)})
+	j.mu.Lock()
+	q := j.pending["9"]
+	j.mu.Unlock()
+	if len(q.Questions) != 1 {
+		t.Fatal("question missing")
+	}
+	c.prompt(rpcMessage{Method: "serverRequest/resolved", Params: json.RawMessage(`{"threadId":"` + tidLive + `","requestId":9}`)})
+	if j.resolve(ControlRequest{Action: "answer", Request: q.ID, Answers: map[string]string{"a": "yes"}}) == nil {
+		t.Fatal("stale prompt accepted")
+	}
+}

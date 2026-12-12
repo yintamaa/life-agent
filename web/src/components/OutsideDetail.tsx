@@ -1,3 +1,4 @@
+import { OutsideControl } from "./OutsideControl";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
@@ -30,10 +31,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/**
- * A session the user runs themselves, read-only: what it said and did, read
- * live from its machine. Answering, stopping and typing happen where it runs.
- */
 export function OutsideDetail({ node, id, session, listed, version }: {
   node: string;
   id: string;
@@ -135,6 +132,7 @@ export function OutsideDetail({ node, id, session, listed, version }: {
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
+      {session?.control ? <OutsideControl key={session.control.lease} session={session} /> :
       <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
@@ -149,7 +147,7 @@ export function OutsideDetail({ node, id, session, listed, version }: {
             <CopyButton text={resumeCommand(o)} label="复制" />
           </span>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -123,10 +125,97 @@ func TestOutsideOverLink(t *testing.T) {
 	if err != nil || len(evs) != 1 || evs[0].Type != "user" || evs[0].Text != "跑起来" {
 		t.Fatalf("events %+v %v", evs, err)
 	}
+	m.mu.RLock()
+	link := m.nodes["laptop"]
+	m.mu.RUnlock()
+	if err := link.ControlOutside(ctx, node.ControlRequest{ID: "codex:" + tid, Action: "attach"}); err == nil || !strings.Contains(err.Error(), "未开启") {
+		t.Fatalf("remote control opt-in: %v", err)
+	}
 	cancel()
 	cl.Close()
 	waitOnline(t, m, "laptop", false)
 	if len(m.Outside()) != 0 {
 		t.Fatal("offline node's sessions still listed")
 	}
+}
+
+type liveNoteLink struct {
+	NodeLink
+	sent   []node.ControlRequest
+	events []node.OutsideEvent
+}
+
+func (l *liveNoteLink) Name() string                   { return "desk" }
+func (l *liveNoteLink) Info(context.Context) node.Info { return node.Info{} }
+func (l *liveNoteLink) ControlOutside(_ context.Context, r node.ControlRequest) error {
+	l.sent = append(l.sent, r)
+	return nil
+}
+func (l *liveNoteLink) OutsideEvents(context.Context, string, int64) ([]node.OutsideEvent, error) {
+	return l.events, nil
+}
+
+func TestOutsideNoteWorkflow(t *testing.T) {
+	ctx := context.Background()
+	m, st, _ := assistantRig(t, func(sp agent.Spec) string { return "知道了" })
+	l := &liveNoteLink{}
+	m.Attach(l)
+	session := node.OutsideSession{ID: "codex:11111111", Runtime: "codex", SessionID: "11111111", State: node.OutsideIdle, Title: "本机项目", Control: &node.Control{Lease: "first"}}
+	m.SetOutside(l.Name(), l, []node.OutsideSession{session})
+	if strings.Contains(m.snapshot(ctx), session.Title) {
+		t.Fatal("ungranted target leaked")
+	}
+	session.Control = &node.Control{Lease: "first", Delegate: true}
+	m.SetOutside(l.Name(), l, []node.OutsideSession{session})
+	name := outsideAgent(m.Outside()[0])
+	if !strings.Contains(m.snapshot(ctx), name) {
+		t.Fatal("missing delegated session")
+	}
+	main, err := m.Ask(ctx, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "main idle", func() bool { v, _ := st.GetTask(ctx, main.ID); return v.Status == store.TaskIdle })
+	act := action{Agent: name, Title: "复用原会话", Instruction: "检查接口", DoneWhen: []string{"报告结果"}}
+	_, nid, err := m.startNote(ctx, main, act)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.sent) != 1 || l.sent[0].ID != session.ID || l.sent[0].Action != "dispatch" {
+		t.Fatal(l.sent)
+	}
+	if _, _, err = m.startNote(ctx, main, act); err == nil {
+		t.Fatal("duplicate note")
+	}
+	note, _ := st.GetNote(ctx, nid)
+	task, _ := st.GetTask(ctx, note.TaskID)
+	if task.Team == nil || task.Team.Receipt == "" || !strings.Contains(l.sent[0].Text, task.Team.Receipt) {
+		t.Fatal(task)
+	}
+	l.events = []node.OutsideEvent{{Event: agent.Event{Type: agent.EvText, Text: "无关回答"}}}
+	m.assistantTick(ctx)
+	if v, _ := st.GetNote(ctx, nid); v.State != store.NoteRunning {
+		t.Fatal(v)
+	}
+	l.events = append(l.events, node.OutsideEvent{Event: agent.Event{Type: agent.EvText, Text: "检查通过\n" + task.Team.Receipt}})
+	m.assistantTick(ctx)
+	if v, _ := st.GetNote(ctx, nid); v.State != store.NoteReview {
+		t.Fatal(v)
+	}
+	if v, _ := st.GetTask(ctx, note.TaskID); v.Result != "检查通过" {
+		t.Fatal(v)
+	}
+	if err = m.Continue(ctx, task.ID, "复查"); err != nil {
+		t.Fatal(err)
+	}
+	m.assistantTick(ctx)
+	if v, _ := st.GetNote(ctx, nid); v.State != store.NoteRunning {
+		t.Fatal("stale result", v)
+	}
+	session.Control = &node.Control{Lease: "different", Delegate: true}
+	m.SetOutside(l.Name(), l, []node.OutsideSession{session})
+	if _, ok := m.outsideTarget(name); ok {
+		t.Fatal("grant survived rejoin")
+	}
+	time.Sleep(100 * time.Millisecond)
 }

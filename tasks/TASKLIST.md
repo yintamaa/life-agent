@@ -13,3 +13,4 @@
 | TASK-005 | 能看到正在执行的 Agent：常驻 Agent 列表、派活卡片、实时过程面板（参考 Persona） | completed | P1 | agent | 2026-12-05 | [context](context/TASK-005.md) | 单测 + 示例数据截图（1440/1280/1100/390）+ Claude Code（haiku）真机；Codex 评审 7 条已修；待用户试用 |
 | TASK-006 | 界面上看到本机自己开的 Claude Code / Codex 会话（对齐 Persona） | completed | P1 | agent | 2026-12-11 | [context](context/TASK-006.md) | 单测 + 真实 hub（5 个 Claude Code、2 个 Codex）+ 截图 1440/1280/1100/深色/手机；Codex 评审 17 条已修；待用户试用 |
 | TASK-007 | 知识库定期整理 | completed | P2 | agent | 2026-12-12 | [context](context/TASK-007.md) | 核对本地会话与任务控制范围，相关测试通过 |
+| TASK-008 | 外部会话接管、远程干预和小刺派活 | completed | P1 | agent | 2026-12-12 | [context](context/TASK-008.md) | 构建、全量测试、竞态和隔离接口通过，待真实交互验证 |

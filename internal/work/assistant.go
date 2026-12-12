@@ -127,9 +127,10 @@ var noteStateLabel = map[string]string{
 func (m *Manager) snapshot(ctx context.Context) string {
 	notes, err := m.store.OpenNotes(ctx)
 	if err != nil || len(notes) == 0 {
-		return "## 当前便签\n没有没关的便签。\n"
+		return m.liveAgents() + "## 当前便签\n没有没关的便签。\n"
 	}
 	var b strings.Builder
+	b.WriteString(m.liveAgents())
 	b.WriteString("## 当前便签\n")
 	for _, n := range notes {
 		fmt.Fprintf(&b, "- `%s`「%s」%s · Agent %s", n.ID, n.Title, noteStateLabel[n.State], n.Agent)
@@ -610,7 +611,11 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg
 	if len(done) == 0 || len(done) > 5 {
 		problems = append(problems, "done_when 要有 1～5 条完成标准")
 	}
-	available := false
+	target, external := m.outsideTarget(a.Agent)
+	available := external
+	if external && target.State != "idle" {
+		problems = append(problems, "原会话正在忙")
+	}
 	for _, ag := range m.Agents(ctx) {
 		if ag.Name == a.Agent {
 			if !ag.Available {
@@ -622,7 +627,18 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg
 	if !available {
 		problems = append(problems, fmt.Sprintf("没有名为 %q 的 Agent", a.Agent))
 	}
-	if open, err := m.store.OpenNotes(ctx); err == nil && len(open) >= m.Assistant.maxOpen() {
+	open, err := m.store.OpenNotes(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if external {
+		for _, note := range open {
+			if note.Agent == a.Agent {
+				problems = append(problems, "原会话已有未关闭的便签")
+			}
+		}
+	}
+	if len(open) >= m.Assistant.maxOpen() {
 		problems = append(problems, fmt.Sprintf("已经有 %d 张没关的便签，达到上限，先验收或取消一些", len(open)))
 	}
 	if len(problems) > 0 {
@@ -635,9 +651,20 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg
 	if err := m.store.CreateNote(ctx, n); err != nil {
 		return "", "", err
 	}
-	t, err := m.create(ctx, CreateReq{Agent: a.Agent, Title: title, Instruction: n.Instruction, parent: &main, note: &n})
+	var t store.Task
+	if external {
+		t, err = m.startOutsideNote(ctx, target, n)
+	} else {
+		t, err = m.create(ctx, CreateReq{Agent: a.Agent, Title: title, Instruction: n.Instruction, parent: &main, note: &n})
+	}
 	if t.ID != "" {
 		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{TaskID: ptr(t.ID)})
+	}
+	if err != nil && external && t.ID != "" {
+		reason := "派活未确认，请核对原窗口后再决定是否重发。" + err.Error()
+		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteNeedsUser), Reason: ptr(reason)})
+		m.notice(Notice{Kind: "assistant", TaskID: t.ID, Title: n.Title, Body: reason})
+		return fmt.Sprintf("便签「%s」已转给用户核对，未自动重发", title), n.ID, nil
 	}
 	if err != nil {
 		reason := "没能启动：" + err.Error()
@@ -723,6 +750,9 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 		m.notice(Notice{Kind: "assistant", TaskID: n.TaskID, Title: n.Title, Body: clip(reason, 120)})
 		return fmt.Sprintf("「%s」转给用户：%s", n.Title, clip(reason, 60)), nil
 	case "cancelled":
+		if running && t.Team != nil && t.Team.OutsideID != "" {
+			return "", errors.New("请在原会话处理当前轮次后再取消便签")
+		}
 		if running {
 			// Only close it once the node has stopped the agent; otherwise it
 			// would keep working on a note nobody tracks any more.
@@ -882,6 +912,10 @@ func (m *Manager) assistantTick(ctx context.Context) {
 		if settled(t.Status) {
 			// The task ended but its note wasn't updated (hub stopped in between).
 			m.afterNoteTurn(ctx, t)
+			continue
+		}
+		if t.Team != nil && t.Team.OutsideID != "" {
+			m.checkOutsideNote(ctx, t, n)
 			continue
 		}
 		if t.Status != store.TaskRunning && t.Status != store.TaskQueued {
