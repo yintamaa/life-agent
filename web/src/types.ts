@@ -115,7 +115,7 @@ export interface Task {
   turn_at?: string;
 }
 
-export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done";
+export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done" | "stopped";
 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
@@ -131,6 +131,7 @@ export interface TeamState {
   round?: number;
   max_rounds?: number;
   auto_start?: boolean;
+  plan_id?: string;
   plan?: { summary?: string; subtasks: PlanItem[]; errors?: string[] };
 }
 
@@ -284,12 +285,32 @@ export interface OutsideSession {
 
 // Hub-managed Agent sessions, rosters and sequential workflows.
 export type TemplateKind = "resident" | "team" | "workflow";
+export interface MessageRuleSpec {
+  include_bots: boolean;
+  conversation_id: string;
+  template_id: string;
+  keyword: string;
+  mention_only: boolean;
+  cooldown_minutes: number;
+}
+export interface MessageRule extends MessageRuleSpec {
+  paused: boolean;
+  triggered: number;
+  cooled: number;
+  overflow: number;
+  last_triggered_at?: string;
+  id: string;
+  title: string;
+  source: string;
+}
 export interface Step {
+  team_id?: string;
   agent: string;
   instruction: string;
   confirm?: boolean;
 }
 export interface TemplateSpec {
+  draft_reply?: boolean;
   kind: TemplateKind;
   name: string;
   agent?: string;
@@ -306,13 +327,17 @@ export interface Template extends TemplateSpec {
   last_error?: string;
 }
 export interface WorkflowRun {
+  team_phase?: TeamPhase;
+  trigger?: { is_bot?: boolean; rule_id: string; message_id: string; source: string; title: string; sender: string; text: string; sent_at: string };
+  draft_reply?: boolean;
+  reply?: string;
   id: string;
   template_id: string;
   name: string;
   instruction: string;
   conversation_id?: string;
-  steps: (Step & { task_id?: string; previous?: string[]; output?: string })[];
-  state: "running" | "waiting" | "failed" | "done" | "cancelled";
+  steps: (Step & { roster?: Template; task_id?: string; previous?: string[]; output?: string })[];
+  state: "running" | "waiting" | "failed" | "done" | "cancelled" | "draft" | "sending" | "sent" | "uncertain";
   current: number;
   error?: string;
   revision: number;

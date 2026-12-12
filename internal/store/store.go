@@ -269,6 +269,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 		sent := ms(m.SentAt)
 		fresh := s.tri.IsFresh(m, now) && sent > lastRead && !m.AlreadyRead
+		if fresh && !m.IsSelf && m.Type != model.TypeSystem && m.Source == c.Source && !m.SentAt.After(now) {
+			if err := matchMessageRules(ctx, tx, c, m, now); err != nil {
+				return fmt.Errorf("match message rules: %w", err)
+			}
+		}
 		incUnread := b2i(fresh && !m.IsSelf)
 		incMention := b2i(fresh && !m.IsSelf && m.MentionsMe)
 		isNewest := sent >= lastAt

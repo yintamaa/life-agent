@@ -53,6 +53,8 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   const pages = useRef(1);
   const [sources, setSources] = useState<Source[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
+  const [workflowInbox, setWorkflowInbox] = useState<Record<string, number>>({});
+  const inboxSeq = useRef(0);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -70,7 +72,16 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     const id = ++sourceSeq.current;
     return api.sources(true).then((items) => { if (id === sourceSeq.current) setSources(items); }).catch(() => {});
   }, []);
-  const loadCounts = useCallback(() => api.counts().then((c) => { setCounts(c); onCounts(c); }).catch(() => {}), [onCounts]);
+  const loadCounts = useCallback(async () => {
+    const id = ++inboxSeq.current;
+    try {
+      const next = await api.counts();
+      if (id !== inboxSeq.current) return;
+      setCounts(next); onCounts(next);
+      const pending = next.workflow_waiting ? await api.workflowInbox() : {};
+      if (id === inboxSeq.current) setWorkflowInbox(pending);
+    } catch { /* retain the latest counts during reconnect */ }
+  }, [onCounts]);
   const loadList = useCallback(async () => {
     const seq = ++listSeq.current;
     const rows: Conversation[] = [];
@@ -104,7 +115,12 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     setFilters(ids);
     setSelected((c) => c && ids.length && !ids.includes(c.source) ? null : c);
   };
-  useEffect(() => { loadSources(); loadCounts(); const t = setInterval(loadSources, 15_000); return () => clearInterval(t); }, [loadSources, loadCounts]);
+  useEffect(() => {
+    const refresh = () => { loadSources(); loadCounts(); };
+    refresh();
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 15_000);
+    return () => { clearInterval(timer); inboxSeq.current++; };
+  }, [loadSources, loadCounts]);
 
   // Temporary bot reply permissions can expire even without new events.
   const activeID = selected?.id;
@@ -217,7 +233,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
 
       <div className={`panes${selected ? " has-selection" : ""}`}>
         <div className="pane-list">
-          <ConversationList items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
+          <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
             emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
           {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
             if (!listError) pages.current++;
@@ -228,7 +244,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
           {selected ? (
             <>
               <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
-              <Thread key={selected.id} conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
+              <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
                 agentReady={agentReady} onHandoff={onHandoff} />
             </>
           ) : (

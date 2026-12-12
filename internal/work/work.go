@@ -225,12 +225,13 @@ type CreateReq struct {
 	Runtime         string `json:"runtime"`
 	Model           string `json:"model"`
 	// Team: this task is a team lead that plans subtasks for other agents.
-	Team       bool   `json:"team"`
-	TeamID     string `json:"team_id,omitempty"`
-	ResidentID string `json:"resident_id,omitempty"`
-	roster     *store.Template
-	reservedID string
-	AutoStart  bool `json:"auto_start"` // dispatch plans without waiting for 开始
+	Team            bool   `json:"team"`
+	TeamID          string `json:"team_id,omitempty"`
+	ResidentID      string `json:"resident_id,omitempty"`
+	roster          *store.Template
+	workflowContext bool // include history without exposing an independent task reply button
+	reservedID      string
+	AutoStart       bool `json:"auto_start"` // dispatch plans without waiting for 开始
 
 	parent *store.Task // set when a lead (or 小刺) dispatches a subtask
 	round  int
@@ -378,6 +379,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	t := store.Task{ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
 		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, ConversationID: req.ConversationID}
+	if req.workflowContext {
+		t.ConversationID = ""
+	}
 	if req.reservedID != "" {
 		t.ID = req.reservedID
 	}
@@ -500,7 +504,7 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 	if req.note != nil {
 		b.WriteString("\n- 最后逐条对照完成标准，写明每一条是否达到、证据是什么（文件路径、命令输出、链接）；做不到的写清楚卡在哪、需要谁做什么决定。")
 	}
-	if req.ConversationID != "" {
+	if req.ConversationID != "" && !req.workflowContext {
 		b.WriteString("\n- 如果需要回复来源会话，在最后给出建议回复，放在 ```reply 代码块里，只放要发出去的正文；用户确认后才会发送。")
 	}
 	return b.String(), title, nil
@@ -508,6 +512,14 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 
 // Continue runs a follow-up turn in the same agent session.
 func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
+	// Workflow outputs are frozen, but the user can still revise a pending
+	// team plan. Take teamMu before any input lock, as the assistant may
+	// already hold teamMu when continuing a non-workflow note.
+	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
+		return err
+	} else if active {
+		return m.reviseWorkflowPlan(ctx, taskID, text)
+	}
 	return m.continueTurn(ctx, taskID, text, text, nil)
 }
 

@@ -97,7 +97,9 @@ export default function App() {
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
   }, []);
 
-  const navigate = (k: string) => { location.hash = `/${k}`; };
+  const navigate = (k: string) => {
+    location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
+  };
   // Closing also drops ?agent= from the URL, so a reload doesn't reopen the panel.
   const closePeek = useCallback(() => {
     setPeek(null);
@@ -153,7 +155,7 @@ export default function App() {
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
         ) : route === "agents" ? (
-          <AgentsPage tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
+          <AgentsPage conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
         ) : route === "todo" ? (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}

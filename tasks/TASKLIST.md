@@ -15,6 +15,7 @@
 | TASK-007 | 接管外部会话、IM 回复与图片 | in_progress | P1 | agent | 2026-12-12 | [context](context/TASK-007.md) | Go 全量测试、构建及 DOM 交互通过，QQ 模拟集成 race 20 次通过，待真实账号和 CLI 验证 |
 | TASK-008 | 外部会话重启恢复与历史回看 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-008.md) | 构建、全量测试、race、模拟强杀重启、DOM 交互和本机历史抽查通过 |
 | TASK-009 | Antigravity CLI 会话发现和续聊 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-009.md) | 本机只读发现、构建、全量测试、race、DOM 和模拟 CLI 重启续聊通过 |
-| TASK-010 | IM 渠道扩展与多源消息页 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-010.md) | 梳理已有渠道与统一收件箱 |
-| TASK-011 | 常驻 Agent 和组建 AgentTeam | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-011.md) | 梳理现有预设、小刺和一次性团队 |
-| TASK-012 | 原生工作流 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-012.md) | 设计可复用、有执行记录的步骤 |
+| TASK-010 | IM 渠道扩展与多源消息页 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-010.md) | 五个新连接器、通知分流、多选收件箱，模拟服务和 race 通过，待真实账号验证 |
+| TASK-011 | 常驻 Agent 和组建 AgentTeam | completed | P1 | agent | 2026-12-13 | [context](context/TASK-011.md) | Go 全量与 race、DOM、临时 hub 重启续聊和固定团队汇总通过 |
+| TASK-012 | 原生工作流 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-012.md) | 顺序步骤和确认点已实现，模拟 CLI、重启防重放、API 和 DOM 测试通过 |
+| TASK-013 | IM 消息触发工作流、团队步骤与确认回复 | completed | P0 | agent | 2026-12-13 | [context](context/TASK-013.md) | 会话规则、团队审批与原会话回复已打通，全量与 race、DOM 联调和独立 hub 四次重启验证通过 |

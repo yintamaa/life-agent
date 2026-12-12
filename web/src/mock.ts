@@ -1,6 +1,6 @@
 import type {
   AgentPreset,
-  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View, Template, TemplateSpec, WorkflowRun,
+  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
 const now = Date.now();
@@ -414,9 +414,41 @@ notesM.unshift(
 }
 
 const templatesM: Template[] = [];
+let rulesM: MessageRule[] = [];
 const runsM: WorkflowRun[] = [];
 
+function awaitingReview(r: WorkflowRun) {
+  return ["waiting", "draft", "uncertain"].includes(r.state) || (r.state === "running" &&
+    tasksM.find((t) => t.id === r.steps[r.current]?.task_id)?.team?.phase === "plan_ready");
+}
+
 export const mock = {
+  workflowInbox: () => {
+    const counts: Record<string, number> = {};
+    for (const r of runsM.filter(awaitingReview)) {
+      if (r.conversation_id) counts[r.conversation_id] = (counts[r.conversation_id] ?? 0) + 1;
+    }
+    return counts;
+  },
+  messageRules: () => [...rulesM],
+  addMessageRule: (spec: MessageRuleSpec): MessageRule => {
+    const { title, source } = mock.conversation(spec.conversation_id);
+    const rule = { ...spec, title, source, paused: false, triggered: 0, cooled: 0, overflow: 0, id: Math.random().toString(36).slice(2) };
+    rulesM.push(rule);
+    return rule;
+  },
+  pauseMessageRule: (id: string, paused: boolean) => {
+    const rule = rulesM.find((r) => r.id === id)!;
+    rule.paused = paused;
+    return rule;
+  },
+  deleteMessageRule: (id: string) => { rulesM = rulesM.filter((rule) => rule.id !== id); },
+  workflowReply: (r: WorkflowRun, text: string): WorkflowRun => {
+    if (r.state !== "draft" || !r.conversation_id) throw new Error("没有待发送的回复");
+    mock.send(r.conversation_id, text);
+    r.state = "sent"; r.reply = text; r.revision++;
+    return r;
+  },
   templates: () => [...templatesM],
   saveTemplate: (spec: TemplateSpec, id?: string): Template => {
     const i = templatesM.findIndex((t) => t.id === id);
@@ -424,33 +456,37 @@ export const mock = {
     if (i < 0) templatesM.push(next); else templatesM[i] = next;
     return next;
   },
-  deleteTemplate: (id: string) => { const i = templatesM.findIndex((t) => t.id === id); if (i >= 0) templatesM.splice(i, 1); },
+  deleteTemplate: (id: string) => { rulesM = rulesM.filter((rule) => rule.template_id !== id); const i = templatesM.findIndex((t) => t.id === id); if (i >= 0) templatesM.splice(i, 1); },
   schedule: (id: string, paused: boolean): Template => {
     const t = templatesM.find((t) => t.id === id)!;
     t.paused = paused;
     return t;
   },
   workflowRuns: () => [...runsM],
-  startWorkflow: (id: string, instruction: string): WorkflowRun => {
+  startWorkflow: (id: string, instruction: string, conversation_id?: string): WorkflowRun => {
     const t = templatesM.find((x) => x.id === id)!;
     const r: WorkflowRun = { id: Math.random().toString(36).slice(2), template_id: id, name: t.name, instruction,
-      current: 0, revision: 0, steps: t.steps!.map((s) => ({ ...s })), state: "running", created_at: ago(0), updated_at: ago(0) };
+      conversation_id, draft_reply: !!(t.draft_reply && conversation_id),
+      current: 0, revision: 0, steps: t.steps!.map((s) => ({ ...s, roster: templatesM.find((x) => x.id === s.team_id) })), state: "running", created_at: ago(0), updated_at: ago(0) };
     runsM.unshift(r);
     return mock.workflowAction(r, "start");
   },
   workflowAction: (r: WorkflowRun, action: string): WorkflowRun => {
     r.revision++;
     if (action === "cancel") { r.state = "cancelled"; return r; }
+    if (action === "discard") { r.state = "done"; return r; }
     for (; r.current < r.steps.length; r.current++) {
       const step = r.steps[r.current];
       if (step.confirm && action !== "confirm") { r.state = "waiting"; return r; }
       action = "next";
-      const t = mock.createTask({ agent: step.agent, instruction: step.instruction, title: r.name });
+      const t = mock.createTask({ agent: step.agent, team_id: step.team_id, instruction: step.instruction, title: r.name });
+      if (t.team) { step.task_id = t.id; r.state = "running"; return r; }
       t.status = "idle";
       t.result = step.output = "（示例数据）本步已完成";
       step.task_id = t.id;
     }
-    r.state = "done";
+    r.state = r.draft_reply ? "draft" : "done";
+    if (r.draft_reply) r.reply = "（示例数据）已核实，感谢反馈。";
     return r;
   },
   sources: (): Source[] => mockSources.map((s) => ({
@@ -461,6 +497,7 @@ export const mock = {
   counts: (): Counts => {
     const views: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
     const c = Object.fromEntries(views.map((v) => [v, convs.filter((c) => match(c, v)).length])) as Counts;
+    c.workflow_waiting = runsM.filter(awaitingReview).length;
     c.tasks_active = tasksM.filter((t) => t.status !== "done" && t.status !== "cancelled").length;
     c.approvals = liveApprovals().length;
     c.notes_needs = notesM.filter((n) => n.state === "needs_user").length;
@@ -619,6 +656,13 @@ export const mock = {
     for (const s of plan.subtasks) {
       const t = mock.createTask({ agent: s.agent, title: s.title, instruction: s.instruction });
       t.parent_id = id; t.team = { role: "sub", round };
+    }
+    const run = runsM.find((r) => r.state === "running" && r.steps[r.current]?.task_id === id);
+    if (run) {
+      lead.team.phase = "done";
+      for (const kid of mock.children(id)) kid.status = "idle";
+      lead.result = run.steps[run.current++].output = "（示例数据）团队已汇总结果";
+      mock.workflowAction(run, "next");
     }
   },
   approvals: (pendingOnly: boolean, taskId?: string): Approval[] =>

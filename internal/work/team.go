@@ -13,6 +13,7 @@ package work
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -176,21 +177,28 @@ func (m *Manager) steerLead(ctx context.Context, t store.Task) {
 	}
 }
 
-func (m *Manager) cancelChildren(ctx context.Context, t store.Task) {
+func (m *Manager) cancelChildren(ctx context.Context, t store.Task) error {
 	if t.Team == nil || t.Team.Role != store.TeamLead {
-		return
+		return nil
 	}
 	kids, err := m.store.ChildTasks(ctx, t.ID)
 	if err != nil {
-		return
+		return err
 	}
+	var failures []error
 	for _, k := range kids {
-		if k.Status == store.TaskRunning || k.Status == store.TaskWaiting || k.Status == store.TaskQueued {
-			if l, err := m.link(k.Node); err == nil {
-				_ = l.Cancel(ctx, k.ID)
-			}
+		if !busyStatus(k.Status) {
+			continue
+		}
+		link, err := m.link(k.Node)
+		if err == nil {
+			err = link.Cancel(ctx, k.ID)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", k.ID, err))
 		}
 	}
+	return errors.Join(failures...)
 }
 
 // afterTurn advances team state once a task's turn has ended (or a subtask was closed).
@@ -270,7 +278,7 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 		return m.leadTurn(ctx, t, msg, "user", map[string]string{"text": msg})
 	}
 	plan.Errors = errs
-	tm.Plan, tm.Fixes = &plan, 0
+	tm.Plan, tm.Fixes, tm.PlanID = &plan, 0, rand.Text()
 	if len(errs) > 0 {
 		tm.Phase = store.PhasePlanReady // shown with its errors; the user steers the lead
 		return m.setTeam(ctx, t.ID, tm)
@@ -290,12 +298,27 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 
 // StartTeam dispatches a lead's pending plan (the user tapped 开始).
 func (m *Manager) StartTeam(ctx context.Context, leadID string) error {
+	return m.StartTeamPlan(ctx, leadID, "")
+}
+
+// StartTeamPlan compares the approval with the actual plan under the
+// dispatch lock. Older clients may still approve ordinary standalone teams.
+func (m *Manager) StartTeamPlan(ctx context.Context, leadID, planID string) error {
 	ctx = context.WithoutCancel(ctx) // a dropped request must not abort half a round
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	t, err := m.store.GetTask(ctx, leadID)
 	if err != nil {
 		return err
+	}
+	if t.Team != nil && t.Team.PlanID != planID {
+		active, err := m.store.WorkflowOwnsTask(ctx, leadID)
+		if err != nil {
+			return err
+		}
+		if active || planID != "" {
+			return errors.New("团队计划已更新，请刷新后重新确认")
+		}
 	}
 	return m.dispatch(ctx, t)
 }
@@ -316,7 +339,8 @@ func (m *Manager) dispatch(ctx context.Context, t store.Task) error {
 		return errors.New(strings.Join(problems, "，"))
 	}
 	tm.Round++
-	tm.Phase, tm.Plan = store.PhaseRunning, nil
+	tm.RoundSize = len(plan.Subtasks)
+	tm.Phase, tm.Plan, tm.PlanID = store.PhaseRunning, nil, ""
 	if err := m.setTeam(ctx, t.ID, tm); err != nil {
 		return err
 	}
