@@ -37,7 +37,7 @@ type Config struct {
 // Connector implements connector.Connector and connector.Sender.
 type Connector struct {
 	cfg    Config
-	selfID int64
+	selfID atomic.Int64
 
 	mu      sync.Mutex
 	conn    *websocket.Conn
@@ -104,6 +104,7 @@ func (c *Connector) session(ctx context.Context, sink connector.Sink, st *connec
 		return fmt.Errorf("连接 OneBot %s 失败：%w（NapCat 是否在运行？）", c.cfg.WSURL, err)
 	}
 	c.mu.Lock()
+	c.selfID.Store(0)
 	c.conn = conn
 	c.mu.Unlock()
 	defer func() {
@@ -132,7 +133,7 @@ func (c *Connector) bootstrap(ctx context.Context) error {
 	if err := c.call(ctx, "get_login_info", nil, &login); err != nil {
 		return fmt.Errorf("get_login_info: %w", err)
 	}
-	c.selfID = login.UserID
+	c.selfID.Store(login.UserID)
 	var groups []struct {
 		GroupID   int64  `json:"group_id"`
 		GroupName string `json:"group_name"`
@@ -202,6 +203,7 @@ func (c *Connector) call(ctx context.Context, action string, params any, out any
 }
 
 type event struct {
+	SelfID      int64           `json:"self_id"`
 	PostType    string          `json:"post_type"`
 	MessageType string          `json:"message_type"`
 	MessageID   json.Number     `json:"message_id"`
@@ -261,7 +263,11 @@ func (c *Connector) readLoop(ctx context.Context, conn *websocket.Conn, sink con
 }
 
 func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) error {
-	self := ev.PostType == "message_sent" || ev.UserID == c.selfID
+	// Push events can arrive before get_login_info has been processed.
+	if ev.SelfID == 0 {
+		ev.SelfID = c.selfID.Load()
+	}
+	self := ev.PostType == "message_sent" || (ev.SelfID != 0 && ev.UserID == ev.SelfID)
 	var native, title, kind string
 	switch ev.MessageType {
 	case "group":
@@ -331,7 +337,7 @@ func (c *Connector) render(ev event) (text, typ string, mention bool) {
 	}
 	typ = model.TypeText
 	var b strings.Builder
-	self := strconv.FormatInt(c.selfID, 10)
+	self := strconv.FormatInt(ev.SelfID, 10)
 	for _, s := range segs {
 		str := func(k string) string { return fmt.Sprint(s.Data[k]) }
 		switch s.Type {

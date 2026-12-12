@@ -2,12 +2,13 @@ package qq
 
 import (
 	"context"
-	"github.com/gorilla/websocket"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestReply(t *testing.T) {

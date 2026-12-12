@@ -57,7 +57,7 @@
 |---|---|---|---|---|---|
 | 飞书 | `lark-cli` 以**本人身份**调 OpenAPI | ✅ | ✅（`feishu.send`） | 轮询，默认 30s | 同步已实测，引用回复和图片用模拟 CLI 验证 |
 | 微信 | 读**已解密**的 4.x 本地库镜像（本项目不做解密） | ✅ | — | 轮询，默认 10s | 用伪造的解密库测过 |
-| QQ | OneBot v11 正向 WS（NapCatQQ） | ✅ | ✅（`qq.send`） | 实时推送 | 用模拟 OneBot 验证引用回复 |
+| QQ | OneBot v11 正向 WS（NapCatQQ） | ✅ | ✅（`qq.send`） | 实时推送 | 模拟 OneBot 收发、引用和图片接口通过，待真机验证 |
 | 邮件 | IMAP，多账号；按线程归并为会话 | ✅ | — | 轮询，默认 60s | 只测过解析部分 |
 | Discord | Bot（Gateway 实时 + REST 补拉历史） | ✅ Bot 所在服务器的频道（含历史）、发给 Bot 的私信 | ✅（`discord.send`） | 实时 | 用伪造事件测过，未接真实服务器 |
 | 短信 / 手机通知 | Android App 读短信和所选 App 的通知，推给 hub（`device.enabled`） | ✅ 短信收件箱和已发送；支付、银行、快递等 App 的通知 | — | 实时（短信几秒内） | 在 Android 15 模拟器上端到端验证，未上真机 |
