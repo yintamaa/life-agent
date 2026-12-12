@@ -22,7 +22,23 @@ func skipReason(r *store.WorkflowRun, c store.Condition) string {
 	if source.Truncated || strings.TrimSpace(source.Output) == "" {
 		return fmt.Sprintf("第 %d 步结果为空或已截断，无法判断", c.From)
 	}
-	text, value := strings.ToLower(strings.TrimSpace(source.Output)), strings.ToLower(strings.TrimSpace(c.Value))
+	// The joined display text includes Agent names and branch headings.
+	// Neither those labels nor a missing branch answer are evidence.
+	output := source.Output
+	if len(source.Parallel) > 0 {
+		if len(source.Branches) != len(source.Parallel) {
+			return fmt.Sprintf("第 %d 步缺少分支结果，无法判断", c.From)
+		}
+		parts := make([]string, len(source.Branches))
+		for i, b := range source.Branches {
+			if !b.Done || b.Truncated || strings.TrimSpace(b.Output) == "" {
+				return fmt.Sprintf("第 %d 步的分支 %d 结果不完整，无法判断", c.From, i+1)
+			}
+			parts[i] = strings.TrimSpace(b.Output)
+		}
+		output = strings.Join(parts, "\n")
+	}
+	text, value := strings.ToLower(strings.TrimSpace(output)), strings.ToLower(strings.TrimSpace(c.Value))
 	var ok bool
 	switch c.Op {
 	case "contains":

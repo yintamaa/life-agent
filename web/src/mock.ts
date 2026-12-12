@@ -490,9 +490,10 @@ export const mock = {
       if (step.when) {
         const { from, op, value } = step.when;
         const source = r.steps[from - 1];
-        const text = source?.output?.trim().toLowerCase();
+        const raw = source?.branches ? source.branches.map((b) => b.output?.trim()).join("\n") : source?.output;
+        const text = raw?.trim().toLowerCase();
         const term = value.trim().toLowerCase();
-        if (!text || source.skipped || source.truncated || !{
+        if (!text || source.skipped || source.truncated || source.branches?.some((b) => !b.done || !b.output?.trim() || b.truncated) || !{
           contains: text.includes(term), not_contains: !text.includes(term),
           equals: text === term, not_equals: text !== term,
         }[op]) {

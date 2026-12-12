@@ -28,7 +28,7 @@ func TestWorkflowConditionalJoin(t *testing.T) {
 		{Agent: "lead", Instruction: "classify"},
 		{Agent: "dev", Instruction: "routine", When: &store.Condition{From: 1, Op: "not_contains", Value: "urgent"}, Confirm: true},
 		{Instruction: "review", Parallel: []store.Branch{{Agent: "lead", Instruction: "source"}, {Agent: "dev", Instruction: "impact"}}, When: &store.Condition{From: 1, Op: "equals", Value: "urgent"}, Confirm: true},
-		{Agent: "dev", Instruction: "finish", When: &store.Condition{From: 3, Op: "contains", Value: "分支 2"}},
+		{Agent: "dev", Instruction: "finish", When: &store.Condition{From: 3, Op: "contains", Value: "B"}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -210,5 +210,25 @@ func TestParallelCancelStopsAllBranches(t *testing.T) {
 	final, err := m.store.WorkflowRun(ctx, r.ID)
 	if err != nil || final.State != store.RunCancelled || final.Steps[1].TaskID != "" {
 		t.Fatal(final, err)
+	}
+}
+
+func TestConditionsIgnoreBranchLabelsAndIncompleteAnswers(t *testing.T) {
+	r := &store.WorkflowRun{Current: 1, Steps: []store.RunStep{{
+		Step:     store.Step{Parallel: []store.Branch{{Agent: "approved"}, {Agent: "check"}}},
+		Branches: []store.BranchResult{{Done: true, Output: "waiting"}, {Done: true, Output: "ready"}},
+		Output:   "### 分支 1 · approved\nwaiting\n### 分支 2 · check\nready",
+	}}}
+	if skipReason(r, store.Condition{From: 1, Op: "contains", Value: "approved"}) == "" {
+		t.Fatal("Agent name counted as approval")
+	}
+	if reason := skipReason(r, store.Condition{From: 1, Op: "equals", Value: "WAITING\nready"}); reason != "" {
+		t.Fatal(reason)
+	}
+	r.Steps[0].Branches[1].Output = "  "
+	for _, op := range []string{"not_contains", "not_equals"} {
+		if skipReason(r, store.Condition{From: 1, Op: op, Value: "rejected"}) == "" {
+			t.Fatal("missing answer passed negative check")
+		}
 	}
 }

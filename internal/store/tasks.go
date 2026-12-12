@@ -117,17 +117,19 @@ const (
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
-	RoundSize int       `json:"round_size,omitempty"` // number approved for the current round
-	Name      string    `json:"name,omitempty"`
-	Members   []string  `json:"members,omitempty"`
-	Role      string    `json:"role"`
-	Phase     string    `json:"phase,omitempty"`
-	Round     int       `json:"round,omitempty"`
-	MaxRounds int       `json:"max_rounds,omitempty"`
-	AutoStart bool      `json:"auto_start,omitempty"`
-	Fixes     int       `json:"fixes,omitempty"`   // automatic "your plan is invalid" retries used
-	PlanID    string    `json:"plan_id,omitempty"` // issued by the hub for the displayed plan
-	Plan      *TeamPlan `json:"plan,omitempty"`
+	// A lead reply was committed before its plan or summary was applied.
+	PendingOutcome bool      `json:"pending_outcome,omitempty"`
+	RoundSize      int       `json:"round_size,omitempty"` // number approved for the current round
+	Name           string    `json:"name,omitempty"`
+	Members        []string  `json:"members,omitempty"`
+	Role           string    `json:"role"`
+	Phase          string    `json:"phase,omitempty"`
+	Round          int       `json:"round,omitempty"`
+	MaxRounds      int       `json:"max_rounds,omitempty"`
+	AutoStart      bool      `json:"auto_start,omitempty"`
+	Fixes          int       `json:"fixes,omitempty"`   // automatic "your plan is invalid" retries used
+	PlanID         string    `json:"plan_id,omitempty"` // issued by the hub for the displayed plan
+	Plan           *TeamPlan `json:"plan,omitempty"`
 
 	// Main session (Role == TeamMain) only.
 	Generation int      `json:"generation,omitempty"` // 第几代小刺
@@ -589,4 +591,25 @@ func (s *Store) BusyOnNode(ctx context.Context, name string) (map[string]bool, e
 		ids[id] = true
 	}
 	return ids, rows.Err()
+}
+
+// UnsettledLeads deliberately excludes the UI's recent-task limit. A long
+// disconnection can leave an old team behind hundreds of newer tasks.
+func (s *Store) UnsettledLeads(ctx context.Context) ([]Task, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t
+ WHERE t.team<>'' AND t.status<>? AND json_extract(NULLIF(t.team,''),'$.role')=?
+ AND (json_extract(NULLIF(t.team,''),'$.phase') IN (?,?) OR json_extract(NULLIF(t.team,''),'$.pending_outcome')=1)`, time.Now().UnixMilli(), TaskDone, TeamLead, PhaseRunning, PhaseSummaryPending)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }

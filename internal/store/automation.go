@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs(
  active_task TEXT NOT NULL, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS workflow_runs_state ON workflow_runs(state,updated_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_runs_recent ON workflow_runs(updated_at)
+ WHERE state NOT IN ('waiting','running','draft','sending','uncertain');
 CREATE INDEX IF NOT EXISTS workflow_runs_template ON workflow_runs(json_extract(data,'$.template_id'),updated_at DESC);
 CREATE INDEX IF NOT EXISTS workflow_runs_conversation ON workflow_runs(json_extract(data,'$.conversation_id'),updated_at DESC);
 CREATE INDEX IF NOT EXISTS workflow_rule_waiting ON workflow_runs(json_extract(data,'$.trigger.rule_id')) WHERE state='waiting';
@@ -220,15 +222,17 @@ func (s *Store) FilterWorkflowHistory(ctx context.Context, filter WorkflowFilter
 		args = append(args, filter.Template)
 	}
 	args = append(args, filter.Include)
-	// Keep large step outputs out of the history sort.
-	return listRecords[WorkflowRun](ctx, s.db, `WITH scoped AS (
+	// Keep the three scans separate so SQLite can use the state, recent
+	// history and ID indexes instead of materializing all past runs.
+	return listRecords[WorkflowRun](ctx, s.db, `WITH scoped AS NOT MATERIALIZED (
  SELECT rowid AS position,id,state,updated_at FROM workflow_runs`+where+`
  ), recent AS (
  SELECT id FROM scoped WHERE state NOT IN ('waiting','running','draft','sending','uncertain') ORDER BY updated_at DESC,position DESC LIMIT 50
  )
  SELECT CASE WHEN t.team<>'' THEN json_set(w.data,'$.team_phase',json_extract(t.team,'$.phase')) ELSE w.data END
  FROM workflow_runs w LEFT JOIN tasks t ON t.id=w.active_task WHERE w.id IN (
- SELECT id FROM scoped WHERE state IN ('waiting','running','draft','sending','uncertain') OR id=?
+ SELECT id FROM scoped WHERE state IN ('waiting','running','draft','sending','uncertain')
+ UNION ALL SELECT id FROM scoped WHERE id=?
  UNION ALL SELECT id FROM recent
  ) ORDER BY w.updated_at DESC,w.rowid DESC`, args...)
 }
@@ -238,8 +242,10 @@ func (s *Store) WorkflowOwnsTask(ctx context.Context, id string) (bool, error) {
 	if id == "" {
 		return false, nil
 	}
+	// Repeat the partial index predicate: the planner cannot infer a
+	// nonempty active_task from the bound parameter alone.
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(
- SELECT 1 FROM workflow_runs WHERE active_task=?
+ SELECT 1 FROM workflow_runs WHERE active_task!='' AND active_task=?
  UNION ALL
  SELECT 1 FROM workflow_runs w, json_each(w.data,'$.steps[' || json_extract(w.data,'$.current') || '].branches') b
  WHERE w.state='running' AND w.active_task='' AND json_extract(b.value,'$.task_id')=?
