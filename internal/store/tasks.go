@@ -558,3 +558,29 @@ func (s *Store) LastEventSeq(ctx context.Context, taskID, typ string) (int64, er
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM task_events WHERE task_id = ? AND type = ?`, taskID, typ).Scan(&seq)
 	return seq.Int64, err
 }
+
+// BusyOnNode snapshots recovery candidates before a new link accepts work.
+// No pagination: older queued children must not get stuck behind newer ones.
+func (s *Store) BusyOnNode(ctx context.Context, name string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM tasks WHERE node=? AND status IN (?,?,?)`, name, TaskRunning, TaskQueued, TaskWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
+// TaskOnNode checks the source of a remote receipt without reading its output.
+func (s *Store) TaskOnNode(ctx context.Context, id, name string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND node=?)", id, name).Scan(&ok)
+	return ok, err
+}

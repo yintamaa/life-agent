@@ -452,14 +452,24 @@ export const mock = {
   templates: () => [...templatesM],
   saveTemplate: (spec: TemplateSpec, id?: string): Template => {
     const i = templatesM.findIndex((t) => t.id === id);
-    const next = { ...templatesM[i], ...spec, id: id ?? Math.random().toString(36).slice(2) };
+    const next: Template = { ...templatesM[i], ...spec, interval_minutes: spec.interval_minutes, prompt: spec.prompt, id: id ?? Math.random().toString(36).slice(2) };
+    if (!spec.interval_minutes) next.paused = false;
+    next.next_at = spec.interval_minutes && !next.paused ? ago(-spec.interval_minutes) : undefined;
     if (i < 0) templatesM.push(next); else templatesM[i] = next;
     return next;
   },
   deleteTemplate: (id: string) => { rulesM = rulesM.filter((rule) => rule.template_id !== id); const i = templatesM.findIndex((t) => t.id === id); if (i >= 0) templatesM.splice(i, 1); },
+  resetResident: (id: string, task_id: string): Template => {
+    const t = templatesM.find((t) => t.id === id && t.task_id === task_id && t.kind === "resident");
+    if (!t) throw new Error("会话已变更，请刷新后再操作");
+    t.task_id = t.bound_conversation_id = t.usage = t.next_at = t.last_error = undefined;
+    t.paused = !!t.interval_minutes;
+    return t;
+  },
   schedule: (id: string, paused: boolean): Template => {
     const t = templatesM.find((t) => t.id === id)!;
     t.paused = paused;
+    t.next_at = !paused && t.interval_minutes ? ago(-t.interval_minutes) : undefined;
     return t;
   },
   workflowRuns: () => [...runsM],
@@ -477,16 +487,38 @@ export const mock = {
     if (action === "discard") { r.state = "done"; return r; }
     for (; r.current < r.steps.length; r.current++) {
       const step = r.steps[r.current];
+      if (step.when) {
+        const { from, op, value } = step.when;
+        const source = r.steps[from - 1];
+        const text = source?.output?.trim().toLowerCase();
+        const term = value.trim().toLowerCase();
+        if (!text || source.skipped || source.truncated || !{
+          contains: text.includes(term), not_contains: !text.includes(term),
+          equals: text === term, not_equals: text !== term,
+        }[op]) {
+          step.skipped = `第 ${from} 步的结果不满足条件`;
+          continue;
+        }
+      }
       if (step.confirm && action !== "confirm") { r.state = "waiting"; return r; }
       action = "next";
+      if (step.parallel) {
+        step.branches = step.parallel.map((b) => {
+          const t = mock.createTask({ agent: b.agent, instruction: b.instruction, title: r.name });
+          t.status = "idle"; t.result = "（示例数据）分支已完成";
+          return { task_id: t.id, output: t.result, done: true };
+        });
+        step.output = step.branches.map((b, i) => `### 分支 ${i + 1} · ${step.parallel![i].agent}\n${b.output}\n`).join("");
+        continue;
+      }
       const t = mock.createTask({ agent: step.agent, team_id: step.team_id, instruction: step.instruction, title: r.name });
       if (t.team) { step.task_id = t.id; r.state = "running"; return r; }
       t.status = "idle";
       t.result = step.output = "（示例数据）本步已完成";
       step.task_id = t.id;
     }
-    r.state = r.draft_reply ? "draft" : "done";
-    if (r.draft_reply) r.reply = "（示例数据）已核实，感谢反馈。";
+    r.state = r.draft_reply && !r.steps[r.steps.length - 1].skipped ? "draft" : "done";
+    if (r.state === "draft") r.reply = "（示例数据）已核实，感谢反馈。";
     return r;
   },
   sources: (): Source[] => mockSources.map((s) => ({
@@ -515,7 +547,11 @@ export const mock = {
     const start = before ? rows.findIndex((c) => c.id === before.id) + 1 : 0;
     return rows.slice(start, start + 50);
   },
-  messages: (id: string): Message[] => messages[id] ?? [],
+  messages: (id: string, before?: string): Message[] => {
+    const rows = messages[id] ?? [];
+    const end = before ? Math.max(0, rows.findIndex((m) => m.id === before)) : rows.length;
+    return rows.slice(Math.max(0, end - 50), end);
+  },
   read: (id: string) => { const c = convs.find((x) => x.id === id); if (c) { c.unread = 0; c.mentions = 0; } },
   done: (id: string) => { const c = convs.find((x) => x.id === id); if (c) c.needs_attention = false; },
   send: (id: string, text: string) => {
@@ -605,6 +641,11 @@ export const mock = {
     const saved = templatesM.find((x) => x.id === (b.team_id || b.resident_id));
     if (saved?.kind === "resident") {
       const prev = tasksM.find((x) => x.id === saved.task_id && x.status !== "done");
+      if (!prev) saved.bound_conversation_id = undefined;
+      if (saved.single_conversation && b.conversation_id) {
+        if (saved.bound_conversation_id && saved.bound_conversation_id !== b.conversation_id) throw new Error("已绑定其他会话");
+        saved.bound_conversation_id = b.conversation_id;
+      }
       if (prev) { prev.conversation_id = b.conversation_id || ""; prev.result = ""; mock.taskInput(prev.id, b.instruction); return prev; }
       saved.task_id = id;
     }

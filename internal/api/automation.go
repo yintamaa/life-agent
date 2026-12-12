@@ -75,7 +75,7 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 	})
 	handle("POST /api/workflow-runs/{id}/reply", s.workflowReply)
 	handle("GET /api/templates", func(w http.ResponseWriter, r *http.Request) {
-		templates, err := s.Store.Templates(r.Context())
+		templates, err := s.Store.TemplateViews(r.Context())
 		if err != nil {
 			notFoundOr500(w, err)
 			return
@@ -102,6 +102,20 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	handle("POST /api/templates/{id}/reset-session", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			TaskID string `json:"task_id"`
+		}
+		if !decodeAutomation(w, r, &body) {
+			return
+		}
+		t, err := s.Work.ResetResident(r.Context(), r.PathValue("id"), body.TaskID)
+		if err != nil {
+			notFoundOr400(w, err)
+			return
+		}
+		writeJSON(w, t)
 	})
 	handle("POST /api/templates/{id}/schedule", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

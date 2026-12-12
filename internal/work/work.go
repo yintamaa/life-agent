@@ -73,6 +73,9 @@ type Manager struct {
 	// teamMu serializes team state transitions (plan → dispatch → summary),
 	// so two subtasks finishing at once can't summarize a round twice.
 	teamMu sync.Mutex
+	// Serialize link replacement with applying ordered remote events.
+	// Never wait for an RPC response under this lock.
+	remoteMu sync.Mutex
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
 	automationMu sync.Mutex
 	inputMu      sync.Mutex
@@ -104,6 +107,10 @@ func (m *Manager) Attach(l NodeLink) {
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
+	m.resumeTeams()
+}
+
+func (m *Manager) resumeTeams() {
 	m.bg.Add(1)
 	go func() { defer m.bg.Done(); m.reconcileTeams() }()
 }
@@ -229,6 +236,7 @@ type CreateReq struct {
 	TeamID          string `json:"team_id,omitempty"`
 	ResidentID      string `json:"resident_id,omitempty"`
 	roster          *store.Template
+	residentNotes   string
 	workflowContext bool // include history without exposing an independent task reply button
 	reservedID      string
 	AutoStart       bool `json:"auto_start"` // dispatch plans without waiting for 开始
@@ -370,6 +378,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			return store.Task{}, err
 		}
 	}
+	prompt = withResidentNotes(req.residentNotes, prompt)
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		title = clip(req.Instruction, 40)
@@ -541,6 +550,21 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	switch t.Status {
 	case store.TaskRunning, store.TaskWaiting, store.TaskQueued:
 		return errors.New("任务正在运行，等这一轮结束再继续")
+	}
+	// Direct task input and timer/manual assignments use the same check.
+	if resident, err := m.store.ResidentForTask(ctx, taskID); err != nil {
+		return err
+	} else if resident != nil {
+		if resident.CostLimitUSD > 0 {
+			usage, err := m.store.ResidentUsage(ctx, *resident)
+			if err != nil {
+				return err
+			}
+			if usage.CostUSD+1e-9 >= resident.CostLimitUSD {
+				return errors.New("本会话已达到上报费用阈值，请检查记录后修改阈值或重置会话")
+			}
+		}
+		prompt = withResidentNotes(resident.Notes, prompt)
 	}
 	l, err := m.link(t.Node)
 	if err != nil {

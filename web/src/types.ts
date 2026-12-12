@@ -303,13 +303,32 @@ export interface MessageRule extends MessageRuleSpec {
   title: string;
   source: string;
 }
+export interface Condition {
+  from: number;
+  op: "contains" | "not_contains" | "equals" | "not_equals";
+  value: string;
+}
+export interface Branch { agent: string; instruction: string }
+export interface BranchResult {
+  task_id?: string;
+  previous?: string[];
+  done?: boolean;
+  output?: string;
+  error?: string;
+  truncated?: boolean;
+}
 export interface Step {
+  when?: Condition;
+  parallel?: Branch[];
   team_id?: string;
   agent: string;
   instruction: string;
   confirm?: boolean;
 }
 export interface TemplateSpec {
+  notes?: string;
+  single_conversation?: boolean;
+  cost_limit_usd?: number;
   draft_reply?: boolean;
   kind: TemplateKind;
   name: string;
@@ -320,6 +339,10 @@ export interface TemplateSpec {
   interval_minutes?: number;
 }
 export interface Template extends TemplateSpec {
+  usage?: { results: number; priced: number; cost_usd: number; bound_title?: string; closed?: boolean };
+  bound_conversation_id?: string;
+  last_scheduled_id?: string;
+  skipped_ticks?: number;
   id: string;
   task_id?: string;
   paused?: boolean;
@@ -327,6 +350,7 @@ export interface Template extends TemplateSpec {
   last_error?: string;
 }
 export interface WorkflowRun {
+  scheduled_at?: string;
   team_phase?: TeamPhase;
   trigger?: { is_bot?: boolean; rule_id: string; message_id: string; source: string; title: string; sender: string; text: string; sent_at: string };
   draft_reply?: boolean;
@@ -336,7 +360,7 @@ export interface WorkflowRun {
   name: string;
   instruction: string;
   conversation_id?: string;
-  steps: (Step & { roster?: Template; task_id?: string; previous?: string[]; output?: string })[];
+  steps: (Step & { skipped?: string; truncated?: boolean; branches?: BranchResult[]; roster?: Template; task_id?: string; previous?: string[]; output?: string })[];
   state: "running" | "waiting" | "failed" | "done" | "cancelled" | "draft" | "sending" | "sent" | "uncertain";
   current: number;
   error?: string;

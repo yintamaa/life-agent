@@ -10,12 +10,48 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
+
+var ErrThreadNotFound = errors.New("thread_not_found")
 
 var client = http.Client{
 	Timeout:       45 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// RateLimit contains only a bounded delay. Provider responses can contain
+// credentials, so neither headers nor response bodies are included in errors.
+type RateLimit struct{ Delay time.Duration }
+
+func (r *RateLimit) Error() string {
+	return fmt.Sprintf("接口限流，至少等待 %s 后再试", r.Delay)
+}
+func (r *RateLimit) RetryAfter() time.Duration { return r.Delay }
+func throttled(resp *http.Response) error {
+	raw := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	seconds, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		if at, err := http.ParseTime(raw); err == nil {
+			seconds = int64(time.Until(at)/time.Second) + 1
+		}
+	}
+	if seconds <= 0 {
+		var body struct {
+			Parameters struct {
+				Retry int64 `json:"retry_after"`
+			}
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil {
+			seconds = body.Parameters.Retry
+		}
+	}
+	if seconds <= 0 {
+		seconds = 60
+	}
+	return &RateLimit{Delay: time.Duration(min(seconds, 86400)) * time.Second}
 }
 
 func Call(ctx context.Context, endpoint, bearer string, args, result any) error {
@@ -47,6 +83,9 @@ func Call(ctx context.Context, endpoint, bearer string, args, result any) error 
 		return errors.New("请求失败，请检查网络和代理")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return throttled(resp)
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("API HTTP %d", resp.StatusCode)
 	}
@@ -60,7 +99,11 @@ func Call(ctx context.Context, endpoint, bearer string, args, result any) error 
 	}
 	if !header.OK {
 		switch header.Error {
-		case "missing_scope", "not_in_channel", "invalid_auth", "channel_not_found", "token_revoked", "ratelimited":
+		case "thread_not_found":
+			return ErrThreadNotFound
+		case "ratelimited":
+			return &RateLimit{Delay: time.Minute}
+		case "missing_scope", "not_in_channel", "invalid_auth", "channel_not_found", "token_revoked":
 			return errors.New(header.Error)
 		}
 		return errors.New("API 请求被拒绝，请确认权限与参数")

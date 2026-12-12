@@ -67,7 +67,9 @@ export const api = {
     if (before) { q.set("before", before.last_message_at); q.set("before_id", before.id); }
     return call(() => req<Conversation[]>(`/api/conversations?${q}`), () => mock.conversations(view, sources, before));
   },
-  messages: (id: string) => call(() => req<Message[]>(`/api/conversations/${enc(id)}/messages?limit=50`), () => mock.messages(id)),
+  messages: (id: string, before?: string) => call(() =>
+    req<Message[]>(`/api/conversations/${enc(id)}/messages?limit=50${before ? "&before_id=" + enc(before) : ""}`),
+    () => mock.messages(id, before)),
   /** seenAt = newest message the user had on screen; newer messages stay unread. */
   read: (id: string, seenAt?: string) =>
     call(() => post(`/api/conversations/${enc(id)}/read`, seenAt ? { seen_at: seenAt } : undefined), () => mock.read(id)),
@@ -95,6 +97,7 @@ export const api = {
       method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec),
     }), () => mock.saveTemplate(spec, id)),
   deleteTemplate: (id: string) => call(() => req<void>(`/api/templates/${enc(id)}`, { method: "DELETE" }), () => mock.deleteTemplate(id)),
+  resetResident: (id: string, task_id: string) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/reset-session`, { task_id }), () => mock.resetResident(id, task_id)),
   schedule: (id: string, paused: boolean) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/schedule`, { paused }), () => mock.schedule(id, paused)),
   workflowRuns: (conversation?: string | null) => call(() =>
     req<WorkflowRun[]>("/api/workflow-runs" + (conversation ? `?conversation_id=${enc(conversation)}` : "")),

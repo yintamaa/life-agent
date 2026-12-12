@@ -10,7 +10,7 @@ const channels: { platform: Platform; scope: string; setup: string }[] = [
   { platform: "wecom", scope: "智能机器人 · 单聊、群内提及和手动发送", setup: "启用 wecom.enabled，在 hub 环境中设置 WECOM_BOT_ID 和 WECOM_BOT_SECRET，选择智能机器人长连接模式。" },
   { platform: "dingtalk", scope: "Stream 机器人 · 在有效期内回复", setup: "启用 dingtalk.enabled，设置 DINGTALK_CLIENT_ID 和 DINGTALK_CLIENT_SECRET。机器人需开启 Stream 模式。" },
   { platform: "telegram", scope: "专用 Bot · 文字、引用和图片", setup: "启用 telegram.enabled，设置 TELEGRAM_BOT_TOKEN。使用独立的长轮询 Bot，不能同时使用 webhook。" },
-  { platform: "slack", scope: "指定频道和私聊 · 文字和线程回复", setup: "启用 slack.enabled，设置 SLACK_TOKEN，在 slack.channels 中逐个列出会话 ID 和名称。" },
+  { platform: "slack", scope: "指定频道和私聊 · 文字和线程回复", setup: "启用 slack.enabled，设置 SLACK_TOKEN，在 slack.channels 中逐个列出会话 ID 和名称。可设置 slack.thread_limit 轮询近期线程。" },
   { platform: "discord", scope: "Bot 可见的频道、话题和私信", setup: "启用 discord.enabled，设置 DISCORD_BOT_TOKEN，给 Bot 开启读取消息正文和历史的权限。" },
   { platform: "imessage", scope: "Mac 信息数据库 · 纯文本只读", setup: "在 Mac 上启用 imessage.enabled，允许 hub 读取 Messages 的 chat.db。" },
   { platform: "mail", scope: "多账号 IMAP · 只读", setup: "在 mail 列表中填写独立账号标识和 IMAP 参数，通过环境变量或密码命令提供授权码。" },

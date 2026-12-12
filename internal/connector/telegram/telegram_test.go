@@ -3,12 +3,15 @@ package telegram
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 )
@@ -84,5 +87,60 @@ func TestPollAndReply(t *testing.T) {
 	msgs, err := db.ListMessages(ctx, c.ID, time.Time{}, 10)
 	if err != nil || len(msgs) != 2 || !msgs[1].IsSelf {
 		t.Fatalf("%+v %v", msgs, err)
+	}
+}
+
+type photoTransport func(*http.Request) (*http.Response, error)
+
+func (f photoTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Exercise both steps of the attachment download with no real request.
+func TestPhotoBoundToOriginalChat(t *testing.T) {
+	t.Setenv("TEST_PHOTO_TOKEN", "fixture")
+	b := New(Config{TokenEnv: "TEST_PHOTO_TOKEN"}, nil)
+	old := http.DefaultTransport
+	defer func() { http.DefaultTransport = old }()
+	count := 0
+	redirect := false
+	http.DefaultTransport = photoTransport(func(req *http.Request) (*http.Response, error) {
+		count++
+		if req.URL.Host != "api.telegram.org" || req.URL.Scheme != "https" {
+			t.Fatal("wrong provider")
+		}
+		result := &http.Response{StatusCode: 200, Header: http.Header{}}
+		switch req.URL.Path {
+		case "/botfixture/getFile":
+			var args map[string]string
+			if err := json.NewDecoder(req.Body).Decode(&args); err != nil || args["file_id"] != "full" {
+				t.Fatal(args, err)
+			}
+			result.Body = io.NopCloser(strings.NewReader(`{"ok":true,"result":{"file_path":"photos/item.png"}}`))
+		case "/file/botfixture/photos/item.png":
+			if req.Method != "GET" || req.Header.Get("Authorization") != "" {
+				t.Fatal("wrong file request")
+			}
+			result.Body = io.NopCloser(strings.NewReader("pixels"))
+			if redirect {
+				result.StatusCode = 302
+				result.Header.Set("Location", "https://example.invalid/")
+			}
+		default:
+			t.Fatal("unexpected photo request")
+		}
+		return result, nil
+	})
+	m := model.Message{ID: "room:msg", ImageKeys: []string{"full"}}
+	if _, err := b.Image(t.Context(), "other", m, 0); err == nil {
+		t.Fatal("wrong chat accepted")
+	}
+	if _, err := b.Image(t.Context(), "room", m, 1); err == nil || count != 0 {
+		t.Fatal("wrong index")
+	}
+	if data, err := b.Image(t.Context(), "room", m, 0); err != nil || string(data) != "pixels" || count != 2 {
+		t.Fatal(string(data), err)
+	}
+	redirect = true
+	if _, err := b.Image(t.Context(), "room", m, 0); err == nil || strings.Contains(err.Error(), "fixture") || count != 4 {
+		t.Fatal("unexpected redirect")
 	}
 }

@@ -59,7 +59,7 @@ func (b *Bot) Run(ctx context.Context, sink connector.Sink, st *connector.Status
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(15 * time.Second):
+		case <-time.After(connector.RetryDelay(err, 15*time.Second)):
 		}
 	}
 }

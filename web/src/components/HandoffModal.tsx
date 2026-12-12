@@ -1,6 +1,7 @@
 import { Bot, Plus, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
+import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
 import type { AgentPreset, Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
@@ -74,7 +75,8 @@ export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
   const custom = choice === CUSTOM && !team;
   const preset = presets?.find((p) => p.name === choice);
   const effRuntime = custom ? runtime : preset?.runtime;
-  const ready = selected ? true : custom ? !!chosen : !!preset?.available;
+  const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
+  const ready = selected ? !wrongSource : custom ? !!chosen : !!preset?.available;
 
   // A changed form is a new intent → new idempotency key.
   useEffect(() => { opKey.current = null; }, [instruction, choice, target, runtime, ctxN, team, autoStart, selectedID]);
@@ -132,8 +134,11 @@ export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
           </label>}
           {selected && <div className="saved-target">
             {selected.kind === "team" ? `主 Agent · ${selected.agent}　执行成员 · ${selected.members?.join("、")}。计划需你确认后才会分派。`
-              : selected.kind === "resident" ? `常驻 Agent · ${selected.agent}。各次派活共享上下文，跨渠道派活前请确认信息可以共享。`
-              : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}>{s.team_id ? "团队 · " + (saved.find((t) => t.id === s.team_id)?.name || "主 Agent") : s.agent} · {s.instruction}{s.confirm && "（需确认）"}</li>)}</ol>}
+              : selected.kind === "resident" ? <>{`常驻 Agent · ${selected.agent}。`}
+                {wrongSource ? <span className="composer-err">已绑定其他会话，请选择另一个 Agent 或先重置会话。</span>
+                  : selected.single_conversation ? "只允许绑定一个聊天来源，个人派活和定时任务共享此上下文。"
+                  : "各次派活共享上下文，跨渠道派活前请确认信息可以共享。"}</>
+              : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}><StepSummary step={s} teams={saved} /></li>)}</ol>}
           </div>}
           {!selected && presets && presets.length > 1 && (
             <div className="team-toggle">

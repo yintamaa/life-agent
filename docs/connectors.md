@@ -156,10 +156,13 @@ slack:
     CHANNEL_ID: 项目讨论
     DIRECT_ID: 私聊
   interval: 1m
+  thread_limit: 0
   send: false
 ```
 
-[主时间线](https://docs.slack.dev/reference/methods/conversations.history/)首次取最近一页并标为已读，之后分页补拉增量。视应用的限流策略调整间隔。点击引用时使用 [线程回复](https://docs.slack.dev/reference/methods/chat.postMessage/)，不回填线程内的其他回复。历史会话从清单移除后仍可看，服务端拒绝继续发送。
+[主时间线](https://docs.slack.dev/reference/methods/conversations.history/)首次取最近一页并标为已读，之后分页补拉增量。翻页进度单独保存，限流或重启后从未完成的页继续。遇到 HTTP 429 时按服务端提供的等待时间和本地退避时间中较长的一项延迟轮询，不自动重发消息。点击引用时使用 [线程回复](https://docs.slack.dev/reference/methods/chat.postMessage/)。历史会话从清单移除后仍可看，服务端拒绝继续发送。
+
+可选开启 [线程同步](https://docs.slack.dev/reference/methods/conversations.replies/)。`thread_limit` 为 0 时关闭，1 至 50 表示每个指定会话跟踪的近期主消息数。候选来自本地最新 500 条消息。在主时间线轮询后，整个账号每轮额外检查一个讨论串，每次最多请求 15 项，按时间继续拉取。初次跟踪该会话前的回复按已读回填。消息页在回复上方显示已加载的原消息摘要。旧线程离开观察范围后将停止更新。授权不足或限流会在渠道状态中提示。
 
 ## 企业微信和钉钉
 

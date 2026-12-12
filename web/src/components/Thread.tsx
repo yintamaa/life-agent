@@ -1,6 +1,6 @@
 import { MessageRules } from "./MessageRules";
 import { Workflow, Bot, Check, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
 import { clockTime, dayLabel, sameDay } from "../lib/time";
@@ -23,29 +23,79 @@ export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady 
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
   const interactive = ["feishu", "qq", "discord", "telegram", "slack"].includes(conv.platform);
-  const [msgs, setMsgs] = useState<Message[]>([]);
+  const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
-  const lastConv = useRef<string>("");
+  // MessagesPage keys this component by conversation ID.
+  const [paging, setPaging] = useState(false);
+  const [pageError, setPageError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [pendingNew, setPendingNew] = useState(false);
+  const pinned = useRef(true);
+  const anchor = useRef<{ first: string; offset: number }>();
+  const scrollToEnd = () => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    pinned.current = true;
+    setPendingNew(false);
+  };
+  const earlier = async () => {
+    if (paging || !msgs.length) return;
+    setPaging(true); setPageError("");
+    const first = msgs[0].id;
+    try {
+      const rows = await api.messages(conv.id, first);
+      const el = scroller.current;
+      if (el) anchor.current = { first, offset: el.scrollHeight - el.scrollTop };
+      setHistory((prev) => prev.msgs[0]?.id === first
+        ? { msgs: [...rows, ...prev.msgs], more: rows.length === 50 }
+        : { ...prev, msgs: [...prev.msgs] });
+    } catch (e) { setPageError((e as Error).message); }
+    finally { setPaging(false); }
+  };
 
   useEffect(() => {
     let live = true;
-    const switched = lastConv.current !== conv.id;
-    lastConv.current = conv.id;
-    if (switched) { setLoading(true); setMsgs([]); }
     api.messages(conv.id)
-      .then((m) => { if (live) { setMsgs(m); setErr(""); } })
+      .then((rows) => {
+        if (!live) return;
+        setErr("");
+        setHistory((prev) => {
+          const fresh = { msgs: rows, more: rows.length === 50 };
+          if (!prev.msgs.length || !fresh.more) return fresh;
+          // Retain older pages unless a full page arrived while offline.
+          const merged = new Map(prev.msgs.map((m) => [m.id, m]));
+          if (!rows.some((m) => merged.has(m.id))) return fresh;
+          for (const row of rows) merged.set(row.id, row);
+          const msgs = Array.from(merged.values()).sort((a, b) => Date.parse(a.sent_at) - Date.parse(b.sent_at));
+          return { msgs, more: prev.more };
+        });
+      })
       .catch((e) => live && setErr(String(e.message ?? e)))
       .finally(() => live && setLoading(false));
     return () => { live = false; };
-  }, [conv.id, version]);
+  }, [conv.id, version, refresh]);
 
-  useEffect(() => {
+  const lastID = useRef("");
+  useLayoutEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const latest = msgs[msgs.length - 1]?.id ?? "";
+    const mark = anchor.current;
+    anchor.current = undefined;
+    if (mark && msgs.some((m) => m.id === mark.first)) {
+      el.scrollTop = el.scrollHeight - mark.offset;
+      pinned.current = false;
+    } else if (pinned.current) {
+      scrollToEnd();
+    } else if (latest !== lastID.current) {
+      setPendingNew(true);
+    }
+    lastID.current = latest;
   }, [msgs]);
 
+  const byID = new Map(msgs.map((m) => [m.id, m]));
   const isGroup = conv.kind === "group";
   const p = PLATFORM[conv.platform];
 
@@ -81,19 +131,29 @@ export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady 
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
       </a>}
-      <div className="thread-body" ref={scroller}>
+      <div className="thread-body" ref={scroller} onScroll={(e) => {
+        const el = e.currentTarget;
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        if (pinned.current) setPendingNew(false);
+      }}>
+        {more && !!msgs.length && <div className="thread-history">
+          <button className="btn btn-ghost btn-sm" disabled={paging} onClick={earlier}>{paging ? "加载中…" : "加载更早消息"}</button>
+          {pageError && <span className="composer-err" role="alert">{pageError}</span>}
+        </div>}
         {loading && <div className="thread-empty">加载中…</div>}
         {!loading && err && <div className="thread-empty error">加载失败：{err}</div>}
         {!loading && !err && msgs.length === 0 && <div className="thread-empty">暂无消息</div>}
         {msgs.map((m, i) => {
           const prev = msgs[i - 1];
+          const thread = conv.platform === "slack" ? m.id.slice(conv.id.length + 1).split(":")[1] : undefined;
+          const parent = thread && byID.get(conv.id + ":" + thread);
           const newDay = !prev || !sameDay(prev.sent_at, m.sent_at);
           const grouped = !newDay && prev && prev.sender_id === m.sender_id && prev.is_self === m.is_self &&
             new Date(m.sent_at).getTime() - new Date(prev.sent_at).getTime() < 5 * 60_000;
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} images={interactive ? imageCount(m, conv.platform) : 0}
+              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive ? imageCount(m, conv.platform) : 0}
                 onReply={interactive && conv.can_send && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
           );
@@ -101,7 +161,8 @@ export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady 
       </div>
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
-      <Composer conv={conv} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); api.messages(conv.id).then(setMsgs).catch(() => {}); }} />
+      {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
+      <Composer conv={conv} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
   );
 }
@@ -131,7 +192,7 @@ function Preview({ m, index }: { m: Message; index: number }) {
   );
 }
 
-function MessageRow({ m, showName, compact, images, onReply }: { images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function MessageRow({ m, thread, showName, compact, images, onReply }: { thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   return (
@@ -139,6 +200,7 @@ function MessageRow({ m, showName, compact, images, onReply }: { images: number;
       <div className="msg-col">
         {showName && <div className="msg-name">{m.sender_name}</div>}
         <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>
+          {thread && <div className="thread-quote">线程回复 · {thread}</div>}
           {m.subject && <div className="bubble-subject">{m.subject}</div>}
           {!images && Icon && <Icon size={14} className="bubble-icon" />}
           {(!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}

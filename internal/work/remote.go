@@ -15,6 +15,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
 )
 
@@ -40,19 +41,17 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.Background()
-	src := "node:" + hello.Node
-	cur, err := m.store.Cursor(ctx, src, "acked")
+	link := &remoteLink{name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}
+	old, err := m.openRemote(ctx, link, hello.OutboxID)
 	if err != nil {
-		_ = conn.close(1011, "store error")
+		_ = conn.close(1011, "handshake failed")
 		return
 	}
-	acked, _ := strconv.ParseInt(cur, 10, 64)
-	if err := conn.send(node.Frame{Type: "welcome", Acked: acked}); err != nil {
-		return
-	}
-	link := &remoteLink{name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}}
-	if old := m.replace(link); old != nil {
+	if old != nil {
 		_ = old.conn.close(4001, "replaced by a newer connection")
+	}
+	if !link.recovery {
+		m.resumeTeams()
 	}
 	defer m.Detach(link)
 	defer link.failPending()
@@ -98,25 +97,99 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 			link.resolve(f)
 		case "outside":
 			m.SetOutside(hello.Node, link, f.Outside)
-		case "event":
-			if f.Seq <= acked { // duplicate after reconnect: already persisted
-				_ = conn.send(node.Frame{Type: "ack", Seq: f.Seq})
-				continue
-			}
-			if err := m.applyEvent(ctx, f); err != nil {
-				// Don't ack; drop the link so the node resends from `acked`.
+		case "synced", "event":
+			if err := m.acceptRemote(ctx, link, f); err != nil {
 				slog.Error("node event", "node", hello.Node, "seq", f.Seq, "err", err)
 				_ = conn.close(1011, "event failed")
 				return
 			}
-			acked = f.Seq
-			if err := m.store.SetCursor(ctx, src, "acked", strconv.FormatInt(acked, 10)); err != nil {
-				_ = conn.close(1011, "store error")
-				return
+			if f.Type == "event" {
+				if err := conn.send(node.Frame{Type: "ack", Seq: f.Seq}); err != nil {
+					return
+				}
 			}
-			_ = conn.send(node.Frame{Type: "ack", Seq: f.Seq})
 		}
 	}
+}
+
+func (m *Manager) openRemote(ctx context.Context, link *remoteLink, stream string) (*remoteLink, error) {
+	m.remoteMu.Lock()
+	defer m.remoteMu.Unlock()
+	link.cursor = "acked"
+	if stream != "" {
+		link.cursor += ":" + stream
+	}
+	cur, err := m.store.Cursor(ctx, "node:"+link.name, link.cursor)
+	if err != nil {
+		return nil, err
+	}
+	link.acked, _ = strconv.ParseInt(cur, 10, 64)
+	if link.recovery {
+		link.pendingSync, err = m.store.BusyOnNode(ctx, link.name)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := link.conn.send(node.Frame{Type: "welcome", Acked: link.acked}); err != nil {
+		return nil, err
+	}
+	return m.replace(link), nil
+}
+
+func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Frame) error {
+	m.remoteMu.Lock()
+	defer m.remoteMu.Unlock()
+	if current, _ := m.link(link.name); current != link {
+		return errors.New("connection replaced")
+	}
+	if f.Type == "synced" {
+		if link.pendingSync == nil {
+			return nil
+		}
+		for _, id := range f.Active {
+			delete(link.pendingSync, id)
+		}
+		for id := range link.pendingSync {
+			t, err := m.store.GetTask(ctx, id)
+			if err != nil {
+				return err
+			}
+			if t.Node != link.name || !busyStatus(t.Status) {
+				continue
+			}
+			reason := "节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试"
+			if err := m.SessionEvent(ctx, id, agent.Event{Type: node.EvState, Text: node.StateFailed, Input: reason, IsError: true, At: time.Now()}); err != nil {
+				return err
+			}
+		}
+		link.pendingSync = nil
+		m.resumeTeams()
+		return nil
+	}
+	if f.Seq <= link.acked {
+		return nil
+	}
+	if f.Kind == "session_event" || f.Kind == "approval_request" {
+		owned, err := m.store.TaskOnNode(ctx, f.TaskID, link.name)
+		if err != nil {
+			return err
+		}
+		if !owned || f.Approval != nil && f.Approval.TaskID != f.TaskID {
+			return errors.New("event task does not belong to the connected node")
+		}
+	}
+	if err := m.applyEvent(ctx, f); err != nil {
+		return err
+	}
+	if f.Kind == "session_event" && f.Event.Type == node.EvState && f.Event.Text != node.StateRunning {
+		// A later turn on the same task is outside this handshake.
+		delete(link.pendingSync, f.TaskID)
+	}
+	if err := m.store.SetCursor(ctx, "node:"+link.name, link.cursor, strconv.FormatInt(f.Seq, 10)); err != nil {
+		return err
+	}
+	link.acked = f.Seq
+	return nil
 }
 
 func (m *Manager) applyEvent(ctx context.Context, f node.Frame) error {
@@ -174,10 +247,14 @@ func (c *rconn) close(code int, reason string) error {
 
 // remoteLink drives a node over its WebSocket.
 type remoteLink struct {
-	name string
-	info node.Info
-	conn *rconn
-	seq  atomic.Int64
+	recovery    bool
+	cursor      string
+	acked       int64
+	pendingSync map[string]bool
+	name        string
+	info        node.Info
+	conn        *rconn
+	seq         atomic.Int64
 
 	mu      sync.Mutex
 	pending map[string]chan node.Frame
@@ -212,17 +289,28 @@ func (l *remoteLink) callResult(ctx context.Context, method string, params any) 
 		delete(l.pending, id)
 		l.mu.Unlock()
 	}()
-	if err := l.conn.send(node.Frame{Type: "req", ID: id, Method: method, Params: b}); err != nil {
+	// After sending run_turn, transport failure is ambiguous. A capable
+	// node will reconcile either outcome on reconnect. Keep the task
+	// queued and never issue another turn until that evidence arrives.
+	uncertain := func(err error) (json.RawMessage, error) {
+		if method == "run_turn" && l.recovery {
+			_ = l.conn.Close()
+			slog.Warn("awaiting turn reconciliation", "node", l.name, "err", err)
+			return nil, nil
+		}
 		return nil, err
+	}
+	if err := l.conn.send(node.Frame{Type: "req", ID: id, Method: method, Params: b}); err != nil {
+		return uncertain(err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	select {
 	case <-ctx.Done():
-		return nil, fmt.Errorf("节点 %s 未响应 %s：%w", l.name, method, ctx.Err())
+		return uncertain(fmt.Errorf("节点 %s 未响应 %s：%w", l.name, method, ctx.Err()))
 	case res, ok := <-ch:
 		if !ok {
-			return nil, fmt.Errorf("节点 %s 已断开", l.name)
+			return uncertain(fmt.Errorf("节点 %s 已断开", l.name))
 		}
 		if !res.OK {
 			return nil, errors.New(res.Error)

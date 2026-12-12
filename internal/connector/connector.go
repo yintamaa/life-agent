@@ -124,7 +124,7 @@ func PollLoop(ctx context.Context, st *Status, interval time.Duration, round fun
 			}
 			st.Fail(err)
 			backoff = min(backoff*2, 10*time.Minute)
-			wait = backoff
+			wait = RetryDelay(err, backoff)
 		} else {
 			st.OK()
 			backoff = interval
@@ -135,4 +135,14 @@ func PollLoop(ctx context.Context, st *Status, interval time.Duration, round fun
 		case <-time.After(wait):
 		}
 	}
+}
+
+// RetryDelay honors server throttling on background reads. Sending a message
+// is a separate user action and never retried by the polling loop.
+func RetryDelay(err error, fallback time.Duration) time.Duration {
+	var limited interface{ RetryAfter() time.Duration }
+	if errors.As(err, &limited) {
+		return max(fallback, limited.RetryAfter())
+	}
+	return fallback
 }

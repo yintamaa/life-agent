@@ -19,3 +19,8 @@
 | TASK-011 | 常驻 Agent 和组建 AgentTeam | completed | P1 | agent | 2026-12-13 | [context](context/TASK-011.md) | Go 全量与 race、DOM、临时 hub 重启续聊和固定团队汇总通过 |
 | TASK-012 | 原生工作流 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-012.md) | 顺序步骤和确认点已实现，模拟 CLI、重启防重放、API 和 DOM 测试通过 |
 | TASK-013 | IM 消息触发工作流、团队步骤与确认回复 | completed | P0 | agent | 2026-12-13 | [context](context/TASK-013.md) | 会话规则、团队审批与原会话回复已打通，全量与 race、DOM 联调和独立 hub 四次重启验证通过 |
+| TASK-014 | 工作流定时触发 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-014.md) | 固定间隔、暂停恢复、错过与重叠策略、运行来源。 |
+| TASK-015 | 工作流条件与并行汇合 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-015.md) | 按结果筛选步骤，支持多 Agent 并行执行与结果汇合，保留团队审批和中断处理。 |
+| TASK-016 | 远程节点断线与团队恢复 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-016.md) | 区分节点暂离与进程丢失，保留在途回执，避免离线误判或自动重派。 |
+| TASK-017 | 常驻 Agent 会话与用量管理 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 管理长期指令、会话隔离、重置与用量可见性，沿用节点权限。 |
+| TASK-018 | 跨 IM 和 Agent 联合长时验证 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 真实时间运行隔离 hub、模拟 IM 与 CLI，覆盖定时、消息、重启、去重、权限和回归。 |
