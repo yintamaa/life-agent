@@ -28,7 +28,8 @@
 其他项目都把 IM 当作给 Agent 下指令的入口；我们把**你的生活数据**当作核心：先汇总、先整理，Agent 是帮你打理的手。工作编排只是其中一块。
 
 - 详细的定位、多端同步对比和借鉴清单：[docs/competitive-analysis.md](docs/competitive-analysis.md)
-- Agent 协同设计（草案）：[docs/design-agents.md](docs/design-agents.md)
+- [在手机上管理电脑里的 Agent](docs/local-agent-control.md)讲解会话接管、Hook 审批和小刺派活。
+- [Agent 协同设计](docs/design-agents.md)记录 hub、node、任务调度和运行时协议。
 
 ## 架构
 
@@ -143,13 +144,15 @@ Android 手机建议装 App（`android/`）：界面就是上面的网页，另�
 
 安装、授权和各品牌的后台设置见 [docs/android.md](docs/android.md)。iPhone 继续用上面的 PWA。
 
-### 审批（默认：执行，但每一步有副作用的操作都要你批准）
+### 平台启动的任务如何审批
+
+下表适用于平台启动的普通 Claude Code 任务。自己在终端或编辑器中开的会话沿用原有权限，详见[外部会话与 Hook](docs/local-agent-control.md)。
 
 | 自动放行 | 需要审批 | 直接拒绝 |
 |---|---|---|
 | 只读工具（Read、Grep、Glob 等）；修改**任务工作区内**的文件；不含管道或重定向的白名单命令（`git status`、`go test` 等） | 其余命令（如 `git push`、带重定向的命令）、改工作区外的文件、联网抓取、MCP 工具 | 命中禁止规则（`rm -rf /`、`git push --force`、`sudo` 等） |
 
-- **Claude Code**：每个工具调用都经过 PreToolUse hook（`lifeagent hook`）。需要审批的会推到所有设备，先点的生效；超时自动拒绝。hook 出任何异常都按拒绝处理，绝不放行。
+- **Claude Code**：工具调用前触发 `PreToolUse` Hook（`lifeagent hook`）。需要审批时会通知已配置的设备，先答复的生效。等待用户审批超时，node 返回拒绝。
 - **Codex**：无交互模式没有让人审批的通道，所以改用 `workspace-write` 沙箱兜底：只能写任务工作区，默认不能联网。
 
 规则都在 `node.approval` 下可调。设计细节见 [docs/design-agents.md](docs/design-agents.md)。
