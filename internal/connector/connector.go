@@ -44,6 +44,16 @@ type Sender interface {
 	Send(ctx context.Context, conversationNativeID, text string) error
 }
 
+// Replier quotes a specific message within its original conversation.
+type Replier interface {
+	Reply(ctx context.Context, conversation, message, text string) error
+}
+
+// ImageSource resolves a stored message, never an arbitrary client URL.
+type ImageSource interface {
+	Image(ctx context.Context, conversation string, message model.Message, index int) ([]byte, error)
+}
+
 // ErrSendUnsupported is returned when a source cannot send.
 var ErrSendUnsupported = errors.New("该渠道暂不支持发送")
 

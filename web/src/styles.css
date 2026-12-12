@@ -845,3 +845,24 @@ button.wall-title:hover { color: var(--text); }
   .app.has-panel .assistant-wall { display: none; }
   .app.has-panel .assistant-chat { border-right: 0; }
 }
+
+.takeover { margin: 0 16px 10px; font-size: 13px; color: var(--text-2); }
+.takeover textarea { width: 100%; display: block; resize: vertical; margin: 8px 0; padding: 8px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; }
+.takeover > div:last-child { display: flex; justify-content: flex-end; gap: 8px; }
+.im-reply { flex-shrink: 0; color: var(--muted); }
+@media (hover: hover) {
+  .msg:not(:hover):not(:focus-within) .im-reply { opacity: 0; }
+}
+.im-quote { margin: 0 24px 6px; display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.im-quote span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-photo > button { padding: 0; background: transparent; border: 0; display: block; cursor: zoom-in; }
+.im-photo > button img { display: block; width: min(240px, 55vw); max-width: 100%; height: 160px; object-fit: contain; border-radius: 6px; }
+.im-photo dialog { padding: 0; border: 0; background: transparent; cursor: zoom-out; }
+.im-photo dialog::backdrop { background: rgb(0 0 0 / .78); }
+.im-photo dialog img { display: block; max-width: 92vw; max-height: 88dvh; }
+.im-photo dialog button { position: absolute; right: 6px; top: 6px; background: var(--surface); }
+@media (max-width: 640px) {
+  .im-quote { margin-inline: 12px; }
+  .msg:has(.im-reply) .msg-time { display: none; }
+  .composer textarea { min-width: 0; }
+}

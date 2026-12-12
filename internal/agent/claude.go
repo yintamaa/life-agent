@@ -74,7 +74,9 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	}
 	args := []string{"-p", spec.Prompt, "--output-format", "stream-json", "--verbose",
 		"--permission-mode", mode, "--permission-prompts", "none"}
-	if spec.SessionID == "" {
+	if spec.ForkFrom != "" {
+		args = append(args, "--resume", spec.ForkFrom, "--fork-session")
+	} else if spec.SessionID == "" {
 		id := NewSessionID()
 		args = append(args, "--session-id", id)
 		emit(Event{Type: EvSession, SessionID: id, At: time.Now()})

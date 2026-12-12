@@ -72,3 +72,10 @@ func TestSnowflake(t *testing.T) {
 		t.Fatal("snowLess ordering")
 	}
 }
+
+func TestImageAttachments(t *testing.T) {
+	m := &discordgo.Message{Attachments: []*discordgo.MessageAttachment{{ContentType: "application/pdf"}, {ContentType: "image/png", URL: "photo"}, {ContentType: "video/mp4", Width: 10, Height: 10}}}
+	if urls := imageURLs(m); len(urls) != 1 || urls[0] != "photo" {
+		t.Fatal(urls)
+	}
+}

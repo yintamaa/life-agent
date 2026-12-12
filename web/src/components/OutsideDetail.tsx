@@ -1,6 +1,6 @@
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, newOpKey } from "../api";
 import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
@@ -31,10 +31,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /**
- * A session the user runs themselves, read-only: what it said and did, read
- * live from its machine. Answering, stopping and typing happen where it runs.
+ * Live view of a session started elsewhere. A takeover forks its history.
  */
-export function OutsideDetail({ node, id, session, listed, version }: {
+export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
+  onOpen: (id: string) => void;
   node: string;
   id: string;
   /** the latest listing (undefined once the session is gone) */
@@ -135,13 +135,14 @@ export function OutsideDetail({ node, id, session, listed, version }: {
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
+      {session && <Takeover session={session} onOpen={onOpen} />}
       <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
           {ended ? "这个会话已经结束。"
-            : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，到那里处理。这里只能看。`
-            : `这个会话在你的${spaced(o?.where ?? "终端")}里运行，这里只能看；要接着聊，回到那里。`}
-          {o && !live && " 想换个终端接着聊，先退出原来的进程，再执行："}
+            : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
+            : `这个会话在你的${spaced(o?.where ?? "终端")}里运行，${live ? "空闲后可接管。" : "接管会保留原窗口，两个会话共用工作目录。"}`}
+          {o && !live && " 手动续聊请先退出原进程。"}
         </span>
         {o && !live && (
           <span className="outside-resume">
@@ -151,5 +152,54 @@ export function OutsideDetail({ node, id, session, listed, version }: {
         )}
       </div>
     </section>
+  );
+}
+
+function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const operation = useRef({ text: "", key: "" });
+  const idle = session.state === "idle";
+  if (!expanded) return idle ? (
+    <div className="takeover">
+      <button className="btn btn-primary" onClick={() => setExpanded(true)}>接管会话</button>
+    </div>
+  ) : null;
+
+  async function submit() {
+    const instruction = text.trim();
+    if (!instruction || busy || !idle) return;
+    if (operation.current.text !== instruction) operation.current = { text: instruction, key: newOpKey() };
+    setBusy(true);
+    setError("");
+    try {
+      const task = await api.createTask({
+        node: session.node, outside_id: session.id, instruction,
+        title: "接管 · " + (session.title || instruction.slice(0, 32)),
+      }, operation.current.key);
+      onOpen(task.id);
+    } catch (e) {
+      if (e instanceof ApiError && e.status !== 409) operation.current.text = "";
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="takeover">
+      <label htmlFor="fork-input">从当前历史创建独立任务，后续可在这里追问、审批或停止。</label>
+      <textarea id="fork-input" autoFocus rows={2} disabled={busy} value={text}
+        placeholder="接下来要做什么？" onChange={(e) => setText(e.target.value)} />
+      {error && <div role="alert" className="composer-err">{error}</div>}
+      <div>
+        <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>取消</button>
+        <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
+          {busy ? "接管中…" : idle ? "接管并继续" : "等待会话空闲"}
+        </button>
+      </div>
+    </div>
   );
 }

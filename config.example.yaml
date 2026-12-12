@@ -21,7 +21,7 @@ feishu:
   hot_chats: 10             # 每轮必拉的头部会话数
   sweep_every: 10           # 每 N 轮全量扫一遍
   backfill: 72h             # 首次同步回填时长
-  send: false               # 打开后可在平台内以你本人身份回复
+  send: false               # 本人身份回复需 im:message 和 im:message.send_as_user，见 docs/connectors.md
 
 wechat:
   enabled: false
@@ -68,6 +68,8 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
   claude_code: { enabled: true, path: claude }   # 推荐原生安装（~/.local/bin/claude）；也可写绝对路径或 ~/ 开头的路径
   codex: { enabled: true, path: codex }    # Codex 无交互模式不能逐步审批，靠 workspace-write 沙箱兜底
   workspaces:                 # Agent 只能在这些目录里干活
+    # 接管空闲会话时，另配一个与原会话目录完全一致的工作区，两个会话共享文件
+    # - { name: local-app, path: ~/project/life-agent, worktree: false }
     - name: life-agent
       path: ~/Project/life-agent
       worktree: true          # 每个任务一个 git worktree + 分支 life-agent/<任务ID>

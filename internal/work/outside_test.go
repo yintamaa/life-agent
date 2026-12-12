@@ -130,3 +130,65 @@ func TestOutsideOverLink(t *testing.T) {
 		t.Fatal("offline node's sessions still listed")
 	}
 }
+
+type forkLink struct {
+	*remoteLink
+	turns []node.TurnReq
+}
+
+func (l *forkLink) RunTurn(_ context.Context, r node.TurnReq) error {
+	l.turns = append(l.turns, r)
+	return nil
+}
+
+func TestTakeover(t *testing.T) {
+	ctx := context.Background()
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := New(st)
+	l := &forkLink{remoteLink: &remoteLink{name: "mac", info: node.Info{Runtimes: []node.RuntimeInfo{{Name: "codex"}}, Workspaces: []node.WorkspaceInfo{{Name: "here", Path: "/src"}}}}}
+	m.replace(l)
+	o := node.OutsideSession{ID: "codex:abcd1234", SessionID: "abcd1234", State: node.OutsideIdle, Cwd: "/src", Runtime: "codex"}
+	req := CreateReq{Node: "mac", OutsideID: o.ID, Instruction: "next", Runtime: "wrong", Workspace: "wrong"}
+	reject := func() {
+		t.Helper()
+		if _, err := m.Create(ctx, req); err == nil || len(l.turns) > 0 {
+			t.Fatal("unexpected dispatch")
+		}
+	}
+	reject()
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	reject() // legacy node
+	l.info.ForkTurns = true
+	l.info.Workspaces[0].Worktree = true
+	reject()
+	l.info.Workspaces[0].Worktree = false
+	for _, state := range []string{node.OutsideWorking, node.OutsideNeeds} {
+		o.State = state
+		m.SetOutside("mac", l, []node.OutsideSession{o})
+		reject()
+	}
+	o.State = node.OutsideIdle
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	task, err := m.Create(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := l.turns[0]; r.ForkFrom != o.SessionID || r.Runtime != "codex" || r.Workspace != "here" || r.SessionID != "" || r.Prompt != "next" {
+		t.Fatal(r)
+	}
+	idle, child := store.TaskIdle, "child"
+	if err := st.UpdateTask(ctx, task.ID, store.TaskPatch{Status: &idle, SessionID: &child}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Continue(ctx, task.ID, "again"); err != nil {
+		t.Fatal(err)
+	}
+	if r := l.turns[1]; r.ForkFrom != "" || r.SessionID != child {
+		t.Fatal(r)
+	}
+}

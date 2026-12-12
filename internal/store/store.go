@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -54,6 +55,10 @@ CREATE TABLE IF NOT EXISTS messages (
   subject TEXT NOT NULL DEFAULT '',
   sent_at INTEGER NOT NULL,
   mentions_me INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS message_images (
+  message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  count INTEGER NOT NULL, keys_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS msg_conv_time ON messages(conversation_id, sent_at);
 
@@ -238,6 +243,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			m.ID, m.ConversationID, m.Source, m.SenderID, m.SenderName, b2i(m.IsSelf), m.Type, m.Text, m.Subject, ms(m.SentAt), b2i(m.MentionsMe))
 		if err != nil {
 			return fmt.Errorf("insert message %s: %w", m.ID, err)
+		}
+		if m.ImageCount > 0 {
+			keys, _ := json.Marshal(m.ImageKeys)
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO message_images(message_id,count,keys_json) VALUES(?,?,?)", m.ID, m.ImageCount, string(keys)); err != nil {
+				return err
+			}
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			continue // duplicate
@@ -457,17 +468,40 @@ func (s *Store) GetConversation(ctx context.Context, id string) (model.Conversat
 	return c, err
 }
 
-const msgCols = `m.id, m.conversation_id, m.sender_id, m.sender_name, m.is_self, m.type, m.text, m.subject, m.sent_at, m.mentions_me`
+const msgCols = `m.id, m.conversation_id, m.sender_id, m.sender_name, m.is_self, m.type, m.text, m.subject, m.sent_at, m.mentions_me, COALESCE((SELECT count FROM message_images WHERE message_id=m.id),0)`
 
 func scanMsg(sc interface{ Scan(...any) error }, extra ...any) (model.Message, error) {
 	var m model.Message
 	var self, mention int
 	var sent int64
-	dst := append([]any{&m.ID, &m.ConversationID, &m.SenderID, &m.SenderName, &self, &m.Type, &m.Text, &m.Subject, &sent, &mention}, extra...)
+	dst := append([]any{&m.ID, &m.ConversationID, &m.SenderID, &m.SenderName, &self, &m.Type, &m.Text, &m.Subject, &sent, &mention, &m.ImageCount}, extra...)
 	if err := sc.Scan(dst...); err != nil {
 		return m, err
 	}
 	m.IsSelf, m.MentionsMe, m.SentAt = self == 1, mention == 1, fromMS(sent)
+	return m, nil
+}
+
+// MessageTarget binds a native reply or image lookup to the selected conversation.
+func (s *Store) MessageTarget(ctx context.Context, conv model.Conversation, id string) (model.Message, error) {
+	m, err := scanMsg(s.db.QueryRowContext(ctx, `SELECT `+msgCols+` FROM messages m WHERE m.id=? AND m.conversation_id=? AND m.source=?`, id, conv.ID, conv.Source))
+	if err != nil {
+		return m, err
+	}
+	native, ok := strings.CutPrefix(id, conv.Source+":")
+	if !ok || native == "" {
+		return m, sql.ErrNoRows
+	}
+	m.ID = native
+	if m.ImageCount > 0 {
+		var keys string
+		if err := s.db.QueryRowContext(ctx, "SELECT keys_json FROM message_images WHERE message_id=?", id).Scan(&keys); err != nil {
+			return m, err
+		}
+		if err := json.Unmarshal([]byte(keys), &m.ImageKeys); err != nil {
+			return m, err
+		}
+	}
 	return m, nil
 }
 

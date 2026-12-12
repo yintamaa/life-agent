@@ -34,6 +34,7 @@ export type MessageType =
   | "text" | "image" | "file" | "card" | "voice" | "video" | "link" | "system" | "mail" | "other";
 
 export interface Message {
+  image_count?: number;
   id: string;
   conversation_id: string;
   sender_id: string;
@@ -189,6 +190,7 @@ export interface Approval {
 }
 
 export interface CreateTaskReq {
+  outside_id?: string;
   title?: string;
   instruction: string;
   conversation_id?: string;

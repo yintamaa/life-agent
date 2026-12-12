@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/counts", s.counts)
 	mux.HandleFunc("GET /api/conversations", s.conversations)
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.messages)
+	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/images/{index}", s.image)
 	mux.HandleFunc("POST /api/conversations/{id}/read", s.read)
 	mux.HandleFunc("POST /api/conversations/{id}/done", s.done)
 	mux.HandleFunc("POST /api/conversations/{id}/send", s.send)
@@ -295,7 +296,8 @@ func (s *Server) done(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		ReplyTo string `json:"reply_to"`
+		Text    string `json:"text"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
 		writeErr(w, 400, "text required")
@@ -313,6 +315,21 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.canSend(conv.Source) {
 		writeErr(w, http.StatusNotImplemented, connector.ErrSendUnsupported.Error())
 		return
+	}
+
+	send := snd.Send
+	if body.ReplyTo != "" {
+		replier, ok := snd.(connector.Replier)
+		if !ok {
+			writeErr(w, 501, "该渠道不支持引用回复")
+			return
+		}
+		target, err := s.Store.MessageTarget(r.Context(), conv, body.ReplyTo)
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		send = func(ctx context.Context, chat, text string) error { return replier.Reply(ctx, chat, target.ID, text) }
 	}
 
 	// Idempotency: the same key always yields the first request's outcome,
@@ -342,7 +359,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
-	if err := snd.Send(ctx, conv.NativeID, body.Text); err != nil {
+	if err := send(ctx, conv.NativeID, body.Text); err != nil {
 		status, msg = http.StatusBadGateway, err.Error()
 		if errors.Is(err, connector.ErrSendUnsupported) {
 			status = http.StatusNotImplemented

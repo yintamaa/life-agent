@@ -52,6 +52,8 @@ type Conversation struct {
 // Message is one message inside a conversation.
 // ID is globally unique: "<source>:<native message id>".
 type Message struct {
+	ImageCount     int       `json:"image_count,omitempty"`
+	ImageKeys      []string  `json:"-"` // private provider references, never exposed to clients
 	ID             string    `json:"id"`
 	ConversationID string    `json:"conversation_id"`
 	Source         string    `json:"-"`

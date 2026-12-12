@@ -178,7 +178,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
           {selected ? (
             <>
               <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
-              <Thread conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); }}
+              <Thread key={selected.id} conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); }}
                 agentReady={agentReady} onHandoff={onHandoff} />
             </>
           ) : (

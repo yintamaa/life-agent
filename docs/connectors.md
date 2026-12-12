@@ -4,13 +4,21 @@
 
 ---
 
-## 飞书（已在真实账号上验证）
+## 引用回复和图片
+
+飞书、QQ、Discord 的发送开关分别为 `feishu.send`、`qq.send`、`discord.send`，修改后重启 hub。直接在输入框发送会发到当前会话。点消息旁的回复箭头会引用该条消息，发送前可以取消引用。发送成功后等渠道同步更新聊天记录。Discord 以 Bot 身份发送，QQ 需要 OneBot 支持消息段。
+
+图片可点击放大。飞书支持单图和富文本图片，QQ 支持 OneBot 数组消息里的图片段，Discord 支持图片附件。hub 按需读取，不向浏览器返回平台凭据、资源键或临时地址。支持 PNG、JPEG、GIF、WebP，单张最多 12 MiB。飞书旧单图可按消息 ID 回查，旧富文本和混合消息需重新同步才有图片索引。QQ 需要 `get_msg` 返回支持的 HTTPS 图片地址，Discord 需要 Bot 能读取原消息。原消息被删除、权限不足或资源过期时可能无法预览。
+
+## 飞书
 
 **方式**：驱动官方 `lark-cli`，以**你本人（user）身份**调用 OpenAPI。登录与 token 刷新由 lark-cli 负责，本项目不碰凭据。
 
 ```bash
 lark-cli auth login --scope "im:chat:read im:message:readonly im:message.p2p_msg:get_as_user im:message.group_msg:get_as_user im:chat.members:read contact:user.base:readonly"
-# 需要在平台内回复时再加 im:message，并把 feishu.send 设为 true
+# 如需以本人身份回复，改用下面的完整权限登录，并设置 feishu.send: true
+lark-cli auth login --scope "im:chat:read im:message:readonly im:message.p2p_msg:get_as_user im:message.group_msg:get_as_user im:chat.members:read contact:user.base:readonly im:message im:message.send_as_user"
+lark-cli auth status
 ```
 
 **同步策略**：按活跃度列出前 `chat_limit` 个会话；每轮只拉头部 `hot_chats` 个和“排名上升”的会话（有新消息的会话会跳到顶部），每 `sweep_every` 轮全量扫一遍兜底。4 路并发。

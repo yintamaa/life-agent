@@ -210,6 +210,7 @@ func (m *Manager) notice(n Notice) {
 
 // CreateReq creates a task.
 type CreateReq struct {
+	OutsideID       string `json:"outside_id,omitempty"`
 	Agent           string `json:"agent"` // preset name; fills node/workspace/runtime/model
 	Title           string `json:"title"`
 	Instruction     string `json:"instruction"`
@@ -259,6 +260,25 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if strings.TrimSpace(req.Instruction) == "" {
 		return store.Task{}, errors.New("instruction required")
 	}
+	var source node.OutsideSession
+	if req.OutsideID != "" {
+		if req.Team || req.Agent != "" || req.ConversationID != "" || req.parent != nil || req.mainGen != 0 {
+			return store.Task{}, errors.New("接管不能与其他任务类型混用")
+		}
+		for _, o := range m.Outside() {
+			if o.Node == req.Node && o.ID == req.OutsideID {
+				source = o.OutsideSession
+				break
+			}
+		}
+		if source.ID == "" {
+			return store.Task{}, ErrOutsideGone
+		}
+		if source.State != node.OutsideIdle {
+			return store.Task{}, errors.New("请等原会话空闲后再接管")
+		}
+		req.Runtime = source.Runtime
+	}
 	var standing string
 	if req.Team && req.Agent == "" {
 		lead, err := m.defaultLead(ctx)
@@ -283,6 +303,21 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return store.Task{}, err
 	}
 	info := l.Info(ctx)
+	if source.ID != "" {
+		if !info.ForkTurns {
+			return store.Task{}, errors.New("请先更新节点以支持接管")
+		}
+		req.Workspace = ""
+		for _, ws := range info.Workspaces {
+			if source.Cwd != "" && ws.Path == source.Cwd && !ws.Worktree {
+				req.Workspace = ws.Name
+				break
+			}
+		}
+		if req.Workspace == "" {
+			return store.Task{}, errors.New("请将原会话目录配置为该节点的工作区（worktree: false）")
+		}
+	}
 	if req.mainGen > 0 && !info.ReadOnlyTurns {
 		return store.Task{}, errNoReadOnly(req.Node)
 	}
@@ -293,7 +328,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return store.Task{}, fmt.Errorf("节点 %s 上没有工作区 %s", req.Node, req.Workspace)
 	}
 	prompt, convTitle := req.mainPrompt, ""
-	if req.mainGen == 0 {
+	if source.ID != "" {
+		prompt = req.Instruction
+	} else if req.mainGen == 0 {
 		if prompt, convTitle, err = m.buildPrompt(ctx, req, standing); err != nil {
 			return store.Task{}, err
 		}
@@ -321,7 +358,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": req.Instruction}, time.Now())
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, ReadOnly: req.mainGen > 0}); err != nil {
+	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: req.mainGen > 0}); err != nil {
 		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskFailed), Error: ptr(err.Error())})
 		return t, err
 	}

@@ -482,11 +482,12 @@ export const mock = {
   taskEvents: (id: string, after: number): TaskEvent[] => (evs[id] ?? []).filter((e) => e.seq > after),
   createTask: (b: CreateTaskReq): Task => {
     const id = `t261119-${Math.random().toString(16).slice(2, 8)}`;
+    const original = mockOutside.find((o) => o.id === b.outside_id && o.node === b.node);
     const p = b.agent ? mockAgents.find((a) => a.name === b.agent) : undefined;
     const t: Task = {
       id, title: b.title || b.instruction.slice(0, 28), agent: b.agent ?? "", instruction: b.instruction, status: "running",
-      node: p?.node ?? b.node ?? "", workspace: p?.workspace ?? b.workspace ?? "",
-      runtime: p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: "", workdir: `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
+      node: p?.node ?? b.node ?? "", workspace: original?.cwd ?? p?.workspace ?? b.workspace ?? "",
+      runtime: original?.runtime ?? p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: "", workdir: original?.cwd ?? `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
       result: "", error: "", cost_usd: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), pending_approvals: 0,
     };
     if (b.team) {
