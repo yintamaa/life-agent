@@ -947,3 +947,30 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
   .channel-guide-button { padding: 0 4px; font-size: 12px; gap: 2px; }
   .page-title-actions { gap: 3px; }
 }
+
+.rule-line, .run-source, .reply-review {
+  background: var(--canvas); border-radius: var(--radius); padding: 10px 12px;
+  color: var(--text-2); line-height: 1.6; font-size: 13px; overflow-wrap: anywhere;
+}
+.rule-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.rule-line > div { flex: 1; min-width: 130px; }
+.run-source blockquote {
+  white-space: pre-wrap; max-height: 12em; overflow: auto; color: var(--text);
+  margin: 6px 0; padding: 0 10px; border-left: 2px solid var(--border-strong);
+}
+.reply-review textarea {
+  background: var(--surface); color: var(--text); font: inherit; border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 8px; resize: vertical; min-height: 5em; margin-bottom: 8px;
+}
+@media (max-width: 760px) {
+  .reply-review textarea { font-size: 16px; }
+  .thread-actions { gap: 3px; }
+}
+.rule-history { color: var(--accent); font-size: 13px; }
+.run-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.thread-review {
+  display: flex; align-items: center; gap: 6px; padding: 8px 16px; text-decoration: none;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px;
+}
+.thread-review span { margin-left: auto; white-space: nowrap; }
+.thread-review:hover span { text-decoration: underline; }

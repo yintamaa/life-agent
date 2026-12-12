@@ -112,10 +112,12 @@ const (
 	PhaseSummarizing    = "summarizing"     // lead is reading the round's results
 	PhaseSummaryPending = "summary_pending" // round finished but the lead couldn't take it yet
 	PhaseDone           = "done"
+	PhaseStopped        = "stopped"
 )
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
+	RoundSize int       `json:"round_size,omitempty"` // number approved for the current round
 	Name      string    `json:"name,omitempty"`
 	Members   []string  `json:"members,omitempty"`
 	Role      string    `json:"role"`
@@ -123,7 +125,8 @@ type Team struct {
 	Round     int       `json:"round,omitempty"`
 	MaxRounds int       `json:"max_rounds,omitempty"`
 	AutoStart bool      `json:"auto_start,omitempty"`
-	Fixes     int       `json:"fixes,omitempty"` // automatic "your plan is invalid" retries used
+	Fixes     int       `json:"fixes,omitempty"`   // automatic "your plan is invalid" retries used
+	PlanID    string    `json:"plan_id,omitempty"` // issued by the hub for the displayed plan
 	Plan      *TeamPlan `json:"plan,omitempty"`
 
 	// Main session (Role == TeamMain) only.

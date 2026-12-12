@@ -62,7 +62,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
             第 {(team.round ?? 0) + 1} 轮计划{plan.summary ? <span className="team-plan-summary"> · {plan.summary}</span> : null}
           </div>
           <ol className="team-plan-list">
-            {plan.subtasks.map((s, i) => (
+            {plan.subtasks?.map((s, i) => (
               <li key={i}>
                 <details>
                   <summary>
@@ -83,7 +83,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
           ) : (
             <div className="team-plan-actions">
               <span className="muted">不满意就在下面直接说，主 Agent 会改计划</span>
-              <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.teamStart(task.id))}>
+              <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.teamStart(task.id, team.plan_id))}>
                 <Play size={13} /> 开始
               </button>
             </div>

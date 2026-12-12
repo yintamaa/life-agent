@@ -1,4 +1,5 @@
-import { Bot, Check, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
+import { MessageRules } from "./MessageRules";
+import { Workflow, Bot, Check, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
@@ -9,14 +10,16 @@ const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
 };
 
-export function Thread({ conv, version, onDone, onSent, agentReady = false, onHandoff }: {
+export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady = false, onHandoff }: {
   conv: Conversation;
+  pending?: number;
   version: number;
   onDone: (c: Conversation, seenAt?: string) => void;
   onSent: () => void;
   agentReady?: boolean;
   onHandoff?: (c: Conversation) => void;
 }) {
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
   const interactive = ["feishu", "qq", "discord", "telegram", "slack"].includes(conv.platform);
@@ -58,6 +61,9 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
           </span>
         </div>
         <div className="thread-actions">
+          {onHandoff && <button className="btn btn-ghost" title="消息规则" aria-label="消息规则" onClick={() => setRulesOpen(true)}>
+            <Workflow size={14} /><span className="btn-label">消息规则</span>
+          </button>}
           {onHandoff && (
             <button className="btn btn-ghost btn-agent" onClick={() => onHandoff(conv)} disabled={!agentReady}
               title={agentReady ? "带着这个会话的上下文，把事情交给 Agent" : "没有在线的 Agent 节点（config.yaml 里配置 node）"}>
@@ -72,6 +78,9 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
         </div>
       </header>
 
+      {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
+        <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
+      </a>}
       <div className="thread-body" ref={scroller}>
         {loading && <div className="thread-empty">加载中…</div>}
         {!loading && err && <div className="thread-empty error">加载失败：{err}</div>}
@@ -91,6 +100,7 @@ export function Thread({ conv, version, onDone, onSent, agentReady = false, onHa
         })}
       </div>
 
+      {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
       <Composer conv={conv} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); api.messages(conv.id).then(setMsgs).catch(() => {}); }} />
     </section>
   );

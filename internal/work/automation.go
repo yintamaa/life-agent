@@ -30,7 +30,7 @@ func (m *Manager) validateTemplate(s store.TemplateSpec) error {
 	if s.Kind != store.Roster && len(s.Members) > 0 {
 		return errors.New("只有团队能配置成员")
 	}
-	if s.Kind != store.Workflow && len(s.Steps) > 0 {
+	if s.Kind != store.Workflow && (len(s.Steps) > 0 || s.DraftReply) {
 		return errors.New("只有工作流能配置步骤")
 	}
 	switch s.Kind {
@@ -58,10 +58,14 @@ func (m *Manager) validateTemplate(s store.TemplateSpec) error {
 		}
 	case store.Workflow:
 		if s.Agent != "" || len(s.Steps) < 1 || len(s.Steps) > 20 {
-			return errors.New("工作流需要 1 到 20 个步骤，每步单独指定 Agent")
+			return errors.New("工作流需要 1 到 20 个步骤，每步指定 Agent 或团队")
 		}
 		for i, step := range s.Steps {
-			if err := check(step.Agent); err != nil {
+			if step.TeamID != "" {
+				if step.Agent != "" {
+					return fmt.Errorf("第 %d 步不能同时指定 Agent 和团队", i+1)
+				}
+			} else if err := check(step.Agent); err != nil {
 				return err
 			}
 			if strings.TrimSpace(step.Instruction) == "" {
@@ -80,6 +84,11 @@ func (m *Manager) SaveTemplate(ctx context.Context, id string, s store.TemplateS
 	s.Name = strings.TrimSpace(s.Name)
 	if err := m.validateTemplate(s); err != nil {
 		return store.Template{}, err
+	}
+	if s.Kind == store.Workflow {
+		if _, err := m.workflowSteps(ctx, s.Steps); err != nil {
+			return store.Template{}, err
+		}
 	}
 	t := store.Template{ID: rand.Text()}
 	if id != "" {
@@ -105,6 +114,17 @@ func (m *Manager) SaveTemplate(ctx context.Context, id string, s store.TemplateS
 func (m *Manager) DeleteTemplate(ctx context.Context, id string) error {
 	m.automationMu.Lock()
 	defer m.automationMu.Unlock()
+	templates, err := m.store.Templates(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range templates {
+		for _, step := range t.Steps {
+			if step.TeamID == id {
+				return fmt.Errorf("工作流「%s」仍在使用此团队，请先修改工作流", t.Name)
+			}
+		}
+	}
 	return m.store.DeleteTemplate(ctx, id)
 }
 
@@ -291,7 +311,17 @@ func (m *Manager) RecoverLocalAutomation(ctx context.Context, local string) erro
 		}
 	}
 	for _, r := range runs {
-		ids = append(ids, r.Steps[r.Current].TaskID)
+		step := r.Steps[r.Current]
+		ids = append(ids, step.TaskID)
+		if step.Roster != nil {
+			children, err := m.store.ChildTasks(ctx, step.TaskID)
+			if err != nil {
+				return err
+			}
+			for _, kid := range children {
+				ids = append(ids, kid.ID)
+			}
+		}
 	}
 	for _, id := range ids {
 		t, err := m.store.GetTask(ctx, id)

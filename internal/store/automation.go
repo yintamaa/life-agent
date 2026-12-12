@@ -15,11 +15,19 @@ CREATE TABLE IF NOT EXISTS templates(
  id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
  data TEXT NOT NULL, UNIQUE(kind,name)
 );
+CREATE TABLE IF NOT EXISTS message_rules(
+ id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+ template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE, data TEXT NOT NULL,
+ armed_at INTEGER NOT NULL,
+ UNIQUE(conversation_id,template_id)
+);
 CREATE TABLE IF NOT EXISTS workflow_runs(
  id TEXT PRIMARY KEY, state TEXT NOT NULL, updated_at INTEGER NOT NULL,
  active_task TEXT NOT NULL, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS workflow_runs_state ON workflow_runs(state,updated_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_runs_conversation ON workflow_runs(json_extract(data,'$.conversation_id'),updated_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_rule_waiting ON workflow_runs(json_extract(data,'$.trigger.rule_id')) WHERE state='waiting';
 CREATE INDEX IF NOT EXISTS workflow_runs_active ON workflow_runs(active_task) WHERE active_task!='';
 `
 
@@ -32,15 +40,21 @@ const (
 	RunFailed    = "failed"
 	RunDone      = "done"
 	RunCancelled = "cancelled"
+	RunDraft     = "draft"
+	RunSending   = "sending"
+	RunSent      = "sent"
+	RunUncertain = "uncertain"
 )
 
 type Step struct {
+	TeamID      string `json:"team_id,omitempty"`
 	Agent       string `json:"agent"`
 	Instruction string `json:"instruction"`
 	Confirm     bool   `json:"confirm,omitempty"`
 }
 
 type TemplateSpec struct {
+	DraftReply      bool     `json:"draft_reply,omitempty"`
 	Kind            string   `json:"kind"`
 	Name            string   `json:"name"`
 	Agent           string   `json:"agent,omitempty"` // resident preset or team lead
@@ -61,6 +75,7 @@ type Template struct {
 }
 
 type RunStep struct {
+	Roster *Template `json:"roster,omitempty"`
 	Step
 	TaskID   string   `json:"task_id,omitempty"`
 	Previous []string `json:"previous,omitempty"`
@@ -69,18 +84,23 @@ type RunStep struct {
 }
 
 type WorkflowRun struct {
-	ID             string    `json:"id"`
-	TemplateID     string    `json:"template_id"`
-	Name           string    `json:"name"`
-	Instruction    string    `json:"instruction"`
-	ConversationID string    `json:"conversation_id,omitempty"`
-	Steps          []RunStep `json:"steps"`
-	Current        int       `json:"current"`
-	State          string    `json:"state"`
-	Error          string    `json:"error,omitempty"`
-	Revision       int       `json:"revision"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	// Derived for history views, including leads outside the recent task list.
+	TeamPhase      string          `json:"team_phase,omitempty"`
+	Trigger        *MessageTrigger `json:"trigger,omitempty"`
+	DraftReply     bool            `json:"draft_reply,omitempty"`
+	Reply          string          `json:"reply,omitempty"`
+	ID             string          `json:"id"`
+	TemplateID     string          `json:"template_id"`
+	Name           string          `json:"name"`
+	Instruction    string          `json:"instruction"`
+	ConversationID string          `json:"conversation_id,omitempty"`
+	Steps          []RunStep       `json:"steps"`
+	Current        int             `json:"current"`
+	State          string          `json:"state"`
+	Error          string          `json:"error,omitempty"`
+	Revision       int             `json:"revision"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 func (s *Store) Template(ctx context.Context, id string) (Template, error) {
@@ -134,9 +154,29 @@ func (s *Store) WorkflowRuns(ctx context.Context, runningOnly bool) ([]WorkflowR
 	if runningOnly {
 		return listRecords[WorkflowRun](ctx, s.db, "SELECT data FROM workflow_runs WHERE state='running' ORDER BY updated_at")
 	}
-	return listRecords[WorkflowRun](ctx, s.db, `SELECT data FROM workflow_runs WHERE state IN ('waiting','running') OR id IN
- (SELECT id FROM workflow_runs WHERE state NOT IN ('waiting','running') ORDER BY updated_at DESC LIMIT 50)
- ORDER BY updated_at DESC`)
+	return s.WorkflowHistory(ctx, "")
+}
+
+// Apply the source filter before limiting history. A busy channel should
+// not hide the last completed runs of a quieter one.
+func (s *Store) WorkflowHistory(ctx context.Context, conversation string) ([]WorkflowRun, error) {
+	var where string
+	var args []any
+	if conversation != "" {
+		where = " WHERE json_extract(data,'$.conversation_id')=?"
+		args = append(args, conversation)
+	}
+	// Keep large step outputs out of the history sort.
+	return listRecords[WorkflowRun](ctx, s.db, `WITH scoped AS (
+ SELECT rowid AS position,id,state,updated_at FROM workflow_runs`+where+`
+ ), recent AS (
+ SELECT id FROM scoped WHERE state NOT IN ('waiting','running','draft','sending','uncertain') ORDER BY updated_at DESC,position DESC LIMIT 50
+ )
+ SELECT CASE WHEN t.team<>'' THEN json_set(w.data,'$.team_phase',json_extract(t.team,'$.phase')) ELSE w.data END
+ FROM workflow_runs w LEFT JOIN tasks t ON t.id=w.active_task WHERE w.id IN (
+ SELECT id FROM scoped WHERE state IN ('waiting','running','draft','sending','uncertain')
+ UNION ALL SELECT id FROM recent
+ ) ORDER BY w.updated_at DESC,w.rowid DESC`, args...)
 }
 
 func (s *Store) WorkflowOwnsTask(ctx context.Context, id string) (bool, error) {
@@ -146,6 +186,17 @@ func (s *Store) WorkflowOwnsTask(ctx context.Context, id string) (bool, error) {
 }
 
 func (s *Store) SaveRun(ctx context.Context, r *WorkflowRun) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	err := saveRun(ctx, s.db, r)
+	if err == nil {
+		s.changed("workflows")
+	}
+	return err
+}
+
+func saveRun(ctx context.Context, ex execer, r *WorkflowRun) error {
+	r.TeamPhase = ""
 	r.Revision++
 	r.UpdatedAt = time.Now()
 	data, err := json.Marshal(r)
@@ -156,13 +207,8 @@ func (s *Store) SaveRun(ctx context.Context, r *WorkflowRun) error {
 	if r.State == RunRunning {
 		active = r.Steps[r.Current].TaskID
 	}
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err = s.db.ExecContext(ctx, `INSERT INTO workflow_runs(id,state,updated_at,active_task,data) VALUES(?,?,?,?,?)
+	_, err = ex.ExecContext(ctx, `INSERT INTO workflow_runs(id,state,updated_at,active_task,data) VALUES(?,?,?,?,?)
  ON CONFLICT(id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at,active_task=excluded.active_task,data=excluded.data`, r.ID, r.State, r.UpdatedAt.UnixMilli(), active, string(data))
-	if err == nil {
-		s.changed("workflows")
-	}
 	return err
 }
 
@@ -176,8 +222,13 @@ func readRecord[T any](row interface{ Scan(...any) error }) (T, error) {
 	return record, err
 }
 
-func listRecords[T any](ctx context.Context, db *sql.DB, query string) ([]T, error) {
-	rows, err := db.QueryContext(ctx, query)
+type recordReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func listRecords[T any](ctx context.Context, db recordReader, query string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -193,8 +244,51 @@ func listRecords[T any](ctx context.Context, db *sql.DB, query string) ([]T, err
 	return result, rows.Err()
 }
 
+const waitingWorkflowRows = ` FROM workflow_runs w LEFT JOIN tasks t ON t.id=w.active_task
+ WHERE w.state IN ('waiting','draft','uncertain')
+ OR (w.state='running' AND json_extract(NULLIF(t.team,''),'$.phase')='plan_ready')`
+
 func (s *Store) WaitingWorkflows(ctx context.Context) (int, error) {
 	var count int
-	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM workflow_runs WHERE state='waiting'").Scan(&count)
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*)"+waitingWorkflowRows).Scan(&count)
 	return count, err
+}
+
+// The inbox needs only counts. Do not ship workflow instructions or results
+// to the messages page, and never group conversations by display title.
+func (s *Store) WorkflowInbox(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(json_extract(w.data,'$.conversation_id'),''),COUNT(*)`+waitingWorkflowRows+" GROUP BY 1")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var id string
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, err
+		}
+		if id != "" {
+			counts[id] = count
+		}
+	}
+	return counts, rows.Err()
+}
+
+func (s *Store) SendingWorkflowIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM workflow_runs WHERE state='sending'")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

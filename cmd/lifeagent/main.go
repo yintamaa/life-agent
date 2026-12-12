@@ -143,6 +143,9 @@ func run(cfgPath string) error {
 	// Agent orchestration: the hub always has a task manager; remote nodes can
 	// attach later. The hub machine itself can also run agents (in-process node).
 	srv.Work = work.New(st)
+	if err := srv.Work.RecoverWorkflowReplies(ctx); err != nil {
+		return fmt.Errorf("recover workflow replies: %w", err)
+	}
 	srv.Work.Presets = cfg.Agents
 	srv.Work.Team = cfg.Team
 	srv.Work.Assistant = cfg.Assistant

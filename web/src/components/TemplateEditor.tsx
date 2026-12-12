@@ -5,10 +5,11 @@ import type { AgentPreset, Step, Template, TemplateKind, TemplateSpec } from "..
 
 export const templateLabel = { resident: "常驻 Agent", team: "团队", workflow: "工作流" };
 
-export function TemplateEditor({ kind, initial, presets, onClose, onSaved }: {
+export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved }: {
   kind: TemplateKind;
   initial?: Template;
   presets: AgentPreset[];
+  teams: Template[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -20,6 +21,7 @@ export function TemplateEditor({ kind, initial, presets, onClose, onSaved }: {
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
   const [minutes, setMinutes] = useState(initial?.interval_minutes ?? 60);
   const [scheduled, setScheduled] = useState(!!initial?.interval_minutes);
+  const [draft, setDraft] = useState(!!initial?.draft_reply);
   const [steps, setSteps] = useState<Step[]>(initial?.steps ?? [{ agent: fallback, instruction: "" }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -32,7 +34,7 @@ export function TemplateEditor({ kind, initial, presets, onClose, onSaved }: {
     if (busy) return;
     setBusy(true); setErr("");
     const spec: TemplateSpec = { kind, name: name.trim() };
-    if (kind === "workflow") spec.steps = steps;
+    if (kind === "workflow") { spec.steps = steps; spec.draft_reply = draft; }
     else spec.agent = agent;
     if (kind === "team") spec.members = members;
     if (kind === "resident" && scheduled) {
@@ -90,11 +92,22 @@ export function TemplateEditor({ kind, initial, presets, onClose, onSaved }: {
           </>}
         </>}
         {kind === "workflow" && <>
-          <p className="handoff-hint">按顺序执行，每一步会收到本次目标和上一步的结果。勾选确认后，流程会在该步开始前暂停。</p>
+          <p className="handoff-hint">按顺序执行，每一步会收到本次目标和上一步的结果。团队会先提交计划，等你批准后分派。</p>
           {steps.map((s, i) => <fieldset key={i} className="template-step">
             <legend>第 {i + 1} 步</legend>
             <div className="template-step-head">
-              <select aria-label={`第 ${i + 1} 步的 Agent`} required value={s.agent} onChange={(e) => patch(i, { agent: e.target.value })}>{options(s.agent)}</select>
+              <select aria-label={`第 ${i + 1} 步的执行者`} required value={s.team_id ? "team:" + s.team_id : "agent:" + s.agent}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  patch(i, v.startsWith("team:") ? { team_id: v.slice(5), agent: "" } : { team_id: undefined, agent: v.slice(6) });
+                }}>
+                <optgroup label="Agent">
+                  {presets.map((p) => <option key={p.name} value={"agent:" + p.name}>{p.title || p.name} · {p.node} / {p.workspace}{!p.available && "（离线）"}</option>)}
+                </optgroup>
+                {teams.length > 0 && <optgroup label="团队">
+                  {teams.map((t) => <option key={t.id} value={"team:" + t.id}>团队 · {t.name}</option>)}
+                </optgroup>}
+              </select>
               <button type="button" aria-label="上移" disabled={!i} className="btn btn-ghost btn-sm" onClick={() => move(i, i - 1)}><ArrowUp size={14} /></button>
               <button type="button" aria-label="下移" disabled={i === steps.length - 1} className="btn btn-ghost btn-sm" onClick={() => move(i, i + 1)}><ArrowDown size={14} /></button>
               <button type="button" aria-label="删除步骤" disabled={steps.length === 1} className="btn btn-ghost btn-sm" onClick={() => setSteps(steps.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
@@ -103,6 +116,8 @@ export function TemplateEditor({ kind, initial, presets, onClose, onSaved }: {
             <label className="template-check"><input type="checkbox" checked={!!s.confirm} onChange={(e) => patch(i, { confirm: e.target.checked })} />执行前等我确认</label>
           </fieldset>)}
           <button type="button" className="btn btn-ghost" disabled={steps.length >= 20} onClick={() => setSteps([...steps, { agent: fallback, instruction: "" }])}><Plus size={14} />添加步骤</button>
+          <label className="template-check"><input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />最后一步起草回复，等我审核</label>
+          <p className="handoff-hint">从消息页或消息规则启动时生效。只读渠道可复制草稿。</p>
         </>}
         {err && <div className="composer-err" role="alert">{err}</div>}
       </div>

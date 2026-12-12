@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -28,8 +27,12 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.taskCancel)
 	mux.HandleFunc("POST /api/tasks/{id}/close", s.taskClose)
 	mux.HandleFunc("GET /api/tasks/{id}/children", s.taskChildren)
-	mux.HandleFunc("POST /api/tasks/{id}/team/start", s.teamAction((*work.Manager).StartTeam))
-	mux.HandleFunc("POST /api/tasks/{id}/team/summarize", s.teamAction((*work.Manager).SummarizeTeam))
+	mux.HandleFunc("POST /api/tasks/{id}/team/start", s.teamAction(func(r *http.Request) error {
+		return s.Work.StartTeamPlan(r.Context(), r.PathValue("id"), r.URL.Query().Get("plan"))
+	}))
+	mux.HandleFunc("POST /api/tasks/{id}/team/summarize", s.teamAction(func(r *http.Request) error {
+		return s.Work.SummarizeTeam(r.Context(), r.PathValue("id"))
+	}))
 	mux.HandleFunc("GET /api/outside", func(w http.ResponseWriter, r *http.Request) {
 		if s.workOK(w) {
 			list := s.Work.Outside()
@@ -237,12 +240,12 @@ func (s *Server) taskChildren(w http.ResponseWriter, r *http.Request) {
 // teamAction wraps a lead-level action (start a plan, retry a summary).
 // Both are guarded by the lead's phase, so a double tap is a 409, not a
 // second round.
-func (s *Server) teamAction(fn func(*work.Manager, context.Context, string) error) http.HandlerFunc {
+func (s *Server) teamAction(fn func(*http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.workOK(w) {
 			return
 		}
-		if err := fn(s.Work, r.Context(), r.PathValue("id")); err != nil {
+		if err := fn(r); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				notFoundOr500(w, err)
 				return

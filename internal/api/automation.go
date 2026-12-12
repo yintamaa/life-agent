@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/store"
 )
 
@@ -17,6 +20,60 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 			}
 		})
 	}
+	handle("GET /api/workflow-inbox", func(w http.ResponseWriter, r *http.Request) {
+		counts, err := s.Store.WorkflowInbox(r.Context())
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		writeJSON(w, counts)
+	})
+	handle("GET /api/message-rules", func(w http.ResponseWriter, r *http.Request) {
+		rules, err := s.Store.MessageRules(r.Context())
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		writeJSON(w, rules)
+	})
+	handle("POST /api/message-rules", func(w http.ResponseWriter, r *http.Request) {
+		var body store.MessageRuleSpec
+		if !decodeAutomation(w, r, &body) {
+			return
+		}
+		rule, err := s.Store.AddMessageRule(r.Context(), body)
+		if err != nil {
+			notFoundOr400(w, err)
+			return
+		}
+		writeJSON(w, rule)
+	})
+	handle("POST /api/message-rules/{id}/pause", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Paused *bool `json:"paused"`
+		}
+		if !decodeAutomation(w, r, &body) {
+			return
+		}
+		if body.Paused == nil {
+			writeErr(w, 400, "paused required")
+			return
+		}
+		rule, err := s.Store.SetRulePaused(r.Context(), r.PathValue("id"), *body.Paused)
+		if err != nil {
+			notFoundOr400(w, err)
+			return
+		}
+		writeJSON(w, rule)
+	})
+	handle("DELETE /api/message-rules/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Store.DeleteMessageRule(r.Context(), r.PathValue("id")); err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handle("POST /api/workflow-runs/{id}/reply", s.workflowReply)
 	handle("GET /api/templates", func(w http.ResponseWriter, r *http.Request) {
 		templates, err := s.Store.Templates(r.Context())
 		if err != nil {
@@ -41,7 +98,7 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 	handle("PUT /api/templates/{id}", save)
 	handle("DELETE /api/templates/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.Work.DeleteTemplate(r.Context(), r.PathValue("id")); err != nil {
-			notFoundOr500(w, err)
+			notFoundOr400(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -65,7 +122,7 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 		writeJSON(w, t)
 	})
 	handle("GET /api/workflow-runs", func(w http.ResponseWriter, r *http.Request) {
-		runs, err := s.Store.WorkflowRuns(r.Context(), false)
+		runs, err := s.Store.WorkflowHistory(r.Context(), r.URL.Query().Get("conversation_id"))
 		if err != nil {
 			notFoundOr500(w, err)
 			return
@@ -119,4 +176,61 @@ func decodeAutomation(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	return true
+}
+
+// The client can edit text, never the destination. Check the same live
+// connector permissions as the conversation composer before reserving a send.
+func (s *Server) workflowReply(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Revision int    `json:"revision"`
+		Text     string `json:"text"`
+	}
+	if !decodeAutomation(w, r, &body) {
+		return
+	}
+	ctx := r.Context()
+	run, err := s.Store.WorkflowRun(ctx, r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	conv, err := s.Store.GetConversation(ctx, run.ConversationID)
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	snd, ok := s.Connectors[conv.Source].(connector.Sender)
+	if !ok || !s.canSendTo(conv) {
+		writeErr(w, 501, connector.ErrSendUnsupported.Error())
+		return
+	}
+	send := snd.Send
+	if replier, ok := snd.(connector.Replier); ok && run.Trigger != nil {
+		target, err := s.Store.MessageTarget(ctx, conv, run.Trigger.MessageID)
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		send = func(sendCtx context.Context, chat, text string) error {
+			return replier.Reply(sendCtx, chat, target.ID, text)
+		}
+	}
+	run, err = s.Work.BeginWorkflowReply(ctx, run.ID, body.Revision, conv.ID, body.Text)
+	if err != nil {
+		notFoundOr400(w, err)
+		return
+	}
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	sendErr := send(sendCtx, conv.NativeID, run.Reply)
+	result, err := s.Work.FinishWorkflowReply(context.WithoutCancel(ctx), run.ID, sendErr)
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	if sendErr != nil {
+		writeErr(w, http.StatusBadGateway, result.Error)
+		return
+	}
+	writeJSON(w, result)
 }

@@ -42,7 +42,9 @@ export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
     setTimeout(() => area.current?.focus(), 0);
     const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "未启用 Agent 协同（config.yaml 里配置 node）" : (e as Error).message);
     api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
-    if (!template) api.templates().then(setSaved).catch(() => {});
+    if (!template || template.kind === "workflow") {
+      api.templates().then((items) => setSaved(template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
+    }
     api.agents().then(setPresets).catch(() => setPresets([]));
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -131,7 +133,7 @@ export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
           {selected && <div className="saved-target">
             {selected.kind === "team" ? `主 Agent · ${selected.agent}　执行成员 · ${selected.members?.join("、")}。计划需你确认后才会分派。`
               : selected.kind === "resident" ? `常驻 Agent · ${selected.agent}。各次派活共享上下文，跨渠道派活前请确认信息可以共享。`
-              : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}>{s.agent} · {s.instruction}{s.confirm && "（需确认）"}</li>)}</ol>}
+              : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}>{s.team_id ? "团队 · " + (saved.find((t) => t.id === s.team_id)?.name || "主 Agent") : s.agent} · {s.instruction}{s.confirm && "（需确认）"}</li>)}</ol>}
           </div>}
           {!selected && presets && presets.length > 1 && (
             <div className="team-toggle">

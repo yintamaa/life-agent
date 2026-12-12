@@ -1,7 +1,7 @@
 import { mock } from "./mock";
 import type {
   AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, OutsideSession, SearchHit, Source, Task,
-  TaskEvent, View, Template, TemplateSpec, WorkflowRun,
+  TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
 let useMock = import.meta.env.VITE_MOCK === "1";
@@ -78,6 +78,17 @@ export const api = {
     call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }), () => mock.send(id, text)),
   search: (q: string) => call(() => req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`), () => mock.search(q)),
 
+  workflowInbox: () => call(() => req<Record<string, number>>("/api/workflow-inbox"), mock.workflowInbox),
+  messageRules: () => call(() => req<MessageRule[]>("/api/message-rules"), mock.messageRules),
+  addMessageRule: (spec: MessageRuleSpec) =>
+    call(() => postJSON<MessageRule>("/api/message-rules", spec), () => mock.addMessageRule(spec)),
+  pauseMessageRule: (id: string, paused: boolean) =>
+    call(() => postJSON<MessageRule>(`/api/message-rules/${enc(id)}/pause`, { paused }), () => mock.pauseMessageRule(id, paused)),
+  deleteMessageRule: (id: string) =>
+    call(() => req<void>(`/api/message-rules/${enc(id)}`, { method: "DELETE" }), () => mock.deleteMessageRule(id)),
+  workflowReply: (r: WorkflowRun, text: string) =>
+    call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/reply`, { revision: r.revision, text }),
+      () => mock.workflowReply(r, text)),
   templates: () => call(() => req<Template[]>("/api/templates"), mock.templates),
   saveTemplate: (spec: TemplateSpec, id?: string) => call(() =>
     req<Template>(id ? `/api/templates/${enc(id)}` : "/api/templates", {
@@ -85,11 +96,13 @@ export const api = {
     }), () => mock.saveTemplate(spec, id)),
   deleteTemplate: (id: string) => call(() => req<void>(`/api/templates/${enc(id)}`, { method: "DELETE" }), () => mock.deleteTemplate(id)),
   schedule: (id: string, paused: boolean) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/schedule`, { paused }), () => mock.schedule(id, paused)),
-  workflowRuns: () => call(() => req<WorkflowRun[]>("/api/workflow-runs"), mock.workflowRuns),
+  workflowRuns: (conversation?: string | null) => call(() =>
+    req<WorkflowRun[]>("/api/workflow-runs" + (conversation ? `?conversation_id=${enc(conversation)}` : "")),
+    () => mock.workflowRuns().filter((r) => !conversation || r.conversation_id === conversation)),
   startWorkflow: (id: string, instruction: string, key: string, conversation_id?: string) =>
     call(() => postJSON<WorkflowRun>(`/api/templates/${enc(id)}/runs`, { instruction, conversation_id }, { "Idempotency-Key": key }),
-      () => mock.startWorkflow(id, instruction)),
-  workflowAction: (r: WorkflowRun, action: "confirm" | "retry" | "cancel") =>
+      () => mock.startWorkflow(id, instruction, conversation_id)),
+  workflowAction: (r: WorkflowRun, action: "confirm" | "retry" | "cancel" | "discard") =>
     call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }),
       () => mock.workflowAction(r, action)),
 
@@ -109,7 +122,7 @@ export const api = {
   taskClose: (id: string) => call(() => post(`/api/tasks/${enc(id)}/close`), () => mock.taskClose(id)),
   children: (id: string) => call(() => req<Task[]>(`/api/tasks/${enc(id)}/children`), () => mock.children(id)),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
-  teamStart: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/start`), () => mock.teamStart(id)),
+  teamStart: (id: string, plan = "") => call(() => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`), () => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
   /** Sessions the user runs themselves on each node (read-only). */
   outside: () => call(() => req<OutsideSession[]>("/api/outside"), mock.outside),

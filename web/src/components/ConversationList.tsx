@@ -4,8 +4,9 @@ import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { listTime } from "../lib/time";
 import type { Conversation } from "../types";
 
-export function ConversationList({ items, selected, onSelect, loading, emptyText, emptyMood = "idle" }: {
+export function ConversationList({ items, pending, selected, onSelect, loading, emptyText, emptyMood = "idle" }: {
   items: Conversation[];
+  pending?: Record<string, number>;
   selected?: string;
   onSelect: (c: Conversation) => void;
   loading: boolean;
@@ -38,6 +39,7 @@ export function ConversationList({ items, selected, onSelect, loading, emptyText
                 </span>
                 <span className="conv-line2">
                   {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />我</span>}
+                  {!!pending?.[c.id] && <span className="conv-at" title="工作流待确认">{pending[c.id]} 待确认</span>}
                   <span className="conv-preview">{preview}</span>
                   {c.unread > 0 && <span className="conv-unread">{c.unread > 99 ? "99+" : c.unread}</span>}
                 </span>
