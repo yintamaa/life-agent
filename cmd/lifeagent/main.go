@@ -21,9 +21,13 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/connector/discord"
+	"github.com/yintamaa/life-agent/internal/connector/enterprise"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
+	"github.com/yintamaa/life-agent/internal/connector/imessage"
 	"github.com/yintamaa/life-agent/internal/connector/mail"
 	"github.com/yintamaa/life-agent/internal/connector/qq"
+	"github.com/yintamaa/life-agent/internal/connector/slack"
+	"github.com/yintamaa/life-agent/internal/connector/telegram"
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/push"
@@ -94,6 +98,21 @@ func run(cfgPath string) error {
 	if cfg.Discord.Enabled {
 		conns = append(conns, discord.New(cfg.Discord))
 	}
+	if cfg.WeCom.Enabled {
+		conns = append(conns, enterprise.NewWeCom(cfg.WeCom, st))
+	}
+	if cfg.DingTalk.Enabled {
+		conns = append(conns, enterprise.NewDingTalk(cfg.DingTalk, st))
+	}
+	if cfg.Telegram.Enabled {
+		conns = append(conns, telegram.New(cfg.Telegram, st))
+	}
+	if cfg.Slack.Enabled {
+		conns = append(conns, slack.New(cfg.Slack, st))
+	}
+	if cfg.IMessage.Enabled {
+		conns = append(conns, imessage.New(cfg.IMessage))
+	}
 	for _, a := range cfg.Mail {
 		conns = append(conns, mail.New(a))
 	}
@@ -160,9 +179,13 @@ func run(cfgPath string) error {
 				slog.Error("node hook server", "err", err)
 			}
 		}()
+		if err := srv.Work.RecoverLocalAutomation(ctx, n.Name()); err != nil {
+			return fmt.Errorf("recover local automation: %w", err)
+		}
 		srv.Work.Attach(work.LocalLink{N: n})
 		go n.WatchOutside(ctx)
 	}
+	go srv.Work.RunAutomation(ctx)
 	for _, c := range conns {
 		go func(c connector.Connector) {
 			slog.Info("connector start", "source", c.ID())

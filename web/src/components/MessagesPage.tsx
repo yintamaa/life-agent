@@ -1,9 +1,11 @@
-import { AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users, X } from "lucide-react";
+import { AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
+import { ChannelGuide } from "./ChannelGuide";
 import { ConversationList } from "./ConversationList";
+import { PlatformMark, STATE_LABEL } from "../platform";
 import { SourceStrip } from "./SourceStrip";
 import { Thread } from "./Thread";
 import type { Conversation, Counts, Source, View } from "../types";
@@ -11,7 +13,7 @@ import type { Conversation, Counts, Source, View } from "../types";
 const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean; tone?: string }> = [
   { view: "needs", label: "需要看", icon: Hand, count: true },
   { view: "all", label: "全部", icon: MessagesSquare },
-  { view: "unread", label: "未读", icon: CircleDot },
+  { view: "unread", label: "未读", icon: CircleDot, count: true },
   { view: "mention", label: "@我", icon: AtSign, count: true },
   { view: "p2p", label: "私聊", icon: User },
   { view: "group", label: "群聊", icon: Users },
@@ -30,7 +32,7 @@ const EMPTY: Record<View, string> = {
 
 const VIEWS: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
 const params = new URLSearchParams(location.search);
-const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "needs";
+const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "all";
 const initialConv = params.get("c");
 
 export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
@@ -43,7 +45,12 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   onHandoff?: (c: Conversation) => void;
 }) {
   const [view, setView] = useState<View>(initialView);
-  const [source, setSource] = useState<string | undefined>();
+  const [filters, setFilters] = useState<string[]>([]);
+  const listSeq = useRef(0);
+  const jumpSeq = useRef(0);
+  const [more, setMore] = useState(false);
+  const [listError, setListError] = useState(false);
+  const pages = useRef(1);
   const [sources, setSources] = useState<Source[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
@@ -58,30 +65,60 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     return () => clearTimeout(t);
   }, [notice]);
 
-  const loadSources = useCallback(() => api.sources().then(setSources).catch(() => {}), []);
+  const sourceSeq = useRef(0);
+  const loadSources = useCallback(() => {
+    const id = ++sourceSeq.current;
+    return api.sources(true).then((items) => { if (id === sourceSeq.current) setSources(items); }).catch(() => {});
+  }, []);
   const loadCounts = useCallback(() => api.counts().then((c) => { setCounts(c); onCounts(c); }).catch(() => {}), [onCounts]);
-  const loadList = useCallback(() => {
-    return api.conversations(view, source)
-      .then((list) => {
-        setConvs(list);
-        setSelected((cur) => (cur ? list.find((c) => c.id === cur.id) ?? cur : cur));
-      })
-      .catch(() => setConvs([]))
-      .finally(() => { setLoading(false); setMock(isMock()); });
-  }, [view, source]);
+  const loadList = useCallback(async () => {
+    const seq = ++listSeq.current;
+    const rows: Conversation[] = [];
+    try {
+      for (let page = 0; page < pages.current; page++) {
+        const next = await api.conversations(view, filters, rows[rows.length - 1]);
+        if (seq !== listSeq.current) return;
+        rows.push(...next);
+        setMore(next.length === 50);
+        if (next.length < 50) break;
+      }
+      setListError(false);
+      setConvs([...new Map(rows.map((row) => [row.id, row])).values()]);
+      setSelected((cur) => cur ? rows.find((c) => c.id === cur.id) ?? cur : cur);
+    } catch {
+      if (seq === listSeq.current) setListError(true);
+    } finally {
+      if (seq === listSeq.current) { setLoading(false); setMock(isMock()); }
+    }
+  }, [view, filters]);
 
-  useEffect(() => { setLoading(true); loadList(); }, [loadList]);
-
-  // deep link: ?v=all&c=<conversation id> (opens once on first load)
-  const deepLinked = useRef(false);
   useEffect(() => {
-    if (deepLinked.current || !initialConv || !convs.length) return;
-    deepLinked.current = true;
-    const c = convs.find((x) => x.id === initialConv);
-    if (c) open(c);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convs]);
+    pages.current = 1;
+    setConvs([]); setMore(false); setLoading(true); loadList();
+    return () => { listSeq.current++; };
+  }, [loadList]);
+
+  const filter = (ids: string[]) => {
+    jumpSeq.current++;
+    listSeq.current++;
+    setFilters(ids);
+    setSelected((c) => c && ids.length && !ids.includes(c.source) ? null : c);
+  };
   useEffect(() => { loadSources(); loadCounts(); const t = setInterval(loadSources, 15_000); return () => clearInterval(t); }, [loadSources, loadCounts]);
+
+  // Temporary bot reply permissions can expire even without new events.
+  const activeID = selected?.id;
+  const transient = selected?.platform === "dingtalk";
+  useEffect(() => {
+    if (!activeID || !transient) return;
+    let live = true;
+    const timer = setInterval(() => {
+      api.conversation(activeID).then((c) => {
+        if (live) setSelected((old) => old?.id === activeID ? c : old);
+      }).catch(() => {});
+    }, 15_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [activeID, transient]);
 
   // live refresh from SSE, debounced
   const refreshAll = useRef<() => void>(() => {});
@@ -92,31 +129,29 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     return () => { clearTimeout(timer); unsub(); };
   }, [mock]);
 
-  // jump from global search
+  // Fetch by ID so search, alert and deep links also work outside the first page.
+  const linked = useRef(false);
   useEffect(() => {
-    if (!jumpTo) return;
-    onJumped?.();
-    if (jumpTo.conv) {
-      // Already have it: open directly instead of hunting through a paginated list.
-      setSource(undefined);
-      if (jumpTo.conv.needs_attention) setView("needs");
-      open(jumpTo.conv);
-      return;
-    }
-    setView("all"); setSource(undefined);
-    api.conversations("all").then((list) => {
-      const c = list.find((x) => x.id === jumpTo.id);
-      if (c) open(c);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const id = jumpTo?.id ?? (!linked.current ? initialConv : null);
+    linked.current = true;
+    if (!id) return;
+    if (jumpTo) onJumped?.();
+    const seq = ++jumpSeq.current;
+    (jumpTo?.conv ? Promise.resolve(jumpTo.conv) : api.conversation(id)).then((c) => {
+      if (seq !== jumpSeq.current) return;
+      setFilters([]);
+      setView(c.is_alert ? "alert" : jumpTo ? (c.needs_attention ? "needs" : "all") : initialView);
+      open(c);
+    }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
   }, [jumpTo?.nonce]);
 
   const open = (c: Conversation) => {
+    jumpSeq.current++;
     setSelected(c);
     if (c.unread > 0 || c.mentions > 0) {
       api.read(c.id, c.last_message_at).then(() => {
         setConvs((list) => list.map((x) => (x.id === c.id ? { ...x, unread: 0, mentions: 0 } : x)));
-        loadCounts();
+        loadCounts(); loadSources();
       }).catch(() => {});
     }
   };
@@ -125,7 +160,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     api.done(c.id, seenAt).then(() => {
       setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false } : cur));
       if (view === "needs") setConvs((list) => list.filter((x) => x.id !== c.id));
-      loadCounts();
+      loadCounts(); loadSources();
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 409) {
         setNotice("处理期间有新消息，已保留在「需要看」");
@@ -140,45 +175,60 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     <div className={`page${selected ? " has-detail" : ""}`}>
       <header className="page-head">
         <div className="page-title-row">
-          <h1 title="微信、飞书、QQ、Discord、邮件、短信和手机通知在一处；告警单独一栏">消息</h1>
+          <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
-            <SourceStrip sources={sources} active={source} onPick={setSource} />
+            <ChannelGuide sources={sources} />
+            <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
           </span>
         </div>
+        {sources.length > 0 && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
+          <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>
+          {sources.map((s) => {
+            const active = filters.includes(s.id);
+            const unread = s.counts?.unread ?? 0;
+            return <button key={s.id} aria-pressed={active}
+              title={`${s.name} · ${STATE_LABEL[s.state]} · ${s.can_send ? "可发送" : "只读"} · ${unread} 个未读会话`}
+              onClick={() => filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id])}>
+              <PlatformMark platform={s.platform} />{s.name}
+              {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
+              {s.state === "error" && <span className="source-fault" aria-label="连接异常">!</span>}
+            </button>;
+          })}
+        </div>}
         <div className="tabs" role="tablist">
           {TABS.map((t) => {
             const Icon = t.icon;
-            const n = counts?.[t.view] ?? 0;
+            const n = filters.length ? sources.reduce((sum, s) => sum + (filters.includes(s.id) ? s.counts?.[t.view] ?? 0 : 0), 0)
+              : counts?.[t.view] ?? 0;
             return (
               <button key={t.view} role="tab" aria-selected={view === t.view}
                 className={`tab${view === t.view ? " is-active" : ""}${t.tone === "alert" ? " tone-alert" : ""}`}
-                onClick={() => { setView(t.view); }}>
+                onClick={() => { jumpSeq.current++; setView(t.view); }}>
                 <Icon size={15} strokeWidth={1.9} />
                 <span>{t.label}</span>
                 {t.count && n > 0 ? <span className="tab-count">{n}</span> : null}
               </button>
             );
           })}
-          {source && (
-            <button className="tab-filter" onClick={() => setSource(undefined)} title="清除渠道筛选">
-              只看 {sources.find((s) => s.id === source)?.name ?? source} <X size={12} />
-            </button>
-          )}
         </div>
       </header>
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
       <div className={`panes${selected ? " has-selection" : ""}`}>
         <div className="pane-list">
-          <ConversationList items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={EMPTY[view]}
+          <ConversationList items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
             emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
+          {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
+            if (!listError) pages.current++;
+            setLoading(true); loadList();
+          }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
         </div>
         <div className="pane-thread">
           {selected ? (
             <>
               <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
-              <Thread key={selected.id} conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); }}
+              <Thread key={selected.id} conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
                 agentReady={agentReady} onHandoff={onHandoff} />
             </>
           ) : (

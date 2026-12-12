@@ -250,3 +250,36 @@ func TestSignature(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectedIMNotifications(t *testing.T) {
+	sink := newMemSink()
+	r := started(t, Config{IMApps: map[string]string{"example.chat": "Chat"}}, sink)
+	if len(r.Connectors()) != 3 {
+		t.Fatal("source missing")
+	}
+	b := Batch{Items: []Item{
+		{Kind: KindNotification, Package: "example.chat", Title: "A", Text: "one"},
+		{Kind: KindNotification, Package: "example.chat", Title: "A", Text: "two"},
+		{Kind: KindNotification, Package: "example.chat", Title: "B", Text: "one"},
+		{Kind: KindNotification, Package: "example.chat", Title: "B", Text: "验证码 456789"},
+		{Kind: KindNotification, Package: "example.other", Title: "A", Text: "one"},
+	}}
+	for range 2 {
+		res, err := r.Ingest(t.Context(), b)
+		if err != nil || res.Skipped != 1 {
+			t.Fatalf("%+v %v", res, err)
+		}
+	}
+	if len(sink.msgs) != 4 || len(sink.convs) != 3 {
+		t.Fatalf("%+v", sink.convs)
+	}
+	var n int
+	for _, c := range sink.convs {
+		if c.Source == "notification:example.chat" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatal(n)
+	}
+}

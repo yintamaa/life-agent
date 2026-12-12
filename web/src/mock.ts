@@ -1,12 +1,14 @@
 import type {
   AgentPreset,
-  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View,
+  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View, Template, TemplateSpec, WorkflowRun,
 } from "./types";
 
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 
 export const mockSources: Source[] = [
+  { id: "telegram", platform: "telegram", name: "Telegram", state: "ok", last_sync_at: ago(0.1), error: "" },
+  { id: "slack", platform: "slack", name: "Slack", state: "ok", last_sync_at: ago(0.5), error: "" },
   { id: "wechat", platform: "wechat", name: "微信", state: "ok", last_sync_at: ago(0.05), error: "" },
   { id: "feishu", platform: "feishu", name: "飞书", state: "ok", last_sync_at: ago(0.15), error: "" },
   { id: "qq", platform: "qq", name: "QQ", state: "connecting", last_sync_at: ago(3), error: "" },
@@ -107,12 +109,24 @@ const seeds: Seed[] = [
     unread: 0, mentions: 0, needs_attention: false, is_alert: false,
     msgs: [["顺丰速运", false, "您的快件已由前台代收", 60 * 50, { type: "link" }]],
   },
+  {
+    source: "telegram", platform: "telegram", kind: "p2p", title: "周末骑行", avatar: "",
+    last_message_at: ago(5), last_preview: "周六九点在公园门口集合？", last_sender: "骑友",
+    unread: 1, mentions: 0, needs_attention: true, is_alert: false,
+    msgs: [["骑友", false, "周六九点在公园门口集合？", 5]],
+  },
+  {
+    source: "slack", platform: "slack", kind: "group", title: "#design", avatar: "",
+    last_message_at: ago(12), last_preview: "新版图标已更新", last_sender: "设计组",
+    unread: 0, mentions: 0, needs_attention: false, is_alert: false,
+    msgs: [["设计组", false, "新版图标已更新", 12]],
+  },
 ];
 
 const convs: Conversation[] = seeds.map((s, i) => {
   const { msgs: _m, ...rest } = s;
   void _m;
-  return { ...rest, id: `${s.source}:c${i}`, can_send: s.platform === "feishu" || s.platform === "mail" };
+  return { ...rest, id: `${s.source}:c${i}`, can_send: ["feishu", "slack", "telegram", "discord"].includes(s.platform) };
 });
 
 const messages: Record<string, Message[]> = {};
@@ -399,8 +413,51 @@ notesM.unshift(
   }
 }
 
+const templatesM: Template[] = [];
+const runsM: WorkflowRun[] = [];
+
 export const mock = {
-  sources: (): Source[] => mockSources.map((s) => (s.state === "ok" ? { ...s, last_sync_at: new Date(Date.now() - Math.random() * 12000).toISOString() } : s)),
+  templates: () => [...templatesM],
+  saveTemplate: (spec: TemplateSpec, id?: string): Template => {
+    const i = templatesM.findIndex((t) => t.id === id);
+    const next = { ...templatesM[i], ...spec, id: id ?? Math.random().toString(36).slice(2) };
+    if (i < 0) templatesM.push(next); else templatesM[i] = next;
+    return next;
+  },
+  deleteTemplate: (id: string) => { const i = templatesM.findIndex((t) => t.id === id); if (i >= 0) templatesM.splice(i, 1); },
+  schedule: (id: string, paused: boolean): Template => {
+    const t = templatesM.find((t) => t.id === id)!;
+    t.paused = paused;
+    return t;
+  },
+  workflowRuns: () => [...runsM],
+  startWorkflow: (id: string, instruction: string): WorkflowRun => {
+    const t = templatesM.find((x) => x.id === id)!;
+    const r: WorkflowRun = { id: Math.random().toString(36).slice(2), template_id: id, name: t.name, instruction,
+      current: 0, revision: 0, steps: t.steps!.map((s) => ({ ...s })), state: "running", created_at: ago(0), updated_at: ago(0) };
+    runsM.unshift(r);
+    return mock.workflowAction(r, "start");
+  },
+  workflowAction: (r: WorkflowRun, action: string): WorkflowRun => {
+    r.revision++;
+    if (action === "cancel") { r.state = "cancelled"; return r; }
+    for (; r.current < r.steps.length; r.current++) {
+      const step = r.steps[r.current];
+      if (step.confirm && action !== "confirm") { r.state = "waiting"; return r; }
+      action = "next";
+      const t = mock.createTask({ agent: step.agent, instruction: step.instruction, title: r.name });
+      t.status = "idle";
+      t.result = step.output = "（示例数据）本步已完成";
+      step.task_id = t.id;
+    }
+    r.state = "done";
+    return r;
+  },
+  sources: (): Source[] => mockSources.map((s) => ({
+    ...s, can_send: convs.some((c) => c.source === s.id && c.can_send),
+    counts: Object.fromEntries((["needs", "all", "unread", "mention", "p2p", "group", "alert"] as View[])
+      .map((v) => [v, convs.filter((c) => c.source === s.id && match(c, v)).length])) as Counts,
+  })),
   counts: (): Counts => {
     const views: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
     const c = Object.fromEntries(views.map((v) => [v, convs.filter((c) => match(c, v)).length])) as Counts;
@@ -410,9 +467,17 @@ export const mock = {
     c.notes_open = notesM.filter((n) => n.state !== "closed").length;
     return c;
   },
-  conversations: (view: View, source?: string): Conversation[] =>
-    convs.filter((c) => match(c, view) && (!source || c.source === source))
-      .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at)),
+  conversation: (id: string): Conversation => {
+    const c = convs.find((x) => x.id === id);
+    if (!c) throw new Error("找不到会话");
+    return c;
+  },
+  conversations: (view: View, sources: string[], before?: Conversation): Conversation[] => {
+    const rows = convs.filter((c) => match(c, view) && (!sources.length || sources.includes(c.source)))
+      .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+    const start = before ? rows.findIndex((c) => c.id === before.id) + 1 : 0;
+    return rows.slice(start, start + 50);
+  },
   messages: (id: string): Message[] => messages[id] ?? [],
   read: (id: string) => { const c = convs.find((x) => x.id === id); if (c) { c.unread = 0; c.mentions = 0; } },
   done: (id: string) => { const c = convs.find((x) => x.id === id); if (c) c.needs_attention = false; },
@@ -500,6 +565,13 @@ export const mock = {
   taskEvents: (id: string, after: number): TaskEvent[] => (evs[id] ?? []).filter((e) => e.seq > after),
   createTask: (b: CreateTaskReq): Task => {
     const id = `t261119-${Math.random().toString(16).slice(2, 8)}`;
+    const saved = templatesM.find((x) => x.id === (b.team_id || b.resident_id));
+    if (saved?.kind === "resident") {
+      const prev = tasksM.find((x) => x.id === saved.task_id && x.status !== "done");
+      if (prev) { prev.conversation_id = b.conversation_id || ""; prev.result = ""; mock.taskInput(prev.id, b.instruction); return prev; }
+      saved.task_id = id;
+    }
+    if (saved) b = { ...b, agent: saved.agent, team: saved.kind === "team", title: saved.name };
     const original = mockOutside.find((o) => o.id === b.outside_id && o.node === b.node);
     const p = b.agent ? mockAgents.find((a) => a.name === b.agent) : undefined;
     const t: Task = {
@@ -509,8 +581,8 @@ export const mock = {
       result: "", error: "", cost_usd: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), pending_approvals: 0,
     };
     if (b.team) {
-      const avail = mockAgents.filter((a) => a.available);
-      t.team = { role: "lead", phase: "plan_ready", round: 0, max_rounds: 3, plan: {
+      const avail = mockAgents.filter((a) => a.available && (!saved || saved.members?.includes(a.name)));
+      t.team = { name: saved?.name, members: saved?.members, role: "lead", phase: "plan_ready", round: 0, max_rounds: 3, plan: {
         summary: "（示例数据）按机器拆成两个并行子任务",
         subtasks: avail.slice(0, 2).map((a, i) => ({ agent: a.name, title: `子任务 ${i + 1}`, instruction: `${b.instruction}（${a.title} 负责的部分）` })),
       } };

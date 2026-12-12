@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,10 +70,16 @@ func (m *Manager) defaultLead(ctx context.Context) (string, error) {
 }
 
 // writeLeadBrief tells the lead who is on the team and how to answer.
-func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self string) {
+func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self string, roster *store.Template) {
 	b.WriteString("\n## 你是 Agent 团队的主 Agent\n")
 	b.WriteString("你不亲自完成任务，而是把它拆成子任务，派给下面这些 Agent。它们分布在不同的机器上，并行执行。\n\n可用的 Agent：\n")
+	if roster != nil {
+		fmt.Fprintf(b, "团队「%s」只能向下列成员派活。\n", roster.Name)
+	}
 	for _, a := range m.Agents(ctx) {
+		if roster != nil && !slices.Contains(roster.Members, a.Name) {
+			continue
+		}
 		fmt.Fprintf(b, "- `%s`（%s）：机器 %s，工作区 %s，%s", a.Name, orName(a.Title, a.Name), a.Node, a.Workspace, a.Runtime)
 		if a.Name == self {
 			b.WriteString("（就是你自己所在的环境）")
@@ -125,7 +132,7 @@ func parsePlan(result string) (plan store.TeamPlan, found bool, err error) {
 }
 
 // validatePlan normalizes titles and lists every problem found.
-func (m *Manager) validatePlan(p *store.TeamPlan) []string {
+func (m *Manager) validatePlan(p *store.TeamPlan, members []string) []string {
 	var errs []string
 	if len(p.Subtasks) == 0 {
 		errs = append(errs, "subtasks 为空")
@@ -136,7 +143,9 @@ func (m *Manager) validatePlan(p *store.TeamPlan) []string {
 	for i := range p.Subtasks {
 		s := &p.Subtasks[i]
 		s.Agent, s.Instruction, s.Title = strings.TrimSpace(s.Agent), strings.TrimSpace(s.Instruction), strings.TrimSpace(s.Title)
-		if _, ok := m.preset(s.Agent); !ok {
+		if len(members) > 0 && !slices.Contains(members, s.Agent) {
+			errs = append(errs, fmt.Sprintf("第 %d 个子任务的 agent %q 不在此团队", i+1, s.Agent))
+		} else if _, ok := m.preset(s.Agent); !ok {
 			errs = append(errs, fmt.Sprintf("第 %d 个子任务的 agent %q 不存在", i+1, s.Agent))
 		}
 		if s.Instruction == "" {
@@ -246,7 +255,7 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 	if perr != nil {
 		errs = []string{perr.Error()}
 	} else {
-		errs = m.validatePlan(&plan)
+		errs = m.validatePlan(&plan, tm.Members)
 	}
 	if tm.Round >= tm.MaxRounds && tm.MaxRounds > 0 {
 		errs = append(errs, fmt.Sprintf("已经执行了 %d 轮，达到上限，不能再分派", tm.Round))
@@ -303,6 +312,9 @@ func (m *Manager) dispatch(ctx context.Context, t store.Task) error {
 		return errors.New("计划有问题，先让主 Agent 修正")
 	}
 	plan := *tm.Plan
+	if problems := m.validatePlan(&plan, tm.Members); len(problems) > 0 {
+		return errors.New(strings.Join(problems, "，"))
+	}
 	tm.Round++
 	tm.Phase, tm.Plan = store.PhaseRunning, nil
 	if err := m.setTeam(ctx, t.ID, tm); err != nil {

@@ -44,7 +44,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
     <div className="team-panel">
       <div className="team-head">
         <Users size={14} />
-        <span className="team-head-title">团队</span>
+        <span className="team-head-title">{team.name || "团队"}</span>
         {phase && <span className={`task-pill tone-${phase.tone}`}>{phase.label}</span>}
         <span className="muted">第 {team.round ?? 0}/{team.max_rounds ?? 3} 轮 · {kids.length} 个子任务</span>
         {team.phase === "summary_pending" && (
@@ -55,6 +55,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
         )}
       </div>
 
+      {team.members && <div className="handoff-hint">执行成员 · {team.members.map(title).join("、")}</div>}
       {plan && (
         <div className={`team-plan${plan.errors?.length ? " has-errors" : ""}`}>
           <div className="team-plan-head">

@@ -1,5 +1,5 @@
 import {
-  AppWindow, Bell, BookOpen, ChevronRight, CircleGauge, Footprints, HeartPulse, House, Inbox,
+  AppWindow, Bell, Bot, BookOpen, ChevronRight, CircleGauge, Footprints, HeartPulse, House, Inbox,
   Landmark, ListTodo, MessageSquareText, Network, Radar, Receipt, Repeat, Search, Settings2, Sparkles, Sun, Video, Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -45,13 +45,14 @@ const readOpen = () => { try { return localStorage.getItem(PLANNED_OPEN_KEY) ===
 const RANK: Record<string, number> = { needs: 0, working: 1, queued: 2, idle: 4 };
 const RAIL_MAX = 8;
 
-export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
+export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
   agents = [], outside = [], agentTitles = {}, peek, onPeek }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
   /** things that need you across types (approvals + 需要看) */
   homeBadge?: number;
+  workflowBadge?: number;
   /** 小刺's notes waiting for you */
   xiaociBadge?: number;
   messageBadge: number;
@@ -112,11 +113,12 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, xiaociBad
         {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: todoAlert })}
         {row({ key: "xiaoci", label: "小刺", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
         {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
+        {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
         {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
 
         <section className="rail-agents" aria-label="Agent">
           <div className="rail-agents-title">
-            <span>Agent</span>
+            <span>最近会话</span>
             <span className="nav-group-hint">{live ? `${live} 个在跑` : "都闲着"}</span>
           </div>
           {items.length > 0 && (

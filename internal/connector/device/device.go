@@ -30,6 +30,8 @@ type Config struct {
 	// KeepOTP stores verification-code SMS too. Off by default: codes are
 	// short-lived secrets and should not end up in the archive.
 	KeepOTP bool `yaml:"keep_otp"`
+	// Explicitly selected IM notifications get a separate read-only inbox per app.
+	IMApps map[string]string `yaml:"im_apps"`
 }
 
 // Item kinds.
@@ -90,21 +92,31 @@ type Receiver struct {
 	sink connector.Sink
 	sms  *connector.Status
 	ntf  *connector.Status
+	apps map[string]*connector.Status
 }
 
 // New creates a receiver.
-func New(cfg Config) *Receiver { return &Receiver{cfg: cfg, now: time.Now} }
+func New(cfg Config) *Receiver {
+	return &Receiver{cfg: cfg, now: time.Now, apps: map[string]*connector.Status{}}
+}
 
-// Connectors returns the two sources to register with the hub.
+// Connectors returns the phone sources to register with the hub.
 func (r *Receiver) Connectors() []connector.Connector {
-	return []connector.Connector{&source{r: r, id: SourceSMS}, &source{r: r, id: SourceNotification}}
+	sources := []connector.Connector{&source{r: r, id: SourceSMS}, &source{r: r, id: SourceNotification}}
+	for pkg, name := range r.cfg.IMApps {
+		if pkg != "" && name != "" {
+			sources = append(sources, &source{r: r, id: model.ConvID(SourceNotification, pkg), name: name + " · 通知"})
+		}
+	}
+	return sources
 }
 
 // source is a passive connector: Run only records the sink and status, data
 // arrives through Ingest.
 type source struct {
-	r  *Receiver
-	id string
+	r    *Receiver
+	id   string
+	name string
 }
 
 func (s *source) ID() string { return s.id }
@@ -118,6 +130,9 @@ func (s *source) Name() string {
 	if s.id == SourceSMS {
 		return "短信"
 	}
+	if s.name != "" {
+		return s.name
+	}
 	return "手机通知"
 }
 
@@ -126,6 +141,8 @@ func (s *source) Run(ctx context.Context, sink connector.Sink, st *connector.Sta
 	s.r.sink = sink
 	if s.id == SourceSMS {
 		s.r.sms = st
+	} else if s.name != "" {
+		s.r.apps[s.id] = st
 	} else {
 		s.r.ntf = st
 	}
@@ -134,12 +151,15 @@ func (s *source) Run(ctx context.Context, sink connector.Sink, st *connector.Sta
 	return ctx.Err()
 }
 
-// Seen marks both sources healthy: the phone is connected.
+// Seen marks device sources healthy when the phone is connected.
 func (r *Receiver) Seen() {
 	r.mu.Lock()
-	sms, ntf := r.sms, r.ntf
+	statuses := []*connector.Status{r.sms, r.ntf}
+	for _, st := range r.apps {
+		statuses = append(statuses, st)
+	}
 	r.mu.Unlock()
-	for _, st := range []*connector.Status{sms, ntf} {
+	for _, st := range statuses {
 		if st != nil {
 			st.OK()
 		}
@@ -252,6 +272,19 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 			ID:             model.ConvID(SourceNotification, hash(pkg, title, text, minute)),
 			ConversationID: c.ID, Source: SourceNotification, Type: model.TypeText,
 			SenderID: pkg, SenderName: title, Text: text, SentAt: at, IsBot: true,
+		}
+		if label := r.cfg.IMApps[pkg]; label != "" {
+			// A notification title is a best-effort conversation key. Never merge
+			// this unverified identity into a native chat or enable sending to it.
+			c.Source = model.ConvID(SourceNotification, pkg)
+			c.NativeID = hash(pkg, title)
+			c.ID = model.ConvID(c.Source, c.NativeID)
+			c.Title = label
+			if title != "" {
+				c.Title = title + " · " + label
+			}
+			m.Source, m.ConversationID = c.Source, c.ID
+			// Retain the notification ID across config changes for retry deduplication.
 		}
 		if m.Text == "" {
 			m.Text = title

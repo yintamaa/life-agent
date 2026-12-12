@@ -12,7 +12,8 @@ import { activityLine, elapsed, taskAgentState } from "../lib/agents";
 import { StatusMark } from "./StatusMark";
 import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
-import type { Approval, Task, TaskEvent } from "../types";
+import { PLATFORM } from "../platform";
+import type { Approval, Conversation, Task, TaskEvent } from "../types";
 
 /** Renders text with ``` fences as <pre>, everything else pre-wrapped. */
 export function RichText({ text }: { text: string }) {
@@ -266,12 +267,21 @@ export function EventView({ ev }: { ev: TaskEvent }) {
 
 function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   const [text, setText] = useState(reply);
+  const [target, setTarget] = useState<Conversation>();
   const [state, setState] = useState<"idle" | "sending" | "sent" | "unsupported">("idle");
   const [err, setErr] = useState("");
   const key = useRef<{ key: string; text: string } | null>(null);
   useEffect(() => { setText(reply); setState("idle"); setErr(""); key.current = null; }, [task.id, reply]);
 
+  useEffect(() => {
+    let active = true;
+    api.conversation(task.conversation_id).then((c) => {
+      if (active) setTarget(c);
+    }).catch(() => { if (active) setState("unsupported"); });
+    return () => { active = false; };
+  }, [task.conversation_id]);
   const send = async () => {
+    if (!target?.can_send || target.id !== task.conversation_id) return;
     const t = text.trim();
     if (!t || state === "sending" || state === "sent") return;
     if (!key.current || key.current.text !== t) key.current = { key: newOpKey(), text: t };
@@ -289,12 +299,12 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
 
   return (
     <div className="reply-card">
-      <div className="reply-card-head"><Reply size={14} /> 发回原会话 <span className="muted">· Agent 起草，确认后发送</span></div>
+      <div className="reply-card-head"><Reply size={14} /> {target ? `发回 ${PLATFORM[target.platform]?.label ?? target.source} · ${target.title}` : "回复草稿"} <span className="muted">· 确认后发送</span></div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
       <div className="reply-card-actions">
         {state === "sent" ? (
           <span className="reply-sent"><Check size={14} /> 已发送</span>
-        ) : state === "unsupported" ? (
+        ) : state === "unsupported" || (target && !target.can_send) ? (
           <>
             <span className="muted">该渠道暂不支持发送，请复制后在客户端回复</span>
             <button className="btn btn-ghost" onClick={() => navigator.clipboard?.writeText(text)}><Copy size={13} /> 复制</button>
@@ -302,7 +312,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
         ) : (
           <>
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" disabled={!text.trim() || state === "sending"} onClick={send}>
+            <button className="btn btn-primary" disabled={!target?.can_send || !text.trim() || state === "sending"} onClick={send}>
               <SendHorizontal size={14} /> {state === "sending" ? "发送中…" : "发送"}
             </button>
           </>
@@ -427,7 +437,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (
           <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>
         )}
-        {reply && <ReplyCard task={task} reply={reply} />}
+        {reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}

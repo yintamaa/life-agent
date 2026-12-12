@@ -1,6 +1,7 @@
-import { ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
+import { AgentsPage } from "./components/AgentsPage";
 import { AgentPanel } from "./components/AgentPanel";
 import { AssistantPage } from "./components/AssistantPage";
 import { HandoffModal } from "./components/HandoffModal";
@@ -12,7 +13,7 @@ import { TasksPage } from "./components/TasksPage";
 import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { isAgentTask } from "./lib/agents";
-import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter } from "./types";
+import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
 
 const LABELS: Record<string, string> = {
   today: "今天", xiaoci: "小刺", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
@@ -39,7 +40,7 @@ export default function App() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ conv?: Conversation } | null>(null);
+  const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   // The agent whose live session is open in the side panel, on any page.
@@ -131,6 +132,7 @@ export default function App() {
     { key: "today", label: "今天", icon: Sun, badge: homeBadge },
     { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
+    { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
     { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
   ];
 
@@ -138,7 +140,7 @@ export default function App() {
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
         agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={setPeek}
-        homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
+        workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
@@ -150,6 +152,9 @@ export default function App() {
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
+        ) : route === "agents" ? (
+          <AgentsPage tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
+            onLaunch={(template) => setHandoff({ template })} />
         ) : route === "todo" ? (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
@@ -188,7 +193,8 @@ export default function App() {
         onPick={(h) => { setSearchOpen(false); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />
       {handoff && (
-        <HandoffModal conv={handoff.conv} onClose={() => setHandoff(null)}
+        <HandoffModal conv={handoff.conv} template={handoff.template}
+          onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => { setHandoff(null); navigate(`todo?t=${encodeURIComponent(t.id)}`); }} />
       )}
     </div>
