@@ -2,6 +2,7 @@ import { Bot, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } fro
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
+import { StepSummary } from "./WorkflowStep";
 import { RuleInfo } from "./MessageRules";
 import { STATUS, TEAM_PHASE, isLive } from "../lib/task";
 import { relTime } from "../lib/time";
@@ -123,15 +124,26 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
             </div>
             {t.kind === "resident" && <>
               <p>{display(t.agent)}{agent && ` · ${agent.node} / ${agent.workspace} · ${agent.runtime}`}</p>
+              {t.single_conversation && <p>来源限制 · {t.usage?.closed || !t.bound_conversation_id ? "等待绑定首个聊天会话" : `已绑定「${t.usage?.bound_title || "原会话"}」`}</p>}
+              {t.notes && <details className="resident-notes"><summary>长期说明</summary><p>{t.notes}</p></details>}
+              {(t.usage || !!t.cost_limit_usd) && <p>
+                {t.usage?.closed ? "上次会话" : "本次会话"} · 已返回 {t.usage?.results ?? 0} 次结果
+                {t.usage && t.usage.priced > 0 && ` · 已上报 $${t.usage.cost_usd.toFixed(4)}`}
+                {t.usage && t.usage.results > t.usage.priced && ` · ${t.usage.results - t.usage.priced} 次未上报费用`}
+                {!!t.cost_limit_usd && ` · 阈值 $${t.cost_limit_usd}`}
+              </p>}
               {task?.activity && <p>{task.activity}</p>}
-              {!!t.interval_minutes && <div className="library-timer"><Clock3 size={14} />每 {t.interval_minutes} 分钟
+            </>}
+            {!!t.interval_minutes && <>
+              <div className="library-timer"><Clock3 size={14} />每 {t.interval_minutes} 分钟
                 {t.paused ? " · 已暂停" : t.next_at ? " · 下次 " + new Date(t.next_at).toLocaleString() : ""}
                 <button disabled={busy} className="btn btn-ghost btn-sm" onClick={() => act(() => api.schedule(t.id, !t.paused))}>{t.paused ? "恢复定时" : "暂停定时"}</button>
-              </div>}
+                {!!t.skipped_ticks && <span> · 上轮未结束，累计跳过 {t.skipped_ticks} 次</span>}
+              </div>
               {t.last_error && <p className="composer-err">{t.last_error}</p>}
             </>}
             {t.kind === "team" && <p>主 Agent · {display(t.agent)}　执行成员 · {t.members?.map(display).join("、")}</p>}
-            {t.steps && <ol className="library-steps">{t.steps.map((s, i) => <li key={i}><strong>{s.team_id ? "团队 · " + (teams.find((team) => team.id === s.team_id)?.name || "不可用") : display(s.agent)}</strong> · {s.instruction}{s.confirm && <span className="task-pill">执行前确认</span>}</li>)}</ol>}
+            {t.steps && <ol className="library-steps">{t.steps.map((s, i) => <li key={i}><StepSummary step={s} teams={teams} display={display} /></li>)}</ol>}
             {t.draft_reply && <p>从会话启动时，最后一步会起草回复供你审核。</p>}
             {t.kind === "workflow" && data.rules.filter((rule) => rule.template_id === t.id).map((rule) =>
               <div className="rule-line" key={rule.id}>
@@ -143,6 +155,11 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
                 }}>移除规则</button>
               </div>)}
             <div className="library-actions">
+              {t.kind === "resident" && t.task_id && <button className="btn btn-ghost" disabled={busy || (!!task && isLive(task.status))}
+                onClick={() => {
+                  if (confirm(`重置「${t.name}」的会话？会保留旧任务和长期说明，解除来源绑定，下次派活新开会话并重新统计费用。${t.interval_minutes ? "定时执行会暂停。" : ""}`))
+                    act(() => api.resetResident(t.id, t.task_id!));
+                }}>重置会话</button>}
               {t.task_id && <button className="btn btn-ghost" onClick={() => onPeek(t.task_id!)}>查看会话</button>}
               <button className="btn btn-primary" disabled={!!task && isLive(task.status)} onClick={() => onLaunch(t)}><Play size={13} />
                 {t.kind === "workflow" ? "运行工作流" : t.kind === "team" ? "交给团队" : task ? "继续派活" : "派活"}
@@ -177,8 +194,9 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
   return <article className="library-item">
     <div className="library-heading">
       <h2>{r.name}</h2><span className={`task-pill tone-${tone}`}>{label}</span>
-      <span className="muted">{r.current}/{r.steps.length} 完成 · {relTime(r.updated_at)}</span>
+      <span className="muted">{r.current}/{r.steps.length} 步 · {relTime(r.updated_at)}</span>
     </div>
+    {r.scheduled_at && <div className="library-timer"><Clock3 size={14} />定时运行 · 计划于 {new Date(r.scheduled_at).toLocaleString()}</div>}
     {r.conversation_id && <div className="run-source">
       <div className="library-heading">
         <strong>{r.trigger ? `${r.trigger.title} · ${r.trigger.source}` : "来自会话"}</strong>
@@ -191,7 +209,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
     {r.instruction && <p>{r.instruction}</p>}
     <ol className="library-steps">
       {r.steps.map((step, i) => <li key={i} className={i === r.current ? "is-current" : ""}>
-        <strong>{step.roster ? `团队 · ${step.roster.name}（${display(step.roster.agent)} → ${step.roster.members?.map(display).join("、")}）` : display(step.agent)}</strong> · {step.instruction}
+        <StepSummary step={step} display={display} onPeek={onPeek} />
         {step.task_id && <button className="btn btn-ghost btn-sm" onClick={() => onPeek(step.task_id!)}>{i === r.current && phase === "plan_ready" ? "查看并批准计划" : "查看任务"}</button>}
         {step.previous?.map((id, j) => <button className="btn btn-ghost btn-sm" key={id} onClick={() => onPeek(id)}>第 {j + 1} 次尝试</button>)}
         {step.output && <details><summary>查看结果</summary><pre className="tl-pre">{step.output}</pre></details>}
@@ -206,7 +224,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
         if (confirm("停止当前工作流及后续步骤？")) act("cancel");
       }}>取消工作流</button>}
       {r.state === "waiting" && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>确认第 {r.current + 1} 步</button>}
-      {r.state === "failed" && <button disabled={busy} className="btn btn-primary" onClick={() => act("retry")}>重试当前步骤</button>}
+      {r.state === "failed" && <button disabled={busy} className="btn btn-primary" onClick={() => act("retry")}>{r.steps[r.current]?.parallel ? "重试失败分支" : "重试当前步骤"}</button>}
     </div>
   </article>;
 }

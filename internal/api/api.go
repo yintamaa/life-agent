@@ -295,7 +295,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	msgs, err := s.Store.ListMessages(r.Context(), r.PathValue("id"), parseTime(q.Get("before")), atoi(q.Get("limit")))
+	msgs, err := s.Store.MessagePage(r.Context(), r.PathValue("id"), parseTime(q.Get("before")), q.Get("before_id"), atoi(q.Get("limit")))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

@@ -3,6 +3,7 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -17,12 +18,13 @@ import (
 )
 
 type Config struct {
-	Enabled    bool              `yaml:"enabled"`
-	TokenEnv   string            `yaml:"token_env"`
-	Channels   map[string]string `yaml:"channels"` // ID -> display name
-	SelfUserID string            `yaml:"self_user_id"`
-	Send       bool              `yaml:"send"`
-	Interval   time.Duration     `yaml:"interval"`
+	Enabled     bool              `yaml:"enabled"`
+	TokenEnv    string            `yaml:"token_env"`
+	Channels    map[string]string `yaml:"channels"` // ID -> display name
+	SelfUserID  string            `yaml:"self_user_id"`
+	Send        bool              `yaml:"send"`
+	ThreadLimit int               `yaml:"thread_limit"`
+	Interval    time.Duration     `yaml:"interval"`
 }
 
 type Client struct {
@@ -55,11 +57,44 @@ func (c *Client) Run(ctx context.Context, sink connector.Sink, st *connector.Sta
 	if len(c.cfg.Channels) == 0 {
 		return errors.New("请在 slack.channels 指定会话")
 	}
+	ids := make([]string, 0, len(c.cfg.Channels))
+	for id := range c.cfg.Channels {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	if c.cfg.ThreadLimit < 0 || c.cfg.ThreadLimit > 50 {
+		return errors.New("slack.thread_limit 应为 0 到 50")
+	}
+	// Some installations can read fewer channels per window than are
+	// configured. Reduce the batch after a refusal or the loop would hit
+	// the same limit every round, starving replies and growing backoff.
+	next, threadNext, batch := 0, 0, len(ids)
 	return connector.PollLoop(ctx, st, c.cfg.Interval, func(ctx context.Context) error {
 		var errs []error
-		for id, title := range c.cfg.Channels {
-			if err := c.sync(ctx, sink, id, title); err != nil {
+		for i := range batch {
+			id := ids[next]
+			title := c.cfg.Channels[id]
+			err := c.sync(ctx, sink, id, title)
+			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", title, err))
+				// Stop hitting the same endpoint and resume on the denied
+				// channel, so the first channel cannot consume every window.
+				var limited *botapi.RateLimit
+				if errors.As(err, &limited) {
+					batch = max(1, i)
+					return errors.Join(errs...)
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
+			next = (next + 1) % len(ids)
+		}
+		if c.cfg.ThreadLimit > 0 && ctx.Err() == nil {
+			id := ids[threadNext]
+			threadNext = (threadNext + 1) % len(ids)
+			if err := c.syncThread(ctx, sink, id); err != nil {
+				errs = append(errs, fmt.Errorf("线程 %s: %w", c.cfg.Channels[id], err))
 			}
 		}
 		return errors.Join(errs...)
@@ -122,7 +157,19 @@ func (c *Client) sync(ctx context.Context, sink connector.Sink, channel, title s
 	}
 	// Slack returns newest first. Commit the high watermark only after all
 	// intervening pages are durable; a retry can safely ingest duplicates.
+	// Save the next page separately from the high watermark. A rate
+	// limit or restart between pages must not starve the older messages.
+	var page struct{ Oldest, Newest, Latest string }
+	key := "page:" + channel
+	progress, err := sink.Cursor(ctx, c.ID(), key)
+	if err != nil {
+		return err
+	}
 	var newest string
+	if oldest != "" && progress != "" && json.Unmarshal([]byte(progress), &page) == nil && page.Oldest == oldest && page.Latest != "" && page.Newest != "" {
+		newest = page.Newest
+		q.Set("latest", page.Latest)
+	}
 	for {
 		var res struct {
 			Messages []message
@@ -160,6 +207,12 @@ func (c *Client) sync(ctx context.Context, sink connector.Sink, channel, title s
 		if latest == "" || latest == q.Get("latest") {
 			return errors.New("Slack 分页未推进")
 		}
+		page.Oldest, page.Newest, page.Latest = oldest, newest, latest
+		checkpoint, _ := json.Marshal(page)
+		progress = string(checkpoint)
+		if err := sink.SetCursor(ctx, c.ID(), key, progress); err != nil {
+			return err
+		}
 		q.Set("latest", latest)
 	}
 	if newest == "" {
@@ -168,7 +221,13 @@ func (c *Client) sync(ctx context.Context, sink connector.Sink, channel, title s
 		}
 		newest = "0"
 	}
-	return sink.SetCursor(ctx, c.ID(), channel, newest)
+	if err := sink.SetCursor(ctx, c.ID(), channel, newest); err != nil {
+		return err
+	}
+	if progress != "" {
+		return sink.SetCursor(ctx, c.ID(), key, "")
+	}
+	return nil
 }
 func (c *Client) Send(ctx context.Context, chat, text string) error {
 	return c.Reply(ctx, chat, "", text)

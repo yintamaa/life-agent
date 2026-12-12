@@ -46,36 +46,69 @@ const (
 	RunUncertain = "uncertain"
 )
 
-type Step struct {
-	TeamID      string `json:"team_id,omitempty"`
+// Conditions read a previously frozen result. From is one-based, matching
+// the step numbers in the editor. No arbitrary expressions are evaluated.
+type Condition struct {
+	From  int    `json:"from"`
+	Op    string `json:"op"`
+	Value string `json:"value"`
+}
+
+type Branch struct {
 	Agent       string `json:"agent"`
 	Instruction string `json:"instruction"`
-	Confirm     bool   `json:"confirm,omitempty"`
+}
+
+type BranchResult struct {
+	TaskID    string   `json:"task_id,omitempty"`
+	Previous  []string `json:"previous,omitempty"`
+	Done      bool     `json:"done,omitempty"`
+	Output    string   `json:"output,omitempty"`
+	Error     string   `json:"error,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+type Step struct {
+	When        *Condition `json:"when,omitempty"`
+	Parallel    []Branch   `json:"parallel,omitempty"`
+	TeamID      string     `json:"team_id,omitempty"`
+	Agent       string     `json:"agent"`
+	Instruction string     `json:"instruction"`
+	Confirm     bool       `json:"confirm,omitempty"`
 }
 
 type TemplateSpec struct {
-	DraftReply      bool     `json:"draft_reply,omitempty"`
-	Kind            string   `json:"kind"`
-	Name            string   `json:"name"`
-	Agent           string   `json:"agent,omitempty"` // resident preset or team lead
-	Members         []string `json:"members,omitempty"`
-	Steps           []Step   `json:"steps,omitempty"`
-	IntervalMinutes int      `json:"interval_minutes,omitempty"`
-	Prompt          string   `json:"prompt,omitempty"`
+	Notes              string   `json:"notes,omitempty"`
+	SingleConversation bool     `json:"single_conversation,omitempty"`
+	CostLimitUSD       float64  `json:"cost_limit_usd,omitempty"`
+	DraftReply         bool     `json:"draft_reply,omitempty"`
+	Kind               string   `json:"kind"`
+	Name               string   `json:"name"`
+	Agent              string   `json:"agent,omitempty"` // resident preset or team lead
+	Members            []string `json:"members,omitempty"`
+	Steps              []Step   `json:"steps,omitempty"`
+	IntervalMinutes    int      `json:"interval_minutes,omitempty"`
+	Prompt             string   `json:"prompt,omitempty"`
 }
 
 type Template struct {
 	TemplateSpec
 	ID string `json:"id"`
-	// Resident-only state. Never taken from a client request.
-	TaskID    string     `json:"task_id,omitempty"`
-	Paused    bool       `json:"paused,omitempty"`
-	NextAt    *time.Time `json:"next_at,omitempty"`
-	LastError string     `json:"last_error,omitempty"`
+	// Server-managed state. Never taken from a client request.
+	BoundConversationID string     `json:"bound_conversation_id,omitempty"`
+	LastScheduledID     string     `json:"last_scheduled_id,omitempty"`
+	SkippedTicks        int        `json:"skipped_ticks,omitempty"`
+	TaskID              string     `json:"task_id,omitempty"`
+	Paused              bool       `json:"paused,omitempty"`
+	NextAt              *time.Time `json:"next_at,omitempty"`
+	LastError           string     `json:"last_error,omitempty"`
 }
 
 type RunStep struct {
-	Roster *Template `json:"roster,omitempty"`
+	Skipped   string         `json:"skipped,omitempty"`
+	Truncated bool           `json:"truncated,omitempty"`
+	Branches  []BranchResult `json:"branches,omitempty"`
+	Roster    *Template      `json:"roster,omitempty"`
 	Step
 	TaskID   string   `json:"task_id,omitempty"`
 	Previous []string `json:"previous,omitempty"`
@@ -84,6 +117,7 @@ type RunStep struct {
 }
 
 type WorkflowRun struct {
+	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
 	// Derived for history views, including leads outside the recent task list.
 	TeamPhase      string          `json:"team_phase,omitempty"`
 	Trigger        *MessageTrigger `json:"trigger,omitempty"`
@@ -181,7 +215,15 @@ func (s *Store) WorkflowHistory(ctx context.Context, conversation string) ([]Wor
 
 func (s *Store) WorkflowOwnsTask(ctx context.Context, id string) (bool, error) {
 	var active bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE active_task=?)", id).Scan(&active)
+	if id == "" {
+		return false, nil
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM workflow_runs WHERE active_task=?
+ UNION ALL
+ SELECT 1 FROM workflow_runs w, json_each(w.data,'$.steps[' || json_extract(w.data,'$.current') || '].branches') b
+ WHERE w.state='running' AND w.active_task='' AND json_extract(b.value,'$.task_id')=?
+ )`, id, id).Scan(&active)
 	return active, err
 }
 
@@ -291,4 +333,38 @@ func (s *Store) SendingWorkflowIDs(ctx context.Context) ([]string, error) {
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+// CommitScheduledRun advances the clock and reserves the run in one transaction.
+// Comparing the persisted deadline also rejects a stale tick after pause or edit.
+func (s *Store) CommitScheduledRun(ctx context.Context, t Template, r *WorkflowRun) (bool, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	current, err := readRecord[Template](tx.QueryRowContext(ctx, "SELECT data FROM templates WHERE id=?", t.ID))
+	if err != nil {
+		return false, err
+	}
+	if current.Paused || current.NextAt == nil || r.ScheduledAt == nil || !current.NextAt.Equal(*r.ScheduledAt) {
+		return false, nil
+	}
+	data, err := json.Marshal(t)
+	if err != nil {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE templates SET data=? WHERE id=?", string(data), t.ID); err != nil {
+		return false, err
+	}
+	if err = saveRun(ctx, tx, r); err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	s.changed("workflows")
+	return true, nil
 }

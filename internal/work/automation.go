@@ -24,8 +24,15 @@ func (m *Manager) validateTemplate(s store.TemplateSpec) error {
 		}
 		return nil
 	}
-	if s.Kind != store.Resident && (s.IntervalMinutes != 0 || s.Prompt != "") {
-		return errors.New("只有常驻 Agent 能配置定时指令")
+	if s.IntervalMinutes != 0 {
+		if s.Kind != store.Resident && s.Kind != store.Workflow {
+			return errors.New("只有常驻 Agent 和工作流能配置定时执行")
+		}
+		if s.IntervalMinutes < 5 || s.IntervalMinutes > 43200 {
+			return errors.New("定时间隔须在 5 到 43200 分钟之间")
+		}
+	} else if s.Prompt != "" {
+		return errors.New("填写定时指令时须设置执行间隔")
 	}
 	if s.Kind != store.Roster && len(s.Members) > 0 {
 		return errors.New("只有团队能配置成员")
@@ -33,9 +40,18 @@ func (m *Manager) validateTemplate(s store.TemplateSpec) error {
 	if s.Kind != store.Workflow && (len(s.Steps) > 0 || s.DraftReply) {
 		return errors.New("只有工作流能配置步骤")
 	}
+	if s.Kind != store.Resident && (s.Notes != "" || s.SingleConversation || s.CostLimitUSD != 0) {
+		return errors.New("只有常驻 Agent 能配置长期说明、来源限制和会话金额提醒")
+	}
 	switch s.Kind {
 	case store.Resident:
-		if s.IntervalMinutes != 0 && (s.IntervalMinutes < 5 || s.IntervalMinutes > 43200 || strings.TrimSpace(s.Prompt) == "") {
+		if utf8.RuneCountInString(s.Notes) > 4000 {
+			return errors.New("长期说明最多 4000 字")
+		}
+		if s.CostLimitUSD < 0 || s.CostLimitUSD > 1000000 {
+			return errors.New("会话金额阈值须在 0 至 1000000 美元之间")
+		}
+		if s.IntervalMinutes != 0 && strings.TrimSpace(s.Prompt) == "" {
 			return errors.New("定时执行需填写指令，间隔为 5 到 43200 分钟")
 		}
 		return check(s.Agent)
@@ -61,7 +77,32 @@ func (m *Manager) validateTemplate(s store.TemplateSpec) error {
 			return errors.New("工作流需要 1 到 20 个步骤，每步指定 Agent 或团队")
 		}
 		for i, step := range s.Steps {
-			if step.TeamID != "" {
+			if c := step.When; c != nil {
+				if c.From < 1 || c.From > i || strings.TrimSpace(c.Value) == "" || utf8.RuneCountInString(c.Value) > 512 {
+					return fmt.Errorf("第 %d 步需要引用前面的步骤，并填写 1 至 512 字的条件", i+1)
+				}
+				switch c.Op {
+				case "contains", "not_contains", "equals", "not_equals":
+				default:
+					return fmt.Errorf("第 %d 步条件无效", i+1)
+				}
+			}
+			if len(step.Parallel) > 0 {
+				if step.Agent != "" || step.TeamID != "" || len(step.Parallel) < 2 || len(step.Parallel) > m.Team.maxSubtasks() {
+					return fmt.Errorf("第 %d 步并行执行需要 2 到 %d 个分支，不能同时指定团队或单人执行", i+1, m.Team.maxSubtasks())
+				}
+				if s.DraftReply && i == len(s.Steps)-1 {
+					return errors.New("起草回复需要最后一步由单个 Agent 或团队汇总")
+				}
+				for j, branch := range step.Parallel {
+					if err := check(branch.Agent); err != nil {
+						return err
+					}
+					if strings.TrimSpace(branch.Instruction) == "" {
+						return fmt.Errorf("第 %d 步的分支 %d 缺少指令", i+1, j+1)
+					}
+				}
+			} else if step.TeamID != "" {
 				if step.Agent != "" {
 					return fmt.Errorf("第 %d 步不能同时指定 Agent 和团队", i+1)
 				}
@@ -82,6 +123,7 @@ func (m *Manager) SaveTemplate(ctx context.Context, id string, s store.TemplateS
 	m.automationMu.Lock()
 	defer m.automationMu.Unlock()
 	s.Name = strings.TrimSpace(s.Name)
+	s.Notes = strings.TrimSpace(s.Notes)
 	if err := m.validateTemplate(s); err != nil {
 		return store.Template{}, err
 	}
@@ -99,11 +141,22 @@ func (m *Manager) SaveTemplate(ctx context.Context, id string, s store.TemplateS
 		if old.Kind != s.Kind || old.Kind == store.Resident && old.Agent != s.Agent {
 			return t, errors.New("不能更换类型或常驻会话的 Agent")
 		}
+		if old.TaskID != "" && s.SingleConversation != old.SingleConversation {
+			return t, errors.New("请先重置会话，再修改常驻 Agent 的来源限制")
+		}
 		t = old
 	}
 	if t.IntervalMinutes != s.IntervalMinutes || t.Prompt != s.Prompt {
-		t.Paused, t.LastError, t.NextAt = false, "", nil
-		if s.IntervalMinutes != 0 {
+		t.NextAt = nil
+		if s.IntervalMinutes == 0 || t.IntervalMinutes == 0 {
+			t.Paused, t.LastError = false, ""
+		}
+		if s.IntervalMinutes != 0 && !t.Paused {
+			if t.IntervalMinutes == 0 {
+				if err := m.acknowledgeScheduleFailure(ctx, &t); err != nil {
+					return t, err
+				}
+			}
 			t.NextAt = ptr(time.Now().Add(time.Duration(s.IntervalMinutes) * time.Minute))
 		}
 	}
@@ -135,7 +188,7 @@ func (m *Manager) SetSchedulePaused(ctx context.Context, id string, paused bool)
 	if err != nil {
 		return t, err
 	}
-	if t.Kind != store.Resident || t.IntervalMinutes == 0 {
+	if t.IntervalMinutes == 0 {
 		return t, errors.New("没有配置定时指令")
 	}
 	if paused == t.Paused {
@@ -143,6 +196,9 @@ func (m *Manager) SetSchedulePaused(ctx context.Context, id string, paused bool)
 	}
 	t.Paused, t.NextAt, t.LastError = paused, nil, ""
 	if !paused {
+		if err := m.acknowledgeScheduleFailure(ctx, &t); err != nil {
+			return t, err
+		}
 		t.NextAt = ptr(time.Now().Add(time.Duration(t.IntervalMinutes)*time.Minute + time.Millisecond))
 	}
 	return t, m.store.SaveTemplate(ctx, t)
@@ -183,10 +239,21 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 			if busyStatus(task.Status) {
 				return store.Task{}, errors.New("常驻 Agent 正忙，请等待当前轮结束")
 			}
+			if t.SingleConversation && req.ConversationID != "" {
+				if t.BoundConversationID != "" && t.BoundConversationID != req.ConversationID {
+					return store.Task{}, errors.New("此常驻 Agent 已绑定其他会话，请换用其他 Agent 或先重置会话")
+				}
+			}
 			text := req.Instruction
 			if req.ConversationID != "" || task.SessionID == "" {
 				text, _, err = m.buildPrompt(ctx, req, preset.Instructions)
 				if err != nil {
+					return store.Task{}, err
+				}
+			}
+			if t.SingleConversation && t.BoundConversationID == "" && req.ConversationID != "" {
+				t.BoundConversationID = req.ConversationID
+				if err := m.store.SaveTemplate(ctx, *t); err != nil {
 					return store.Task{}, err
 				}
 			}
@@ -197,12 +264,16 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 		}
 	}
 	t.TaskID = reservedTaskID()
+	t.BoundConversationID = ""
+	if t.SingleConversation {
+		t.BoundConversationID = req.ConversationID
+	}
 	if err := m.store.SaveTemplate(ctx, *t); err != nil {
 		return store.Task{}, err
 	}
-	task, err := m.Create(ctx, CreateReq{Agent: t.Agent, Title: t.Name, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID})
+	task, err := m.Create(ctx, CreateReq{Agent: t.Agent, Title: t.Name, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
 	if err != nil && task.ID == "" {
-		t.TaskID = ""
+		t.TaskID, t.BoundConversationID = "", ""
 		if saveErr := m.store.SaveTemplate(ctx, *t); saveErr != nil {
 			return task, errors.Join(err, saveErr)
 		}
@@ -241,15 +312,19 @@ func (m *Manager) tickAutomation(ctx context.Context, now time.Time) {
 	}
 	templates, err := m.store.Templates(ctx)
 	if err != nil {
-		slog.Warn("list residents", "err", err)
+		slog.Warn("list schedules", "err", err)
 		return
 	}
 	for _, t := range templates {
-		if t.Kind != store.Resident || t.Paused || t.NextAt == nil || t.NextAt.After(now) {
+		if t.Paused || t.NextAt == nil || t.NextAt.After(now) {
 			continue
 		}
-		if err := m.dueResident(ctx, t.ID, now); err != nil {
-			slog.Warn("resident schedule", "id", t.ID, "err", err)
+		due := m.dueResident
+		if t.Kind == store.Workflow {
+			due = m.dueWorkflow
+		}
+		if err := due(ctx, t.ID, now); err != nil {
+			slog.Warn("automation schedule", "id", t.ID, "err", err)
 		}
 	}
 }
@@ -267,7 +342,7 @@ func (m *Manager) dueResident(ctx context.Context, id string, now time.Time) err
 	// A manual resume acknowledges older failures.
 	since := t.NextAt.Add(-time.Duration(t.IntervalMinutes) * time.Minute)
 	// Advance before dispatch. Skip missed intervals instead of replaying them.
-	t.NextAt = ptr(now.Add(time.Duration(t.IntervalMinutes) * time.Minute))
+	t.NextAt = nextDeadline(t, now)
 	if err := m.store.SaveTemplate(ctx, t); err != nil {
 		return err
 	}
@@ -312,7 +387,14 @@ func (m *Manager) RecoverLocalAutomation(ctx context.Context, local string) erro
 	}
 	for _, r := range runs {
 		step := r.Steps[r.Current]
-		ids = append(ids, step.TaskID)
+		if step.TaskID != "" {
+			ids = append(ids, step.TaskID)
+		}
+		for _, b := range step.Branches {
+			if b.TaskID != "" && !b.Done && b.Error == "" {
+				ids = append(ids, b.TaskID)
+			}
+		}
 		if step.Roster != nil {
 			children, err := m.store.ChildTasks(ctx, step.TaskID)
 			if err != nil {

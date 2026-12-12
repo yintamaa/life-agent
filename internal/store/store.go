@@ -581,6 +581,13 @@ func (s *Store) MessageTarget(ctx context.Context, conv model.Conversation, id s
 
 // ListMessages returns up to limit messages before `before`, oldest first.
 func (s *Store) ListMessages(ctx context.Context, convID string, before time.Time, limit int) ([]model.Message, error) {
+	return s.MessagePage(ctx, convID, before, "", limit)
+}
+
+// MessagePage uses insertion order to break timestamp ties. An opaque
+// message ID is resolved only inside this conversation, even for a foreign
+// or stale cursor. The original timestamp-only API remains available.
+func (s *Store) MessagePage(ctx context.Context, convID string, before time.Time, beforeID string, limit int) ([]model.Message, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
@@ -588,7 +595,13 @@ func (s *Store) ListMessages(ctx context.Context, convID string, before time.Tim
 	if b == 0 {
 		b = 1<<62 - 1
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+msgCols+` FROM messages m WHERE m.conversation_id = ? AND m.sent_at < ? ORDER BY m.sent_at DESC LIMIT ?`, convID, b, limit)
+	where := "m.sent_at < ?"
+	args := []any{convID, b, limit}
+	if beforeID != "" {
+		where = `(m.sent_at,m.rowid) < (SELECT sent_at,rowid FROM messages WHERE conversation_id=? AND id=?)`
+		args = []any{convID, convID, beforeID, limit}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+msgCols+` FROM messages m WHERE m.conversation_id = ? AND `+where+` ORDER BY m.sent_at DESC,m.rowid DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

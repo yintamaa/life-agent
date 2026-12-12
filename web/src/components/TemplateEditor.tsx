@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { StepOptions } from "./WorkflowStep";
 import { api } from "../api";
 import type { AgentPreset, Step, Template, TemplateKind, TemplateSpec } from "../types";
 
@@ -18,6 +19,9 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
   const fallback = presets.find((p) => p.available)?.name ?? presets[0]?.name ?? "";
   const [agent, setAgent] = useState(initial?.agent ?? fallback);
   const [members, setMembers] = useState(initial?.members ?? []);
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [single, setSingle] = useState(!!initial?.single_conversation);
+  const [limit, setLimit] = useState(initial?.cost_limit_usd?.toString() ?? "");
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
   const [minutes, setMinutes] = useState(initial?.interval_minutes ?? 60);
   const [scheduled, setScheduled] = useState(!!initial?.interval_minutes);
@@ -36,8 +40,13 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
     const spec: TemplateSpec = { kind, name: name.trim() };
     if (kind === "workflow") { spec.steps = steps; spec.draft_reply = draft; }
     else spec.agent = agent;
+    if (kind === "resident") {
+      spec.notes = notes.trim();
+      spec.single_conversation = single;
+      spec.cost_limit_usd = Number(limit);
+    }
     if (kind === "team") spec.members = members;
-    if (kind === "resident" && scheduled) {
+    if (kind !== "team" && scheduled) {
       spec.interval_minutes = minutes;
       spec.prompt = prompt.trim();
     }
@@ -46,10 +55,22 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
     finally { setBusy(false); }
   };
   const patch = (i: number, fields: Partial<Step>) => setSteps(steps.map((s, j) => i === j ? { ...s, ...fields } : s));
+  const reorder = (next: Step[]) => {
+    const mapped = next.map((step) => {
+      if (!step.when) return step;
+      const from = next.indexOf(steps[step.when.from - 1]) + 1;
+      return { ...step, when: { ...step.when, from } };
+    });
+    if (mapped.some((s, i) => s.when && (!s.when.from || s.when.from > i))) {
+      setErr("有后续条件依赖这一步，请先修改引用。");
+      return;
+    }
+    setErr(""); setSteps(mapped);
+  };
   const move = (i: number, j: number) => {
     const next = [...steps];
     [next[i], next[j]] = [next[j], next[i]];
-    setSteps(next);
+    reorder(next);
   };
   const options = (current: string) => <>
     {!presets.some((p) => p.name === current) && <option value="" disabled>请选择预设</option>}
@@ -79,16 +100,29 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
             <button className="btn btn-ghost" type="button" onClick={() => setMembers(members.filter((id) => presets.some((p) => p.name === id)))}>移除失效成员</button>}
         </>}
         {kind === "resident" && <>
-          <p className="handoff-hint">每次派活沿用同一会话。关闭任务后，下次派活会开启新会话。</p>
+          <label className="template-field">长期说明
+            <textarea value={notes} maxLength={4000} rows={3} onChange={(e) => setNotes(e.target.value)}
+              placeholder="例如，每次汇报先列阻塞问题，并附上证据。请勿填写密钥。" />
+          </label>
+          <p className="handoff-hint">每轮都会附上最新说明。已有聊天记录会保留到重置或关闭会话，重置后仍会沿用这份说明。</p>
+          <label className="template-check"><input type="checkbox" disabled={!!initial?.task_id} checked={single}
+            onChange={(e) => setSingle(e.target.checked)} />只允许从同一个聊天会话派活</label>
+          <p className="handoff-hint">{single ? "首次从消息页派活会绑定来源，其他会话不可派活。仍可手动或定时派活。" : "各来源共享上下文，跨渠道派活前请确认内容可以共享。"}{initial?.task_id && "修改来源限制前请先重置会话。"}</p>
+          <label className="template-field">本次会话费用阈值（美元）
+            <input type="number" min="0" max="1000000" step="0.01" placeholder="不限制" value={limit} onChange={(e) => setLimit(e.target.value)} />
+          </label>
+          <p className="handoff-hint">按运行时上报的金额累计。达到阈值后停止接收新任务，已启动的任务仍可能超额。未上报的费用无法计入。填 0 或留空不限制。</p>
+        </>}
+        {kind !== "team" && <>
           <label className="template-check"><input type="checkbox" checked={scheduled} onChange={(e) => setScheduled(e.target.checked)} />定时执行</label>
           {scheduled && <>
             <label className="template-field">间隔（分钟）
               <input type="number" min={5} max={43200} required value={minutes || ""} onChange={(e) => setMinutes(Number(e.target.value))} />
             </label>
-            <label className="template-field">定时指令
-              <textarea rows={3} required value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="例如，检查最近的构建结果，列出失败原因" />
+            <label className="template-field">{kind === "workflow" ? "定时运行目标（可选）" : "定时指令"}
+              <textarea rows={3} required={kind === "resident"} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="例如，检查最近的构建结果，列出失败原因" />
             </label>
-            <p className="handoff-hint">保存或修改间隔和指令后自动计时。关闭网页后仍会运行，可能消耗模型额度。执行沿用节点权限，忙时跳过。</p>
+            <p className="handoff-hint">{initial?.paused ? "已暂停，保存后仍需手动恢复。" : "保存或修改间隔和指令后自动计时。"}关闭网页后仍会运行，沿用节点权限并消耗模型额度。{kind === "workflow" ? "定时运行不带聊天记录。上轮未结束会跳过，失败或取消后下次到期暂停。" : "忙时跳过。"}</p>
           </>}
         </>}
         {kind === "workflow" && <>
@@ -96,11 +130,17 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
           {steps.map((s, i) => <fieldset key={i} className="template-step">
             <legend>第 {i + 1} 步</legend>
             <div className="template-step-head">
-              <select aria-label={`第 ${i + 1} 步的执行者`} required value={s.team_id ? "team:" + s.team_id : "agent:" + s.agent}
+              <select aria-label={`第 ${i + 1} 步的执行者`} required value={s.parallel ? "parallel" : s.team_id ? "team:" + s.team_id : "agent:" + s.agent}
                 onChange={(e) => {
                   const v = e.target.value;
-                  patch(i, v.startsWith("team:") ? { team_id: v.slice(5), agent: "" } : { team_id: undefined, agent: v.slice(6) });
+                  if (v === "parallel") {
+                    patch(i, { agent: "", team_id: undefined, parallel: [s.agent || fallback, presets.find((p) => p.available && p.name !== (s.agent || fallback))?.name ?? fallback].map((agent) => ({ agent, instruction: "" })) });
+                  } else {
+                    if (s.parallel?.some((b) => b.instruction) && !confirm("切换执行者将移除分支指令，继续？")) return;
+                    patch(i, { parallel: undefined, team_id: v.startsWith("team:") ? v.slice(5) : undefined, agent: v.startsWith("agent:") ? v.slice(6) : "" });
+                  }
                 }}>
+                <option value="parallel">并行执行并汇合</option>
                 <optgroup label="Agent">
                   {presets.map((p) => <option key={p.name} value={"agent:" + p.name}>{p.title || p.name} · {p.node} / {p.workspace}{!p.available && "（离线）"}</option>)}
                 </optgroup>
@@ -110,9 +150,10 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
               </select>
               <button type="button" aria-label="上移" disabled={!i} className="btn btn-ghost btn-sm" onClick={() => move(i, i - 1)}><ArrowUp size={14} /></button>
               <button type="button" aria-label="下移" disabled={i === steps.length - 1} className="btn btn-ghost btn-sm" onClick={() => move(i, i + 1)}><ArrowDown size={14} /></button>
-              <button type="button" aria-label="删除步骤" disabled={steps.length === 1} className="btn btn-ghost btn-sm" onClick={() => setSteps(steps.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
+              <button type="button" aria-label="删除步骤" disabled={steps.length === 1} className="btn btn-ghost btn-sm" onClick={() => reorder(steps.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
             </div>
-            <textarea aria-label={`第 ${i + 1} 步的指令`} placeholder="这一步要做什么？" required rows={2} value={s.instruction} onChange={(e) => patch(i, { instruction: e.target.value })} />
+            <textarea aria-label={`第 ${i + 1} 步的指令`} placeholder={s.parallel ? "各分支的共同目标" : "这一步要做什么？"} required rows={2} value={s.instruction} onChange={(e) => patch(i, { instruction: e.target.value })} />
+            <StepOptions step={s} index={i} presets={presets} patch={(fields) => patch(i, fields)} />
             <label className="template-check"><input type="checkbox" checked={!!s.confirm} onChange={(e) => patch(i, { confirm: e.target.checked })} />执行前等我确认</label>
           </fieldset>)}
           <button type="button" className="btn btn-ghost" disabled={steps.length >= 20} onClick={() => setSteps([...steps, { agent: fallback, instruction: "" }])}><Plus size={14} />添加步骤</button>

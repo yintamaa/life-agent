@@ -532,7 +532,7 @@ func (m *Manager) reconcileTeams() {
 		case store.PhaseRunning:
 			err = m.advanceRound(ctx, t.ID)
 		case store.PhaseSummaryPending:
-			if settled(t.Status) && t.Status != store.TaskDone {
+			if t.Status == store.TaskIdle && t.Error == "" {
 				if _, lerr := m.link(t.Node); lerr == nil {
 					err = m.summarize(ctx, t)
 				}

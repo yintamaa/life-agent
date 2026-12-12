@@ -103,7 +103,8 @@ telegram:                     # 专用 Telegram Bot，不能与 webhook 或其�
   username: ""                # 可选，识别 @我
   send: false
 
-slack:                        # 只收指定会话的主时间线
+slack:                        # 默认只收指定会话的主时间线
+  thread_limit: 0             # 可选 1 到 50，轮询每个会话最近的主消息回复
   enabled: false
   token_env: SLACK_TOKEN
   self_user_id: ""
