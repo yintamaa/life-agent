@@ -12,4 +12,4 @@
 | TASK-004 | 小刺主会话：便签派活、督办、逐条验收、换代 | completed | P1 | agent | 2026-12-04 | [context](context/TASK-004.md) | 模拟 Agent 端到端测试 + Claude Code（haiku）真机跑通派活 → 督办 → 验收；待用户试用 |
 | TASK-005 | 能看到正在执行的 Agent：常驻 Agent 列表、派活卡片、实时过程面板（参考 Persona） | completed | P1 | agent | 2026-12-05 | [context](context/TASK-005.md) | 单测 + 示例数据截图（1440/1280/1100/390）+ Claude Code（haiku）真机；Codex 评审 7 条已修；待用户试用 |
 | TASK-006 | 界面上看到本机自己开的 Claude Code / Codex 会话（对齐 Persona） | completed | P1 | agent | 2026-12-11 | [context](context/TASK-006.md) | 单测 + 真实 hub（5 个 Claude Code、2 个 Codex）+ 截图 1440/1280/1100/深色/手机；Codex 评审 17 条已修；待用户试用 |
-| TASK-007 | 接管外部会话、IM 回复与图片 | in_progress | P1 | agent | 2026-12-12 | [context](context/TASK-007.md) | Go 全量测试、相关包 race、构建及 DOM 交互通过，待真实账号和 CLI 验证 |
+| TASK-007 | 接管外部会话、IM 回复与图片 | in_progress | P1 | agent | 2026-12-12 | [context](context/TASK-007.md) | Go 全量测试、构建及 DOM 交互通过，QQ 模拟集成 race 20 次通过，待真实账号和 CLI 验证 |
