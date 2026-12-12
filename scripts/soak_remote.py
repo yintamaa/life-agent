@@ -99,7 +99,8 @@ workspaces: [{{name: test, path: {json.dumps(str(self.root))}, worktree: false}}
         self.wait(lambda: self.api(lead)["team"]["phase"] == "plan_ready")
         self.api(lead + "/team/start?plan=" + self.api(lead)["team"]["plan_id"], {})
         self.wait(started.exists)
-        child = "tasks/" + self.api(lead + "/children")[0]["id"]
+        child_id = self.api(lead + "/children")[0]["id"]
+        child = "tasks/" + child_id
         self.wait(lambda: self.api(child)["status"] == "running")
         if mode == "lost":
             self.kill_node()
@@ -114,8 +115,10 @@ workspaces: [{{name: test, path: {json.dumps(str(self.root))}, worktree: false}}
                 until = time.monotonic() + 10
                 while time.monotonic() < until:
                     with sqlite3.connect(self.root / "remote/outbox.db") as db:
-                        if db.execute("""SELECT count(*) FROM outbox
-                                    WHERE json_extract(frame,'$.event.text')='idle'""").fetchone()[0]:
+                        texts = db.execute("""SELECT json_extract(frame,'$.event.text') FROM outbox
+                                    WHERE json_extract(frame,'$.task_id')=? ORDER BY seq""", (child_id,)).fetchall()
+                        if ("idle",) in texts:
+                            assert texts[-2:] == [("remote-report",), ("idle",)], texts
                             break
                     time.sleep(.1)
                 else:
@@ -132,9 +135,21 @@ workspaces: [{{name: test, path: {json.dumps(str(self.root))}, worktree: false}}
                 release.touch()
         self.wait(lambda: self.api(path)["state"] in ("done", "failed"))
         lost = mode == "lost"
-        assert self.api(path)["state"] == ("failed" if lost else "done"), self.api(path)
+        final = self.api(path)
+        assert final["state"] == ("failed" if lost else "done"), final
+        history = [r for r in self.api("workflow-runs?include=" + run["id"]) if r["id"] == run["id"]]
+        assert len(history) == 1 and history[0]["state"] == final["state"]
+        assert history[0]["steps"] == final["steps"]
+        assert [t["id"] for t in self.api(lead + "/children")] == [child_id]
         assert self.api(child)["status"] == ("failed" if lost else "idle")
+        if not lost:
+            assert self.api(child)["result"] == "remote-report"
+            assert final["steps"][0]["output"] == "received"
         assert self.api(lead)["result"] == ("missing" if lost else "received")
+        def acknowledged():
+            with sqlite3.connect(self.root / "remote/outbox.db") as db:
+                return db.execute("SELECT count(*) FROM outbox").fetchone()[0] == 0
+        self.wait(acknowledged)
         calls = [line.split() for line in (self.root / "calls").read_text().splitlines()]
         assert [stage for stage, _ in calls] == ["plan", "child", "summary"] * (n + 1), calls[-5:]
         assert calls[-1][1] == calls[-3][1] != calls[-2][1]

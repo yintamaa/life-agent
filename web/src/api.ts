@@ -187,16 +187,47 @@ export const pushApi = {
  */
 let es: EventSource | null = null;
 const listeners = new Set<() => void>();
+let retry: ReturnType<typeof setTimeout> | undefined;
+const notify = () => listeners.forEach((listener) => listener());
+
+function connectEvents(recovering = false, delay = 3000) {
+  const stream = new EventSource("/api/events");
+  es = stream;
+  stream.addEventListener("changed", () => { if (es === stream) notify(); });
+  stream.addEventListener("open", () => {
+    if (es !== stream) return;
+    clearTimeout(retry);
+    retry = undefined;
+    delay = 3000;
+    // A newly constructed stream has no Last-Event-ID. Refresh all views
+    // even when the last update was committed while we were offline.
+    if (recovering) notify();
+    recovering = false;
+  });
+  stream.addEventListener("error", () => {
+    if (es !== stream || retry !== undefined) return;
+    // Leave native reconnects alone. Some clients only enter CLOSED after
+    // their error handler returns, so check the state after a short delay.
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (es === stream && stream.readyState === EventSource.CLOSED && !useMock) {
+        connectEvents(true, Math.min(60000, delay * 2));
+      }
+    }, delay);
+  });
+}
 
 export function subscribe(onChange: () => void): () => void {
   if (useMock || typeof EventSource === "undefined") return () => {};
   listeners.add(onChange);
-  if (!es) {
-    es = new EventSource("/api/events");
-    es.addEventListener("changed", () => listeners.forEach((l) => l()));
-  }
+  if (!es) connectEvents();
   return () => {
     listeners.delete(onChange);
-    if (listeners.size === 0 && es) { es.close(); es = null; }
+    if (listeners.size === 0 && es) {
+      clearTimeout(retry);
+      retry = undefined;
+      es.close();
+      es = null;
+    }
   };
 }
