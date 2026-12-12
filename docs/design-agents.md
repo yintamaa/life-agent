@@ -216,6 +216,13 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）。`live_only: true` 只上报实时列表，停止读写历史索引，已有索引不会自动删除。默认会向 hub 上报历史元数据，查看记录需要节点在线。`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
 - **已验证**（2026-12-11，本机 Claude Code 2.1.330、Codex 0.177.1）：5 个 Claude Code 和 2 个 Codex 会话都列了出来，状态、标题、当前步骤正确，面板能增量刷新。Codex 的“等你批准”靠 `*_approval_request` 事件判断，**未实测**。
 
+### 3.8 Antigravity CLI
+
+- **调用边界**：按 [Google 官方 FAQ](https://antigravity.google/docs/faq/) 和 [Headless 文档](https://antigravity.google/docs/cli/headless/)，单用户可通过官方支持的接口运行未修改的 CLI。认证由 agy 自行处理。不要提取凭据、绕过官方运行时、将其用作裸模型代理或向多人共享个人额度。
+- **发现和回看**：随节点的外部会话发现启用，遵循 `outside.disabled` 和 `outside.live_only`。目录依次取 `outside.agy_dir`、`ANTIGRAVITY_CLI_CONFIG_DIR`、`~/.gemini/antigravity-cli`。使用 agy 自己的持久化索引 `conversation_summaries.db`，从最近 1000 个顶层候选中发现同时有会话数据库和可读日志的记录，最多展示 200 个已停会话。读取 `cache/conversation_metadata.json` 补标题和过滤内部记录，以 `presence/*.lock` 是否被持有判断是否打开。只展示 `brain/<id>/.system_generated/logs/transcript.jsonl` 中用户明确输入和可见回复，跳过系统消息、思考字段和附加元数据。运行状态根据日志推断。这些本地格式在 1.5.30 上核对过，可能随版本变化。
+- **执行**：内置节点在 `node.agy` 下设置 `enabled: true` 和可执行文件 `path`，独立节点使用顶层 `agy`。默认不执行。使用官方 `--print`、`--output-format stream-json`、`--sandbox`、`--disable-slash-commands`。沿用本机权限设置，无逐步审批转发，不使用跳过权限的参数，不支持小刺只读主会话。
+- **续聊**：可在终端用 `agy --conversation <ID>`。网页直接写入原会话，要求用户明确选择「继续原会话」、原窗口已关闭、单个本地工作目录与节点配置的 `worktree: false` 工作区匹配。节点按会话 ID 互斥，执行前重新检查目录与占用。不要同时在终端打开同一会话。未验证真实模型调用。
+
 ## 4. 和竞品的关系（Agent 这一侧）
 
 | | Persona | botmux | Multica | life-agent |

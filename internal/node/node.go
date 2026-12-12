@@ -46,6 +46,7 @@ type Config struct {
 	DataDir    string        `yaml:"data_dir"`
 	Claude     RuntimeConfig `yaml:"claude_code"`
 	Codex      RuntimeConfig `yaml:"codex"`
+	Agy        RuntimeConfig `yaml:"agy"`
 	Workspaces []Workspace   `yaml:"workspaces"`
 	Approval   Policy        `yaml:"approval"`
 	// MaxConcurrent caps how many turns run at once on this machine; the
@@ -151,6 +152,7 @@ type Node struct {
 }
 
 type session struct {
+	agyID    string
 	workdir  string
 	cancel   context.CancelFunc
 	readOnly bool
@@ -182,6 +184,18 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.Codex.Enabled {
 		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
 	}
+	agyDir := expandHome(cfg.Outside.AgyDir)
+	if agyDir == "" {
+		agyDir = os.Getenv("ANTIGRAVITY_CLI_CONFIG_DIR")
+	}
+	if agyDir == "" {
+		agyDir = expandHome("~/.gemini/antigravity-cli")
+	}
+	n.outside.agyDir = agyDir
+	if cfg.Agy.Enabled {
+		n.outside.agyWorkspaces = map[string]bool{}
+		n.runtimes["agy"] = &agent.Agy{Path: expandHome(cfg.Agy.Path), ConfigDir: agyDir}
+	}
 	n.outside.claudeDir, n.outside.codexDir = expandHome(cfg.Outside.ClaudeDir), expandHome(cfg.Outside.CodexDir)
 	if !cfg.Outside.Disabled && !cfg.Outside.LiveOnly {
 		n.outside.history = &outsideHistory{path: filepath.Join(cfg.DataDir, "outside-index.json")}
@@ -191,6 +205,9 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 			return nil, fmt.Errorf("workspace #%d needs name and path", i+1)
 		}
 		cfg.Workspaces[i].Path = expandHome(ws.Path)
+		if cfg.Agy.Enabled && !ws.Worktree {
+			n.outside.agyWorkspaces[cfg.Workspaces[i].Path] = true
+		}
 	}
 	n.hookCmd = shellQuote(selfExe) + " hook"
 	// Short path: macOS limits unix socket paths to ~104 bytes.
@@ -328,6 +345,13 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
+	var agyID string
+	if req.Runtime == "agy" {
+		if req.ReadOnly || req.ForkFrom != "" {
+			return errors.New("agy 不支持只读任务或无交互分支")
+		}
+		agyID = req.SessionID
+	}
 	if req.ForkFrom != "" {
 		if err := n.validateFork(ctx, req, ws); err != nil {
 			return err
@@ -338,7 +362,15 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		n.mu.Unlock()
 		return errors.New("任务正在运行，等这一轮结束再继续")
 	}
-	n.sessions[req.TaskID] = &session{} // reserve
+	if agyID != "" {
+		for _, active := range n.sessions {
+			if active.agyID == agyID {
+				n.mu.Unlock()
+				return errors.New("agy 会话已有任务在执行或排队")
+			}
+		}
+	}
+	n.sessions[req.TaskID] = &session{agyID: agyID} // reserve
 	n.mu.Unlock()
 
 	release := func() {
@@ -353,13 +385,15 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.mu.Lock()
-	n.sessions[req.TaskID] = &session{workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
+	n.sessions[req.TaskID] = &session{agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
 	n.mu.Unlock()
 
 	model := req.Model
 	if model == "" {
 		if req.Runtime == "codex" {
 			model = n.cfg.Codex.Model
+		} else if req.Runtime == "agy" {
+			model = n.cfg.Agy.Model
 		} else {
 			model = n.cfg.Claude.Model
 		}
@@ -371,6 +405,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		HookCommand: n.hookCmd,
 	}
 	emit := func(ev agent.Event) {
+		if req.Runtime == "agy" && ev.Type == agent.EvSession {
+			n.mu.Lock()
+			n.sessions[req.TaskID].agyID = ev.SessionID
+			n.mu.Unlock()
+		}
 		if ev.At.IsZero() {
 			ev.At = time.Now()
 		}
@@ -398,6 +437,12 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		// The source may have resumed while the new task waited for a slot.
 		if !started && req.ForkFrom != "" {
 			if err := n.validateFork(runCtx, req, ws); err != nil {
+				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				return
+			}
+		}
+		if agyID != "" {
+			if err := n.outside.validateAgyResume(runCtx, agyID, workdir); err != nil {
 				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
 				return
 			}

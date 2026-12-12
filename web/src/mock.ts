@@ -163,9 +163,18 @@ const mockOutside: OutsideSession[] = [
     title: "整理发布说明", cwd: "/tmp/example", where: "终端", state: "stopped",
     started_at: ago(320), updated_at: ago(300),
   },
+  {
+    id: "agy:11111111-2222-3333-4444-555555555555", node: "mac-mini", runtime: "agy",
+    session_id: "11111111-2222-3333-4444-555555555555", title: "核对更新日志", cwd: "/tmp/example",
+    where: "终端", state: "stopped", resume_original: true, started_at: ago(390), updated_at: ago(340),
+  },
 ];
 
 const outsideEvents: Record<string, TaskEvent[]> = {
+  "agy:11111111-2222-3333-4444-555555555555": [
+    { seq: 16, type: "user", payload: { text: "检查更新日志" }, at: ago(390) },
+    { seq: 32, type: "text", payload: { text: "已找到更新日志。" }, at: ago(340) },
+  ],
   "codex:abcd1234-1234": [
     { seq: 16, type: "user", payload: { text: "汇总这个版本的改动" }, at: ago(320) },
     { seq: 32, type: "text", payload: { text: "我先核对提交记录。" }, at: ago(300) },
@@ -496,7 +505,7 @@ export const mock = {
     const t: Task = {
       id, title: b.title || b.instruction.slice(0, 28), agent: b.agent ?? "", instruction: b.instruction, status: "running",
       node: p?.node ?? b.node ?? "", workspace: original?.cwd ?? p?.workspace ?? b.workspace ?? "",
-      runtime: original?.runtime ?? p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: "", workdir: original?.cwd ?? `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
+      runtime: original?.runtime ?? p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: b.resume_original ? original?.session_id ?? "" : "", workdir: original?.cwd ?? `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
       result: "", error: "", cost_usd: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), pending_approvals: 0,
     };
     if (b.team) {

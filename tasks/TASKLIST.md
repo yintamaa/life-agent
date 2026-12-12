@@ -14,3 +14,4 @@
 | TASK-006 | 界面上看到本机自己开的 Claude Code / Codex 会话（对齐 Persona） | completed | P1 | agent | 2026-12-11 | [context](context/TASK-006.md) | 单测 + 真实 hub（5 个 Claude Code、2 个 Codex）+ 截图 1440/1280/1100/深色/手机；Codex 评审 17 条已修；待用户试用 |
 | TASK-007 | 接管外部会话、IM 回复与图片 | in_progress | P1 | agent | 2026-12-12 | [context](context/TASK-007.md) | Go 全量测试、构建及 DOM 交互通过，QQ 模拟集成 race 20 次通过，待真实账号和 CLI 验证 |
 | TASK-008 | 外部会话重启恢复与历史回看 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-008.md) | 构建、全量测试、race、模拟强杀重启、DOM 交互和本机历史抽查通过 |
+| TASK-009 | Antigravity CLI 会话发现和续聊 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-009.md) | 本机只读发现、构建、全量测试、race、DOM 和模拟 CLI 重启续聊通过 |

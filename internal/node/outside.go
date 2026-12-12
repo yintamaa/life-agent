@@ -44,6 +44,7 @@ type OutsideConfig struct {
 	// Where the CLIs keep their files; default $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex.
 	ClaudeDir string `yaml:"claude_dir"`
 	CodexDir  string `yaml:"codex_dir"`
+	AgyDir    string `yaml:"agy_dir"`
 }
 
 // Outside session states.
@@ -56,14 +57,15 @@ const (
 
 // OutsideSession is one live or stopped session the user runs themselves.
 type OutsideSession struct {
-	ID        string `json:"id"` // "claude:<session>" / "codex:<thread>"
-	Runtime   string `json:"runtime"`
-	SessionID string `json:"session_id"`
-	PID       int    `json:"pid,omitempty"`
-	Title     string `json:"title"`
-	Cwd       string `json:"cwd"`
-	Where     string `json:"where"` // 终端 / VS Code / 桌面 App / 后台
-	State     string `json:"state"`
+	ResumeOriginal bool   `json:"resume_original,omitempty"`
+	ID             string `json:"id"` // "claude:<session>" / "codex:<thread>"
+	Runtime        string `json:"runtime"`
+	SessionID      string `json:"session_id"`
+	PID            int    `json:"pid,omitempty"`
+	Title          string `json:"title"`
+	Cwd            string `json:"cwd"`
+	Where          string `json:"where"` // 终端 / VS Code / 桌面 App / 后台
+	State          string `json:"state"`
 	// Tool / ToolInput: the latest step when nothing was said after it (the hub turns it into an activity line).
 	Tool      string `json:"tool,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
@@ -157,7 +159,8 @@ type procInfo struct {
 
 // outsideScanner finds outside sessions; the zero value uses the default directories.
 type outsideScanner struct {
-	claudeDir, codexDir string
+	claudeDir, codexDir, agyDir string
+	agyWorkspaces               map[string]bool
 	// procs: the processes alive among pids.
 	procs func(ctx context.Context, pids []int) map[int]procInfo
 	// held: base names of the files some process holds open; an error means it could not tell.
@@ -211,9 +214,13 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	var out []OutsideSession
 	out = append(out, s.scanClaude(ctx, files)...)
 	out = append(out, s.scanCodex(ctx, files)...)
+	agy, stopped := s.scanAgy(ctx, files)
+	out = append(out, agy...)
 	live := map[string]bool{}
 	for _, f := range files {
-		live[f.path] = true
+		if !f.stopped {
+			live[f.path] = true
+		}
 	}
 	for p := range s.sums { // forget sessions that ended
 		if !live[p] {
@@ -234,7 +241,7 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 		out = s.withHistory(ctx, out, files)
 	}
 	s.files = files
-	return out
+	return append(out, stopped...)
 }
 
 type claudeEntry struct {
@@ -542,7 +549,7 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	if fi.ModTime().After(o.UpdatedAt) && o.Runtime == "codex" {
 		o.UpdatedAt = fi.ModTime()
 	}
-	if o.Runtime == "codex" {
+	if o.Runtime == "codex" || o.Runtime == "agy" {
 		inTurn := sum.inTurn
 		if !sum.boundary && sum.partial {
 			// Nothing in the window says whether a turn is open (one very long
@@ -648,6 +655,8 @@ func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) 
 	parse := agent.ParseClaudeTranscript
 	if f.runtime == "codex" {
 		parse = agent.ParseCodexRollout
+	} else if f.runtime == "agy" {
+		parse = agent.ParseAgyTranscript
 	}
 	file, err := os.Open(f.path)
 	if err != nil {
