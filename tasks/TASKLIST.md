@@ -22,5 +22,5 @@
 | TASK-014 | 工作流定时触发 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-014.md) | 五分钟定时联调 20 次，覆盖跨周期等待、取消暂停、恢复与历史直达 |
 | TASK-015 | 工作流条件与并行汇合 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-015.md) | 条件只匹配正文，按定义顺序汇合结果，四次重启只重试失败分支 |
 | TASK-016 | 远程节点断线与团队恢复 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-016.md) | 102 轮独立进程长测，离线补交和继续执行各 34 轮，丢失现场 34 轮正确标记失败 |
-| TASK-017 | 常驻 Agent 会话与用量管理 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 管理长期指令、会话隔离、重置与用量可见性，沿用节点权限。 |
-| TASK-018 | 跨 IM 和 Agent 联合长时验证 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 真实时间运行隔离 hub、模拟 IM 与 CLI，覆盖定时、消息、重启、去重、权限和回归。 |
+| TASK-017 | 常驻 Agent 会话与用量管理 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 长期说明、单会话隔离、用量阈值与重置通过三轮实时时钟测试 |
+| TASK-018 | 跨 IM 和 Agent 联合长时验证 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 179 条消息各执行一次，11 次强制重启、102 轮远程故障与全量回归通过 |
