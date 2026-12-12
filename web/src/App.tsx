@@ -155,7 +155,7 @@ export default function App() {
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
         ) : route === "agents" ? (
-          <AgentsPage conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
+          <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
         ) : route === "todo" ? (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}

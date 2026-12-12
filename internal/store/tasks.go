@@ -239,7 +239,11 @@ func sp(s string) *string { return &s }
 func (s *Store) UpdateTask(ctx context.Context, id string, p TaskPatch) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	return s.updateTaskLocked(ctx, s.db, id, p)
+	err := s.updateTaskLocked(ctx, s.db, id, p)
+	if err == nil {
+		s.changed("tasks")
+	}
+	return err
 }
 
 type execer interface {
@@ -293,7 +297,6 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	s.changed("tasks")
 	return nil
 }
 
@@ -389,13 +392,18 @@ func (s *Store) AppendTaskEvent(ctx context.Context, taskID, typ string, payload
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	var seq int64
-	err = s.db.QueryRowContext(ctx, `INSERT INTO task_events (task_id, seq, type, payload, at)
-VALUES (?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?), ?, ?, ?) RETURNING seq`,
-		taskID, taskID, typ, string(b), at.UnixMilli()).Scan(&seq)
+	seq, err := appendTaskEvent(ctx, s.db, taskID, typ, b, at)
 	if err == nil {
 		s.changed("tasks")
 	}
+	return seq, err
+}
+
+func appendTaskEvent(ctx context.Context, db recordReader, taskID, typ string, b []byte, at time.Time) (int64, error) {
+	var seq int64
+	err := db.QueryRowContext(ctx, `INSERT INTO task_events (task_id, seq, type, payload, at)
+VALUES (?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?), ?, ?, ?) RETURNING seq`,
+		taskID, taskID, typ, string(b), at.UnixMilli()).Scan(&seq)
 	return seq, err
 }
 
@@ -428,11 +436,16 @@ func (s *Store) TaskEvents(ctx context.Context, taskID string, after int64, limi
 func (s *Store) CreateApproval(ctx context.Context, a Approval) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO approvals (id, task_id, tool, input, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.TaskID, a.Tool, a.Input, a.Reason, time.Now().UnixMilli(), a.ExpiresAt.UnixMilli())
+	err := insertApproval(ctx, s.db, a)
 	if err == nil {
 		s.changed("tasks")
 	}
+	return err
+}
+
+func insertApproval(ctx context.Context, ex execer, a Approval) error {
+	_, err := ex.ExecContext(ctx, `INSERT INTO approvals (id, task_id, tool, input, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.TaskID, a.Tool, a.Input, a.Reason, time.Now().UnixMilli(), a.ExpiresAt.UnixMilli())
 	return err
 }
 
@@ -576,11 +589,4 @@ func (s *Store) BusyOnNode(ctx context.Context, name string) (map[string]bool, e
 		ids[id] = true
 	}
 	return ids, rows.Err()
-}
-
-// TaskOnNode checks the source of a remote receipt without reading its output.
-func (s *Store) TaskOnNode(ctx context.Context, id, name string) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND node=?)", id, name).Scan(&ok)
-	return ok, err
 }

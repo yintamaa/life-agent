@@ -239,10 +239,9 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 			if busyStatus(task.Status) {
 				return store.Task{}, errors.New("常驻 Agent 正忙，请等待当前轮结束")
 			}
-			if t.SingleConversation && req.ConversationID != "" {
-				if t.BoundConversationID != "" && t.BoundConversationID != req.ConversationID {
-					return store.Task{}, errors.New("此常驻 Agent 已绑定其他会话，请换用其他 Agent 或先重置会话")
-				}
+			fromChat := t.SingleConversation && req.ConversationID != ""
+			if fromChat && t.BoundConversationID != "" && t.BoundConversationID != req.ConversationID {
+				return store.Task{}, errors.New("此常驻 Agent 已绑定其他会话，请换用其他 Agent 或先重置会话")
 			}
 			text := req.Instruction
 			if req.ConversationID != "" || task.SessionID == "" {
@@ -251,13 +250,20 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 					return store.Task{}, err
 				}
 			}
-			if t.SingleConversation && t.BoundConversationID == "" && req.ConversationID != "" {
+			binding := fromChat && t.BoundConversationID == ""
+			if binding {
 				t.BoundConversationID = req.ConversationID
 				if err := m.store.SaveTemplate(ctx, *t); err != nil {
 					return store.Task{}, err
 				}
 			}
 			if err := m.continueTurn(ctx, task.ID, req.Instruction, text, &req.ConversationID); err != nil {
+				// A rejected first assignment (e.g. budget or offline node)
+				// must not permanently claim the resident's chat binding.
+				if binding {
+					t.BoundConversationID = ""
+					err = errors.Join(err, m.store.SaveTemplate(context.WithoutCancel(ctx), *t))
+				}
 				return store.Task{}, err
 			}
 			return m.store.GetTask(ctx, task.ID)
@@ -274,7 +280,7 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 	task, err := m.Create(ctx, CreateReq{Agent: t.Agent, Title: t.Name, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
 	if err != nil && task.ID == "" {
 		t.TaskID, t.BoundConversationID = "", ""
-		if saveErr := m.store.SaveTemplate(ctx, *t); saveErr != nil {
+		if saveErr := m.store.SaveTemplate(context.WithoutCancel(ctx), *t); saveErr != nil {
 			return task, errors.Join(err, saveErr)
 		}
 	}

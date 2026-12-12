@@ -273,13 +273,14 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - `GET /api/message-rules` 列出规则。用 `POST /api/message-rules` 添加，字段为 `conversation_id`、`template_id`、`keyword`、`mention_only`、`include_bots` 和 `cooldown_minutes`。用 `POST /api/message-rules/{id}/pause` 设置 `paused`，用 `DELETE /api/message-rules/{id}` 删除。
 - 工作流步骤的 `team_id`、`agent` 与 `parallel` 三选一。`parallel` 是包含 `agent` 和 `instruction` 的数组。条件示例为 `"when":{"from":1,"op":"contains","value":"需要复核"}`，`from` 从 1 开始。`op` 还可选 `not_contains`、`equals`、`not_equals`。工作流配置的 `draft_reply` 开启回复审核。工作流内批准计划用 `POST /api/tasks/{id}/team/start?plan=当前计划标识`，标识来自任务的 `team.plan_id`。
 - `GET /api/workflow-inbox` 按会话标识返回待确认的工作流数，包含等待计划批准、回复审核和发送核实的项目。列表不返回消息或模型正文。
-- `GET /api/workflow-runs?conversation_id=会话标识` 在限制最近 50 条历史记录前按会话筛选。运行中、待确认、待审核、发送中和待核实记录始终保留。回复用 `POST /api/workflow-runs/{id}/reply`，只接受 `revision` 和 `text`。放弃发送或核实后归档用 `POST /api/workflow-runs/{id}/discard`，传当前 `revision`。
+- `GET /api/workflow-runs` 支持用 `conversation_id` 和 `template_id` 筛选，在限定最近 50 条历史记录之前生效。`include` 可以额外带回符合筛选条件的指定记录。卡片上的「上次定时运行」使用这项能力。运行中、待确认、待审核、发送中和待核实记录始终保留。回复用 `POST /api/workflow-runs/{id}/reply`，只接受 `revision` 和 `text`。放弃发送或核实后归档用 `POST /api/workflow-runs/{id}/discard`，传当前 `revision`。
 
 ### 3.11 远程节点重连
 
 升级 hub 和远程 node 后，节点在握手时声明恢复能力。hub 记录该节点原有的在途任务。节点先拍下仍在运行、排队或等待审批的任务清单，再把已有发件箱事件按序发完，最后发出本次连接专用的 `synced` 清单。旧节点不提供清单，hub 保留等待状态。
 
 - 仅断网不会判失败，也不会重派。若请求传出后响应丢失，等待重连后核对。节点离线期间已结束的任务先补交结果，再确认哪些任务消失。只有既未结束又不在清单里的原有在途任务会标为失败，并清理其待审批项。需核对工作区已有产物后再决定是否重试。
+- 对任务事件和审批请求，hub 在同一笔 SQLite 事务内写入事件、状态、相关审批和确认位置。写库失败会整体回滚，已提交但回执尚未送达时重连不会重复计费或创建审批。
 - 新建发件箱使用独立的事件确认位置。升级既有库继续沿用旧游标。请保留节点的数据目录，并确保节点名称唯一。清空发件箱会丢失尚未送达的回执。
 - 主 Agent 所在节点恢复后，hub 可接续未提交的团队汇总。已失败的汇总需要检查后再重试。工作流不会把成员缺失的最后一轮判为成功。
 

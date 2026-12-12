@@ -150,3 +150,35 @@ func TestResidentOptionValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestResidentRejectedAssignmentDoesNotBind(t *testing.T) {
+	m, rt := automationTest(t)
+	ctx := t.Context()
+	tpl, err := m.SaveTemplate(ctx, "", store.TemplateSpec{Kind: store.Resident, Name: "limited", Agent: "dev", SingleConversation: true, CostLimitUSD: 0.2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := m.Create(ctx, CreateReq{ResidentID: tpl.ID, Instruction: "manual"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m.store, task.ID, store.TaskIdle)
+	if err := m.store.UpsertConversation(ctx, model.Conversation{ID: "slack:room", Source: "slack", NativeID: "room", Platform: "slack", Kind: model.KindGroup, Title: "room"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SessionEvent(ctx, task.ID, agent.Event{Type: agent.EvResult, Text: "report", At: time.Now(), CostUSD: .2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Create(ctx, CreateReq{ResidentID: tpl.ID, Instruction: "chat", ConversationID: "slack:room"}); err == nil || !strings.Contains(err.Error(), "阈值") {
+		t.Fatal(err)
+	}
+	current, err := m.store.Template(ctx, tpl.ID)
+	if err != nil || current.BoundConversationID != "" || len(rt.prompts(task.ID)) != 1 {
+		t.Fatal(current, err)
+	}
+	m.Wait()
+	m.Presets[1].Workspace = "changed"
+	if err := m.Continue(ctx, task.ID, "bypass"); err == nil || !strings.Contains(err.Error(), "预设环境") {
+		t.Fatal(err)
+	}
+}

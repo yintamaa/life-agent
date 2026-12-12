@@ -17,6 +17,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/store"
 )
 
 var upgrader = websocket.Upgrader{
@@ -169,43 +170,33 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 	if f.Seq <= link.acked {
 		return nil
 	}
-	if f.Kind == "session_event" || f.Kind == "approval_request" {
-		owned, err := m.store.TaskOnNode(ctx, f.TaskID, link.name)
-		if err != nil {
-			return err
-		}
-		if !owned || f.Approval != nil && f.Approval.TaskID != f.TaskID {
-			return errors.New("event task does not belong to the connected node")
-		}
-	}
-	if err := m.applyEvent(ctx, f); err != nil {
+	cursor := store.NodeCursor{Node: link.name, Key: link.cursor, Seq: f.Seq}
+	if err := m.applyEvent(ctx, f, cursor); err != nil {
 		return err
 	}
 	if f.Kind == "session_event" && f.Event.Type == node.EvState && f.Event.Text != node.StateRunning {
 		// A later turn on the same task is outside this handshake.
 		delete(link.pendingSync, f.TaskID)
 	}
-	if err := m.store.SetCursor(ctx, "node:"+link.name, link.cursor, strconv.FormatInt(f.Seq, 10)); err != nil {
-		return err
-	}
 	link.acked = f.Seq
 	return nil
 }
 
-func (m *Manager) applyEvent(ctx context.Context, f node.Frame) error {
+func (m *Manager) applyEvent(ctx context.Context, f node.Frame, cursor store.NodeCursor) error {
 	switch f.Kind {
 	case "session_event":
 		if f.Event == nil || f.TaskID == "" {
 			return errors.New("bad session_event")
 		}
-		return m.SessionEvent(ctx, f.TaskID, *f.Event)
+		return m.sessionReceipt(ctx, f.TaskID, *f.Event, &cursor)
 	case "approval_request":
-		if f.Approval == nil {
+		if f.Approval == nil || f.Approval.TaskID != f.TaskID {
 			return errors.New("bad approval_request")
 		}
-		return m.ApprovalRequest(ctx, *f.Approval)
+		return m.approvalReceipt(ctx, *f.Approval, &cursor)
 	}
-	return nil // unknown kinds from newer nodes are ignored (and acked)
+	// Unknown kinds from newer nodes are ignored and acknowledged.
+	return m.store.SetCursor(ctx, "node:"+cursor.Node, cursor.Key, strconv.FormatInt(cursor.Seq, 10))
 }
 
 // replace attaches l and returns the link it displaced, if any.
