@@ -94,7 +94,7 @@ export function SessionHistory({ outside, selected, compact, onOpen }: {
   const history = outside.filter((o) => o.state === "stopped");
   if (!history.length) return null;
   const matches = history.filter((o) =>
-    [o.title, o.cwd, o.runtime, o.node, o.session_id].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    [o.title, o.cwd, o.runtime, RUNTIME_LABEL[o.runtime], o.node, o.session_id].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="session-history">
       <button className="ask-more" onClick={() => setOpen(!open)} aria-expanded={open}>

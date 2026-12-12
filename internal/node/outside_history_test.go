@@ -15,7 +15,7 @@ func TestOutsideHistoryRestart(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	cfg := Config{DataDir: dir, Outside: OutsideConfig{ClaudeDir: s.claudeDir, CodexDir: s.codexDir}}
+	cfg := Config{DataDir: dir, Outside: OutsideConfig{AgyDir: t.TempDir(), ClaudeDir: s.claudeDir, CodexDir: s.codexDir}}
 	newNode := func() *Node {
 		n, err := New(cfg, nil, "/bin/true")
 		if err != nil {

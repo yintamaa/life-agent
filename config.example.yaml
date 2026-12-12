@@ -67,6 +67,7 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
   name: mac-mini
   claude_code: { enabled: true, path: claude }   # 推荐原生安装（~/.local/bin/claude）；也可写绝对路径或 ~/ 开头的路径
   codex: { enabled: true, path: codex }    # Codex 无交互模式不能逐步审批，靠 workspace-write 沙箱兜底
+  agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后可派活或继续原会话，使用本机 CLI 权限设置
   workspaces:                 # Agent 只能在这些目录里干活
     # 接管空闲会话时，另配一个与原会话目录完全一致的工作区，两个会话共享文件
     # - { name: local-app, path: ~/project/life-agent, worktree: false }
@@ -74,9 +75,10 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
       path: ~/Project/life-agent
       worktree: true          # 每个任务一个 git worktree + 分支 life-agent/<任务ID>
   max_concurrent: 2           # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
-  outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex 会话（只读，见 docs/design-agents.md 3.7）
+  outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（只读，见 docs/design-agents.md 3.7）
     disabled: false
     live_only: false          # 设为 true 只列活跃会话，停止扫描和更新历史索引
+    # agy_dir: ~/.gemini/antigravity-cli  # 发现与执行使用同一配置目录
     # claude_dir: ~/.claude     # 默认 $CLAUDE_CONFIG_DIR 或 ~/.claude
     # codex_dir: ~/.codex       # 默认 $CODEX_HOME 或 ~/.codex
   approval:                   # 默认：执行但每步审批（只读工具、工作区内改文件、白名单命令自动放行）

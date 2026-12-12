@@ -173,8 +173,8 @@ export function HandoffModal({ conv, onClose, onCreated }: {
             </div>
           )}
           <p className="handoff-hint">
-            {team ? (autoStart ? "主 Agent 出计划后立即分派；" : "主 Agent 出计划后推送给你，确认后才分派；") + "每个子任务照常逐步审批，全部结束后自动交回主 Agent 汇总。" : ""}
-            {team ? "" : effRuntime === "codex"
+            {team ? (autoStart ? "主 Agent 出计划后立即分派；" : "主 Agent 出计划后推送给你，确认后才分派；") + "子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。" : ""}
+            {effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
               ? "Codex 在 workspace-write 沙箱里运行（只能写任务工作区、默认不联网），不逐步审批。"
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
             {conv ? " 会话内容会作为上下文发给模型。" : ""}

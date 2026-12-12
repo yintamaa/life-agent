@@ -54,7 +54,7 @@ export interface SearchHit extends Message {
 
 // ---------- agent orchestration ----------
 
-export type RuntimeName = "claude-code" | "codex";
+export type RuntimeName = "claude-code" | "codex" | "agy";
 export type TaskStatus = "queued" | "running" | "waiting_approval" | "idle" | "failed" | "cancelled" | "done";
 
 export interface NodeInfo {
@@ -191,6 +191,7 @@ export interface Approval {
 
 export interface CreateTaskReq {
   outside_id?: string;
+  resume_original?: boolean;
   title?: string;
   instruction: string;
   conversation_id?: string;
@@ -254,6 +255,7 @@ export interface AssistantState {
 /** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
 export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface OutsideSession {
+  resume_original?: boolean;
   /** "claude:<session>" / "codex:<thread>", unique per node */
   id: string;
   node: string;

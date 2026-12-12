@@ -54,6 +54,9 @@ func (s *outsideScanner) withHistory(ctx context.Context, out []OutsideSession, 
 	// A live name may exist only in the process registry. Remember it before
 	// shutdown, without copying text, tool arguments, approvals or running state.
 	for _, o := range out {
+		if o.Runtime == "agy" {
+			continue
+		}
 		p := files[o.ID].path
 		if p == "" {
 			continue

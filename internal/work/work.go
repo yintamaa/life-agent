@@ -210,6 +210,7 @@ func (m *Manager) notice(n Notice) {
 
 // CreateReq creates a task.
 type CreateReq struct {
+	ResumeOriginal  bool   `json:"resume_original,omitempty"`
 	OutsideID       string `json:"outside_id,omitempty"`
 	Agent           string `json:"agent"` // preset name; fills node/workspace/runtime/model
 	Title           string `json:"title"`
@@ -260,6 +261,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if strings.TrimSpace(req.Instruction) == "" {
 		return store.Task{}, errors.New("instruction required")
 	}
+	if req.ResumeOriginal && req.OutsideID == "" {
+		return store.Task{}, errors.New("请指定要继续的 agy 会话")
+	}
 	var source node.OutsideSession
 	if req.OutsideID != "" {
 		if req.Team || req.Agent != "" || req.ConversationID != "" || req.parent != nil || req.mainGen != 0 {
@@ -276,6 +280,13 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		}
 		if source.State != node.OutsideIdle && source.State != node.OutsideStopped {
 			return store.Task{}, errors.New("请等原会话空闲后再接管")
+		}
+		if source.Runtime == "agy" {
+			if !req.ResumeOriginal || !source.ResumeOriginal || source.State != node.OutsideStopped {
+				return store.Task{}, errors.New("仅支持明确继续已关闭的 agy 原会话")
+			}
+		} else if req.ResumeOriginal {
+			return store.Task{}, errors.New("此运行时仅支持创建分支")
 		}
 		req.Runtime = source.Runtime
 	}
@@ -304,7 +315,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	info := l.Info(ctx)
 	if source.ID != "" {
-		if !info.ForkTurns {
+		if !req.ResumeOriginal && !info.ForkTurns {
 			return store.Task{}, errors.New("请先更新节点以支持接管")
 		}
 		req.Workspace = ""
@@ -317,6 +328,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		if req.Workspace == "" {
 			return store.Task{}, errors.New("请将原会话目录配置为该节点的工作区（worktree: false）")
 		}
+	}
+	if req.mainGen > 0 && req.Runtime == "agy" {
+		return store.Task{}, errors.New("agy 不支持小刺只读主会话")
 	}
 	if req.mainGen > 0 && !info.ReadOnlyTurns {
 		return store.Task{}, errNoReadOnly(req.Node)
@@ -358,7 +372,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": req.Instruction}, time.Now())
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: req.mainGen > 0}); err != nil {
+	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: req.mainGen > 0}
+	if req.ResumeOriginal {
+		turn.SessionID, turn.ForkFrom = source.SessionID, ""
+	}
+	if err := l.RunTurn(ctx, turn); err != nil {
 		_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskFailed), Error: ptr(err.Error())})
 		return t, err
 	}
@@ -473,6 +491,9 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	l, err := m.link(t.Node)
 	if err != nil {
 		return err
+	}
+	if t.Runtime == "agy" && t.SessionID == "" {
+		return errors.New("缺少 agy 会话 ID，请从历史会话重新选择")
 	}
 	readOnly := isMain(t)
 	if readOnly && !l.Info(ctx).ReadOnlyTurns {

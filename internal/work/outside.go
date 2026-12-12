@@ -61,7 +61,7 @@ func (m *Manager) SetOutside(nodeName string, from NodeLink, list []node.Outside
 func validOutside(list []node.OutsideSession) []node.OutsideSession {
 	out := make([]node.OutsideSession, 0, len(list))
 	for _, o := range list {
-		rt := map[string]string{"claude-code": "claude:", "codex": "codex:"}[o.Runtime]
+		rt := map[string]string{"claude-code": "claude:", "codex": "codex:", "agy": "agy:"}[o.Runtime]
 		if rt != "" && node.ValidOutsideID(o.SessionID) && o.ID == rt+o.SessionID {
 			out = append(out, o)
 		}

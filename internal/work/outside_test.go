@@ -97,7 +97,7 @@ func TestOutsideOverLink(t *testing.T) {
 
 	nodeDir := t.TempDir()
 	n, err := node.New(node.Config{Name: "laptop", DataDir: nodeDir,
-		Outside: node.OutsideConfig{ClaudeDir: t.TempDir(), CodexDir: cx}}, nil, "/bin/true")
+		Outside: node.OutsideConfig{AgyDir: t.TempDir(), ClaudeDir: t.TempDir(), CodexDir: cx}}, nil, "/bin/true")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,5 +196,36 @@ func testTakeover(t *testing.T, sourceState string) {
 	}
 	if r := l.turns[1]; r.ForkFrom != "" || r.SessionID != child {
 		t.Fatal(r)
+	}
+}
+
+func TestAgyResumeOriginal(t *testing.T) {
+	ctx := context.Background()
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := New(st)
+	l := &forkLink{remoteLink: &remoteLink{name: "mac", info: node.Info{Runtimes: []node.RuntimeInfo{{Name: "agy"}}, Workspaces: []node.WorkspaceInfo{{Name: "here", Path: "/src"}}}}}
+	m.replace(l)
+	id := "11111111-1111-1111-1111-111111111111"
+	o := node.OutsideSession{ID: "agy:" + id, SessionID: id, State: node.OutsideStopped, Cwd: "/src", Runtime: "agy", ResumeOriginal: true}
+	req := CreateReq{Node: "mac", OutsideID: o.ID, Instruction: "next"}
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	if _, err := m.Create(ctx, req); err == nil {
+		t.Fatal("missing explicit consent")
+	}
+	req.ResumeOriginal = true
+	o.State = node.OutsideIdle
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	if _, err := m.Create(ctx, req); err == nil {
+		t.Fatal("open session")
+	}
+	o.State = node.OutsideStopped
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	if _, err := m.Create(ctx, req); err != nil || len(l.turns) != 1 || l.turns[0].ForkFrom != "" || l.turns[0].SessionID != id {
+		t.Fatal(l.turns, err)
 	}
 }

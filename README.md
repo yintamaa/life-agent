@@ -7,7 +7,7 @@
   - 生活数据：账单、快递、行程、日程、健康、智能家居，规划中。
 - **自动整理**：分拣出"需要看"、@我、告警；从短信和邮件里识别快递取件码、账单、行程、订阅（规划中）；每天一份"今天"简报。
 - **小刺替你调度**：你只跟小刺说需求，它把事情拆成便签，派给各台机器上的 Agent，逐条对照完成标准验收，不达标就打回，只有要你拍板的事才找你（[设计](docs/design-agents.md#36-小刺常驻主会话)）。
-- **Agent 帮你处理**：任意会话一键"交给 Agent"。Agent 跑在你各台机器上，驱动 Claude Code / Codex，每一步有副作用的操作都等你批准，结果再回到原会话。
+- **Agent 帮你处理**：任意会话一键"交给 Agent"。Agent 跑在你各台机器上，驱动 Claude Code、Codex 或 Antigravity CLI，权限策略依运行时而定，结果再回到原会话。
 - **看得到你自己开的 Agent**：你在终端、VS Code、桌面 App 里开的 Claude Code / Codex 也列在侧栏，点开就能看到它正在做什么；空闲时点「接管会话」可从现有历史创建独立任务，保留原窗口。电脑重启后，节点上线即可在「历史会话」搜索和回看已保存的记录，复制命令恢复原会话或「从历史继续」创建独立任务（[设计](docs/design-agents.md#37-你自己开的会话外部会话)）。
 - **一个中心，多端访问**：常开的 Mac 上跑一个 hub，手机、电脑经 Tailscale 访问。打开就是“今天”：吉祥物小刺（一只像素刺猬）用表情告诉你有没有事要你管，下面列出等你批准的操作和要看的消息。界面设计见 [docs/design-ui.md](docs/design-ui.md)。
 
@@ -97,10 +97,10 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 
 ## Agent 协同
 
-在任意会话里点"交给 Agent"，写一句指示，选好在哪台机器、哪个工作区、用 Claude Code 还是 Codex。Agent 会带着这个会话最近的消息开工；做完给出总结，如果需要回复原会话，会附一份草稿，你确认后才会发出去。
+在任意会话里点"交给 Agent"，写一句指示，选好在哪台机器、哪个工作区、选用 Claude Code、Codex 或 Antigravity CLI。Agent 会带着这个会话最近的消息开工；做完给出总结，如果需要回复原会话，会附一份草稿，你确认后才会发出去。
 
 ```
-消息 ──"交给 Agent"──► 任务（「待办」）──► node：git worktree + Claude Code / Codex
+消息 ──"交给 Agent"──► 任务（「待办」）──► node：git worktree + Claude Code / Codex / agy
   ▲                                         │ 需要审批的操作 → 手机 / 电脑，先到者生效
   └──────── 回复草稿，你确认后发回原会话 ◄───────┘
 ```
@@ -152,6 +152,7 @@ Android 手机建议装 App（`android/`）：界面就是上面的网页，另�
 | 只读工具（Read、Grep、Glob 等）；修改**任务工作区内**的文件；不含管道或重定向的白名单命令（`git status`、`go test` 等） | 其余命令（如 `git push`、带重定向的命令）、改工作区外的文件、联网抓取、MCP 工具 | 命中禁止规则（`rm -rf /`、`git push --force`、`sudo` 等） |
 
 - **Claude Code**：每个工具调用都经过 PreToolUse hook（`lifeagent hook`）。需要审批的会推到所有设备，先点的生效；超时自动拒绝。hook 出任何异常都按拒绝处理，绝不放行。
+- **Antigravity CLI（agy）**：默认随外部会话发现显示有记录的会话。节点的 `agy.enabled` 默认关闭，启用后通过官方 CLI 派活。原会话已退出且有匹配的非 worktree 工作区时可点「继续原会话」，这会写入原 ID。详见[接入与限制](docs/design-agents.md#38-antigravity-cli)。
 - **Codex**：无交互模式没有让人审批的通道，所以改用 `workspace-write` 沙箱兜底：只能写任务工作区，默认不能联网。
 
 规则都在 `node.approval` 下可调。设计细节见 [docs/design-agents.md](docs/design-agents.md)。
@@ -172,7 +173,7 @@ Android 手机建议装 App（`android/`）：界面就是上面的网页，另�
 - [x] 多端同步 v1：Tailscale 鉴权、变更序号续传、已处理版本校验、发送幂等
 - [ ] 消息推送：会话变成"需要看"时也推送（审批和任务推送已完成）
 - [ ] LLM 分拣：分成"需要处理 / 知悉 / 噪音"三档
-- [x] Agent 运行时适配：Claude Code（逐步审批）、Codex（沙箱）；每个任务一个 git worktree
+- [x] Agent 运行时适配：Claude Code（逐步审批）、Codex（沙箱）、Antigravity CLI（终端沙箱），可选 git worktree
 - [x] node 模式：远程机器主动外连 hub，durable outbox 断线续传
 - [x] 任务（「待办」模块）：从消息一键转任务、手机审批（先到者生效）、回复草稿确认后发回
 - [x] 跨端多 Agent 管理：Agent 预设、待办页新建任务、PWA 加推送（审批和完成通知，通知里直接审批）
@@ -189,7 +190,7 @@ internal/model/         平台无关的数据模型
 internal/connector/     连接器接口 + feishu / wechat / qq / mail / discord / device（手机上报）
 internal/store/         SQLite 存储、视图、搜索、变更序号
 internal/triage/        分拣规则
-internal/agent/         Agent CLI 适配：Claude Code、Codex
+internal/agent/         Agent CLI 适配：Claude Code、Codex、Antigravity CLI
 internal/node/          节点：worktree、审批策略、hook、与 hub 的链路（outbox）
 internal/work/          hub 侧编排：任务、节点注册、审批、消息转任务
 internal/api/           REST + SSE + 鉴权 + 静态资源
