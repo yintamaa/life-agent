@@ -71,6 +71,14 @@ func (s *Store) CommitReceipt(ctx context.Context, r TaskReceipt) (bool, error) 
 		return false, err
 	}
 	if r.EndTurn {
+		// A process can stop after recording a lead's answer but before
+		// afterTurn runs. Mark only actual receipts, never a previous plan
+		// left over when dispatch of a summary was interrupted.
+		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET team=json_set(team,'$.pending_outcome',json('true'))
+ WHERE id=? AND team<>'' AND json_extract(NULLIF(team,''),'$.role')=? AND json_extract(NULLIF(team,''),'$.phase') IN (?,?)`,
+			r.TaskID, TeamLead, PhasePlanning, PhaseSummarizing); err != nil {
+			return false, err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status='expired' WHERE task_id=? AND status='pending'`, r.TaskID); err != nil {
 			return false, err
 		}

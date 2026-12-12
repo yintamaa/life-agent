@@ -28,7 +28,7 @@ export function StepOptions({ index, step, presets, patch }: {
           onChange={(e) => updateBranch(i, { instruction: e.target.value })} />
       </div>)}
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => patch({
-        parallel: [...parallel, { agent: presets.find((p) => p.available)?.name ?? presets[0].name, instruction: "" }],
+        parallel: [...parallel, { agent: presets.find((p) => p.available)?.name ?? presets[0]?.name ?? "", instruction: "" }],
       })}><Plus size={14} />添加分支</button>
       <p className="handoff-hint">各分支收到同一目标，在独立任务中执行。全部成功后按上方顺序汇合，失败时只重试未完成的分支。</p>
     </div>}
@@ -46,7 +46,7 @@ export function StepOptions({ index, step, presets, patch }: {
       </div>
       <label className="template-field"><input aria-label="匹配内容" placeholder="匹配内容，忽略大小写" required value={when.value}
         maxLength={512} onChange={(e) => patch({ when: { ...when, value: e.target.value } })} /></label>
-      <p className="handoff-hint">条件不符、来源被跳过、结果为空或已截断时跳过本步。后续步骤会收到最近一次执行的结果。</p>
+      <p className="handoff-hint">并行结果只匹配按顺序换行拼接的分支正文。条件不符、来源被跳过、任一结果为空或已截断时跳过本步。后续步骤会收到最近一次执行的结果。</p>
     </div>}
   </>;
 }

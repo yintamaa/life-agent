@@ -377,59 +377,38 @@ func (m *Manager) dueResident(ctx context.Context, id string, now time.Time) err
 // Its in-memory queue cannot have survived a hub restart. Remote nodes may
 // still be running and will deliver buffered results, so never touch them.
 func (m *Manager) RecoverLocalAutomation(ctx context.Context, local string) error {
-	templates, err := m.store.Templates(ctx)
+	ids, err := m.store.BusyOnNode(ctx, local)
 	if err != nil {
 		return err
 	}
-	runs, err := m.store.WorkflowRuns(ctx, true)
-	if err != nil {
-		return err
-	}
-	var ids []string
-	for _, t := range templates {
-		if t.Kind == store.Resident && t.TaskID != "" {
-			ids = append(ids, t.TaskID)
-		}
-	}
-	for _, r := range runs {
-		step := r.Steps[r.Current]
-		if step.TaskID != "" {
-			ids = append(ids, step.TaskID)
-		}
-		for _, b := range step.Branches {
-			if b.TaskID != "" && !b.Done && b.Error == "" {
-				ids = append(ids, b.TaskID)
-			}
-		}
-		if step.Roster != nil {
-			children, err := m.store.ChildTasks(ctx, step.TaskID)
-			if err != nil {
-				return err
-			}
-			for _, kid := range children {
-				ids = append(ids, kid.ID)
-			}
-		}
-	}
-	for _, id := range ids {
+	for id := range ids {
 		t, err := m.store.GetTask(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
 		if err != nil {
 			return err
 		}
-		if t.Node != local || !busyStatus(t.Status) {
-			continue
+		// Standalone teams have no workflow run to enumerate. Include both
+		// leads and children; leave ordinary tasks and 小刺 to their owners.
+		if t.Team == nil || (t.Team.Role != store.TeamLead && t.Team.Role != store.TeamSub) {
+			active, err := m.store.WorkflowOwnsTask(ctx, id)
+			if err != nil {
+				return err
+			}
+			if !active {
+				resident, err := m.store.ResidentForTask(ctx, id)
+				if err != nil {
+					return err
+				}
+				if resident == nil {
+					continue
+				}
+			}
 		}
 		reason := "hub 重启中断了本机任务，请检查已有产物后再重试"
-		if err := m.store.ExpireTaskApprovals(ctx, id); err != nil {
-			return err
-		}
-		if err := m.store.UpdateTask(ctx, id, store.TaskPatch{Status: ptr(store.TaskFailed), Error: &reason, Activity: ptr("")}); err != nil {
-			return err
-		}
-		if _, err := m.store.AppendTaskEvent(ctx, id, "error", map[string]string{"text": reason}, time.Now()); err != nil {
+		_, err = m.store.CommitReceipt(ctx, store.TaskReceipt{
+			TaskID: id, Type: "error", Payload: map[string]string{"text": reason}, At: time.Now(), EndTurn: true,
+			Patch: &store.TaskPatch{Status: ptr(store.TaskFailed), Error: &reason, Activity: ptr("")},
+		})
+		if err != nil {
 			return err
 		}
 	}

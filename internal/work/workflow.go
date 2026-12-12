@@ -161,7 +161,6 @@ func (m *Manager) createStepTask(ctx context.Context, r *store.WorkflowRun, agen
 		reservedID: id, Agent: agentName, ConversationID: conversation,
 		Title: fmt.Sprintf("%s · %d/%d · %s", r.Name, r.Current+1, len(r.Steps), clip(instruction, 32)), Instruction: b.String(),
 	})
-
 }
 
 func (m *Manager) advanceWorkflow(ctx context.Context, id string) error {

@@ -160,6 +160,7 @@ func (m *Manager) validatePlan(p *store.TeamPlan, members []string) []string {
 }
 
 func (m *Manager) setTeam(ctx context.Context, id string, t store.Team) error {
+	t.PendingOutcome = false
 	return m.store.UpdateTask(ctx, id, store.TaskPatch{Team: &t})
 }
 
@@ -226,24 +227,31 @@ func (m *Manager) afterTurn(taskID string) {
 	}
 	switch t.Team.Phase {
 	case store.PhasePlanning, store.PhaseSummarizing:
-		switch t.Status {
-		case store.TaskIdle:
-			err = m.absorbPlan(ctx, t)
-		case store.TaskFailed, store.TaskCanceled:
-			if t.Team.Phase == store.PhaseSummarizing { // keep the results; 汇总 retries
-				tm := *t.Team
-				tm.Phase = store.PhaseSummaryPending
-				err = m.setTeam(ctx, t.ID, tm)
-			}
-		}
+		err = m.finishLeadReply(ctx, t)
 	case store.PhaseSummaryPending:
-		if t.Status == store.TaskIdle {
+		if t.Status == store.TaskIdle && t.Error == "" {
 			err = m.summarize(ctx, t)
 		}
 	}
 	if err != nil {
 		slog.Warn("team: after lead turn", "lead", t.ID, "err", err)
 	}
+}
+
+// Apply each committed lead outcome under teamMu. Live notifications and
+// restart recovery can race, so both consume the same marker.
+func (m *Manager) finishLeadReply(ctx context.Context, t store.Task) error {
+	if !t.Team.PendingOutcome || busyStatus(t.Status) {
+		return nil
+	}
+	if t.Status == store.TaskIdle && t.Error == "" {
+		return m.absorbPlan(ctx, t)
+	}
+	tm := *t.Team
+	if tm.Phase == store.PhaseSummarizing {
+		tm.Phase = store.PhaseSummaryPending
+	}
+	return m.setTeam(ctx, t.ID, tm)
 }
 
 // absorbPlan reads the lead's answer: a valid plan becomes plan_ready (or is
@@ -520,7 +528,7 @@ func (m *Manager) reconcileTeams() {
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	ctx := context.Background()
-	ts, err := m.store.ListTasks(ctx, "active", 500)
+	ts, err := m.store.UnsettledLeads(ctx)
 	if err != nil {
 		return
 	}
@@ -528,9 +536,14 @@ func (m *Manager) reconcileTeams() {
 		if t.Team == nil || t.Team.Role != store.TeamLead {
 			continue
 		}
+		err = nil
 		switch t.Team.Phase {
+		case store.PhasePlanning, store.PhaseSummarizing:
+			err = m.finishLeadReply(ctx, t)
 		case store.PhaseRunning:
-			err = m.advanceRound(ctx, t.ID)
+			if t.Status != store.TaskCanceled {
+				err = m.advanceRound(ctx, t.ID)
+			}
 		case store.PhaseSummaryPending:
 			if t.Status == store.TaskIdle && t.Error == "" {
 				if _, lerr := m.link(t.Node); lerr == nil {
