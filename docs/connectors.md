@@ -57,7 +57,9 @@ wechat:
 
 ## QQ
 
-**方式**：[NapCatQQ](https://github.com/NapNeko/NapCatQQ) 暴露 OneBot v11 正向 WebSocket，连接器订阅实时消息（私聊、群聊、自己发出的 `message_sent`）。
+**方式**：连接器依赖 OneBot v11 正向 WebSocket，订阅私聊、群聊、自己发出的消息。[NapCatQQ](https://github.com/NapNeko/NapCatQQ) 是一种第三方实现。单独打开官方 QQ 客户端不会自动给本项目提供这个接口。
+
+**账号风险**：[腾讯 QQ 软件许可及服务协议第 8.2、8.3 节](https://private-70457.njc.vod.tencent-cloud.com/902a63d1-8683-11f0-b83f-f69ce6aefb15#page=1) 限制未经授权通过第三方软件读取信息，违规处理包括封号。`send: false` 只关闭本项目的发送功能，不能消除接入风险。默认关闭 QQ 连接器。若只希望与机器人对话，可考虑[腾讯官方 QQ 机器人](https://github.com/tencent-connect/openclaw-qqbot/blob/main/README.zh.md)，需要另写适配器，不能直接替代个人收件箱。
 
 ```yaml
 qq:
@@ -69,9 +71,8 @@ qq:
 
 **必须知道的取舍**：
 
-1. **桌面端互斥**：NapCat 以桌面端身份登录，而 QQ 同一账号只允许一个桌面端在线，所以它会把你 Mac 上正在用的 QQ 挤下线。建议跑在常开的 Mac 或虚拟机上，日常用手机 QQ；或者用小号。
-2. **风控**：社区普遍反馈非官方客户端可能掉线、被要求重新扫码，严重时封号。只收不发风险最低：保持 `send: false`，出口 IP 固定，手机 QQ 保持在线。
-3. **没有历史回填**：OneBot 只推实时消息，hub 停机期间的 QQ 消息会缺失。如果需要历史，可以后续加一个类似微信的“读已解密本地库”的连接器。
+- **登录状态**：额外启动桌面端登录可能影响现有客户端，具体行为取决于版本与账号。
+- **没有历史回填**：OneBot 只推实时消息，hub 停机期间的 QQ 消息会缺失。如果需要历史，可以后续加一个类似微信的“读已解密本地库”的连接器。
 
 ---
 
