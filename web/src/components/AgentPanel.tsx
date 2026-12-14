@@ -11,7 +11,8 @@ import { TaskDetail } from "./TaskDetail";
  * card without leaving the page. Beside the page on wide screens, over it
  * on narrow ones.
  */
-export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+  refreshOutside: () => Promise<void>;
   taskId: string;
   onClose: () => void;
   /** open the task on the 待办 page */
@@ -48,7 +49,7 @@ export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, o
           <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
         </div>
         {ext ? (
-          <OutsideDetail key={taskId} onOpen={onOpen} node={ext.node} id={ext.id} version={version} listed={outside != null}
+          <OutsideDetail key={taskId} refreshOutside={refreshOutside} onOpen={onOpen} node={ext.node} id={ext.id} version={version} listed={outside != null}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (
           <TaskDetail taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} agentTitles={agentTitles} />

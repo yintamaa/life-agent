@@ -1,5 +1,5 @@
 import { Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPanel } from "./components/AgentPanel";
@@ -42,12 +42,21 @@ export default function App() {
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
+  // An older periodic request must not overwrite a newly confirmed connection.
+  const outsideSeq = useRef(0);
+  const refreshOutside = useCallback(async () => {
+    const seq = ++outsideSeq.current;
+    try {
+      const list = await api.outside();
+      if (seq === outsideSeq.current) setOutside(list);
+    } catch { /* retain the last snapshot until the next refresh */ }
+  }, []);
   const loadWork = useCallback(() => {
-    api.outside().then(setOutside).catch(() => {});
+    void refreshOutside();
     return api.tasks("active")
       .then((tasks) => setTaskFeed({ tasks, state: "ok" }))
       .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
-  }, []);
+  }, [refreshOutside]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -64,9 +73,9 @@ export default function App() {
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
-    const o = setInterval(() => { if (document.visibilityState === "visible") api.outside().then(setOutside).catch(() => {}); }, 10_000);
+    const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
-  }, [loadWork]);
+  }, [loadWork, refreshOutside]);
 
   useEffect(() => {
     // Links like #/xiaoci?agent=<task id> open the live panel; dropping the
@@ -157,7 +166,7 @@ export default function App() {
         )}
       </main>
       {peek && (
-        <AgentPanel taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles} outside={outside}
+        <AgentPanel refreshOutside={refreshOutside} taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles} outside={outside}
           onOpenFull={(id) => { closePeek(); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
       )}
       <nav className="tabbar" aria-label="主导航">
