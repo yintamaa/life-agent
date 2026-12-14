@@ -69,8 +69,9 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
       <div className="handoff-body">
         <strong className="saved-target">{conv.title} · {conv.source}</strong>
         <a className="rule-history" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>查看本会话运行记录</a>
-        <p className="handoff-hint">仅匹配此会话的新来信。命中后到「Agent → 运行记录」核对消息，确认后才会把这条消息交给第一步。回复也需你确认。</p>
         {conv.source.startsWith("extension:") && !isMock() && <OwnerCommands id={conv.id} />}
+        <strong className="saved-target">来信工作流</strong>
+        <p className="handoff-hint">仅匹配此会话的新来信。命中后到「Agent → 运行记录」核对消息，确认后才会把这条消息交给第一步。回复也需你确认。</p>
         {rules.map((r) => {
           const name = flows?.find((t) => t.id === r.template_id)?.name;
           return <div key={r.id} className="rule-line">
@@ -131,11 +132,11 @@ function OwnerCommands({ id }: { id: string }) {
   };
   const runtime = cfg?.agent ? RUNTIME_LABEL[cfg.runtime] || "已绑定的助手" : "Codex";
   return <section className="connection-card">
-    {cfg && <label className="template-check">
-      <input type="checkbox" role="switch" checked={!!cfg.agent} disabled={busy || (!cfg.agent && !cfg.default_agent)}
-        onChange={(e) => choose(e.target.checked ? cfg.default_agent : "")} />
-      在此会话用 {runtime} 处理我的指令
-    </label>}
+    {cfg && <button type="button" className="owner-switch" role="switch" aria-checked={!!cfg.agent}
+      disabled={busy || (!cfg.agent && !cfg.default_agent)} onClick={() => choose(cfg.agent ? "" : cfg.default_agent)}>
+      <strong>在此会话用 {runtime} 处理我的指令</strong>
+      <span aria-hidden="true">{busy ? "保存中…" : cfg.agent ? "已开启" : "已关闭"}</span>
+    </button>}
     {cfg && (cfg.agent || cfg.default_agent
       ? <p className="handoff-hint">开启后，只有你新发的 {cfg.prefix || "/ai 或 /agent"} 指令会创建待确认任务。指令对会话成员可见。到「运行记录」确认后才会执行，不会自动发消息。</p>
       : <p className="handoff-hint">尚未配置 Codex 助手。</p>)}
