@@ -62,7 +62,7 @@ function Connections({ sources, refresh, close }: { sources: Source[]; refresh: 
             {c.last_sync_at && <span> · 上次同步 {new Date(c.last_sync_at).toLocaleString()}</span>}
           </p>
           {c.enabled && <>
-            {c.state === "ok" && <p className="handoff-hint">只读同步 · 可在会话「消息规则」里开启本人指令。</p>}
+            {c.state === "ok" && <p className="handoff-hint">{c.can_send ? "已授权的会话可确认发送文字" : "只读同步"} · 可在会话「消息规则」里开启本人指令。</p>}
             {c.error && c.state === "error" && <p className="notice">{c.error}</p>}
           </>}
           {!c.enabled && <p className="handoff-hint">启用后会在本机运行这个已登记的插件。</p>}

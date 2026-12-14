@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Offline contract test. Only the synthetic backend sees messages, never Feishu."""
+import argparse
+import base64
+import contextlib
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import build_opener, ProxyHandler, Request
+
+CHATS = {"6001": ("dm", "离线测试联系人"), "6002": ("group", "离线测试群"),
+         "6003": ("group", "离线只读群")}
+
+
+def offline_plugin():
+    def deny_network(event, _):
+        if event.startswith("socket."):
+            raise RuntimeError("Offline fixture must not use the network")
+
+    sys.addaudithook(deny_network)
+    sys.path.insert(0, str(Path.cwd() / "src"))
+    from larkx_persona import main
+    from larkx_persona.fixture import FixtureBackend, ME, _message
+
+    class Echo(FixtureBackend):
+        def __init__(self):
+            super().__init__()
+            self.pending = queue.Queue()
+
+        def listen(self, on_message, on_link, stop):
+            for chat, (kind, name) in CHATS.items():
+                on_message(_message("start" + chat, chat, kind, 1, "u_a", name + " · 仅本机回声测试"))
+            on_link("up")
+            while not stop.is_set():
+                try:
+                    on_message(self.pending.get(timeout=.1))
+                except queue.Empty:
+                    continue
+
+        def outbound_chat(self, chat):
+            kind, name = CHATS[chat]
+            return {"scope": "owner_dm" if kind == "dm" else "group", "name": name}
+
+        def chat_info(self, chat):
+            return {"name": CHATS[chat][1], "last_position": 0}
+
+        def user_name(self, user, chat):
+            return "离线测试联系人"
+
+        def send(self, chat, text, root, mentions=(), **kwargs):
+            assert chat in CHATS and not root and not mentions
+            with open("dispatches", "a") as log:
+                log.write(chat + "\n")
+            if text == "[unknown]":
+                return None
+            pos = time.time_ns() // 1000
+            for i, (sender, body) in enumerate(((ME, text), ("u_a", "离线回声 · " + text))):
+                msg = _message(str(pos+i), chat, CHATS[chat][0], pos+i, sender, body)
+                msg["at"] = time.time() + i * .01
+                self.pending.put(msg)
+            return str(pos)
+
+    main.make_backend = lambda *_: Echo()
+    main.Connector._load_credentials = lambda self: {"fixture": True}
+    main.main()
+
+
+def stage(root, upstream, port):
+    pkg = root / "fixture"
+    pkg.mkdir()
+    shutil.copytree(upstream / "src", pkg / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    manifest = json.loads((upstream / "persona-extension.json").read_text())
+    assert manifest["id"] == "larkx"
+    manifest["contributes"]["connectors"][0]["name"] = "飞书 · 离线测试"
+    manifest["runtime"] = {"command": "echo", "args": ["--fixture"]}
+    (pkg / "persona-extension.json").write_text(json.dumps(manifest))
+    shutil.copyfile(__file__, pkg / "echo")
+    (pkg / "echo").chmod(0o700)
+
+    # Provision only the two synthetic test options produced by upstream prepare.
+    sys.path.insert(0, str(pkg / "src"))
+    from larkx_persona import transport
+    from larkx_persona.fixture import ME
+    from types import SimpleNamespace
+    backend = SimpleNamespace(outbound_chat=lambda chat: {"scope": "group" if CHATS[chat][0] == "group" else "owner_dm"})
+    owner = SimpleNamespace(_signed_in=True, _account_id=ME, backend=backend)
+    bindings = {}
+    for chat in ("6001", "6002"):
+        plan = transport.prepare(owner, {"text": "test", "target": chat, "channel": "larkx"})
+        assert not plan["options"][0].get("disabled")
+        bindings[chat] = plan["options"][0]["option_key"]
+    cfg = {"listen": "127.0.0.1:" + str(port), "data_dir": str(root / "db"),
+           "node": {"enabled": False}, "push": {"disabled": True},
+           "extensions": [{"enabled": True, "dir": str(pkg), "connector": "larkx",
+                           "outbound_bindings": bindings}]}
+    (root / "config.yaml").write_text(json.dumps(cfg))
+
+
+def run(root, binary, port, preview):
+    url = "http://127.0.0.1:" + str(port)
+    opener = build_opener(ProxyHandler({}))
+
+    def api(route, body=None, key=None, status=200):
+        headers = {"Content-Type": "application/json", "X-Lifeagent-Admin": "1"}
+        if key:
+            headers["Idempotency-Key"] = key
+        data = json.dumps(body).encode() if body is not None else None
+        try:
+            response = opener.open(Request(url + "/api/" + route, data, headers), timeout=5)
+        except HTTPError as e:
+            response = e
+        with response:
+            raw = response.read()
+            assert response.status == status, (route, response.status, raw[:300])
+            return json.loads(raw) if raw else None
+
+    def wait_for(fn):
+        for _ in range(150):
+            if proc.poll() is not None:
+                raise RuntimeError("hub exited")
+            try:
+                result = fn()
+                if result:
+                    return result
+            except OSError:
+                pass
+            time.sleep(.1)
+        raise RuntimeError(("timed out", api("connections")))
+
+    @contextlib.contextmanager
+    def hub():
+        nonlocal proc
+        proc = subprocess.Popen([binary, "-config", "config.yaml"], cwd=root,
+                                env={"PATH": os.environ["PATH"], "HOME": str(root)})
+        try:
+            wait_for(lambda: any(c["name"] == "飞书 · 离线测试" and c["can_send"]
+                                 for c in api("connections")))
+            yield
+        finally:
+            proc.terminate()
+            proc.wait(timeout=15)
+
+    def conversations():
+        rows = api("conversations?view=all") or []
+        return {base64.urlsafe_b64decode(c["id"].split(":")[-1]+"==").decode(): c
+                for c in rows} if len(rows) == 3 else None
+
+    proc = None
+    with hub():
+        chats = wait_for(conversations)
+        assert all(c["source"] == "extension:larkx:larkx" for c in chats.values())
+        route = lambda chat: "conversations/" + chats[chat]["id"]
+        messages = lambda chat: api(route(chat) + "/messages")
+        if preview:
+            print(url + "/#/messages  (offline only)", flush=True)
+            proc.wait()
+            return
+        assert not chats["6003"]["can_send"]
+        body = {"text": "你好 🌱\n第二行"}
+        api(route("6003")+"/send", body, "blocked", 501)
+        api(route("6001")+"/send", body, None, 400)
+        api(route("6001")+"/send", dict(body, reply_to="missing"), "quote", 501)
+        for chat in ("6001", "6002"):
+            assert chats[chat]["can_send"]
+            send = route(chat)+"/send"
+            api(send, body, "same", 204)
+            api(send, body, "same", 204)
+            api(send, {"text": "changed"}, "same", 409)
+            wait_for(lambda: len(messages(chat)) == 3)
+            assert {(m.get("is_self", False), m["text"]) for m in messages(chat)
+                    if body["text"] in m["text"]} == {(True, body["text"]), (False, "离线回声 · " + body["text"])}
+        for _ in range(2):
+            api(send, {"text": "[unknown]"}, "uncertain", 504)
+    with hub():
+        for chat in ("6001", "6002"):
+            api(route(chat)+"/send", body, "same", 204)
+            assert len(messages(chat)) == 3
+        api(send, {"text": "[unknown]"}, "uncertain", 504)
+        assert len(messages("6003")) == 1
+        assert (root / "fixture/dispatches").read_text().splitlines() == ["6001", "6002", "6002"]
+    print("PASS offline larkx: DM, group, echo, read-only, idempotency, unknown receipt, restart")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--fixture"]:
+        offline_plugin()
+        sys.exit()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("upstream", type=Path)
+    parser.add_argument("--preview", type=int, metavar="PORT")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("127.0.0.1", args.preview or 0))
+            port = sock.getsockname()[1]
+        stage(Path(tmp), args.upstream.resolve(), port)
+        run(Path(tmp), args.binary.resolve(), port, args.preview)

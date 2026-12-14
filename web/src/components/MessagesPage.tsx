@@ -125,7 +125,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   // Temporary bot reply permissions can expire even without new events.
   const activeID = selected?.id;
   const selectedSource = sources.find((s) => s.id === selected?.source);
-  const transient = selected?.platform === "dingtalk";
+  const transient = selected?.platform === "dingtalk" || selected?.source.startsWith("extension:");
   useEffect(() => {
     if (!activeID || !transient) return;
     let live = true;

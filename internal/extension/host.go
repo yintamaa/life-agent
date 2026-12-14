@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,13 +25,14 @@ const protocol = 1
 var validID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,63}$")
 
 type Config struct {
-	Editable   []string       `yaml:"editable_settings"`
-	LoginHosts []string       `yaml:"login_hosts"`
-	Managed    bool           `yaml:"managed"`
-	Enabled    bool           `yaml:"enabled"`
-	Dir        string         `yaml:"dir"`
-	Connector  string         `yaml:"connector"`
-	Settings   map[string]any `yaml:"settings"`
+	OutboundBindings map[string]string `yaml:"outbound_bindings"`
+	Editable         []string          `yaml:"editable_settings"`
+	LoginHosts       []string          `yaml:"login_hosts"`
+	Managed          bool              `yaml:"managed"`
+	Enabled          bool              `yaml:"enabled"`
+	Dir              string            `yaml:"dir"`
+	Connector        string            `yaml:"connector"`
+	Settings         map[string]any    `yaml:"settings"`
 }
 
 type manifest struct {
@@ -60,9 +63,10 @@ type Report struct {
 }
 
 type Package struct {
-	fields  []Setting
-	hosts   []string
-	session *session
+	bindings map[string]string
+	fields   []Setting
+	hosts    []string
+	session  *session
 	Report
 	dir      string
 	runtime  Runtime
@@ -125,6 +129,18 @@ func Inspect(cfg Config) (*Package, error) {
 		if slices.Contains(pkg.Connector.Capabilities, name) {
 			pkg.Supported = append(pkg.Supported, name)
 		}
+	}
+	if len(cfg.OutboundBindings) != 0 {
+		if !slices.Contains(pkg.Connector.Capabilities, "outbound_send") {
+			return nil, errors.New("插件未声明 outbound_send")
+		}
+		for target, key := range cfg.OutboundBindings {
+			if target == "" || target == "*" || strings.TrimSpace(target) != target || strings.TrimSpace(key) == "" || key == "*" {
+				return nil, errors.New("outbound_bindings 需要精确会话和发送选项")
+			}
+		}
+		pkg.bindings = cfg.OutboundBindings
+		pkg.Supported = append(pkg.Supported, "outbound_send")
 	}
 	if len(cfg.LoginHosts) > 0 {
 		if !slices.Contains(pkg.Connector.Capabilities, "login") {
@@ -199,6 +215,7 @@ type process struct {
 	exit         chan struct{}
 	changed      chan struct{}
 	contribution string
+	writable     atomic.Pointer[outboundAccess]
 }
 
 // Each connection owns its child, request ids and events. Close the pipe for

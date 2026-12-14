@@ -51,8 +51,16 @@ extensions:
 - `enabled: true` 默认启动。`managed: true` 允许登记一个默认停用的插件。两项都关闭时不会加载。页面启停选择按来源写入 SQLite，优先于默认启动值。暂停会等进程退出，保留历史消息。立即同步会重新启动当前连接器，并从原游标恢复。
 - `editable_settings` 是允许在暂停期间修改的非敏感配置键列表。只支持清单定义了有效默认值或已配置值的布尔和字符串枚举。页面保存值在下次启用时生效。未列出的字段不传给浏览器。
 - `login_hosts` 默认为空。对支持标准 `device_code` 的可信插件可登记经批准的精确主机名。仅接受对应的 HTTPS 授权页。插件会话按包和连接器隔离，仅保存在宿主内存中。退出账号或宿主重启后需重新授权。不支持插件自定义二维码、密码表单或导入第三方登录态。不同账号应使用独立数据目录。
-- 已连接的扩展会话可在「消息规则 → 本人指令」指定 Agent。页面选择覆盖该会话默认设置，支持关闭。仅对新收到的本人文字指令生成待确认工作流。扩展依赖受信任的插件正确标注 `mine` 和发送者。历史回填、重复投递和他人指令不会创建任务。执行需确认，扩展通道只生成草稿。此功能使用消息归档，未调用 Persona 的 `channel.receive`。
+- 已连接的扩展会话可在「消息规则 → 本人指令」指定 Agent。页面选择覆盖该会话默认设置，支持关闭。仅对新收到的本人文字指令生成待确认工作流。扩展依赖受信任的插件正确标注 `mine` 和发送者。历史回填、重复投递和他人指令不会创建任务。执行需确认，生成的草稿须由用户另行确认才能发到已授权会话。此功能使用消息归档，未调用 Persona 的 `channel.receive`。
 - 飞书消息源为 `extension:larkx:larkx`，页面归类到飞书。旧来源 `feishu` 仅保留历史，任务工具与插件的连接状态互相独立。`larkx` 返回自定义 `qr` 提示，当前设备授权接口无法处理。在未登录状态不会拉取真实消息。
+
+## 确认发送文字
+
+扩展默认只读。仅为已获授权的连接器配置 `outbound_bindings`，键为已存在的原生会话 ID，值为服务方批准的 `option_key`。要求插件将这个选项绑定到本人账号、目标会话和会话类型。没有获批的选项、账号未登录或插件未声明 `outbound_send` 时不要配置。宿主配置无法授予平台权限。
+
+同步后通过只读的 `connector.outbound.prepare` 核对配置，页面只对通过核对的会话启用发送。用户确认正文和会话后，宿主重新检查在线状态和本次正文的发送选项。拒绝目标重定向、重复选项、身份变化和不可用的选项。当前支持私聊和群聊的普通文字，不支持引用、线程回复或附件外发。
+
+请求需要 `Idempotency-Key`。宿主把会话和请求键绑定到正文，插件收到稳定的 `request_key`。仅接受带消息引用的 `sent` 或 `already_delivered` 回执，发送记录随归档同步显示。结果不明时保留请求键，先核对原会话，不自动重发。重启后保留归档游标、消息和请求结果。账号授权的有效期另见上面的页面管理说明。
 
 ## 宿主分工和兼容范围
 
@@ -63,7 +71,7 @@ extensions:
 | 清单 v1、进程协议 1 | 支持包内程序路径或平台映射及参数，标准输入输出每行一个 JSON 对象。依次调用 `manifest`、`initialize`、`ping`，校验身份和协议。 |
 | `connectors` v2 子集 | 只激活一个连接器。支持 `connector.status`、`connector.changed`、`connector.archive.changes` 与图片 `connector.archive.media`。只接受当前连接器来源。 |
 | 连接器工具 | 本地命令行支持 `connector.tools.list` 和 `connector.tools.call`。只有工具的插件可单独调用，无需配置成消息渠道。 |
-| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的内存会话。拒绝其他反向调用。未开放插件写操作或外发。 |
+| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的内存会话。拒绝其他反向调用。仅对已批准的会话调用 `connector.outbound.prepare` 和 `connector.outbound.send`，不开放通用写操作。 |
 | 其他扩展点 | 暂未启用 `assistant`、`channel`、`messaging`、`ui`，不支持远程 socket、HTTP 或自定义运行环境。 |
 
 [原版 larkx](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/persona-extension.json) 同时声明了 `connectors`、`assistant` 和 `channel`。消息归档、助手提示与会话指令属于不同接口。支持归档不意味着已接通飞书本人账号或 `/agent` 回复。已有的 [Messaging v1 服务适配器](feishu-personal.md) 是另一条独立接入路径。
@@ -75,6 +83,8 @@ go test ./internal/extension
 scripts/test-persona-extensions.sh ../persona-extensions
 ```
 
-第二条命令需要可信的上游仓库、兼容的 Go 工具链和 Python 3。在临时目录构建原版 `feishu-sidebar`，验证生成链接，再使用原版 `larkx` 的 fixture 后端与模拟凭据，验证事件、归档、重复同步和 PNG。测试不登录真实账号或发送消息。验证版本为 `persona-extensions@acf0ea37`。
+第二条命令需要可信的上游仓库、兼容的 Go 工具链和 Python 3。在临时目录构建原版 `feishu-sidebar`，验证生成链接，再使用原版 `larkx` 的 fixture 后端与模拟凭据，验证事件、归档、重复同步和 PNG。还会在独立目录运行原版插件的收发协议和本地回声后端，验证私聊、群聊、只读会话、重复提交、未知回执和重启恢复。该后端禁用网络，测试不登录真实账号、不给真实会话发送消息。验证版本为 `persona-extensions@acf0ea37`。
+
+使用已构建的二进制运行 `python3 scripts/test-larkx-messages.py bin/lifeagent ../persona-extensions/extensions/larkx --preview 7790`，可打开本机 7790 端口的消息页试用离线收发。只输入测试数据。测试数据放在临时目录，正常退出后清除。
 
 宿主代码在 `internal/extension/`。Persona 的生产宿主位于其 Go `internal` 目录，SDK 的传输实现未导出。这里沿用 [SDK 的 RPC 实现](https://github.com/nwverse/persona/blob/d8de80f70715088b81db0fc5806f0978044073bb/sdk/go/ext/rpc.go) 和所需的 wire 字段，保留 MIT 许可。升级时对照源码头中的版本更新并复跑上述验证。新增能力先核对上游扩展点和授权约定，再映射到现有应用接口。

@@ -201,6 +201,26 @@ func TestExtensionChild(t *testing.T) {
 			answer = struct{}{}
 		case "connector.status":
 			answer = ConnectorStatus{State: "ok"}
+		case "connector.outbound.prepare":
+			var outbound outboundRequest
+			if json.Unmarshal(req.Params, &outbound) != nil || outbound.Channel != "demo" || outbound.Contribution != "demo" || outbound.OptionKey != "" || outbound.RequestKey != "" {
+				os.Exit(7)
+			}
+			key := "bound"
+			if outbound.Text == "switch" {
+				key = "other"
+			}
+			answer = outboundPlan{Supported: true, CanonicalTarget: outbound.Target, Options: []outboundOption{{OptionKey: key, Identity: "user", ChatScope: "owner_dm", ResolvedTarget: outbound.Target}}}
+		case "connector.outbound.send":
+			var outbound outboundRequest
+			if json.Unmarshal(req.Params, &outbound) != nil || outbound.Target != "c" || outbound.ResolvedTarget != "c" || outbound.Text == "switch" || outbound.OptionKey != "bound" || len(outbound.RequestKey) != 64 {
+				os.Exit(8)
+			}
+			ref := "m"
+			if outbound.Text == "missing" {
+				ref = ""
+			}
+			answer = map[string]string{"outcome": "sent", "message_ref": ref}
 		case "connector.tools.list":
 			answer = ConnectorTools{Tools: []ConnectorTool{{Name: "demo_read"}}}
 		case "connector.tools.call":

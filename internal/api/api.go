@@ -279,6 +279,9 @@ func (s *Server) fillCanSend(rows []store.ConversationRow) {
 }
 
 func (s *Server) canSendTo(conv model.Conversation) bool {
+	if m := s.Controls[conv.Source]; m != nil && !m.Running() {
+		return false
+	}
 	if g, ok := s.Connectors[conv.Source].(interface{ CanSendTo(string) bool }); ok {
 		return g.CanSendTo(conv.NativeID)
 	}
@@ -406,6 +409,10 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	// Idempotency: the same key always yields the first request's outcome,
 	// so a client retrying after a network blip never double-sends.
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if _, ext := snd.(*extension.Archive); ext && key == "" {
+		writeErr(w, http.StatusBadRequest, "发送扩展消息需要 Idempotency-Key")
+		return
+	}
 	if key != "" {
 		key = conv.ID + "|" + key
 		digest := sha256.Sum256([]byte(replyID + "\x00" + body.Text))
@@ -442,12 +449,14 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status, msg = http.StatusBadGateway, err.Error()
-		if errors.Is(err, connector.ErrSendUnsupported) {
+		if errors.Is(err, extension.ErrDeliveryUnknown) {
+			status = http.StatusGatewayTimeout
+		} else if errors.Is(err, connector.ErrSendUnsupported) {
 			status = http.StatusNotImplemented
 		}
 	}
 	if key != "" {
-		if err := s.Store.FinishOp(ctx, key, status, msg); err != nil {
+		if err := s.Store.FinishOp(context.WithoutCancel(ctx), key, status, msg); err != nil {
 			slog.Warn("idempotency receipt", "err", err)
 		}
 	}
