@@ -10,17 +10,9 @@ import { MessagesPage } from "./components/MessagesPage";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { TasksPage } from "./components/TasksPage";
-import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { isAgentTask } from "./lib/agents";
 import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
-
-const LABELS: Record<string, string> = {
-  today: "今天", xiaoci: "小刺", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
-  subscriptions: "订阅", reimburse: "报销", bills: "账单", finance: "财务", home: "智能家居", camera: "摄像头",
-  overview: "概览", apps: "应用", network: "路由 · 代理", tailscale: "Tailscale", events: "事件 · 告警",
-  settings: "设置", shortcuts: "快捷键",
-};
 
 /** "#/todo?f=approvals&t=<id>" → { route: "todo", params } */
 const parseHash = () => {
@@ -35,7 +27,6 @@ const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
 export default function App() {
   const [hash, setHash] = useState(parseHash);
-  const route = hash.route;
   const [searchOpen, setSearchOpen] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
@@ -138,10 +129,12 @@ export default function App() {
     { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
   ];
 
+  const route = tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
+
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
-        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={setPeek}
+        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={(id) => id === peek ? closePeek() : setPeek(id)}
         workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
         {route === "today" ? (
@@ -157,16 +150,10 @@ export default function App() {
         ) : route === "agents" ? (
           <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
-        ) : route === "todo" ? (
+        ) : (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
             initialTask={hash.params.get("t") ?? undefined} />
-        ) : (
-          <div className="placeholder">
-            <Hedgehog mood="sleepy" size={96} />
-            <h2>{LABELS[route] ?? route}</h2>
-            <p>{route === "settings" ? "设置还在路上，目前改 config.yaml" : "还在路上，小刺先打个盹"}</p>
-          </div>
         )}
       </main>
       {peek && (

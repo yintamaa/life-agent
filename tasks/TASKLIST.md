@@ -24,3 +24,4 @@
 | TASK-016 | 远程节点断线与团队恢复 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-016.md) | 102 轮独立进程长测，离线补交和继续执行各 34 轮，丢失现场 34 轮正确标记失败 |
 | TASK-017 | 常驻 Agent 会话与用量管理 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 长期说明、单会话隔离、用量阈值与重置通过三轮实时时钟测试 |
 | TASK-018 | 跨 IM 和 Agent 联合长时验证 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 179 条消息各执行一次，11 次强制重启、102 轮远程故障与全量回归通过 |
+| TASK-019 | 精简消息渠道和导航，修复最近会话折叠 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-019.md) | 构建、DOM 边界用例与 Chrome 预览页验证通过 |

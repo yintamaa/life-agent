@@ -100,6 +100,7 @@ kbd { font-family: var(--font); }
 .brand-name { font-weight: 650; font-size: 15px; letter-spacing: 0.2px; }
 .brand-sub { font-size: 11.5px; color: var(--muted); }
 .nav-scroll { flex: 1; overflow-y: auto; padding: 4px 10px 8px; display: flex; flex-direction: column; gap: 1px; }
+.nav-scroll > * { flex-shrink: 0; }
 .nav-search {
   display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; margin-bottom: 8px;
   border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: 13px;
@@ -110,7 +111,6 @@ kbd { font-family: var(--font); }
   width: 100%; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px;
   border-radius: var(--radius); color: var(--text-2); text-align: left; font-size: 14px;
 }
-.nav-row.is-small { height: 30px; font-size: 13px; }
 .nav-row:hover { background: var(--hover); color: var(--text); }
 .nav-row.is-active { background: var(--active); color: var(--text); font-weight: 600; }
 .nav-row.is-active .nav-icon { color: var(--text); }
@@ -119,16 +119,9 @@ kbd { font-family: var(--font); }
 .nav-badge { min-width: 22px; height: 19px; padding: 0 6px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 11.5px; font-weight: 600; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
 .nav-badge.is-alert { background: var(--warn); color: var(--canvas); }
 .nav-kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 4px; line-height: 16px; background: var(--surface); }
-.nav-group { margin-top: 16px; }
-.nav-group-title { width: 100%; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
-.nav-group-title:hover { color: var(--text-2); background: var(--hover); }
 .nav-group-hint { margin-left: auto; font-variant-numeric: tabular-nums; }
 .nav-chev { transition: transform 0.15s ease; }
 .nav-chev.is-open { transform: rotate(90deg); }
-.nav-sub { margin-top: 4px; }
-.nav-sub-title { padding: 6px 10px 2px 30px; font-size: 11.5px; color: var(--muted); }
-.nav-sub .nav-row { padding-left: 28px; }
-.nav-footer { padding: 8px 10px 12px; border-top: 1px solid var(--border); }
 
 /* ---------- page ---------- */
 .page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
@@ -759,7 +752,12 @@ button.wall-title:hover { color: var(--text); }
 .agent-row.is-compact .agent-row-sub { font-size: 12px; }
 
 .rail-agents { margin-top: 16px; }
-.rail-agents-title { display: flex; align-items: center; height: 26px; padding: 0 10px; font-size: 12px; color: var(--muted); }
+.rail-agents-title {
+  position: sticky; top: 0; z-index: 1; background: var(--sidebar);
+  width: 100%; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
+  font-size: 12px; color: var(--muted); border-radius: 6px;
+}
+.rail-agents-title:hover { color: var(--text); background: var(--surface-2); }
 .rail-agents-list { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }
 .rail-agents-more { padding: 4px 10px 4px 32px; font-size: 12px; color: var(--muted); text-align: left; border-radius: 6px; }
 .rail-agents-more:hover { color: var(--text-2); background: var(--hover); }
@@ -937,12 +935,9 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
   .agents-page .tab svg { display: none; }
   .template-field select, .template-field input, .template-step select, .template-step textarea { font-size: 16px; }
 }
-.channel-guide details { border-bottom: 1px solid var(--border); padding: 0 0 10px; }
-.channel-guide summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
-.channel-guide summary::-webkit-details-marker { display: none; }
-.channel-guide summary > span:nth-child(2) { flex: 1; min-width: 0; }
-.channel-guide small { display: block; color: var(--text-2); }
-.channel-guide details p { margin: 6px 0 0 30px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.channel-guide-status { display: flex; align-items: center; gap: 8px; }
+.channel-guide-status .task-pill { margin-left: auto; }
+.channel-guide .notice { overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .channel-guide-button { padding: 0 4px; font-size: 12px; gap: 2px; }
   .page-title-actions { gap: 3px; }

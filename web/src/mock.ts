@@ -7,13 +7,7 @@ const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 
 export const mockSources: Source[] = [
-  { id: "telegram", platform: "telegram", name: "Telegram", state: "ok", last_sync_at: ago(0.1), error: "" },
-  { id: "slack", platform: "slack", name: "Slack", state: "ok", last_sync_at: ago(0.5), error: "" },
-  { id: "wechat", platform: "wechat", name: "微信", state: "ok", last_sync_at: ago(0.05), error: "" },
   { id: "feishu", platform: "feishu", name: "飞书", state: "ok", last_sync_at: ago(0.15), error: "" },
-  { id: "qq", platform: "qq", name: "QQ", state: "connecting", last_sync_at: ago(3), error: "" },
-  { id: "mail:personal", platform: "mail", name: "个人邮箱", state: "ok", last_sync_at: ago(0.8), error: "" },
-  { id: "mail:work", platform: "mail", name: "工作邮箱", state: "error", last_sync_at: ago(42), error: "IMAP 登录失败：授权码已过期，请在配置中更新 password_env" },
 ];
 
 type Seed = Omit<Conversation, "id" | "can_send"> & { msgs: Array<[string, boolean, string, number, Partial<Message>?]> };
@@ -31,17 +25,6 @@ const seeds: Seed[] = [
     ],
   },
   {
-    source: "wechat", platform: "wechat", kind: "p2p", title: "妈妈", avatar: "",
-    last_message_at: ago(6), last_preview: "周末回来吃饭吗？你爸买了鱼", last_sender: "妈妈",
-    unread: 2, mentions: 0, needs_attention: true, is_alert: false,
-    msgs: [
-      ["妈妈", false, "降温了，记得穿厚点", 60 * 26],
-      ["我", true, "知道啦", 60 * 25],
-      ["妈妈", false, "[图片]", 8, { type: "image" }],
-      ["妈妈", false, "周末回来吃饭吗？你爸买了鱼", 6],
-    ],
-  },
-  {
     source: "feishu", platform: "feishu", kind: "group", title: "火山TOS-计量异动告警", avatar: "",
     last_message_at: ago(4), last_preview: "[P1] cn-beijing 计量延迟 > 15min，已持续 3 次", last_sender: "告警机器人",
     unread: 12, mentions: 0, needs_attention: false, is_alert: true,
@@ -49,34 +32,6 @@ const seeds: Seed[] = [
       ["告警机器人", false, "[P2] cn-shanghai 计量写入失败率 0.8%", 48, { type: "card" }],
       ["告警机器人", false, "[恢复] cn-shanghai 计量写入失败率 0.1%", 30, { type: "card" }],
       ["告警机器人", false, "[P1] cn-beijing 计量延迟 > 15min，已持续 3 次", 4, { type: "card" }],
-    ],
-  },
-  {
-    source: "mail:personal", platform: "mail", kind: "mail", title: "招商银行信用卡", avatar: "",
-    last_message_at: ago(38), last_preview: "您的 11 月账单已出，本期应还 ¥3,482.16", last_sender: "招商银行",
-    unread: 1, mentions: 0, needs_attention: true, is_alert: false,
-    msgs: [
-      ["招商银行", false, "尊敬的客户，您 11 月账单已出，本期应还 ¥3,482.16，最后还款日 12 月 5 日。", 38, { type: "mail", subject: "【账单】招商银行信用卡 11 月电子账单" }],
-    ],
-  },
-  {
-    source: "wechat", platform: "wechat", kind: "group", title: "周末徒步小分队", avatar: "",
-    last_message_at: ago(55), last_preview: "周六 7:30 西二旗地铁站集合，带好雨衣", last_sender: "阿杰",
-    unread: 28, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [
-      ["小林", false, "这周去香山还是凤凰岭？", 180],
-      ["阿杰", false, "凤凰岭吧，人少一点", 170],
-      ["我", true, "+1 凤凰岭", 160],
-      ["阿杰", false, "周六 7:30 西二旗地铁站集合，带好雨衣", 55],
-    ],
-  },
-  {
-    source: "qq", platform: "qq", kind: "group", title: "大学同学群", avatar: "",
-    last_message_at: ago(120), last_preview: "@全体成员 十周年聚会定在 12 月 20 号", last_sender: "班长",
-    unread: 64, mentions: 1, needs_attention: true, is_alert: false,
-    msgs: [
-      ["老王", false, "今年还聚吗", 600],
-      ["班长", false, "@全体成员 十周年聚会定在 12 月 20 号", 120, { mentions_me: true }],
     ],
   },
   {
@@ -90,43 +45,17 @@ const seeds: Seed[] = [
     ],
   },
   {
-    source: "mail:work", platform: "mail", kind: "mail", title: "GitHub", avatar: "",
-    last_message_at: ago(60 * 26), last_preview: "[life-agent] New sign-in from Chrome on macOS", last_sender: "GitHub",
-    unread: 0, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [
-      ["GitHub", false, "We noticed a new sign-in to your account from Chrome on macOS.", 60 * 26, { type: "mail", subject: "[GitHub] New sign-in to your account" }],
-    ],
-  },
-  {
     source: "feishu", platform: "feishu", kind: "group", title: "严肃 Agent 交流群", avatar: "",
     last_message_at: ago(60 * 30), last_preview: "有人试过把 MCP server 挂到家里的 Mac mini 上吗", last_sender: "Rui",
     unread: 9, mentions: 0, needs_attention: false, is_alert: false,
     msgs: [["Rui", false, "有人试过把 MCP server 挂到家里的 Mac mini 上吗", 60 * 30]],
-  },
-  {
-    source: "wechat", platform: "wechat", kind: "p2p", title: "顺丰速运", avatar: "",
-    last_message_at: ago(60 * 50), last_preview: "您的快件已由前台代收", last_sender: "顺丰速运",
-    unread: 0, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [["顺丰速运", false, "您的快件已由前台代收", 60 * 50, { type: "link" }]],
-  },
-  {
-    source: "telegram", platform: "telegram", kind: "p2p", title: "周末骑行", avatar: "",
-    last_message_at: ago(5), last_preview: "周六九点在公园门口集合？", last_sender: "骑友",
-    unread: 1, mentions: 0, needs_attention: true, is_alert: false,
-    msgs: [["骑友", false, "周六九点在公园门口集合？", 5]],
-  },
-  {
-    source: "slack", platform: "slack", kind: "group", title: "#design", avatar: "",
-    last_message_at: ago(12), last_preview: "新版图标已更新", last_sender: "设计组",
-    unread: 0, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [["设计组", false, "新版图标已更新", 12]],
   },
 ];
 
 const convs: Conversation[] = seeds.map((s, i) => {
   const { msgs: _m, ...rest } = s;
   void _m;
-  return { ...rest, id: `${s.source}:c${i}`, can_send: ["feishu", "slack", "telegram", "discord"].includes(s.platform) };
+  return { ...rest, id: `${s.source}:c${i}`, can_send: false };
 });
 
 const messages: Record<string, Message[]> = {};
