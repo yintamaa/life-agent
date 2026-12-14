@@ -1,6 +1,6 @@
 # Antigravity ACP
 
-`persona.mjs` 是 [nwverse/persona](https://github.com/nwverse/persona/tree/adb7866e8abf66e5e0380132ccdaf3a3e0a098e8/integrations/antigravity) 的 MIT 授权构建产物。仅导出 `AgyAcpClient` 和 `PromptSession`，来源分别为 `lib/acp.js` 和 `lib/prompt-session.js`。上游版本、入口和 esbuild 版本固定在 [vendor.sh](vendor.sh)。在已安装 web 依赖的仓库根目录执行 `sh internal/node/agyacp/vendor.sh ../persona` 可以重新生成。不要直接修改生成文件。
+`persona.mjs` 是 [nwverse/persona](https://github.com/nwverse/persona/tree/adb7866e8abf66e5e0380132ccdaf3a3e0a098e8/integrations/antigravity) 的 MIT 授权构建产物。导出 `lib/acp.js` 的 `AgyAcpClient`、`lib/prompt-session.js` 的 `PromptSession` 和 `lib/map.js` 的权限、提问、回答映射。上游版本、入口和 esbuild 版本固定在 [vendor.sh](vendor.sh)。在已安装 web 依赖的仓库根目录执行 `sh internal/node/agyacp/vendor.sh ../persona` 可以重新生成。不要直接修改生成文件。
 
 - [client.go](client.go) 嵌入模块和许可证，启动独立 Node.js 进程。标准输入传递命令，标准输出只接收约定事件。同一连接一次只等待一个命令回执，超时关闭连接。
 - [bridge.mjs](bridge.mjs) 处理 ACP 生命周期、增量、当前轮追加、取消和一次性权限请求。固定使用原目录，避免 agy 把临时目录加入工作区。必须传入权限回调，上游客户端的默认策略可能自动授权。没有可用的单次允许选项时取消。

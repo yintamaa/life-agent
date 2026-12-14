@@ -48,3 +48,4 @@
 | TASK-040 | 独立接入 Persona 的 agy 原生会话 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-040.md) | 本机预览已支持 ACP 恢复，真实隔离会话通过连接测试，模型回复受账号验证限制 |
 | TASK-041 | 默认使用 Codex 与消息本人指令开关 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-041.md) | 主预览已使用 Codex，消息指令改为按会话开关。配置、接口与模拟交互验证通过 |
 | TASK-042 | 链接知识源、定期同步和全库整理 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-042.md) | 主预览已更新，公开 Git、网页、隔离交互及只读归纳调度通过 |
+| TASK-043 | 原会话自动接入、重连与能力声明 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-043.md) | 预览已更新。Claude 自动加载、agy 终端配对、断线重连与 ACP 提问验证通过，真实模型回复待验证 |

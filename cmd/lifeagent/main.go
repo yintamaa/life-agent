@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -32,6 +33,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
 	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -40,6 +42,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "agy" {
+		if err := agyterminal.Run(os.Args[2:]); err != nil {
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				os.Exit(exit.ExitCode())
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "outside-settings" {
 		exe, err := os.Executable()
 		if err != nil {

@@ -89,7 +89,7 @@ func (n *Node) connectAgy(ctx context.Context, o OutsideSession) (*joinedSession
 		release()
 		return nil, err
 	}
-	j := &joinedSession{lease: nonce(), agyCwd: o.Cwd, wake: s.notify, pending: map[string]waitingPrompt{}}
+	j := &joinedSession{channel: agyChannel, lease: nonce(), agyCwd: o.Cwd, wake: s.notify, pending: map[string]waitingPrompt{}}
 	client, err := agyacp.Start(ctx, expandHome(n.cfg.Agy.Path), s.agyDir, o.Cwd, o.SessionID, j.agyEvent)
 	if err != nil {
 		release()
@@ -120,7 +120,11 @@ func (j *joinedSession) agyEvent(e agyacp.Event) {
 		v.Tool = clipText(e.Text, 100)
 		return
 	case "permission":
-		j.pending[e.Request] = waitingPrompt{OutsidePrompt: OutsidePrompt{ID: e.Request, Title: "agy 请求执行操作", Detail: e.Text}}
+		p := OutsidePrompt{ID: e.Request, Title: e.Title, Detail: e.Text}
+		for _, q := range e.Questions {
+			p.Questions = append(p.Questions, OutsideQuestion{ID: q.ID, Question: q.Question, Multi: q.Multi, Options: q.Options})
+		}
+		j.pending[e.Request] = waitingPrompt{OutsidePrompt: p}
 	case "resolved":
 		delete(j.pending, e.Request)
 	case "end":
@@ -146,10 +150,20 @@ func (s *outsideScanner) actAgy(ctx context.Context, j *joinedSession, o Outside
 	}
 	switch r.Action {
 	case "interrupt":
-	case "allow", "deny":
+	case "allow", "deny", "answer":
 		found := false
 		for _, p := range o.Control.Pending {
 			if r.Request == p.ID {
+				if (r.Action == "allow" && len(p.Questions) > 0) || (r.Action == "answer" && len(p.Questions) == 0) {
+					return errors.New("提问和审批不能互相代替")
+				}
+				if r.Action == "answer" {
+					for _, q := range p.Questions {
+						if strings.TrimSpace(r.Answers[q.ID]) == "" || len(r.Answers[q.ID]) > 4096 {
+							return errors.New("请逐项回答，每项最多 4 KiB")
+						}
+					}
+				}
 				found = true
 			}
 		}
@@ -169,7 +183,7 @@ func (s *outsideScanner) actAgy(ctx context.Context, j *joinedSession, o Outside
 	default:
 		return errors.New("agy 不支持该操作")
 	}
-	if r.Action == "allow" || r.Action == "send" {
+	if r.Action == "allow" || r.Action == "send" || r.Action == "answer" {
 		if o.Cwd != j.agyCwd || !s.agyAllowed(o.Cwd) {
 			return errors.New("agy 原工作目录已变化")
 		}
@@ -177,5 +191,5 @@ func (s *outsideScanner) actAgy(ctx context.Context, j *joinedSession, o Outside
 			return err
 		}
 	}
-	return j.agy.Act(ctx, agyacp.Command{Action: r.Action, Turn: r.TurnID, Request: r.Request, Text: r.Text, Images: r.Images})
+	return j.agy.Act(ctx, agyacp.Command{Action: r.Action, Turn: r.TurnID, Request: r.Request, Answers: r.Answers, Text: r.Text, Images: r.Images})
 }

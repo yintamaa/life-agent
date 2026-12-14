@@ -20,17 +20,20 @@
 - 空闲用 `turn/start`，运行中可选带 `expectedTurnId` 的 `turn/steer` 或实验性的 `thread/queue/add`。队列要求返回非空提交 ID 且 `clientUserMessageId` 匹配。队列变化后查原生队列数量。排队不能原子绑定轮次，回执只确认入队。失败保留当前面板草稿，不自动重发。
 - 轮次、当前工具、输出增量与审批直接取自原生通知。当前可见面板在执行中约每 250 ms 读一次内存快照，空闲降频。只预览当前输出项的前 64 KiB，完成后由原记录接续。记录延迟时可能短暂空白。不要按单个增量触发全节点扫描。
 - [Claude 转达](../../internal/node/control_claude.go)保留跨会话来源，依据新增队列或 Peer 记录核对收取。停止为优先消息，转发新审批与问题需要单独的 Hook。
-- [Claude 本人输入](../../integrations/claude-code/hooks/register.ts)按会话加载，仅支持已有 Peer 接入、具备模块能力的 macOS 或 Linux 本机 Claude。插件轮询本机私有 socket，[节点](../../internal/node/control_owner.go)核对系统提供的对端 PID、会话 ID 和单次回执。仅向直接访问本机的同源页面开放手动提交，沿用 hub 信任本机进程的假设。代理、脚本令牌、远端节点和自动化不走该入口。插件不处理权限、斜杠命令或其他会话。原窗口在忙时可能延后接受，超时不要重复提交。
-- [agy ACP](../../internal/node/control_agy.go) 复用 Persona 的 `AgyAcpClient` 和 `PromptSession`，按原 ID 使用 `session/resume`。配置见[协同设计 3.8](../design-agents.md#38-antigravity-cli)。一个连接持有一个原生子进程，发送和审批绑定连接令牌、轮次和请求 ID。发送回执代表写入 ACP，`end_turn` 也可能只返回账号验证提示。当前连接在内存保留最后一条回复，页面与历史末条去重。独立终端没有共享此 stdio 通道。
+- [Claude 本人输入](../../integrations/claude-code/hooks/register.ts)可以单次加载或安装为本机自动加载插件，仅支持已有 Peer 接入、具备模块能力的 macOS 或 Linux 本机 Claude。插件轮询本机私有 socket，[节点](../../internal/node/control_owner.go)核对系统提供的对端 PID、会话 ID 和单次回执。仅向直接访问本机的同源页面开放手动提交，沿用 hub 信任本机进程的假设。代理、脚本令牌、远端节点和自动化不走该入口。插件不处理权限、斜杠命令或其他会话。原窗口在忙时可能延后接受，超时不要重复提交。
+- [agy ACP](../../internal/node/control_agy.go) 复用 Persona 的 `AgyAcpClient` 和 `PromptSession`，按原 ID 使用 `session/resume`。配置见[协同设计 3.8](../design-agents.md#38-antigravity-cli)。一个连接持有一个原生子进程，发送和审批绑定连接令牌、轮次和请求 ID。发送回执代表写入 ACP，`end_turn` 也可能只返回账号验证提示。当前连接在内存保留最后一条回复，页面与历史末条去重。独立终端没有共享此 stdio 通道。原生问题和计划按上游映射，普通回答与批准操作分别校验。
+- [agy 终端](../../internal/node/agyterminal/)改编自 Persona 的 `agyoutside.go` 和 `agyinput.go`。仅连接由 `lifeagent agy` 配对的子进程。启动器为子进程创建一次性连接凭据，节点只通过当前用户的私有 Unix socket 提交限定操作，不读其他进程的环境。每次都核验 presence 持有者和数据库占用，仅访问本子进程的回环服务。使用内部接口，升级 CLI 后需重验。没有配对、目录或记录时不发送。终端请求回执不代表模型已执行完毕。
 - agy 1.5.30 会把进程当前目录记入工作区。必须在原目录启动，避免临时日志目录成为第二个工作区。恢复前、恢复后、发送和批准时核对数据库与 presence 文件的持有者，和本节点的任务执行相互排斥。检查无法原子阻止外部程序随后打开同一 ID。
 - 平台启动的任务另走 [codex exec](../../internal/agent/codex.go) 或 [claude -p](../../internal/agent/claude.go)。它们也使用原生执行循环，但可带有平台任务的沙箱、工具策略和指令。不要把这条路径用作在线直连失败后的隐式重试。
 
 ## 复用边界和恢复行为
 
+- [通道能力](../../internal/node/control_features.go)通过 `control.features` 发布。界面据此决定附件、技能、排队、实时预览和恢复方式。新页面对旧节点仅在缺少该字段时采用通道默认值。本人输入、轮次和审批取自实时校验，节点独立校验动作。
+
 - [原会话协议包](../../internal/node/persona/)和 [Claude 插件](../../integrations/claude-code/)改编自 [Persona adb7866e8a](https://github.com/nwverse/persona/tree/adb7866e8abf66e5e0380132ccdaf3a3e0a098e8)。各目录保留上游 MIT 声明。复用原生协议逻辑，运行时无需安装 Persona。传输、身份核验、审批和会话选择留在 Life Agent。
 - 协议包按通道、操作和忙闲状态选择一种路径。Codex 只合并同一连接上同时发起的加载列表查询，分页游标循环时终止。中途加入活跃线程时只读取最新一轮的元数据，若查询期间已收到新轮次或结束事件，优先使用事件。未取得轮次 ID 时禁止盲目追加和中断。
-- [重连](../../internal/node/control_recover.go)仅针对节点运行期间意外失联的已有订阅。5 分钟内重新发现在线线程后最多并发加入 4 条。失败后从 30 秒开始指数退避并加入随机延时。每次都核实线程已加载，成功后换发连接编号。只恢复订阅，旧指令、审批和草稿都不会自动发出。手动断开、停止重连、明确关闭线程或重启节点会结束当前订阅意图。
-- Claude 插件 0.2.0 观察主会话的轮次，忽略子 Agent。仅在本机页面能核实插件和轮次时提供「中断」。插件再次比对会话、轮次和截止时间后调用 `$.turn.abort`。失败不会转成普通消息。没有插件轮次时「请求停止」仍是 Peer 优先消息。
+- [重连](../../internal/node/control_recover.go)仅针对节点运行期间意外失联的已有订阅。5 分钟内重新发现在线线程后最多并发加入 4 条。失败后从 30 秒开始指数退避并加入随机延时。Codex 要求线程仍然加载，Claude 要求会话、进程、启动时间及 Peer 路径匹配，agy ACP 要求仍是原工作区、已停止且未被占用。只恢复原通道，成功后换发连接编号。若 ACP 中途失联，页面提示核对历史。只恢复订阅，旧指令、审批和草稿都不会自动发出。手动断开、停止重连、明确关闭线程或重启节点会结束当前订阅意图。
+- Claude 插件 0.2.1 观察主会话的轮次，忽略子 Agent。仅在本机页面能核实插件和轮次时提供「中断」。插件再次比对会话、轮次和截止时间后调用 `$.turn.abort`。失败不会转成普通消息。没有插件轮次时「请求停止」仍是 Peer 优先消息。
 
 ## Persona 的能力与取舍
 

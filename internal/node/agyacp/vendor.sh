@@ -12,6 +12,7 @@ tar xf src.tar
 cat >entry.mjs <<'JS'
 export { AgyAcpClient } from './integrations/antigravity/lib/acp.js';
 export { PromptSession } from './integrations/antigravity/lib/prompt-session.js';
+export { mapPermissionToolCall, mapElicitationRequest, mapElicitationAnswer } from "./integrations/antigravity/lib/map.js";
 JS
 "$esbuild" entry.mjs --bundle --platform=node --format=esm --target=node22 --outfile="$out/persona.mjs" \
   --banner:js="// Generated from nwverse/persona $rev (MIT, see LICENSE). Run vendor.sh to regenerate."

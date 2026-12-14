@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
+import { supports } from "../lib/outsideControl";
 import { api, newOpKey } from "../api";
 import "./OutsideControl.css";
 import type { NativeSkill, OutsideSession } from "../types";
@@ -85,8 +86,12 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
     return () => { stopped = true; clearTimeout(poll); clearTimeout(timeout); };
   }, [c.lease, c.reconnect, pending, busy, refreshOutside]);
   const waiting = o.state === "needs";
-  const peer = c.channel === "peer";
-  const agy = c.channel === "agy-acp";
+  const peer = supports(c, "relay");
+  const acp = supports(c, "resume");
+  const terminal = supports(c, "terminal");
+  const queue = supports(c, "queue");
+  const canImage = supports(c, "images");
+  const canSkill = supports(c, "skills");
   const owner = peer && c.owner_input;
   const preciseStop = owner && !!c.turn_id;
   const active = o.state === "working" || o.state === "needs";
@@ -95,7 +100,7 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
     const cancelRetry = action === "detach" && !!c.reconnect;
     if (busy || (!cancelRetry && action !== "attach" && (!c.lease || pending))) return;
     if (action === "abort" && !confirm("中断 Claude 当前轮次？")) return;
-    if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会要求它停止当前工作，可能不会立即生效。" : agy ? "中断 agy 当前轮次？" : "中断 Codex 当前轮次？")) return;
+    if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会要求它停止当前工作，可能不会立即生效。" : o.runtime === "agy" ? "中断 agy 当前轮次？" : "中断 Codex 当前轮次？")) return;
     const message = action === "queue" || action === "send" || action === "owner";
     if (message && !canSend) return;
     const transition = action === "attach" || action === "detach";
@@ -105,7 +110,7 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
     setBusy(true); setError(""); setInfo("");
     try {
       await api.outsideControl(o.node, o.id, {
-        action, lease: c.lease, state: o.state, turn_at: o.turn_at,
+        action, channel: c.channel, lease: c.lease, state: o.state, turn_at: o.turn_at,
         turn_id: c.turn_id, text: message ? input : undefined,
         images: message && images.length ? images.map((x) => x.url) : undefined,
         skill: message && skill ? skill : undefined,
@@ -115,7 +120,7 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
       if (!transition) void refreshOutside();
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
       if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? "已加入原生队列" : action === "owner" ? "Claude 已接收本人输入" :
-        action === "send" ? (peer ? "Claude 已收到转达消息" : active ? "已追加到当前轮次" : "已发送到原会话") : (action === "interrupt" || action === "abort") ? "已提交中断请求" : "操作已提交");
+        action === "send" ? (peer ? "Claude 已收到转达消息" : terminal ? "已提交到原终端" : active ? "已追加到当前轮次" : "已发送到原会话") : (action === "interrupt" || action === "abort") ? "已提交中断请求" : "操作已提交");
     } catch (e) {
       setPending(null);
       setError(controller.signal.aborted ? "请求超时，请核对原会话状态。" : (e as Error).message);
@@ -124,11 +129,11 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
   };
   return <div className="outside-controls">
     <div className="outside-actions">
-      <span role="status">{pending === "detach" ? "正在断开…" : c.lease ? (agy ? "已恢复 agy 原会话 · ACP" : "已连接原会话") : c.reconnect ? "连接中断，正在自动重连" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
+      <span role="status">{pending === "detach" ? "正在断开…" : c.lease ? (acp ? "已恢复 agy 原会话 · ACP" : terminal ? "已连接 agy 原终端" : "已连接原会话") : c.reconnect ? "连接中断，正在自动重连" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
       {!!queued && <span>排队中 {queued >= 100 ? "100+" : queued}</span>}
       {peer && <span>{c.owner_input ? "本人输入可用" : "跨会话转达"}</span>}
       {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send(preciseStop ? "abort" : "interrupt")}><Square size={12} />{peer && !preciseStop ? "请求停止" : "中断"}</button>}
-      {c.lease || c.reconnect ? <button className="btn btn-ghost btn-sm" disabled={busy || !!pending || (agy && active)} onClick={() => send("detach")}>{c.reconnect ? "停止重连" : "断开连接"}</button>
+      {c.lease || c.reconnect ? <button className="btn btn-ghost btn-sm" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? "停止重连" : "断开连接"}</button>
         : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => send("attach")}>重新连接</button>}
     </div>
     {question ? <section className="outside-question">
@@ -136,11 +141,12 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
         <pre>{question.detail}</pre>
         {question.questions?.map((q) => <label key={q.id}>{q.question}
           <div className="outside-options">{q.options?.map((option) =>
-            <button className="btn btn-ghost btn-sm" key={option} disabled={busy} onClick={() => setAnswers({ ...answers, [q.id]: option })}>{option}</button>)}</div>
+            <button className="btn btn-ghost btn-sm" key={option} disabled={busy} onClick={() => setAnswers({ ...answers, [q.id]: q.multi && answers[q.id] ? answers[q.id] + ", " + option : option })}>{option}</button>)}</div>
           <input aria-label={q.question} placeholder="输入回答，多选用逗号分隔" value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
         </label>)}
         {question.id !== submitted && (question.questions?.length ?
-          <button className="btn btn-primary btn-sm" disabled={busy || question.questions.some((q) => !answers[q.id]?.trim())} onClick={() => send("answer")}>提交回答</button> :
+          <>{acp && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>取消回答</button>}
+          <button className="btn btn-primary btn-sm" disabled={busy || question.questions.some((q) => !answers[q.id]?.trim())} onClick={() => send("answer")}>提交回答</button></> :
           <><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>拒绝</button>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => send("allow")}>仅允许这次</button></>)}
       </section> : waiting && c.lease ? <div className="outside-foot">当前弹窗未转发，请在原窗口处理。{peer && "转发新审批需要启用 PermissionRequest hook。"}</div> :
@@ -150,22 +156,22 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
               <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
             </button>)}</div>}
           <textarea rows={2} aria-label="发给原会话" disabled={busy && !!c.lease} value={input}
-            placeholder={peer ? "发给 Claude…" : active ? (agy ? "追加到当前轮次…" : "追加到当前轮次，或排到下一轮…") : "在原会话继续…"} onChange={(e) => setInput(e.target.value)}
-            onPaste={(e) => { if (!peer && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
+            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => setInput(e.target.value)}
+            onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }} />
           <div className="native-buttons">
-            {!peer && <>
+            {canImage && <>
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button className="icon-btn" type="button" title="添加图片" aria-label="添加图片" disabled={reading || (busy && !!c.lease)} onClick={() => file.current?.click()}><ImagePlus size={16} /></button>
-              {!agy && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => setSkill(e.target.value)}>
+            </>}
+            {canSkill && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => setSkill(e.target.value)}>
                 <option value="">技能</option>
                 {skills.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.scope}</option>)}
               </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? "读取中…" : "技能"}</button>)}
-            </>}
             <div className="native-send">
-              {active && !peer && !agy && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("queue")}>排到下一轮</button>}
+              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("queue")}>排到下一轮</button>}
               {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("send")}>转达</button>}
-              <button className="btn btn-primary btn-sm" disabled={!canSend}><SendHorizontal size={14} />{owner ? "本人输入" : peer ? "转达" : active ? "立即追加" : "发送"}</button>
+              <button className="btn btn-primary btn-sm" disabled={!canSend}><SendHorizontal size={14} />{owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>
             </div>
           </div>
         </form>}

@@ -279,12 +279,13 @@ export interface NativeView {
 export interface OutsideSession {
   resume_original?: boolean;
   control?: {
-    channel: "peer" | "app-server" | "agy-acp";
+    channel: "peer" | "app-server" | "agy-acp" | "agy-terminal";
+    features?: string[];
     turn_id?: string;
     owner_input?: boolean;
     reconnect?: string;
     lease?: string;
-    pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; options?: string[] }[] }[];
+    pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; multi?: boolean; options?: string[] }[] }[];
   };
   /** "claude:<session>" / "codex:<thread>", unique per node */
   id: string;

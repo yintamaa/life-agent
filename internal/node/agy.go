@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 )
 
 // agy maintains its own persistent index. Never open its OAuth files or the
@@ -112,6 +114,13 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 	for id, m := range meta {
 		j := s.joined["agy:"+id]
 		ours := j != nil && j.agy != nil
+		if ours {
+			select {
+			case <-j.done:
+				ours = false
+			default:
+			}
+		}
 		active := ours || held[id+".lock"] || held[id+".db"]
 		if !active && s.history == nil {
 			continue
@@ -136,11 +145,15 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			s.apply(&o, p, agent.ParseAgyTranscript)
 			if ours {
 				o.Where = "agy ACP"
-				o.Control = &Control{Channel: agyChannel}
+				o.Control = controlFor(agyChannel)
+			} else if s.control && held[id+".lock"] && m.Cwd != "" {
+				if pid, path := s.agyTerminal(ctx, id); path != "" {
+					o.PID, o.peer, o.Control = pid, path, controlFor(agyterminal.Channel)
+				}
 			}
 			live = append(live, o)
 		} else if s.control && s.agyAllowed(o.Cwd) {
-			o.Control = &Control{Channel: agyChannel}
+			o.Control = controlFor(agyChannel)
 			stopped = append(stopped, o)
 		} else {
 			o.ResumeOriginal = s.agyWorkspaces[o.Cwd]
@@ -171,4 +184,19 @@ func (s *outsideScanner) validateAgyResume(ctx context.Context, id, workdir stri
 		return errors.New("agy 原会话工作目录不匹配")
 	}
 	return s.checkAgyWriter(ctx, id, 0)
+}
+
+func (s *outsideScanner) agyTerminal(ctx context.Context, id string) (int, string) {
+	dir := filepath.Join(s.agyDir, "life-agent")
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || fi.Mode().Perm()&0077 != 0 {
+		return 0, ""
+	}
+	pid := agyterminal.Holder(ctx, s.agyDir, id)
+	if pid > 0 {
+		paths, _ := filepath.Glob(filepath.Join(dir, strconv.Itoa(pid)+"-*.sock"))
+		if len(paths) == 1 && privateSocket(paths[0]) {
+			return pid, paths[0]
+		}
+	}
+	return 0, ""
 }

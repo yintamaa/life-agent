@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from "claude-code";
 // integrations/claude-code-plugin/hooks/register.ts. See ../LICENSE.
 type ActiveTurn = { session: string; turnId: string };
 
-// Explicit opt-in via --plugin-dir. Neither approvals nor forwarded messages
+// Installed locally or loaded via --plugin-dir. Neither approvals nor forwarded messages
 // are ever handled here. Recheck the session after every long poll (/clear).
 async function receive($: EngineInterface, current: () => boolean, active: () => ActiveTurn | undefined) {
   const dir = await $.env.get("CLAUDE_CONFIG_DIR") || (await $.env.get("HOME")) + "/.claude";
@@ -63,6 +63,7 @@ export const register: Register = on => {
   });
   on("session.start", async ($, e, next) => {
     const result = await next(e);
+    if (await $.env.get("LIFEAGENT_TASK_ID").catch(() => "")) return result;
     const mine = ++generation;
     void receive($, () => mine === generation, () => activeTurn).catch(() => {});
     return result;
