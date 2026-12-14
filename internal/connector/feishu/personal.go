@@ -338,7 +338,7 @@ func (c *Personal) normalize(conv model.Conversation, item p.MessagingMessage, i
 		if r := item.ReplyTo; r != nil && !r.Recalled {
 			parent, quote = r.ID, r.Summary
 		}
-		c.cfg.Commands.attach(&m, conv.NativeID, c.started, parent, quote)
+		c.cfg.Commands.Attach(&m, conv.NativeID, c.started, parent, quote)
 	}
 	return m
 }

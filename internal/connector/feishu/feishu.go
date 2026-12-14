@@ -54,6 +54,8 @@ type Connector struct {
 	cfg            Config
 	started        time.Time
 	sendAuthorized atomic.Bool
+	account        atomic.Pointer[Account]
+	login          deviceFlow
 	selfID         string
 	names          sync.Map // open_id -> display name
 	members        sync.Map // chat_id -> true once its member list was loaded
@@ -118,7 +120,13 @@ func (c *Connector) cli(ctx context.Context, out any, args ...string) error {
 	var r cliResp
 	if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
 		if runErr != nil {
-			return fmt.Errorf("lark-cli %s: %v: %s", args[0], runErr, strings.TrimSpace(stderr.String()))
+			if isRestricted(errors.New(stderr.String())) {
+				return errors.New("飞书 Restricted Mode")
+			}
+			if strings.Contains(stderr.String(), "timeout") {
+				return errors.New("连接飞书超时，请检查网络后重试")
+			}
+			return fmt.Errorf("飞书 %s 请求失败，请检查账号和权限（%v）", args[0], runErr)
 		}
 		return fmt.Errorf("lark-cli %s: bad json: %w", args[0], err)
 	}
@@ -146,12 +154,27 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink, st *connector.
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	defer c.sendAuthorized.Store(false)
+	c.started = time.Now()
+	if c.selfID == "" {
+		id, err := sink.Cursor(ctx, c.ID(), "account.id")
+		if err != nil {
+			return err
+		}
+		c.selfID = id
+	}
+	bound := c.selfID != ""
 	return connector.PollLoop(ctx, st, c.cfg.PollInterval, func(ctx context.Context) error {
-		if c.selfID == "" || c.cfg.Send || c.cfg.Commands.Agent != "" {
-			if err := c.loadSelf(ctx); err != nil {
+		if err := c.loadSelf(ctx); err != nil {
+			c.sendAuthorized.Store(false)
+			return err
+		}
+		if !bound {
+			if err := sink.SetCursor(ctx, c.ID(), "account.id", c.selfID); err != nil {
 				c.sendAuthorized.Store(false)
 				return err
 			}
+			bound = true
 		}
 		if !c.initialized {
 			v, err := sink.Cursor(ctx, c.ID(), "init")
@@ -164,37 +187,52 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink, st *connector.
 	})
 }
 
-func (c *Connector) loadSelf(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, c.cfg.CLIPath, "auth", "status", "--json")
-	b, err := cmd.Output()
+type cliUser struct {
+	Available bool   `json:"available"`
+	Scope     string `json:"scope"`
+	OpenID    string `json:"openId"`
+	UserName  string `json:"userName"`
+}
+
+func (u cliUser) canSend() bool {
+	scopes := strings.Fields(u.Scope)
+	return slices.Contains(scopes, "im:message") && slices.Contains(scopes, "im:message.send_as_user")
+}
+func (c *Connector) currentUser(ctx context.Context) (cliUser, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, c.cfg.CLIPath, "auth", "status", "--json").Output()
 	if err != nil {
-		return fmt.Errorf("lark-cli auth status: %w", err)
+		return cliUser{}, fmt.Errorf("lark-cli auth status: %w", err)
 	}
 	var s struct {
 		Identities struct {
-			User struct {
-				Available bool   `json:"available"`
-				Scope     string `json:"scope"`
-				OpenID    string `json:"openId"`
-				UserName  string `json:"userName"`
-				Message   string `json:"message"`
-			} `json:"user"`
+			User cliUser `json:"user"`
 		} `json:"identities"`
 	}
-	if err := json.Unmarshal(b, &s); err != nil {
-		return fmt.Errorf("parse auth status: %w", err)
+	if err = json.Unmarshal(b, &s); err != nil {
+		return cliUser{}, fmt.Errorf("parse auth status: %w", err)
 	}
 	u := s.Identities.User
 	if !u.Available || u.OpenID == "" {
-		return fmt.Errorf("飞书用户身份不可用：%s（运行 lark-cli auth login）", u.Message)
+		return cliUser{}, errors.New("飞书账号不可用，请暂停同步后扫码登录")
 	}
-	if c.selfID != "" && c.selfID != u.OpenID {
+	return u, nil
+}
+func (c *Connector) loadSelf(ctx context.Context) error {
+	u, err := c.currentUser(ctx)
+	if err != nil || c.selfID != "" && c.selfID != u.OpenID {
+		c.account.Store(nil)
+		c.sendAuthorized.Store(false)
+		if err != nil {
+			return err
+		}
 		return errors.New("飞书账号已切换，请恢复原账号后再同步")
 	}
-	scopes := strings.Fields(u.Scope)
-	c.sendAuthorized.Store(slices.Contains(scopes, "im:message") && slices.Contains(scopes, "im:message.send_as_user"))
 	c.selfID = u.OpenID
 	c.names.Store(u.OpenID, u.UserName)
+	c.account.Store(&Account{Name: u.UserName, ID: u.OpenID})
+	c.sendAuthorized.Store(u.canSend())
 	return nil
 }
 
@@ -248,6 +286,7 @@ func (c *Connector) sync(ctx context.Context, sink connector.Sink) error {
 		wg   sync.WaitGroup
 		sem  = make(chan struct{}, 4) // parallel lark-cli calls
 	)
+	defer wg.Wait() // Also drain readers if a control cancels an in-progress round.
 	for i, ch := range chats {
 		pos[ch.ChatID] = i
 		kind := model.KindGroup
@@ -378,7 +417,16 @@ func (c *Connector) syncChat(ctx context.Context, sink connector.Sink, conv mode
 			m := c.normalize(conv, it, t)
 			m.AlreadyRead = !c.initialized
 			if it.MsgType == "text" && !it.Updated && c.initialized {
-				c.cfg.Commands.attach(&m, conv.NativeID, c.started, it.ParentID, "")
+				if m.IsSelf {
+					cmd, since, err := c.cfg.Commands.CommandsFor(ctx, sink, c.ID(), conv.NativeID)
+					if err != nil {
+						return err
+					}
+					if c.started.After(since) {
+						since = c.started
+					}
+					cmd.Attach(&m, conv.NativeID, since, it.ParentID, "")
+				}
 			}
 			msgs = append(msgs, m)
 		}

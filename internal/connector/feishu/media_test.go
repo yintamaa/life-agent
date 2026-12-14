@@ -95,3 +95,24 @@ echo '{"identities":{"user":{"available":true,"openId":"test","scope":"` + tc.sc
 		}
 	}
 }
+
+func TestRecheckAccountAtSend(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "account")
+	set := func(id string) {
+		code := `#!/bin/sh
+if [ "$1" != "auth" ]; then echo '{"ok":true}'; exit 0; fi
+echo '{"identities":{"user":{"available":true,"openId":"` + id + `","scope":"im:message im:message.send_as_user"}}}'`
+		if err := os.WriteFile(bin, []byte(code), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("first")
+	c := New(Config{CLIPath: bin, Send: true})
+	if err := c.loadSelf(t.Context()); err != nil || !c.CanSend() {
+		t.Fatal(err)
+	}
+	set("second")
+	if err := c.Send(t.Context(), "chat", "test"); !errors.Is(err, connector.ErrSendUnsupported) || c.CanSend() {
+		t.Fatal("account changed", err)
+	}
+}

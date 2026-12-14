@@ -5,9 +5,12 @@ data_dir: data              # SQLite 数据库位置
 # 只启动显式启用且已审核的本地 Persona 扩展，详见 docs/extensions.md
 # extensions:
 #   - enabled: false
+#     managed: true              # 允许在本机页面启用，启停状态会保留
 #     dir: ./extensions/example   # 相对本配置文件
 #     connector: example          # 需同时声明 status 和 archive
 #     settings: {}                # 仅非敏感配置
+#     editable_settings: []       # 允许在页面调整的布尔或枚举字段
+#     login_hosts: []             # 仅已批准的 HTTPS 设备授权站点，填精确主机名
 
 triage:
   fresh_window: 24h         # 早于此时间的历史消息（首次回填）不计未读/需要看

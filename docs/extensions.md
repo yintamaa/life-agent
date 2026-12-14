@@ -29,11 +29,12 @@ bin/lifeagent extension tool -settings "$settings" "$pkg" feishu_sidebar_link '{
 
 ## 作为消息来源
 
-在 `config.yaml` 顶层添加配置，替换为实际目录和连接器 ID 后重启。只适用于无需宿主提供登录凭据且能独立就绪的归档插件。
+在 `config.yaml` 顶层添加配置，替换为实际目录和连接器 ID 后重启。只登记已审核的归档插件。设置 managed 后可在页面启用。
 
 ```yaml
 extensions:
-  - enabled: true
+  - enabled: false
+    managed: true
     dir: ./extensions/example
     connector: example
     settings: {}
@@ -42,6 +43,16 @@ extensions:
 `dir` 相对配置文件解析。每个扩展 ID 只允许启用一次，选中的连接器须同时声明 `status` 和 `archive`。宿主将非敏感设置覆盖到清单默认值上，未实现完整 JSON Schema 表单校验。进程数据保存在 `<data_dir>/extensions/<扩展 ID>/<连接器 ID>`，消息与游标沿用现有 SQLite 存储。来源按扩展和连接器 ID 区分，同一来源不要混用多个账号。
 
 首次回填标为已读，按页入库后保存游标。收到变更事件会合并刷新，也会定时轮询。进程断开后退避重试并从游标恢复。图片按需加载。停用后历史消息仍保留，插件不再启动。
+
+## 页面管理
+
+在运行服务的电脑上，用回环地址打开「消息 → 接入渠道」。管理请求仅接受直连本机的页面，拒绝代理转发和跨站请求。浏览器不能传入可执行路径、运行命令或任意 RPC。
+
+- `enabled: true` 默认启动。`managed: true` 允许登记一个默认停用的插件。两项都关闭时不会加载。页面启停选择按来源写入 SQLite，优先于默认启动值。暂停会等进程退出，保留历史消息。立即同步会重新启动当前连接器，并从原游标恢复。
+- `editable_settings` 是允许在暂停期间修改的非敏感配置键列表。只支持清单定义了有效默认值或已配置值的布尔和字符串枚举。页面保存值在下次启用时生效。未列出的字段不传给浏览器。
+- `login_hosts` 默认为空。对支持标准 `device_code` 的可信插件可登记经批准的精确主机名。仅接受对应的 HTTPS 授权页。插件会话按包和连接器隔离，仅保存在宿主内存中。退出账号或宿主重启后需重新授权。不支持插件自定义二维码、密码表单或导入第三方登录态。不同账号应使用独立数据目录。
+- 已连接的飞书 CLI 和扩展会话可在「消息规则 → 本人指令」指定 Agent。页面选择覆盖该会话默认设置，支持关闭。仅对新收到的本人文字指令生成待确认工作流。扩展依赖受信任的插件正确标注 `mine` 和发送者。历史回填、重复投递和他人指令不会创建任务。执行需确认，扩展通道只生成草稿。此功能使用消息归档，未调用 Persona 的 `channel.receive`。
+- 飞书官方 CLI 单独管理授权。暂停期间可为原账号扫码，只请求读取权限。暂停保留本机 CLI 登录态，不会注销其他应用使用的账号。同步时绑定账号，发送时再次校验账号和发送权限。不能本人发送时页面允许编辑和复制草稿。扫码不会解除企业权限限制。
 
 ## 宿主分工和兼容范围
 
@@ -52,7 +63,7 @@ extensions:
 | 清单 v1、进程协议 1 | 支持包内程序路径或平台映射及参数，标准输入输出每行一个 JSON 对象。依次调用 `manifest`、`initialize`、`ping`，校验身份和协议。 |
 | `connectors` v2 子集 | 只激活一个连接器。支持 `connector.status`、`connector.changed`、`connector.archive.changes` 与图片 `connector.archive.media`。只接受当前连接器来源。 |
 | 连接器工具 | 本地命令行支持 `connector.tools.list` 和 `connector.tools.call`。只有工具的插件可单独调用，无需配置成消息渠道。 |
-| 授权和写入 | `granted` 为空，当前连接器的 `connector.secrets.load` 返回空值，拒绝其他反向调用。未接入登录、操作确认、发送或凭据存储。 |
+| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的内存会话。拒绝其他反向调用。未开放插件写操作或外发。 |
 | 其他扩展点 | 暂未启用 `assistant`、`channel`、`messaging`、`ui`，不支持远程 socket、HTTP 或自定义运行环境。 |
 
 [原版 larkx](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/persona-extension.json) 同时声明了 `connectors`、`assistant` 和 `channel`。消息归档、助手提示与会话指令属于不同接口。支持归档不意味着已接通飞书本人账号或 `/agent` 回复。已有的 [Messaging v1 服务适配器](feishu-personal.md) 是另一条独立接入路径。

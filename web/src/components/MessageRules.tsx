@@ -1,6 +1,6 @@
 import { Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, isMock, type Commands } from "../api";
 import type { Conversation, MessageRule, Template } from "../types";
 
 function condition(rule: MessageRule) {
@@ -69,6 +69,7 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
         <strong className="saved-target">{conv.title} · {conv.source}</strong>
         <a className="rule-history" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>查看本会话运行记录</a>
         <p className="handoff-hint">仅匹配此会话的新来信。命中后到「Agent → 运行记录」核对消息，确认后才会把这条消息交给第一步。回复也需你确认。</p>
+        {(conv.source === "feishu" || conv.platform === "extension") && !isMock() && <OwnerCommands id={conv.id} extension={conv.platform === "extension"} />}
         {rules.map((r) => {
           const name = flows?.find((t) => t.id === r.template_id)?.name;
           return <div key={r.id} className="rule-line">
@@ -109,4 +110,33 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
       </div>
     </form>
   </dialog>;
+}
+
+function OwnerCommands({ id, extension }: { id: string; extension: boolean }) {
+  const [cfg, set] = useState<Commands>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    api.commands(id).then((c) => { if (live) set(c); })
+      .catch((e) => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [id]);
+  const choose = async (agent: string) => {
+    setBusy(true); setError("");
+    try { set(await api.commands(id, agent)); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return <section className="connection-card">
+    <label className="template-field">本人指令 · {cfg?.prefix || "/ai、/agent"}
+      {cfg && <select disabled={busy} value={cfg.agent} onChange={(e) => choose(e.target.value)}>
+        <option value="">关闭</option>
+        {cfg.agents.map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>}
+    </label>
+    {cfg && <p className="handoff-hint">{cfg.agents.length ? "仅处理你在此会话新发的指令，选择后自动保存。执行和发回草稿都需要你确认。" : "请先在服务端配置 Agent 预设。"}</p>}
+    {cfg?.agent && <p className="handoff-hint">{extension ? "插件负责标识本人，指令只生成待确认任务。请在运行记录中停止任务或复制草稿。" : "引用原指令发送 /stop 可停止。"}</p>}
+    {error && <p className="notice" role="alert">{error}</p>}
+  </section>;
 }

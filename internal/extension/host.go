@@ -23,10 +23,13 @@ const protocol = 1
 var validID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,63}$")
 
 type Config struct {
-	Enabled   bool           `yaml:"enabled"`
-	Dir       string         `yaml:"dir"`
-	Connector string         `yaml:"connector"`
-	Settings  map[string]any `yaml:"settings"`
+	Editable   []string       `yaml:"editable_settings"`
+	LoginHosts []string       `yaml:"login_hosts"`
+	Managed    bool           `yaml:"managed"`
+	Enabled    bool           `yaml:"enabled"`
+	Dir        string         `yaml:"dir"`
+	Connector  string         `yaml:"connector"`
+	Settings   map[string]any `yaml:"settings"`
 }
 
 type manifest struct {
@@ -39,9 +42,7 @@ type manifest struct {
 	Contributes     map[string]json.RawMessage `json:"contributes"`
 	Permissions     json.RawMessage            `json:"permissions"`
 	Configuration   struct {
-		Properties map[string]struct {
-			Default json.RawMessage `json:"default"`
-		} `json:"properties"`
+		Properties map[string]json.RawMessage `json:"properties"`
 	} `json:"configuration"`
 }
 
@@ -59,6 +60,9 @@ type Report struct {
 }
 
 type Package struct {
+	fields  []Setting
+	hosts   []string
+	session *session
 	Report
 	dir      string
 	runtime  Runtime
@@ -122,13 +126,33 @@ func Inspect(cfg Config) (*Package, error) {
 			pkg.Supported = append(pkg.Supported, name)
 		}
 	}
+	if len(cfg.LoginHosts) > 0 {
+		if !slices.Contains(pkg.Connector.Capabilities, "login") {
+			return nil, errors.New("插件没有声明 login")
+		}
+		pkg.hosts = cfg.LoginHosts
+		pkg.session = &session{}
+		pkg.Supported = append(pkg.Supported, "login")
+	}
 	for k, v := range m.Configuration.Properties {
-		if v.Default != nil {
-			pkg.settings[k] = v.Default
+		var prop struct {
+			Default json.RawMessage `json:"default"`
+		}
+		if json.Unmarshal(v, &prop) == nil && prop.Default != nil {
+			pkg.settings[k] = prop.Default
 		}
 	}
 	for k, v := range cfg.Settings {
 		pkg.settings[k] = v
+	}
+	for _, key := range cfg.Editable {
+		var prop property
+		if json.Unmarshal(m.Configuration.Properties[key], &prop) != nil {
+			return nil, fmt.Errorf("配置 %s 未声明或格式不支持", key)
+		}
+		if err := pkg.publish(key, prop); err != nil {
+			return nil, fmt.Errorf("配置 %s: %w", key, err)
+		}
 	}
 	return pkg, nil
 }
@@ -246,7 +270,13 @@ func (p *Package) open(ctx context.Context, cmd *exec.Cmd, data string, load fun
 	s := &process{peer: newPeer(in), cmd: cmd, stdin: in, changed: make(chan struct{}, 1), exit: make(chan struct{}), contribution: p.Connector.ID}
 	s.onRequest = func(_ context.Context, method string, params json.RawMessage) (any, error) {
 		var scope ConnectorParams
-		if method == "connector.secrets.load" && json.Unmarshal(params, &scope) == nil && scope.Contribution == s.contribution {
+		if json.Unmarshal(params, &scope) == nil && scope.Contribution == s.contribution {
+			if p.session != nil {
+				return p.session.request(method, params)
+			}
+			if method != "connector.secrets.load" {
+				return nil, &Error{Message: "not granted", Code: "permission_denied"}
+			}
 			if load != nil {
 				return load(), nil
 			}
@@ -257,10 +287,7 @@ func (p *Package) open(ctx context.Context, cmd *exec.Cmd, data string, load fun
 	s.onEvent = func(name string, raw json.RawMessage) {
 		var e ConnectorParams
 		if name == "connector.changed" && slices.Contains(p.Supported, "events") && json.Unmarshal(raw, &e) == nil && e.Contribution == s.contribution {
-			select {
-			case s.changed <- struct{}{}:
-			default:
-			}
+			s.wake()
 		}
 	}
 	go func() {

@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sync"
 	"syscall"
 	"time"
 
@@ -217,17 +216,33 @@ func run(cfgPath string) error {
 		go n.WatchOutside(ctx)
 	}
 	go srv.Work.RunAutomation(ctx)
-	var extensions sync.WaitGroup
-	defer func() { stop(); extensions.Wait() }()
+	defer func() {
+		stop()
+		for _, m := range srv.Controls {
+			m.Close()
+		}
+	}()
 	for _, c := range conns {
-		_, external := c.(*extension.Archive)
-		if external {
-			extensions.Add(1)
+		enabled := true
+		switch source := c.(type) {
+		case *extension.Archive:
+			enabled = source.Enabled
+		case *feishu.Connector:
+			defer source.CancelLogin()
+		default:
+			continue
+		}
+		control, err := connector.Manage(ctx, c, stats[c.ID()], st, enabled)
+		if err != nil {
+			return err
+		}
+		srv.Controls[c.ID()] = control
+	}
+	for _, c := range conns {
+		if srv.Controls[c.ID()] != nil {
+			continue
 		}
 		go func(c connector.Connector) {
-			if external {
-				defer extensions.Done()
-			}
 			slog.Info("connector start", "source", c.ID())
 			if err := c.Run(ctx, st, stats[c.ID()]); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("connector stopped", "source", c.ID(), "err", err)

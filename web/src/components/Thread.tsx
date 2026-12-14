@@ -1,5 +1,5 @@
 import { MessageRules } from "./MessageRules";
-import { Workflow, Bot, Check, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
+import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
@@ -257,10 +257,17 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
   const opKey = useRef<{ key: string; text: string } | null>(null);
   useEffect(() => { setText(""); setErr(""); opKey.current = null; }, [conv.id]);
 
+  const draft = !canSend && conv.platform === "feishu";
+  const [copied, setCopied] = useState(false);
   const disabled = !canSend;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); setErr(""); }
+    catch { input.current?.select(); setErr("请手动复制已选中的草稿"); }
+  };
   const submit = async () => {
     const t = text.trim();
     if (!t || busy || disabled) return;
+    if (conv.platform === "feishu" && !confirm(`确认以本人身份发送至「${conv.title}」？\n\n${t}`)) return;
     setBusy(true); setErr("");
     const signature = JSON.stringify([quote?.id, t]);
     if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
@@ -294,19 +301,21 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
       {conv.platform === "feishu" ? blocked || "飞书当前只读，请检查发送授权和服务配置" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
         <>需启用 {conv.platform}.send 并连接渠道</>}
     </div>}
-    <div className={`composer${disabled ? " is-disabled" : ""}`} title={disabled ? blocked || "此会话当前只读" : undefined}>
+    <div className={`composer${disabled && !draft ? " is-disabled" : ""}`} title={disabled ? blocked || "此会话当前只读" : undefined}>
       <textarea
         rows={1}
         value={text}
-        ref={input} disabled={disabled || busy}
-        placeholder={disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
-        onChange={(e) => { setText(e.target.value); setSent(false); }}
+        ref={input} disabled={(disabled && !draft) || busy}
+        placeholder={draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
+        onChange={(e) => { setText(e.target.value); setCopied(false); setSent(false); }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
+          if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
       />
       {err && <span className="composer-err">{err}</span>}
-      {disabled ? (
+      {draft ? (
+        <button className="btn btn-ghost" disabled={!text.trim()} onClick={copy}><Copy size={14} />{copied ? "已复制" : "复制草稿"}</button>
+      ) : disabled ? (
         <span className="composer-hint"><ExternalLink size={13} /> 只读</span>
       ) : (
         <button className="btn btn-primary" disabled={!text.trim() || busy} onClick={submit} aria-label="发送">

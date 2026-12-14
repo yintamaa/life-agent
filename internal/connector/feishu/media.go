@@ -23,6 +23,12 @@ func (c *Connector) Reply(ctx context.Context, _ string, id, text string) error 
 
 // Text may start with a dash. Bind it to the flag so it can never be parsed as another CLI option.
 func (c *Connector) sendText(ctx context.Context, action, target, id, text string) error {
+	u, err := c.currentUser(ctx)
+	account := c.Account()
+	if err != nil || account == nil || u.OpenID != account.ID || !u.canSend() || !c.CanSend() {
+		c.sendAuthorized.Store(false)
+		return connector.ErrSendUnsupported
+	}
 	if err := c.cli(ctx, nil, "im", action, "--as", "user", target, id, "--text="+text); err != nil {
 		return errors.New("飞书未确认发送成功，请检查原会话、登录状态和发言权限")
 	}

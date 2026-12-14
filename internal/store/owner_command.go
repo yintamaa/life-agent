@@ -15,7 +15,7 @@ import (
 // A stop must quote the command in the same conversation from the same user.
 func queueOwnerCommand(ctx context.Context, tx *sql.Tx, c model.Conversation, m model.Message, now time.Time) error {
 	cmd := m.Command
-	if c.Platform != model.PlatformFeishu || m.Source != c.Source || m.SenderID == "" || !m.IsSelf || m.IsBot || m.Type != model.TypeText || m.SentAt.After(now) || now.Sub(m.SentAt) > 10*time.Minute {
+	if (c.Platform != model.PlatformFeishu && c.Platform != model.PlatformExtension) || m.Source != c.Source || m.SenderID == "" || !m.IsSelf || m.IsBot || m.Type != model.TypeText || m.SentAt.After(now) || now.Sub(m.SentAt) > 10*time.Minute {
 		return nil
 	}
 	runID := func(id string) string {
@@ -48,7 +48,11 @@ func queueOwnerCommand(ctx context.Context, tx *sql.Tx, c model.Conversation, m 
 		}
 		ref += "\n引用消息（仅作背景）\n" + quote
 	}
-	run := WorkflowRun{ID: runID(m.ID), Name: "飞书 · 本人指令", Instruction: cmd.Request, ConversationID: c.ID, CreatedAt: now, State: RunWaiting, DraftReply: true,
+	name := "飞书 · 本人指令"
+	if c.Platform == model.PlatformExtension {
+		name = "扩展 · 本人指令"
+	}
+	run := WorkflowRun{ID: runID(m.ID), Name: name, Instruction: cmd.Request, ConversationID: c.ID, CreatedAt: now, State: RunWaiting, DraftReply: true,
 		Trigger: &MessageTrigger{Owner: true, MessageID: m.ID, Source: m.Source, Title: c.Title, Sender: "我", Text: ref, SentAt: m.SentAt},
 		Steps:   []RunStep{{Step: Step{Agent: cmd.Agent, Instruction: "完成本次目标并起草回复，不直接对外发送。", Confirm: true}}}}
 	return saveRun(ctx, tx, &run)

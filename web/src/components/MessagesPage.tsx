@@ -195,7 +195,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
           <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
-            <ChannelGuide sources={sources} />
+            <ChannelGuide sources={sources} refresh={loadSources} />
             <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
           </span>
         </div>

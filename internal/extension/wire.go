@@ -52,7 +52,8 @@ type HubInfo struct {
 }
 
 type ConnectorStatus struct {
-	State string `json:"state"`
+	Account string `json:"account,omitempty"`
+	State   string `json:"state"`
 }
 
 type ConnectorParams struct {

@@ -22,6 +22,10 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 		notFoundOr500(w, err)
 		return
 	}
+	if m := s.Controls[conv.Source]; m != nil && !m.Running() {
+		writeErr(w, 409, "该来源已暂停")
+		return
+	}
 	src, ok := s.Connectors[conv.Source].(connector.ImageSource)
 	if !ok {
 		writeErr(w, 404, "该来源没有图片")
@@ -73,6 +77,10 @@ func (s *Server) video(w http.ResponseWriter, r *http.Request) {
 	conv, err := s.Store.GetConversation(ctx, r.PathValue("id"))
 	if err != nil {
 		notFoundOr500(w, err)
+		return
+	}
+	if m := s.Controls[conv.Source]; m != nil && !m.Running() {
+		writeErr(w, 409, "该来源已暂停")
 		return
 	}
 	src, ok := s.Connectors[conv.Source].(connector.VideoSource)

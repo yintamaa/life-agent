@@ -57,7 +57,27 @@ const postJSON = <T>(path: string, body: unknown, headers: Record<string, string
 export const newOpKey = () =>
   (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
+export interface Connection extends Source {
+  enabled: boolean;
+  login?: string;
+  account?: string;
+  version?: string;
+  blocked?: string;
+  capabilities?: string[];
+  settings?: { name: string; title: string; options: string[]; value: string }[];
+}
+export type LoginPrompt = { url: string; png?: string; user_code?: string; interval?: number; done?: boolean };
+export type Commands = { agents: string[]; agent: string; prefix: string };
+const admin = { "X-Lifeagent-Admin": "1" };
 export const api = {
+  connections: () => req<Connection[]>("/api/connections", { headers: admin }),
+  saveExtensionSettings: (id: string, values: Record<string, string>) => post(`/api/connections/${enc(id)}/settings`, values, admin),
+  connectionAction: (id: string, action: string) =>
+    postJSON<LoginPrompt | undefined>(`/api/connections/${enc(id)}/${action}`, {}, admin),
+  commands: (id: string, agent?: string) => {
+    const path = `/api/conversations/${enc(id)}/commands`;
+    return agent === undefined ? req<Commands>(path, { headers: admin }) : postJSON<Commands>(path, { agent }, admin);
+  },
   sources: (counts = false) => call(() => req<Source[]>(counts ? "/api/sources?counts=1" : "/api/sources"), mock.sources),
   counts: () => call(() => req<Counts>("/api/counts"), mock.counts),
   conversation: (id: string) => call(() => req<Conversation>(`/api/conversations/${enc(id)}`), () => mock.conversation(id)),

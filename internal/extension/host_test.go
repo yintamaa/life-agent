@@ -184,6 +184,21 @@ func TestExtensionChild(t *testing.T) {
 			answer = InitializeResult{ID: "example", Version: "1", Protocol: init.Protocol}
 		case "ping":
 			answer = struct{}{}
+		case "connector.login.step":
+			var request struct{ Step string }
+			_ = json.Unmarshal(req.Params, &request)
+			if request.Step == "next" {
+				enc.Encode(map[string]any{"id": "p2", "method": "connector.secrets.save", "params": map[string]string{"contribution": "demo", "data": "dGVzdA=="}})
+				var accepted frame
+				if dec.Decode(&accepted) != nil || accepted.Error != nil {
+					os.Exit(5)
+				}
+				answer = map[string]bool{"done": true}
+			} else {
+				answer = map[string]any{"kind": "device_code", "url": "https://device.example.org/activate", "step": "next", "user_code": "ABCD", "interval": 2}
+			}
+		case "connector.logout":
+			answer = struct{}{}
 		case "connector.status":
 			answer = ConnectorStatus{State: "ok"}
 		case "connector.tools.list":
@@ -318,5 +333,116 @@ func TestInspectUnsupportedPoints(t *testing.T) {
 	}
 	if _, err := Load([]Config{{Enabled: true, Dir: dir}}, "", t.TempDir()); err == nil {
 		t.Fatal("registered non-connector")
+	}
+}
+
+func TestManagedExtensionLogin(t *testing.T) {
+	dir := fixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "persona-extension.json"), []byte(strings.Replace(sample, `"actions"`, `"actions","login"`, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := Load([]Config{{Managed: true, Dir: dir, LoginHosts: []string{"device.example.org"}}}, "", t.TempDir())
+	if err != nil || len(list) != 1 || list[0].Enabled {
+		t.Fatal("invalid staged package", err)
+	}
+	a := list[0]
+	ctx := t.Context()
+	p, err := a.pkg.start(ctx, a.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	a.process.Store(p)
+	if _, err := a.Login(ctx, "poll"); err == nil {
+		t.Fatal("unbound step")
+	}
+	a.pkg.hosts = []string{"untrusted.example.org"}
+	if _, err := a.Login(ctx, "login"); err == nil {
+		t.Fatal("unapproved host")
+	}
+	a.pkg.hosts = []string{"device.example.org"}
+	prompt, err := a.Login(ctx, "login")
+	if err != nil || prompt.Code != "ABCD" || prompt.Done {
+		t.Fatal(prompt, err)
+	}
+	if _, err := a.Login(ctx, "poll"); err == nil {
+		t.Fatal("unlimited polling")
+	}
+	a.login.next = time.Now().Add(-time.Second)
+	prompt, err = a.Login(ctx, "poll")
+	if err != nil || !prompt.Done {
+		t.Fatal(prompt, err)
+	}
+	stored := func() string {
+		res, _ := a.pkg.session.request("connector.secrets.load", nil)
+		return res.(map[string]string)["data"]
+	}
+	if stored() != "dGVzdA==" {
+		t.Fatal("session missing")
+	}
+	if _, err := a.Login(ctx, "logout"); err != nil || stored() != "" {
+		t.Fatal("logout", err)
+	}
+}
+
+func TestOptInCommandsInArchive(t *testing.T) {
+	ctx := t.Context()
+	db := database(t)
+	list, err := Load([]Config{{Managed: true, Dir: fixture(t)}}, "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := list[0]
+	a.started = time.Now().Add(-time.Minute)
+	if err := connector.SetCommands(ctx, db, a.ID(), "c", "local"); err != nil {
+		t.Fatal(err)
+	}
+	ingest := func(id string, mine, initial bool) {
+		batch := ConnectorChatBatch{Chat: &ConnectorArchiveChat{ID: "c", Name: "Example", Kind: "dm"},
+			Messages: []ConnectorArchiveMessage{{ID: id, SenderID: "owner", Mine: mine, At: time.Now(), Text: "/ai summarize", Type: "TEXT"}}}
+		if err := a.ingest(ctx, db, batch, initial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ingest("backfill", true, true)
+	ingest("peer", false, false)
+	ingest("cmd", true, false)
+	ingest("cmd", true, false)
+	if err := connector.SetCommands(ctx, db, a.ID(), "c", ""); err != nil {
+		t.Fatal(err)
+	}
+	ingest("disabled", true, false)
+	runs, err := db.WorkflowRuns(ctx, false)
+	if err != nil || len(runs) != 1 || runs[0].Instruction != "summarize" || runs[0].State != "waiting" || !runs[0].DraftReply {
+		t.Fatal(runs, err)
+	}
+}
+
+func TestPluginSettings(t *testing.T) {
+	dir := fixture(t)
+	manifest := strings.Replace(sample, `"contributes":`, `"configuration":{"properties":{"read":{"type":"boolean","default":false},"format":{"title":"Format","type":"string","oneOf":[{"const":"text"},{"const":"markdown"}],"default":"text"}}},"contributes":`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "persona-extension.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Managed: true, Dir: dir, Editable: []string{"read", "format"}}
+	db := database(t)
+	list, err := Load([]Config{cfg}, "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	a := list[0]
+	if err := a.SaveSettings(ctx, db, map[string]string{"read": "true", "format": "html"}); err == nil {
+		t.Fatal("unlisted choice")
+	}
+	if err := a.SaveSettings(ctx, db, map[string]string{"read": "true", "command": "text"}); err == nil {
+		t.Fatal("unlisted key")
+	}
+	if err := a.SaveSettings(ctx, db, map[string]string{"read": "true", "format": "markdown"}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := a.configured(ctx, db)
+	if err != nil || updated.settings["read"] != true || updated.settings["format"] != "markdown" {
+		t.Fatal("settings not applied", err)
 	}
 }

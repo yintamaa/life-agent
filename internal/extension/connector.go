@@ -17,16 +17,21 @@ import (
 
 // Archive exposes only a connector's archive, never its actions or channel.
 type Archive struct {
-	pkg  *Package
-	data string
-	live atomic.Pointer[process]
+	started time.Time
+	login   loginFlow
+	process atomic.Pointer[process]
+	status  atomic.Pointer[ConnectorStatus]
+	pkg     *Package
+	Enabled bool
+	data    string
+	live    atomic.Pointer[process]
 }
 
 func Load(configs []Config, base, data string) ([]*Archive, error) {
 	var result []*Archive
 	ids := map[string]bool{}
 	for _, cfg := range configs {
-		if !cfg.Enabled {
+		if !cfg.Enabled && !cfg.Managed {
 			continue
 		}
 		if cfg.Dir == "" {
@@ -46,10 +51,13 @@ func Load(configs []Config, base, data string) ([]*Archive, error) {
 		if !slices.Contains(p.Supported, "archive") || !slices.Contains(p.Supported, "status") {
 			return nil, fmt.Errorf("%s 未同时声明 status 和 archive，无法作为消息来源", p.ID)
 		}
-		result = append(result, &Archive{pkg: p, data: filepath.Join(data, "extensions", p.ID, p.Connector.ID)})
+		result = append(result, &Archive{pkg: p, Enabled: cfg.Enabled, data: filepath.Join(data, "extensions", p.ID, p.Connector.ID)})
 	}
 	return result, nil
 }
+
+func (a *Archive) CommandDefaults() connector.CommandConfig { return connector.CommandConfig{} }
+func (a *Archive) Info() Report                             { return a.pkg.Report }
 
 func (a *Archive) ID() string       { return "extension:" + a.pkg.ID + ":" + a.pkg.Connector.ID }
 func (a *Archive) Platform() string { return model.PlatformExtension }
@@ -61,20 +69,31 @@ func (a *Archive) Name() string {
 }
 
 func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.Status) error {
+	a.started = time.Now()
+	pkg, err := a.configured(ctx, sink)
+	if err != nil {
+		return err
+	}
 	// PollLoop backs off on transport failures. A new process always handshakes
 	// again and reads the last committed cursor before resuming.
 	return connector.PollLoop(ctx, st, 5*time.Second, func(ctx context.Context) error {
-		s, err := a.pkg.start(ctx, a.data)
+		s, err := pkg.start(ctx, a.data)
 		if err != nil {
 			return fmt.Errorf("扩展 %s 启动失败，请检查程序和清单", a.pkg.ID)
 		}
 		defer s.close()
+		a.process.Store(s)
+		defer a.process.Store(nil)
+		defer a.status.Store(nil)
 		defer a.live.Store(nil)
 		for {
-			status, err := s.status(ctx)
+			var result ConnectorStatus
+			err := s.invoke(ctx, "connector.status", ConnectorParams{Contribution: s.contribution}, &result)
+			status := result.State
 			if err != nil {
 				return err
 			}
+			a.status.Store(&result)
 			wait := 30 * time.Second
 			if status != "ok" {
 				a.live.Store(nil)
@@ -91,7 +110,7 @@ func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.St
 				st.Connecting()
 				wait = 2 * time.Second
 			case "not_signed_in", "not_configured":
-				st.Fail(errors.New("扩展未登录或未配置，当前仅支持已有只读数据源"))
+				st.Fail(errors.New("扩展未登录或未配置，请检查连接设置"))
 			default:
 				st.Fail(errors.New("扩展暂不可用"))
 			}
@@ -200,6 +219,16 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 			msg.Type = model.TypeSystem
 		case "FILE":
 			msg.Type = model.TypeFile
+		}
+		if !initial && m.Mine && m.Type == "TEXT" && !a.started.IsZero() {
+			cfg, since, err := a.CommandDefaults().CommandsFor(ctx, sink, a.ID(), ch.ID)
+			if err != nil {
+				return err
+			}
+			if a.started.After(since) {
+				since = a.started
+			}
+			cfg.Attach(&msg, ch.ID, since, "", "")
 		}
 		messages = append(messages, msg)
 	}

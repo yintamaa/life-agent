@@ -40,6 +40,8 @@ import (
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
+	manageMu   sync.Mutex
+	Controls   map[string]*connector.Control
 	Store      *store.Store
 	Connectors map[string]connector.Connector
 	Statuses   map[string]*connector.Status
@@ -67,7 +69,7 @@ type event struct {
 
 // NewServer creates a server; call Notify on any data/status change.
 func NewServer(st *store.Store, conns map[string]connector.Connector, stats map[string]*connector.Status, static fs.FS) *Server {
-	s := &Server{Store: st, Connectors: conns, Statuses: stats, Static: static,
+	s := &Server{Controls: map[string]*connector.Control{}, Store: st, Connectors: conns, Statuses: stats, Static: static,
 		subs: map[*subscriber]struct{}{}, kick: make(chan string, 256)}
 	go s.fanout()
 	return s
@@ -142,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/search", s.search)
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/whoami", s.whoami)
+	s.registerConnections(mux)
 	s.registerWork(mux)
 	s.registerAutomation(mux)
 	s.registerPush(mux)
@@ -274,6 +277,9 @@ func (s *Server) canSendTo(conv model.Conversation) bool {
 }
 
 func (s *Server) canSend(source string) bool {
+	if m := s.Controls[source]; m != nil && !m.Running() {
+		return false
+	}
 	c, ok := s.Connectors[source]
 	if !ok {
 		return false
