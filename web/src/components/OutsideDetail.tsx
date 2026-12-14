@@ -34,8 +34,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /**
  * Live view of a session started elsewhere. A takeover forks its history.
  */
-export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
+export function OutsideDetail({ refreshOutside, node, id, session, listed, version, onOpen }: {
   onOpen: (id: string) => void;
+  refreshOutside: () => Promise<void>;
   node: string;
   id: string;
   /** the latest listing (undefined once the session is gone) */
@@ -138,7 +139,7 @@ export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && !stopped && <OutsideControl session={session} />}
+      {session?.control && !stopped && <OutsideControl session={session} refreshOutside={refreshOutside} />}
       {session && <BranchOrResume session={session} onOpen={onOpen} />}
       {(!session?.control || stopped) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
