@@ -104,20 +104,18 @@ func run(cfgPath string) error {
 	if cfg.WeChat.Enabled {
 		conns = append(conns, wechat.New(cfg.WeChat))
 	}
-	if cfg.Feishu.Enabled {
-		if cfg.Feishu.Personal != nil {
-			personal, err := feishu.NewPersonal(cfg.Feishu)
-			if err != nil {
-				return err
-			}
-			// Agent subprocesses must not inherit the hub's messaging credential.
-			if err := os.Unsetenv(feishu.PersonalTokenEnv); err != nil {
-				return err
-			}
-			conns = append(conns, personal)
-		} else {
-			conns = append(conns, feishu.New(cfg.Feishu))
+	if cfg.Feishu.Enabled && cfg.Feishu.Personal != nil {
+		personal, err := feishu.NewPersonal(cfg.Feishu)
+		if err != nil {
+			return err
 		}
+		// Agent subprocesses must not inherit the hub's messaging credential.
+		if err := os.Unsetenv(feishu.PersonalTokenEnv); err != nil {
+			return err
+		}
+		conns = append(conns, personal)
+	} else if cfg.Feishu.Enabled {
+		slog.Warn("未启用旧版飞书消息源，请使用 extensions 配置 Persona 连接器")
 	}
 	if cfg.QQ.Enabled {
 		conns = append(conns, qq.New(cfg.QQ))
@@ -223,16 +221,11 @@ func run(cfgPath string) error {
 		}
 	}()
 	for _, c := range conns {
-		enabled := true
-		switch source := c.(type) {
-		case *extension.Archive:
-			enabled = source.Enabled
-		case *feishu.Connector:
-			defer source.CancelLogin()
-		default:
+		source, ok := c.(*extension.Archive)
+		if !ok {
 			continue
 		}
-		control, err := connector.Manage(ctx, c, stats[c.ID()], st, enabled)
+		control, err := connector.Manage(ctx, c, stats[c.ID()], st, source.Enabled)
 		if err != nil {
 			return err
 		}

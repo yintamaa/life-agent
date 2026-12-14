@@ -32,6 +32,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
@@ -208,7 +209,15 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	// Disconnected archives remain browsable and never accept sends.
 	for id, c := range counts {
 		platform, _, _ := strings.Cut(id, ":")
-		out = append(out, source{SourceStatus: model.SourceStatus{ID: id, Name: id + " · 历史", Platform: platform, State: model.StateDisabled}, Counts: c})
+		name := id + " · 历史"
+		if id == "feishu" {
+			name = "飞书 · 历史"
+		}
+		if id == extension.LarkxSource {
+			platform = model.PlatformFeishu
+			name = "飞书（LarkAgentX）· 历史"
+		}
+		out = append(out, source{SourceStatus: model.SourceStatus{ID: id, Name: name, Platform: platform, State: model.StateDisabled}, Counts: c})
 	}
 	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformTelegram: 4, model.PlatformSlack: 5, model.PlatformIMessage: 6, model.PlatformMail: 7,
 		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11, model.PlatformExtension: 12}

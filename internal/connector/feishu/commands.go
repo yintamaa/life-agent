@@ -20,5 +20,3 @@ func (c Config) Validate(agents map[string]bool) error {
 	}
 	return nil
 }
-
-func (c *Connector) CommandDefaults() CommandConfig { return c.cfg.Commands }

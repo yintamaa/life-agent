@@ -69,7 +69,7 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
         <strong className="saved-target">{conv.title} · {conv.source}</strong>
         <a className="rule-history" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>查看本会话运行记录</a>
         <p className="handoff-hint">仅匹配此会话的新来信。命中后到「Agent → 运行记录」核对消息，确认后才会把这条消息交给第一步。回复也需你确认。</p>
-        {(conv.source === "feishu" || conv.platform === "extension") && !isMock() && <OwnerCommands id={conv.id} extension={conv.platform === "extension"} />}
+        {conv.source.startsWith("extension:") && !isMock() && <OwnerCommands id={conv.id} />}
         {rules.map((r) => {
           const name = flows?.find((t) => t.id === r.template_id)?.name;
           return <div key={r.id} className="rule-line">
@@ -112,7 +112,7 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
   </dialog>;
 }
 
-function OwnerCommands({ id, extension }: { id: string; extension: boolean }) {
+function OwnerCommands({ id }: { id: string }) {
   const [cfg, set] = useState<Commands>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -135,8 +135,8 @@ function OwnerCommands({ id, extension }: { id: string; extension: boolean }) {
         {cfg.agents.map((name) => <option key={name} value={name}>{name}</option>)}
       </select>}
     </label>
-    {cfg && <p className="handoff-hint">{cfg.agents.length ? "仅处理你在此会话新发的指令，选择后自动保存。执行和发回草稿都需要你确认。" : "请先在服务端配置 Agent 预设。"}</p>}
-    {cfg?.agent && <p className="handoff-hint">{extension ? "插件负责标识本人，指令只生成待确认任务。请在运行记录中停止任务或复制草稿。" : "引用原指令发送 /stop 可停止。"}</p>}
+    {cfg && <p className="handoff-hint">{cfg.agents.length ? "仅处理你在此会话新发的指令，选择后自动保存。确认执行后可复制草稿。" : "请先在服务端配置 Agent 预设。"}</p>}
+    {cfg?.agent && <p className="handoff-hint">插件负责标识本人，指令只生成待确认任务。请在运行记录中停止任务或复制草稿。</p>}
     {error && <p className="notice" role="alert">{error}</p>}
   </section>;
 }

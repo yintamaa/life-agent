@@ -93,7 +93,7 @@ func Load(path string) (*Config, error) {
 		}
 		names[a.Name] = true
 	}
-	if c.Feishu.Enabled {
+	if c.Feishu.Enabled && c.Feishu.Personal != nil {
 		if err := c.Feishu.Validate(names); err != nil {
 			return nil, err
 		}

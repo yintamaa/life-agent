@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/connector/feishu"
 	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/model"
 )
@@ -18,7 +17,6 @@ type connection struct {
 	model.SourceStatus
 	Enabled      bool     `json:"enabled"`
 	CanSend      bool     `json:"can_send"`
-	Blocked      string   `json:"blocked,omitempty"`
 	Version      string   `json:"version,omitempty"`
 	Account      string   `json:"account,omitempty"`
 	Login        string   `json:"login,omitempty"`
@@ -56,16 +54,7 @@ func (s *Server) connections(w http.ResponseWriter, r *http.Request) {
 	rows := []connection{}
 	for id, m := range s.Controls {
 		row := connection{SourceStatus: m.Status.Snapshot(), Enabled: m.Running(), CanSend: s.canSend(id)}
-		switch c := m.Source.(type) {
-		case *feishu.Connector:
-			if user := c.Account(); user != nil {
-				row.Account = user.Name
-			}
-			row.Login = c.LoginState()
-			if !row.CanSend && row.Enabled {
-				row.Blocked = c.SendBlockedReason()
-			}
-		case *extension.Archive:
+		if c, ok := m.Source.(*extension.Archive); ok {
 			if !row.Enabled {
 				settings, err := c.Settings(r.Context(), s.Store)
 				if err != nil {
@@ -125,32 +114,6 @@ func (s *Server) changeConnection(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, prompt)
 		return
-	}
-	if cli, ok := m.Source.(*feishu.Connector); ok {
-		switch action {
-		case "login":
-			if m.Running() {
-				writeErr(w, 409, "请先暂停同步，再为原账号扫码授权")
-				return
-			}
-			prompt, err := cli.BeginLogin(r.Context())
-			if err != nil {
-				writeErr(w, 400, err.Error())
-				return
-			}
-			writeJSON(w, prompt)
-			return
-		case "cancel":
-			cli.CancelLogin()
-			w.WriteHeader(204)
-			return
-		case "start":
-			if cli.LoginState() == "pending" {
-				writeErr(w, 409, "扫码授权尚未结束")
-				return
-			}
-			cli.CancelLogin()
-		}
 	}
 	if err := m.Change(r.Context(), action); err != nil {
 		writeErr(w, 400, err.Error())
