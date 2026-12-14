@@ -1043,6 +1043,11 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .channel-catalog details p { margin: 0 4px 12px 37px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .connection-card { display: grid; gap: 10px; padding: 14px; background: var(--canvas); border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere; }
 .connection-card p { margin: 0; line-height: 1.6; }
+.owner-switch { display: flex; align-items: center; gap: 12px; min-height: 36px; text-align: left; font-size: 14px; }
+.owner-switch span { margin-left: auto; display: flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.owner-switch span::after { content: ""; width: 36px; height: 22px; border-radius: 12px; background: radial-gradient(circle at 11px center, white 8px, transparent 9px) var(--muted); }
+.owner-switch[aria-checked="true"] span { color: var(--ok); }
+.owner-switch[aria-checked="true"] span::after { background: radial-gradient(circle at 25px center, white 8px, transparent 9px) var(--ok); }
 .connection-card .channel-guide-status strong { min-width: 0; }
 .connection-meta, .connection-actions { font-size: 12px; color: var(--text-2); }
 .connection-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
