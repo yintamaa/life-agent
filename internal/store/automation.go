@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS workflow_runs(
  id TEXT PRIMARY KEY, state TEXT NOT NULL, updated_at INTEGER NOT NULL,
  active_task TEXT NOT NULL, data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS owner_stops(run_id TEXT PRIMARY KEY REFERENCES workflow_runs(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS workflow_runs_state ON workflow_runs(state,updated_at DESC);
 CREATE INDEX IF NOT EXISTS workflow_runs_recent ON workflow_runs(updated_at)
  WHERE state NOT IN ('waiting','running','draft','sending','uncertain');
@@ -256,6 +257,16 @@ func (s *Store) WorkflowOwnsTask(ctx context.Context, id string) (bool, error) {
 func (s *Store) SaveRun(ctx context.Context, r *WorkflowRun) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
+	// An already committed /stop wins even before the next scheduler tick.
+	if r.Trigger != nil && r.Trigger.Owner && (r.State == RunRunning || r.State == RunSending) {
+		var stopped bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM owner_stops WHERE run_id=?)", r.ID).Scan(&stopped); err != nil {
+			return err
+		}
+		if stopped {
+			return errors.New("该指令已请求停止")
+		}
+	}
 	err := saveRun(ctx, s.db, r)
 	if err == nil {
 		s.changed("workflows")

@@ -14,6 +14,7 @@
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、你自己开的会话（3.7）、常驻 Agent、团队与原生工作流（3.9）、消息规则和确认回复（3.10）、远程重连恢复（3.11） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
 | [../connectors.md](../connectors.md) | 各消息连接器的配置、机器人可见范围和多渠道筛选 | 接入或排查连接器时 |
+| [../feishu-personal.md](../feishu-personal.md) | 飞书个人会话指令、插件与账号网关的分工 | 评估本人回复、引用和防重时（个人服务仅模拟验证） |
 | [../competitive-analysis.md](../competitive-analysis.md) | 竞品调研、借鉴清单与跟踪机制 | 做产品取舍、引用竞品做法时 |
 
 ## 维护规则

@@ -303,6 +303,29 @@ func (m *Manager) RunAutomation(ctx context.Context) {
 }
 
 func (m *Manager) tickAutomation(ctx context.Context, now time.Time) {
+	stops, err := m.store.OwnerStops(ctx)
+	if err != nil {
+		slog.Warn("list owner stops", "err", err)
+		return
+	}
+	for _, r := range stops {
+		action := ""
+		switch r.State {
+		case store.RunWaiting, store.RunRunning, store.RunFailed:
+			action = "cancel"
+		case store.RunDraft:
+			action = "discard"
+		}
+		if action != "" {
+			if _, err := m.WorkflowAction(ctx, r.ID, action, r.Revision); err != nil {
+				slog.Warn("stop owner command", "err", err)
+				continue
+			}
+		}
+		if err := m.store.ClearOwnerStop(ctx, r.ID); err != nil {
+			slog.Warn("clear owner stop", "err", err)
+		}
+	}
 	runs, err := m.store.WorkflowRuns(ctx, true)
 	if err != nil {
 		slog.Warn("list workflows", "err", err)

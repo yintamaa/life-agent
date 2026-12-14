@@ -325,3 +325,60 @@ func TestResidentFailurePausesScheduleAndCanResume(t *testing.T) {
 		t.Fatal("manual resume ignored")
 	}
 }
+
+func TestPersonalCommandReviewReplyAndStop(t *testing.T) {
+	m, rt := automationTest(t)
+	ctx := t.Context()
+	rt.reply = func(agent.Spec) string { return "audit\n```reply\n已核实\n```" }
+	conv := model.Conversation{ID: "feishu:test", NativeID: "test", Source: "feishu", Platform: model.PlatformFeishu, Title: "静态测试", Kind: model.KindGroup}
+	if err := m.store.UpsertConversation(ctx, conv); err != nil {
+		t.Fatal(err)
+	}
+	command := model.Message{ID: "feishu:cmd", Source: conv.Source, ConversationID: conv.ID, SenderID: "owner", IsSelf: true, Type: model.TypeText, SentAt: time.Now(), Text: "/ai 总结", Command: &model.OwnerCommand{Agent: "dev", Request: "总结", ParentID: "feishu:ref", Quote: "引用资料"}}
+	ingest := func(msg model.Message) {
+		t.Helper()
+		if err := m.store.IngestMessages(ctx, []model.Message{msg}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ingest(command)
+	ingest(command)
+	runs, err := m.store.WorkflowRuns(ctx, false)
+	if err != nil || len(runs) != 1 || runs[0].State != store.RunWaiting {
+		t.Fatal(err, runs)
+	}
+	r := runs[0]
+	r, err = m.WorkflowAction(ctx, r.ID, "confirm", r.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, m.store, r.Steps[0].TaskID, store.TaskIdle)
+	m.tickAutomation(ctx, time.Now())
+	prompts := rt.prompts(r.Steps[0].TaskID)
+	if len(prompts) != 1 || !strings.Contains(prompts[0], "引用资料") || !strings.Contains(prompts[0], "本次目标：总结") {
+		t.Fatal(prompts)
+	}
+	r, err = m.store.WorkflowRun(ctx, r.ID)
+	if err != nil || r.State != store.RunDraft || r.Reply != "已核实\n\n"+model.AIReplySuffix {
+		t.Fatal(err, r)
+	}
+	stop := command
+	stop.ID, stop.SenderID, stop.Text, stop.Command = "feishu:bad", "another", "/stop", &model.OwnerCommand{Stop: true, ParentID: command.ID}
+	ingest(stop)
+	if stops, err := m.store.OwnerStops(ctx); err != nil || len(stops) > 0 {
+		t.Fatal("wrong owner", err)
+	}
+	stop.ID, stop.SenderID = "feishu:stop", "owner"
+	ingest(stop)
+	if _, err = m.BeginWorkflowReply(ctx, r.ID, r.Revision, conv.ID, "unexpected"); err == nil {
+		t.Fatal("stop lost before scheduler tick")
+	}
+	m.tickAutomation(ctx, time.Now())
+	r, err = m.store.WorkflowRun(ctx, r.ID)
+	if err != nil || r.State != store.RunDone {
+		t.Fatal(err, r)
+	}
+	if _, err = m.BeginWorkflowReply(ctx, r.ID, r.Revision, conv.ID, "unexpected"); err == nil {
+		t.Fatal("stopped run sent")
+	}
+}

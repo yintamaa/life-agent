@@ -209,12 +209,12 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
     {r.scheduled_at && <div className="library-timer"><Clock3 size={14} />定时运行 · 计划于 {new Date(r.scheduled_at).toLocaleString()}</div>}
     {r.conversation_id && <div className="run-source">
       <div className="library-heading">
-        <strong>{r.trigger ? `${r.trigger.title} · ${r.trigger.source}` : "来自会话"}</strong>
+        <strong>{r.trigger ? `${r.trigger.title} · ${r.trigger.owner ? "飞书" : r.trigger.source}` : "来自会话"}</strong>
         {r.trigger && <span className="muted">{r.trigger.is_bot && "自动消息 · "}{r.trigger.sender} · {new Date(r.trigger.sent_at).toLocaleString()}</span>}
         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => open(r.conversation_id!)}>查看原会话</button>
       </div>
       {r.trigger && <blockquote>{r.trigger.text}</blockquote>}
-      {r.trigger && r.current === 0 && r.state === "waiting" && <span>请核对外部消息和下方步骤。确认后将按节点权限执行。</span>}
+      {r.trigger && r.current === 0 && r.state === "waiting" && <span>{r.trigger.owner ? "确认后由 Agent 处理本人指令并生成草稿。发送前需另行确认。" : "请核对外部消息和下方步骤。确认后将按节点权限执行。"}</span>}
     </div>}
     {r.instruction && <p>{r.instruction}</p>}
     <ol className="library-steps">

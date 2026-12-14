@@ -4,7 +4,8 @@ import { PlatformMark, STATE_LABEL } from "../platform";
 import type { Source } from "../types";
 
 export function ChannelGuide({ sources }: { sources: Source[] }) {
-  const feishu = sources.find((s) => s.platform === "feishu");
+  const feishu = sources.find((s) => s.platform === "feishu" && s.state !== "disabled")
+    ?? sources.find((s) => s.platform === "feishu");
   const [opened, setOpened] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {

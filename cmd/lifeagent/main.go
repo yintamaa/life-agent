@@ -90,7 +90,19 @@ func run(cfgPath string) error {
 		conns = append(conns, wechat.New(cfg.WeChat))
 	}
 	if cfg.Feishu.Enabled {
-		conns = append(conns, feishu.New(cfg.Feishu))
+		if cfg.Feishu.Personal != nil {
+			personal, err := feishu.NewPersonal(cfg.Feishu)
+			if err != nil {
+				return err
+			}
+			// Agent subprocesses must not inherit the hub's messaging credential.
+			if err := os.Unsetenv(feishu.PersonalTokenEnv); err != nil {
+				return err
+			}
+			conns = append(conns, personal)
+		} else {
+			conns = append(conns, feishu.New(cfg.Feishu))
+		}
 	}
 	if cfg.QQ.Enabled {
 		conns = append(conns, qq.New(cfg.QQ))

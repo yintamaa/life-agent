@@ -133,6 +133,7 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 		return nil, fmt.Errorf("migrate notes: %w", err)
 	}
 	// Additive column migrations (ignore "duplicate column" on existing DBs).
+	_, _ = db.Exec(`ALTER TABLE client_ops ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN team TEXT NOT NULL DEFAULT ''`)
@@ -269,6 +270,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 		sent := ms(m.SentAt)
 		fresh := s.tri.IsFresh(m, now) && sent > lastRead && !m.AlreadyRead
+		if m.Command != nil {
+			if err := queueOwnerCommand(ctx, tx, c, m, now); err != nil {
+				return fmt.Errorf("owner command: %w", err)
+			}
+		}
 		if fresh && !m.IsSelf && m.Type != model.TypeSystem && m.Source == c.Source && !m.SentAt.After(now) {
 			if err := matchMessageRules(ctx, tx, c, m, now); err != nil {
 				return fmt.Errorf("match message rules: %w", err)
@@ -739,9 +745,16 @@ type Op struct {
 // BeginOp claims an idempotency key. If the key was seen before, it returns
 // the stored receipt (Status 0 if the first request is still running).
 func (s *Store) BeginOp(ctx context.Context, key string) (*Op, error) {
+	return s.BeginBoundOp(ctx, key, "")
+}
+
+var ErrOpMismatch = errors.New("同一发送请求的正文或引用目标已变化")
+
+// BeginBoundOp prevents replaying a successful send against a different draft.
+func (s *Store) BeginBoundOp(ctx context.Context, key, fingerprint string) (*Op, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO client_ops (key, created_at) VALUES (?, ?)`, key, time.Now().UnixMilli())
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO client_ops (key, created_at, fingerprint) VALUES (?, ?, ?)`, key, time.Now().UnixMilli(), fingerprint)
 	if err != nil {
 		return nil, err
 	}
@@ -749,7 +762,11 @@ func (s *Store) BeginOp(ctx context.Context, key string) (*Op, error) {
 		return nil, nil
 	}
 	var op Op
-	err = s.db.QueryRowContext(ctx, `SELECT status, body FROM client_ops WHERE key = ?`, key).Scan(&op.Status, &op.Body)
+	var prior string
+	err = s.db.QueryRowContext(ctx, `SELECT status, body, fingerprint FROM client_ops WHERE key = ?`, key).Scan(&op.Status, &op.Body, &prior)
+	if err == nil && prior != "" && prior != fingerprint {
+		return nil, ErrOpMismatch
+	}
 	return &op, err
 }
 

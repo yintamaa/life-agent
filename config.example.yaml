@@ -21,7 +21,16 @@ feishu:
   hot_chats: 10             # 每轮必拉的头部会话数
   sweep_every: 10           # 每 N 轮全量扫一遍
   backfill: 72h             # 首次同步回填时长
-  send: false               # 本人身份回复需 im:message 和 im:message.send_as_user，见 docs/connectors.md
+  send: false               # CLI 本人回复需 im:message 和 im:message.send_as_user
+  # commands:               # 可选，仅对列出的会话识别本人文字指令，执行和发送分别确认
+  #   agent: life-agent-dev # 必须是下方已配置的预设
+  #   chats: ["<会话原始 ID>"]
+  #   prefix: /ai           # 不填时同时识别 /ai 和 /agent
+  # personal:               # 可选，替代 CLI，需已有获准的 Messaging v1 服务，详见 docs/feishu-personal.md
+  #   endpoint: https://messaging.example.invalid
+  #   account: "<服务账号>"
+  #   user_id: "<本人用户 ID>"
+  #   send_chats: ["<会话原始 ID>"] # 还需 send 开关和服务的 send 能力
 
 wechat:
   enabled: false

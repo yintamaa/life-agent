@@ -36,20 +36,23 @@ import (
 
 // Config for the Feishu connector.
 type Config struct {
-	Enabled      bool          `yaml:"enabled"`
-	Name         string        `yaml:"name"`
-	CLIPath      string        `yaml:"cli_path"`
-	PollInterval time.Duration `yaml:"poll_interval"`
-	ChatLimit    int           `yaml:"chat_limit"` // how many most-active chats to track
-	HotChats     int           `yaml:"hot_chats"`  // always fetched each round
-	SweepEvery   int           `yaml:"sweep_every"`
-	Backfill     time.Duration `yaml:"backfill"`
-	Send         bool          `yaml:"send"`
+	Personal     *PersonalConfig `yaml:"personal"`
+	Commands     CommandConfig   `yaml:"commands"`
+	Enabled      bool            `yaml:"enabled"`
+	Name         string          `yaml:"name"`
+	CLIPath      string          `yaml:"cli_path"`
+	PollInterval time.Duration   `yaml:"poll_interval"`
+	ChatLimit    int             `yaml:"chat_limit"` // how many most-active chats to track
+	HotChats     int             `yaml:"hot_chats"`  // always fetched each round
+	SweepEvery   int             `yaml:"sweep_every"`
+	Backfill     time.Duration   `yaml:"backfill"`
+	Send         bool            `yaml:"send"`
 }
 
 // Connector implements connector.Connector and connector.Sender.
 type Connector struct {
 	cfg            Config
+	started        time.Time
 	sendAuthorized atomic.Bool
 	selfID         string
 	names          sync.Map // open_id -> display name
@@ -88,7 +91,7 @@ func New(cfg Config) *Connector {
 	if cfg.Backfill == 0 {
 		cfg.Backfill = 3 * 24 * time.Hour
 	}
-	return &Connector{cfg: cfg, lastPos: map[string]int{}}
+	return &Connector{cfg: cfg, started: time.Now(), lastPos: map[string]int{}}
 }
 
 func (c *Connector) ID() string       { return "feishu" }
@@ -144,7 +147,7 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink, st *connector.
 		return ctx.Err()
 	}
 	return connector.PollLoop(ctx, st, c.cfg.PollInterval, func(ctx context.Context) error {
-		if c.selfID == "" || c.cfg.Send {
+		if c.selfID == "" || c.cfg.Send || c.cfg.Commands.Agent != "" {
 			if err := c.loadSelf(ctx); err != nil {
 				c.sendAuthorized.Store(false)
 				return err
@@ -315,6 +318,8 @@ func isRestricted(err error) bool {
 }
 
 type message struct {
+	ParentID   string `json:"parent_id"`
+	Updated    bool   `json:"updated"`
 	MessageID  string `json:"message_id"`
 	MsgType    string `json:"msg_type"`
 	CreateTime string `json:"create_time"`
@@ -372,6 +377,9 @@ func (c *Connector) syncChat(ctx context.Context, sink connector.Sink, conv mode
 			}
 			m := c.normalize(conv, it, t)
 			m.AlreadyRead = !c.initialized
+			if it.MsgType == "text" && !it.Updated && c.initialized {
+				c.cfg.Commands.attach(&m, conv.NativeID, c.started, it.ParentID, "")
+			}
 			msgs = append(msgs, m)
 		}
 		if err := sink.IngestMessages(ctx, msgs); err != nil {
@@ -605,7 +613,7 @@ func (c *Connector) SendBlockedReason() string {
 		return "此服务未开启飞书发送（feishu.send）"
 	}
 	if !c.sendAuthorized.Load() {
-		return "飞书尚未授权以本人身份发送消息，授权后自动启用"
+		return "当前飞书账号缺少本人发送权限，仍可查看消息和复制回复草稿"
 	}
 	return ""
 }

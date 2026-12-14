@@ -90,6 +90,11 @@ func Load(path string) (*Config, error) {
 		}
 		names[a.Name] = true
 	}
+	if c.Feishu.Enabled {
+		if err := c.Feishu.Validate(names); err != nil {
+			return nil, err
+		}
+	}
 	if c.Team.Lead != "" && !names[c.Team.Lead] {
 		return nil, fmt.Errorf("team.lead %q is not an agent preset", c.Team.Lead)
 	}

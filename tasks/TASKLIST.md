@@ -25,4 +25,4 @@
 | TASK-017 | 常驻 Agent 会话与用量管理 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 长期说明、单会话隔离、用量阈值与重置通过三轮实时时钟测试 |
 | TASK-018 | 跨 IM 和 Agent 联合长时验证 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 179 条消息各执行一次，11 次强制重启、102 轮远程故障与全量回归通过 |
 | TASK-019 | 精简消息渠道和导航，修复最近会话折叠 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-019.md) | 构建、DOM 边界用例与 Chrome 预览页验证通过 |
-| TASK-020 | 飞书实时收发与图片、视频预览 | in_progress | P1 | agent | 2026-12-14 | [context](context/TASK-020.md) | 真实同步、图片、视频播放和模拟收发通过，待本人发送授权 |
+| TASK-020 | 飞书实时收发与图片、视频预览 | in_progress | P1 | agent | 2026-12-14 | [context](context/TASK-020.md) | 真实同步、图片和视频通过，当前租户不允许本人发送授权，个人指令与 Messaging 适配器模拟验证通过，待获准服务实测 |
