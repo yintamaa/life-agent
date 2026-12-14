@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.messages)
 	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/images/{index}", s.image)
+	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/video", s.video)
 	mux.HandleFunc("POST /api/conversations/{id}/read", s.read)
 	mux.HandleFunc("POST /api/conversations/{id}/done", s.done)
 	mux.HandleFunc("POST /api/conversations/{id}/send", s.send)
@@ -176,8 +177,9 @@ func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	type source struct {
 		model.SourceStatus
-		CanSend bool           `json:"can_send"`
-		Counts  map[string]int `json:"counts,omitempty"`
+		CanSend     bool           `json:"can_send"`
+		SendBlocked string         `json:"send_blocked,omitempty"`
+		Counts      map[string]int `json:"counts,omitempty"`
 	}
 	var counts map[string]map[string]int
 	if r.URL.Query().Get("counts") == "1" {
@@ -191,13 +193,17 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	out := make([]source, 0, len(s.Statuses))
 	for _, st := range s.Statuses {
 		snap := st.Snapshot()
-		out = append(out, source{snap, s.canSend(snap.ID), counts[snap.ID]})
+		row := source{SourceStatus: snap, CanSend: s.canSend(snap.ID), Counts: counts[snap.ID]}
+		if gate, ok := s.Connectors[snap.ID].(interface{ SendBlockedReason() string }); ok && !row.CanSend {
+			row.SendBlocked = gate.SendBlockedReason()
+		}
+		out = append(out, row)
 		delete(counts, snap.ID)
 	}
 	// Disconnected archives remain browsable and never accept sends.
 	for id, c := range counts {
 		platform, _, _ := strings.Cut(id, ":")
-		out = append(out, source{model.SourceStatus{ID: id, Name: id + " · 历史", Platform: platform, State: model.StateDisabled}, false, c})
+		out = append(out, source{SourceStatus: model.SourceStatus{ID: id, Name: id + " · 历史", Platform: platform, State: model.StateDisabled}, Counts: c})
 	}
 	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformTelegram: 4, model.PlatformSlack: 5, model.PlatformIMessage: 6, model.PlatformMail: 7,
 		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11}

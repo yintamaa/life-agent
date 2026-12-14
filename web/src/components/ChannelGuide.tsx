@@ -20,8 +20,10 @@ export function ChannelGuide({ sources }: { sources: Source[] }) {
           <strong>飞书消息同步</strong>
           <span className="task-pill">{!feishu ? "未配置" : feishu.state === "disabled" ? "仅历史消息" : STATE_LABEL[feishu.state]}</span>
         </div>
+        {feishu?.can_send && <p className="handoff-hint">可用本人身份发送文字和引用回复。</p>}
+        {feishu?.send_blocked && <p className="handoff-hint">{feishu.send_blocked}</p>}
         {feishu?.error && <p className="notice">{feishu.error}</p>}
-        <p className="handoff-hint">在运行服务的电脑上用 <code>lark-cli</code> 登录飞书，授权读取会话和消息。在 <code>config.yaml</code> 中将 <code>feishu.enabled</code> 设为 <code>true</code>，重启服务后开始同步。</p>
+        {(!feishu || feishu.state === "disabled") && <p className="handoff-hint">在运行服务的电脑上用 <code>lark-cli</code> 登录飞书，授权读取会话和消息。在 <code>config.yaml</code> 中将 <code>feishu.enabled</code> 设为 <code>true</code>，重启服务后开始同步。</p>}
       </div>
     </dialog>}
   </>;

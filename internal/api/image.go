@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -33,7 +35,7 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 	i, err := strconv.Atoi(r.PathValue("index"))
 	count := m.ImageCount
 	// Older archives have no resource metadata.
-	if count == 0 && (m.Type == model.TypeImage && m.Text != "[表情]" || conv.Platform == model.PlatformDiscord && m.Type == model.TypeFile) {
+	if count == 0 && (conv.Platform == model.PlatformFeishu && (m.Type == model.TypeVideo || m.Type == model.TypeText && m.Text == "") || m.Type == model.TypeImage && m.Text != "[表情]" || conv.Platform == model.PlatformDiscord && m.Type == model.TypeFile) {
 		count = 1
 	}
 	if err != nil || i < 0 || i >= count {
@@ -63,4 +65,60 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.Write(b)
+}
+
+func (s *Server) video(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	conv, err := s.Store.GetConversation(ctx, r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	src, ok := s.Connectors[conv.Source].(connector.VideoSource)
+	if !ok {
+		writeErr(w, 404, "视频来源未连接")
+		return
+	}
+	m, err := s.Store.MessageTarget(ctx, conv, r.PathValue("message"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	if m.Type != model.TypeVideo {
+		writeErr(w, 404, "没有这段视频")
+		return
+	}
+	select {
+	case downloads <- struct{}{}:
+		defer func() { <-downloads }()
+	case <-ctx.Done():
+		writeErr(w, 504, "视频加载超时")
+		return
+	}
+	file, err := src.Video(ctx, conv.NativeID, m)
+	if err != nil {
+		writeErr(w, 502, "视频不可用，请检查飞书登录和原消息权限")
+		return
+	}
+	defer file.Close()
+	var header [512]byte
+	n, _ := io.ReadFull(file, header[:])
+	typ := http.DetectContentType(header[:n])
+	// Feishu also returns QuickTime MOV files with H.264 video.
+	if n >= 12 && bytes.Equal(header[4:12], []byte("ftypqt  ")) {
+		typ = "video/quicktime"
+	}
+	if typ != "video/mp4" && typ != "video/quicktime" && typ != "video/webm" {
+		writeErr(w, 415, "暂不支持该视频格式")
+		return
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		writeErr(w, 502, "读取视频失败")
+		return
+	}
+	w.Header().Set("Content-Type", typ)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	http.ServeContent(w, r, "", time.Time{}, file)
 }

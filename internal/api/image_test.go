@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -59,5 +60,36 @@ func TestMessageActions(t *testing.T) {
 	}
 	if f.chat != "c" || f.id != "pic" || f.text != "ok" || f.sends.Load() != 1 {
 		t.Fatal("wrong reply or duplicate")
+	}
+}
+
+type movieReader struct{ *strings.Reader }
+
+func (movieReader) Close() error { return nil }
+func (f *mediaFake) Video(_ context.Context, chat string, m model.Message) (io.ReadSeekCloser, error) {
+	data := "<html>invalid media</html>"
+	if chat == "c" && m.ID == "clip" {
+		data = "\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  "
+	}
+	return movieReader{strings.NewReader(data)}, nil
+}
+func TestVideoBoundToConversation(t *testing.T) {
+	s, st, fc := setup(t)
+	s.Connectors["x"] = &mediaFake{fakeConn: fc}
+	ctx := context.Background()
+	if err := st.UpsertConversation(ctx, model.Conversation{ID: "x:d", NativeID: "d", Source: "x", Platform: "feishu", Kind: "p2p", Title: "D"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"clip", "bad"} {
+		if err := st.IngestMessages(ctx, []model.Message{{ID: "x:" + id, ConversationID: "x:c", Source: "x", Type: model.TypeVideo, Text: "[视频]", SentAt: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := s.Handler()
+	for path, status := range map[string]int{"c/messages/x:clip": 206, "c/messages/x:bad": 415, "d/messages/x:clip": 404, "c/messages/x:1": 404} {
+		w := do(h, "GET", "/api/conversations/x:"+path+"/video", "", map[string]string{"Range": "bytes=4-7"})
+		if w.Code != status || status == 206 && (w.Body.String() != "ftyp" || w.Header().Get("Content-Type") != "video/quicktime" || w.Header().Get("Content-Range") != "bytes 4-7/20") {
+			t.Fatalf("%s %d %v", path, w.Code, w.Header())
+		}
 	}
 }

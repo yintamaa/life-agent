@@ -124,6 +124,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
 
   // Temporary bot reply permissions can expire even without new events.
   const activeID = selected?.id;
+  const selectedSource = sources.find((s) => s.id === selected?.source);
   const transient = selected?.platform === "dingtalk";
   useEffect(() => {
     if (!activeID || !transient) return;
@@ -244,7 +245,8 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
           {selected ? (
             <>
               <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
-              <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
+              <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
+                source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
                 agentReady={agentReady} onHandoff={onHandoff} />
             </>
           ) : (

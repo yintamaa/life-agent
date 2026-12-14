@@ -9,6 +9,7 @@ export interface Source {
   state: SourceState;
   last_sync_at: string | null;
   can_send?: boolean;
+  send_blocked?: string;
   counts?: Counts;
   error: string;
 }
