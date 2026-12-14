@@ -14,11 +14,35 @@ import (
 	"github.com/skip2/go-qrcode"
 )
 
-// Session data belongs only to one package/contribution. Keep it in memory
-// across process restarts. An explicit logout or hub exit drops it.
+// Only configured LarkAgentX instances get a persistent file. Other
+// extensions continue to use a per-package in-memory session.
 type session struct {
 	mu      sync.Mutex
 	encoded string
+	file    *sessionFile
+	problem error
+	revoked bool
+}
+
+func (s *session) saved() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.encoded != "" && !s.revoked
+}
+
+func (s *session) loginHint() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.problem != nil {
+		return s.problem.Error()
+	}
+	if s.file != nil {
+		if s.encoded != "" && !s.revoked {
+			return "飞书登录已失效，请重新扫码"
+		}
+		return "尚未登录，扫码后才能接收新消息。"
+	}
+	return "请在「接入渠道」扫码登录"
 }
 
 func (s *session) request(method string, raw json.RawMessage) (any, error) {
@@ -26,8 +50,22 @@ func (s *session) request(method string, raw json.RawMessage) (any, error) {
 	defer s.mu.Unlock()
 	switch method {
 	case "connector.secrets.load":
+		if s.revoked {
+			return map[string]string{"data": ""}, nil
+		}
+		if s.file != nil && s.encoded == "" {
+			encoded, err := s.file.load()
+			if err != nil {
+				s.problem = errors.New("无法恢复本机保存的飞书登录，请检查文件权限或重新扫码")
+				return nil, s.problem
+			}
+			s.encoded, s.problem = encoded, nil
+		}
 		return map[string]string{"data": s.encoded}, nil
 	case "connector.secrets.save":
+		if s.revoked {
+			return nil, errors.New("session revoked")
+		}
 		var data struct {
 			Data string `json:"data"`
 		}
@@ -37,9 +75,18 @@ func (s *session) request(method string, raw json.RawMessage) (any, error) {
 		if _, err := base64.StdEncoding.DecodeString(data.Data); err != nil {
 			return nil, errors.New("invalid session")
 		}
-		s.encoded = data.Data
+		if s.file != nil && s.file.save(data.Data) != nil {
+			s.problem = errors.New("无法保存飞书登录，请检查本机存储空间和目录权限")
+			return nil, s.problem
+		}
+		s.encoded, s.problem = data.Data, nil
 	case "connector.secrets.delete":
-		s.encoded = ""
+		s.encoded, s.revoked = "", true
+		if s.file != nil && s.file.remove() != nil {
+			s.problem = errors.New("无法清除本机飞书登录，请检查目录权限后重试退出")
+			return nil, s.problem
+		}
+		s.problem = nil
 	default:
 		return nil, &Error{Message: "not granted", Code: "permission_denied"}
 	}
@@ -99,10 +146,16 @@ func (a *Archive) Login(ctx context.Context, action, flow string) (DevicePrompt,
 		f.proc = nil
 		a.live.Store(nil)
 		s.writable.Store(nil)
-		if err := s.invoke(ctx, "connector.logout", ConnectorParams{Contribution: s.contribution}, nil); err != nil {
+		// Remove the local session before contacting the plugin. A crash or
+		// a late refresh must not undo the user's logout.
+		if _, err := a.pkg.session.request("connector.secrets.delete", nil); err != nil {
 			return empty, err
 		}
-		_, _ = a.pkg.session.request("connector.secrets.delete", nil)
+		if err := s.invoke(ctx, "connector.logout", ConnectorParams{Contribution: s.contribution}, nil); err != nil {
+			// Drop the still-authenticated child. PollLoop will reconnect cleanly.
+			_ = s.cmd.Process.Kill()
+			return empty, errors.New("已清除本机登录，插件退出未确认，请在飞书中核对设备")
+		}
 		a.status.Store(nil)
 		s.wake()
 		return DevicePrompt{Done: true}, nil
@@ -120,6 +173,9 @@ func (a *Archive) Login(ctx context.Context, action, flow string) (DevicePrompt,
 		}
 		step = f.step
 	} else if action == "login" {
+		a.pkg.session.mu.Lock()
+		a.pkg.session.revoked = false
+		a.pkg.session.mu.Unlock()
 		f.proc = nil
 		f.id = rand.Text()
 		f.expires = time.Now().Add(5 * time.Minute)
@@ -135,6 +191,11 @@ func (a *Archive) Login(ctx context.Context, action, flow string) (DevicePrompt,
 		Kind     string `json:"kind"`
 	}
 	if err := s.invoke(ctx, "connector.login.step", map[string]string{"contribution": s.contribution, "step": step}, &answer); err != nil {
+		a.pkg.session.mu.Lock()
+		defer a.pkg.session.mu.Unlock()
+		if a.pkg.session.problem != nil {
+			return empty, a.pkg.session.problem
+		}
 		return empty, err
 	}
 	if s != a.process.Load() {
@@ -172,7 +233,7 @@ func (p *Package) loginPrompt(kind, content, code string) (DevicePrompt, error) 
 	var challenge map[string]json.RawMessage
 	if kind == "qr" && p.structuredQR && json.Unmarshal([]byte(content), &challenge) == nil && len(challenge) != 0 {
 		// App-specific QR data is never a navigable URL. It is available
-		// only to explicitly trusted, read-only archive connectors.
+		// only to explicitly trusted connectors.
 		prompt.Issuer = p.Connector.Name
 	} else {
 		u, err := url.Parse(content)

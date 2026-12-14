@@ -54,7 +54,14 @@ func Load(configs []Config, base, data string) ([]*Archive, error) {
 		if !slices.Contains(p.Supported, "archive") || !slices.Contains(p.Supported, "status") {
 			return nil, fmt.Errorf("%s 未同时声明 status 和 archive，无法作为消息来源", p.ID)
 		}
-		result = append(result, &Archive{pkg: p, Enabled: cfg.Enabled, data: filepath.Join(data, "extensions", p.ID, p.Connector.ID)})
+		a := &Archive{pkg: p, Enabled: cfg.Enabled, data: filepath.Join(data, "extensions", p.ID, p.Connector.ID)}
+		if a.ID() == LarkxSource && p.session != nil {
+			p.session.file, err = newSessionFile(data, p.dir, a.ID())
+			if err != nil {
+				return nil, errors.New("无法定位飞书登录数据目录")
+			}
+		}
+		result = append(result, a)
 	}
 	return result, nil
 }
@@ -121,11 +128,18 @@ func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.St
 				wait = 2 * time.Second
 			case "not_signed_in":
 				if a.LoginAvailable() {
-					st.Fail(errors.New("请在「接入渠道」扫码登录"))
+					st.Fail(errors.New(a.pkg.session.loginHint()))
 				} else if a.ID() == LarkxSource {
 					st.Fail(errors.New("LarkAgentX 尚未登录，未启用扫码授权"))
 				} else {
 					st.Fail(errors.New("插件尚未登录"))
+				}
+			case "error":
+				if a.ID() == LarkxSource && pkg.session != nil && pkg.session.saved() {
+					st.Fail(errors.New("飞书连接暂不可用，正在重试，已保留登录信息"))
+					wait = 5 * time.Second
+				} else {
+					st.Fail(errors.New("扩展暂不可用"))
 				}
 			case "not_configured":
 				st.Fail(errors.New("扩展未登录或未配置，请检查连接设置"))
