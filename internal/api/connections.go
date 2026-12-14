@@ -25,18 +25,21 @@ type connection struct {
 
 // A management operation is allowed only on the hub's own loopback origin.
 // Never turn an arbitrary browser-supplied directory, program or RPC into a process.
+func directLocalRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = strings.Trim(r.Host, "[]")
+	}
+	origin := r.Header.Get("Origin")
+	return isLoopback(r.RemoteAddr) && (host == "localhost" || isLoopback(host)) &&
+		r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" &&
+		(origin == "" || origin == "http://"+r.Host || origin == "https://"+r.Host)
+}
+
 func localManagement(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = strings.Trim(r.Host, "[]")
-		}
-		origin := r.Header.Get("Origin")
-		if !isLoopback(r.RemoteAddr) || (host != "localhost" && !isLoopback(host)) ||
-			r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" ||
-			r.Header.Get("X-Lifeagent-Admin") != "1" ||
-			(origin != "" && origin != "http://"+r.Host && origin != "https://"+r.Host) {
+		if !directLocalRequest(r) || r.Header.Get("X-Lifeagent-Admin") != "1" {
 			writeErr(w, 403, "请在运行服务的电脑上用本机地址管理连接")
 			return
 		}
