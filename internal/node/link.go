@@ -438,7 +438,7 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 		if err := json.Unmarshal(f.Params, &r); err != nil {
 			return nil, err
 		}
-		if r.Action == "owner" {
+		if r.Action == "owner" || r.Action == "abort" {
 			return nil, errors.New("本人输入仅允许本机提交")
 		}
 		return nil, c.node.ControlOutside(ctx, r)

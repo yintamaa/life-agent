@@ -12,11 +12,14 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/internal/node/persona"
 )
 
 // Control is the node's view of one explicitly joined live session. Lease
 // changes on each join. A previous tab cannot act on a later connection.
 type Control struct {
+	Reconnect  string          `json:"reconnect,omitempty"`
 	OwnerInput bool            `json:"owner_input,omitempty"`
 	TurnID     string          `json:"turn_id,omitempty"`
 	Channel    string          `json:"channel"`
@@ -119,6 +122,9 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 		o.Control.Lease = j.lease
 		j.mu.Lock()
 		o.Control.OwnerInput = j.owner.available()
+		if o.Control.OwnerInput {
+			o.Control.TurnID = j.owner.turn
+		}
 		if j.closed {
 			delete(live, o.ID)
 			o.Control.Lease = ""
@@ -151,8 +157,14 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 	}
 	for id, j := range s.joined {
 		if !live[id] {
+			s.lost(id, j)
 			j.stop()
 			delete(s.joined, id)
+		}
+	}
+	for i, o := range list {
+		if r := s.retries[o.ID]; r != nil && o.Control != nil && o.Control.Lease == "" {
+			list[i].Control.Reconnect = r.token
 		}
 	}
 }
@@ -193,6 +205,19 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 	}
 	s.acting.RLock()
 	defer s.acting.RUnlock()
+	if r.Action == "detach" && r.Request != "" && r.Lease == "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if pending := s.retries[r.ID]; pending != nil && pending.token == r.Request {
+			delete(s.retries, r.ID)
+			if pending.cancel != nil {
+				pending.cancel()
+			}
+			s.notify()
+			return nil
+		}
+		return errors.New("重连状态已变化，请刷新")
+	}
 	if _, busy := s.inflight.LoadOrStore(r.ID, true); busy {
 		return errors.New("正在处理该会话的另一项操作，请稍后再试")
 	}
@@ -216,21 +241,16 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			if j != nil {
 				return errors.New("已经连接，请刷新")
 			}
-			j = &joinedSession{native: nativeState{queueRevision: 1}, pid: o.PID, lease: nonce(), pending: map[string]waitingPrompt{}, wake: s.notify}
-			if o.Runtime == "codex" {
-				c, err := s.pool.join(ctx, s.codexSocket(), o.SessionID, o.Cwd, j)
-				if err != nil {
-					return err
-				}
-				j.cx, j.stop, j.done = c, c.close, c.done
-			} else if err := j.listenClaude(s.claudeDir, o.SessionID); err != nil {
+			joined, err := s.connect(ctx, o)
+			if err != nil {
 				return err
 			}
 			s.mu.Lock()
 			if s.joined == nil {
 				s.joined = map[string]*joinedSession{}
 			}
-			s.joined[o.ID] = j
+			s.joined[o.ID] = joined
+			delete(s.retries, o.ID)
 			s.mu.Unlock()
 			return nil
 		}
@@ -248,37 +268,44 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			return j.resolve(r)
 		case "send", "queue", "owner":
 			// An instruction meant for an active turn must not start a new one, or vice versa.
-			if (r.TurnID != "" && r.TurnID != o.turnID) || r.State != o.State || !r.TurnAt.Equal(o.TurnAt) {
+			if (j.cx != nil && r.TurnID != "" && r.TurnID != o.turnID) || r.State != o.State || !r.TurnAt.Equal(o.TurnAt) {
 				return errors.New("原会话状态已变化，请确认后重新发送")
 			}
-		case "interrupt":
-			if (r.TurnID != "" && r.TurnID != o.turnID) || o.State == OutsideIdle || !r.TurnAt.Equal(o.TurnAt) {
+		case "interrupt", "abort":
+			if (r.TurnID != "" && r.TurnID != o.Control.TurnID) || o.State == OutsideIdle || !r.TurnAt.Equal(o.TurnAt) {
 				return errors.New("轮次已变化，请刷新")
 			}
 		default:
 			return errors.New("未知会话操作")
 		}
-		if r.Action != "interrupt" {
+		route, err := persona.Resolve(o.Control.Channel, r.Action, o.State != OutsideIdle)
+		if err != nil {
+			return err
+		}
+		if r.Action != "interrupt" && r.Action != "abort" {
 			if o.State == OutsideNeeds {
 				return errors.New("请先处理等待中的确认")
 			}
-			if j.cx == nil && (len(r.Images) > 0 || r.Skill != "" || r.Action == "queue") {
+			if j.cx == nil && (len(r.Images) > 0 || r.Skill != "") {
 				return errors.New("该通道不支持图片、技能或原生队列")
 			}
 			if (strings.TrimSpace(r.Text) == "" && len(r.Images) == 0 && r.Skill == "") || len(r.Text) > 64<<10 {
 				return errors.New("消息为空或超过 64 KiB")
 			}
 		}
-		if r.Action == "owner" {
-			if j.cx != nil || o.Runtime != "claude-code" {
-				return errors.New("本人输入仅支持 Claude 插件")
+		switch route {
+		case persona.Owner:
+			return j.submitOwner(ctx, o.SessionID, r.Text, "")
+		case persona.Abort:
+			if r.TurnID == "" || !o.Control.OwnerInput {
+				return errors.New("未确认 Claude 当前轮次")
 			}
-			return j.submitOwner(ctx, o.SessionID, r.Text)
+			return j.submitOwner(ctx, o.SessionID, "", r.TurnID)
+		case persona.Peer:
+			return sendPeer(ctx, o, r, file.path, s.claudeDir)
+		default:
+			return j.cx.act(ctx, r, o, route)
 		}
-		if j.cx != nil {
-			return j.cx.act(ctx, r, o)
-		}
-		return sendPeer(ctx, o, r, file.path, s.claudeDir)
 	}
 	return errors.New("会话已离线或缺少本机控制通道")
 }

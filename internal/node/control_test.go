@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/yintamaa/life-agent/internal/node/persona"
 )
 
 // Optional, read-only compatibility check. It never resumes or sends to any thread.
@@ -41,8 +42,7 @@ func TestLocalControlDiscovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := &codexClient{codexWire: w, id: o.SessionID}
-		if err = c.loaded(ctx); err == nil {
+		if err = w.inventory.Check(ctx, w.call, o.SessionID); err == nil {
 			loaded++
 		} else {
 			t.Log(err)
@@ -283,7 +283,7 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	}
 	o := OutsideSession{State: OutsideIdle}
 	cmd := ControlRequest{Action: "send", Text: "hi"}
-	if err = c.act(ctx, cmd, o); err != nil {
+	if err = c.act(ctx, cmd, o, persona.Start); err != nil {
 		t.Fatal(err)
 	}
 	if (<-wire).Method != "turn/start" {
@@ -307,7 +307,7 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	o.turnID = "turn-one"
 	for _, pair := range [][2]string{{"send", "turn/steer"}, {"interrupt", "turn/interrupt"}} {
 		cmd.Action = pair[0]
-		if err = c.act(ctx, cmd, o); err != nil {
+		if err = c.act(ctx, cmd, o, persona.Route(pair[1])); err != nil {
 			t.Fatal(err)
 		}
 		if msg := <-wire; msg.Method != pair[1] || !strings.Contains(string(msg.Params), o.turnID) {
@@ -320,7 +320,7 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	}
 	png := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 	for _, text := range []string{" exact ", "wrong", "reject"} {
-		err := c.act(ctx, ControlRequest{Action: "queue", Skill: skills[0].ID, Images: []string{png}, Text: text}, o)
+		err := c.act(ctx, ControlRequest{Action: "queue", Skill: skills[0].ID, Images: []string{png}, Text: text}, o, persona.Queue)
 		if (err == nil) != (text == " exact ") {
 			t.Fatal(text, err)
 		}

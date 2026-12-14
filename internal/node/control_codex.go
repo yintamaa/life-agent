@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/yintamaa/life-agent/internal/node/persona"
 )
 
 // One transport per scanner's app-server. Joining/leaving is serialized,
@@ -19,12 +20,13 @@ type codexPool struct {
 	wire *codexWire
 }
 type codexWire struct {
-	conn    *websocket.Conn
-	done    chan struct{}
-	writes  sync.Mutex
-	mu      sync.Mutex
-	threads map[string]*codexClient
-	calls   map[string]chan rpcMessage
+	inventory persona.Inventory
+	conn      *websocket.Conn
+	done      chan struct{}
+	writes    sync.Mutex
+	mu        sync.Mutex
+	threads   map[string]*codexClient
+	calls     map[string]chan rpcMessage
 }
 type codexClient struct {
 	*codexWire
@@ -65,32 +67,6 @@ func dialCodex(ctx context.Context, path string) (*codexWire, error) {
 	return w, nil
 }
 
-func (c *codexClient) loaded(ctx context.Context) error {
-	cursor := ""
-	for {
-		params := map[string]any{"limit": 100}
-		if cursor != "" {
-			params["cursor"] = cursor
-		}
-		var page struct {
-			Data       []string
-			NextCursor string
-		}
-		if err := c.call(ctx, "thread/loaded/list", params, &page); err != nil {
-			return err
-		}
-		for _, id := range page.Data {
-			if id == c.id {
-				return nil
-			}
-		}
-		if page.NextCursor == "" || cursor == page.NextCursor {
-			return errors.New("该线程不在共享 Codex 服务中，请回原窗口操作")
-		}
-		cursor = page.NextCursor
-	}
-}
-
 func (p *codexPool) register(ctx context.Context, path, id, cwd string, j *joinedSession) (*codexClient, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -125,21 +101,29 @@ func (p *codexPool) join(ctx context.Context, path, id, cwd string, j *joinedSes
 	if err != nil {
 		return nil, err
 	}
-	if err := c.loaded(ctx); err != nil {
+	if err := c.inventory.Check(ctx, c.call, id); err != nil {
 		c.release(false)
 		return nil, err
 	}
-	var reply struct{ Thread struct{ ID, Cwd string } }
-	err = c.call(ctx, "thread/resume", map[string]any{"threadId": id, "excludeTurns": true}, &reply)
-	if err == nil && reply.Thread.ID != id {
-		err = errors.New("Codex 返回的线程不匹配")
-	}
+	call := persona.Call(c.call)
+	thread, err := call.Read(ctx, id, true)
 	if err != nil {
 		c.release(true)
 		return nil, err
 	}
-	if reply.Thread.Cwd != "" {
-		c.cwd = reply.Thread.Cwd
+	if thread.Cwd != "" {
+		c.cwd = thread.Cwd
+	}
+	if thread.Status.Type == "active" {
+		// turn/started may predate this client. Events arriving during the
+		// query take precedence over its snapshot.
+		if turn := call.ActiveTurn(ctx, id); turn != "" {
+			j.mu.Lock()
+			if !j.closed && j.native.Turn == "" && j.native.ended != turn {
+				j.native.Turn = turn
+			}
+			j.mu.Unlock()
+		}
 	}
 	return c, nil
 }
@@ -332,88 +316,45 @@ func (c *codexClient) prompt(m rpcMessage) {
 	}}
 }
 
-func (c *codexClient) act(ctx context.Context, r ControlRequest, o OutsideSession) error {
+func (c *codexClient) act(ctx context.Context, r ControlRequest, o OutsideSession, route persona.Route) error {
 	var input []any
-	if r.Action != "interrupt" {
+	if route != persona.Interrupt {
 		var err error
 		input, err = c.input(ctx, r)
 		if err != nil {
 			return err
 		}
 	}
-	var reply struct {
-		Thread struct {
-			ID     string
-			Status struct{ Type string }
-		}
-	}
-	if err := c.call(ctx, "thread/read", map[string]any{"threadId": c.id, "includeTurns": false}, &reply); err != nil {
+	call := persona.Call(c.call)
+	thread, err := call.Read(ctx, c.id, false)
+	if err != nil {
 		return err
 	}
-	status := reply.Thread.Status.Type
-	if reply.Thread.ID != c.id || (status != "active" && status != "idle") {
-		return errors.New("Codex 线程不可操作")
+	status := thread.Status.Type
+	if (status != "active" && status != "idle") || (status == "idle") != (route == persona.Start) {
+		return errors.New("原会话状态已变化，请刷新")
 	}
 	// Resolving skills and reading the thread can span a turn boundary.
 	c.join.mu.Lock()
 	v := &c.join.native
-	stale := c.join.closed || v.Turn != "" && (v.Turn != o.turnID || o.State == OutsideIdle) ||
+	stale := c.join.closed || v.Turn != "" && (v.Turn != o.turnID || route == persona.Start) ||
 		status == "active" && v.ended != "" && v.ended == o.turnID ||
-		r.Action != "interrupt" && len(c.join.pending) > 0
+		route != persona.Interrupt && len(c.join.pending) > 0
 	c.join.mu.Unlock()
 	if stale {
 		return errors.New("原轮次或审批状态已变化，请刷新")
 	}
-	params := map[string]any{"threadId": c.id}
-	if status == "active" {
-		if o.turnID == "" || o.State == OutsideIdle {
-			return errors.New("当前轮次尚未同步，请刷新")
-		}
-		if r.Action == "interrupt" {
-			params["turnId"] = o.turnID
-			return c.call(ctx, "turn/interrupt", params, nil)
-		}
-		params["expectedTurnId"] = o.turnID
-	} else if o.State != OutsideIdle || r.Action == "interrupt" {
-		return errors.New("原轮次已结束，请刷新")
+	var msgID string
+	if route == persona.Queue {
+		msgID = nonce()
 	}
-	params["input"] = input
-	if r.Action == "queue" {
-		if status != "active" {
-			return errors.New("原轮次已结束，请确认后再发送")
-		}
-		msgID := nonce()
-		var ack struct {
-			QueuedSubmission struct{ ID, ClientUserMessageID string }
-		}
-		err := c.call(ctx, "thread/queue/add", map[string]any{"threadId": c.id, "clientUserMessageId": msgID, "input": input}, &ack)
-		if err != nil {
-			return err
-		}
-		if ack.QueuedSubmission.ID == "" || ack.QueuedSubmission.ClientUserMessageID != msgID {
-			return errors.New("队列回执不匹配，请核对原窗口，勿重复发送")
-		}
+	if err := call.Submit(ctx, route, c.id, o.turnID, msgID, input); err != nil {
+		return err
+	}
+	if route == persona.Queue {
 		c.join.mu.Lock()
 		c.join.native.queueRevision++
 		c.join.mu.Unlock()
-		return nil
-	}
-	if status == "active" {
-		var ack struct{ TurnID string }
-		if err := c.call(ctx, "turn/steer", params, &ack); err != nil {
-			return err
-		}
-		if ack.TurnID != o.turnID {
-			return errors.New("追加回执不匹配，请核对原窗口")
-		}
-		return nil
-	}
-	var ack struct{ Turn struct{ ID string } }
-	if err := c.call(ctx, "turn/start", params, &ack); err != nil {
-		return err
-	}
-	if ack.Turn.ID == "" {
-		return errors.New("未收到轮次编号，请核对原窗口")
 	}
 	return nil
 }

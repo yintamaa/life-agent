@@ -29,6 +29,7 @@ func ownerContext(ctx context.Context, conn net.Conn) context.Context {
 }
 
 type ownerDelivery struct {
+	Turn    string `json:"turn,omitempty"`
 	ID      string `json:"id"`
 	Session string `json:"session"`
 	Text    string `json:"text"`
@@ -36,6 +37,7 @@ type ownerDelivery struct {
 	ack     chan bool
 }
 type ownerBridge struct {
+	turn   string
 	seen   time.Time
 	send   chan *ownerDelivery
 	active *ownerDelivery
@@ -45,8 +47,8 @@ type ownerBridge struct {
 // only the registered Claude process itself may collect a single delivery.
 func (j *joinedSession) ownerHTTP(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
-		Session, ID string
-		Accepted    bool
+		Session, ID, Turn string
+		Accepted          bool
 	}
 	if j.pid <= 0 || r.Context().Value(ownerPIDKey{}) != j.pid || r.Method != "POST" ||
 		json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil || req.Session != id {
@@ -56,7 +58,8 @@ func (j *joinedSession) ownerHTTP(w http.ResponseWriter, r *http.Request, id str
 	switch r.URL.Path {
 	case "/owner/poll":
 		j.mu.Lock()
-		fresh := !j.owner.available()
+		fresh := !j.owner.available() || j.owner.turn != req.Turn
+		j.owner.turn = req.Turn
 		j.owner.seen = time.Now()
 		j.mu.Unlock()
 		if fresh {
@@ -90,16 +93,16 @@ func (j *joinedSession) ownerHTTP(w http.ResponseWriter, r *http.Request, id str
 }
 func (b *ownerBridge) available() bool { return time.Since(b.seen) < 8*time.Second }
 
-func (j *joinedSession) submitOwner(ctx context.Context, id, text string) error {
+func (j *joinedSession) submitOwner(ctx context.Context, id, text, turn string) error {
 	if strings.HasPrefix(strings.TrimSpace(text), "/") {
 		return errors.New("请在原窗口执行斜杠命令")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
-	m := &ownerDelivery{ID: nonce(), Text: text, Session: id, Expires: deadline.UnixMilli(), ack: make(chan bool, 1)}
+	m := &ownerDelivery{Turn: turn, ID: nonce(), Text: text, Session: id, Expires: deadline.UnixMilli(), ack: make(chan bool, 1)}
 	j.mu.Lock()
-	if !j.owner.available() || j.owner.active != nil {
+	if !j.owner.available() || j.owner.active != nil || (turn != "" && turn != j.owner.turn) {
 		j.mu.Unlock()
 		return errors.New("Claude 本人输入插件未就绪")
 	}
@@ -109,18 +112,18 @@ func (j *joinedSession) submitOwner(ctx context.Context, id, text string) error 
 	select {
 	case j.owner.send <- m:
 	case <-ctx.Done():
-		return errors.New("插件未取走消息，已取消")
+		return errors.New("插件未取走请求，已取消")
 	case <-j.done:
 		return errors.New("会话已断开")
 	}
 	select {
 	case ok := <-m.ack:
 		if !ok {
-			return errors.New("Claude 未接受输入，请检查原窗口")
+			return errors.New("Claude 未接受操作，请检查原窗口")
 		}
 		return nil
 	case <-ctx.Done():
 	case <-j.done:
 	}
-	return errors.New("未收到 Claude 回执，可能已排队，请核对原窗口，勿重复发送")
+	return errors.New("未收到 Claude 回执，请核对原窗口，勿重复提交")
 }

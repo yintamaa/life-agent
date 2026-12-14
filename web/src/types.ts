@@ -281,6 +281,7 @@ export interface OutsideSession {
     channel: "peer" | "app-server";
     turn_id?: string;
     owner_input?: boolean;
+    reconnect?: string;
     lease?: string;
     pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; options?: string[] }[] }[];
   };
