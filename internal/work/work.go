@@ -82,6 +82,7 @@ type Manager struct {
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
 	automationMu sync.Mutex
 	devMu        sync.Mutex
+	delivery     deliveryRunner
 	digestMu     sync.Mutex
 	inputMu      sync.Mutex
 	// activity caches each task's last activity line to skip redundant writes.
@@ -247,6 +248,7 @@ type CreateReq struct {
 	ResidentID      string `json:"resident_id,omitempty"`
 	roster          *store.Template
 	residentNotes   string
+	deliveryDir     string
 	workflowContext bool // include history without exposing an independent task reply button
 	reservedID      string
 	readOnly        bool
@@ -355,6 +357,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if err != nil {
 		return store.Task{}, err
 	}
+	if req.deliveryDir != "" {
+		if _, ok := l.(LocalLink); !ok {
+			return store.Task{}, errors.New("交付只能由本机节点执行")
+		}
+	}
 	info := l.Info(ctx)
 	if source.ID != "" {
 		if !req.ResumeOriginal && !info.ForkTurns {
@@ -425,7 +432,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": req.Instruction}, time.Now())
-	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: readOnly}
+	turn := node.TurnReq{DeliveryDir: req.deliveryDir, TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: readOnly}
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
 	}
@@ -488,6 +495,9 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 	b.WriteString("\n## 用户的指示\n")
 	b.WriteString(strings.TrimSpace(req.Instruction))
 	b.WriteString("\n")
+	if req.deliveryDir != "" {
+		return b.String(), "", nil
+	}
 	if req.Team {
 		m.writeLeadBrief(ctx, &b, req.Agent, req.roster)
 	}
@@ -535,6 +545,9 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 
 // Continue runs a follow-up turn in the same agent session.
 func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
+	if strings.HasPrefix(taskID, "delivery-") {
+		return errors.New("交付步骤已冻结，请在 Meego 交付页退回修改")
+	}
 	// Workflow outputs are frozen, but the user can still revise a pending
 	// team plan. Take teamMu before any input lock, as the assistant may
 	// already hold teamMu when continuing a non-workflow note.

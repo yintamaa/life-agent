@@ -47,7 +47,8 @@ type Config struct {
 	// Node runs agents on the hub machine itself (in-process node).
 	Node NodeConfig `yaml:"node"`
 	// Agents are named presets (where / which CLI / standing instructions).
-	Agents []work.Preset `yaml:"agents"`
+	Deliveries []work.DeliveryProfile `yaml:"deliveries"`
+	Agents     []work.Preset          `yaml:"agents"`
 	// Team bounds agent teams (a lead splitting work across presets).
 	Team work.TeamConfig `yaml:"team"`
 	Push PushConfig      `yaml:"push"`

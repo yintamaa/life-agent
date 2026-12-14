@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { GitPullRequest, Plus, Settings2 } from "lucide-react";
 import { api, newOpKey, postJSON, req } from "../api";
 import type { AgentPreset, Template } from "../types";
+import { Deliveries } from "./Deliveries";
 import { admin, stamp, StudioDialog } from "./Knowledge";
 
 const modes = { notify: "仅通知", advise: "只读分析", agent: "持续跟踪" };
@@ -50,7 +51,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
   const [source, edit] = useState<Source>();
   const [secret, key] = useState("");
   const [manual, input] = useState("");
-  const [tab, select] = useState("事件");
+  const [tab, select] = useState(location.hash.includes("delivery=") ? "Meego 交付" : "事件");
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
   const [rotate, reset] = useState(false);
@@ -79,9 +80,9 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
   return <div className="page studio">
     <header className="page-head">
       <div className="page-title-row"><h1>研发自动化</h1><button className="btn btn-primary" onClick={() => edit(blank)}><Plus size={15}/>接入仓库</button></div>
-      <div className="tabs">{["事件", "归档", "订阅"].map(t => <button key={t} className={"tab" + (t === tab ? " is-active" : "")} onClick={() => select(t)}>{t}</button>)}</div>
+      <div className="tabs">{["事件", "Meego 交付", "归档", "订阅"].map(t => <button key={t} className={"tab" + (t === tab ? " is-active" : "")} onClick={() => select(t)}>{t}</button>)}</div>
     </header>
-    <div className="studio-scroll"><div className="studio-grid">
+    {tab === "Meego 交付" ? <Deliveries peek={onPeek} /> : <div className="studio-scroll"><div className="studio-grid">
       <section>
         {error && <p role="alert">{error}</p>}
         {tab === "订阅" ? sources.map(d => <article key={d.repo} className="studio-card">
@@ -108,7 +109,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
         </div>
         <div className="studio-hint">从本机管理订阅。列表保留最近 150 条。GitHub 轮询约每分钟一次，其他平台可接入签名 Webhook。</div>
       </aside>
-    </div></div>
+    </div></div>}
     {source && <StudioDialog title={secret ? "已保存订阅" : "仓库订阅"} close={() => !busy && close()}>
       {secret ? <><p>需要推送时，请保存下方密钥。关闭后不再显示，可以通过设置轮换。</p>
         <code>{location.origin + "/api/dev/hooks/" + source.repo}</code><pre>{secret}</pre>

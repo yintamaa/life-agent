@@ -97,11 +97,12 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
       {!data && !loadError && <p>加载中…</p>}
       {data && <>
         <p className="library-hint">{tab.hint}</p>
+        {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>Meego 需求交付</h2><a className="btn btn-ghost" href="#/dev?delivery=new">从需求开始</a></div><p>写方案、独立评审、开发、测试与受保护的 MR 合入。方案和合入版本由你确认。</p></article>}
         {kind !== "runs" && !data.presets.length && <div className="library-empty">
           <Hedgehog mood="idle" size={64} /><strong>先配置 Agent 预设</strong>
           <span>在 config.yaml 的 agents 中指定节点、工作区和运行时，重启 hub 后即可创建。</span>
         </div>}
-        {kind !== "runs" && !!data.presets.length && !templates.length && <div className="library-empty">
+        {kind !== "runs" && !!data.presets.length && kind !== "workflow" && !templates.length && <div className="library-empty">
           <Hedgehog mood="idle" size={64} />
           <strong>还没有{tab.label}</strong>
           <span>{data.presets.length} 个预设，{data.presets.filter((p) => p.available).length} 个在线</span>
@@ -228,14 +229,14 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
     {r.state === "draft" && <ReviewReply run={r} busy={busy} send={send} discard={() => act("discard")} />}
     {["sent", "sending", "uncertain"].includes(r.state) && <div className="run-source"><strong>回复正文</strong><blockquote>{r.reply}</blockquote></div>}
     {r.error && <p className="composer-err">{r.error}</p>}
-    <div className="library-actions">
+    {r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>查看 Meego 交付与确认</a> : <div className="library-actions">
       {r.state === "uncertain" && <button className="btn btn-ghost" disabled={busy} onClick={() => act("discard")}>已核实，归档</button>}
       {["running", "waiting", "failed"].includes(r.state) && <button disabled={busy} className="btn btn-ghost" onClick={() => {
         if (confirm("停止当前工作流及后续步骤？")) act("cancel");
       }}>取消工作流</button>}
       {r.state === "waiting" && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>确认第 {r.current + 1} 步</button>}
       {r.state === "failed" && <button disabled={busy} className="btn btn-primary" onClick={() => act("retry")}>{r.steps[r.current]?.parallel ? "重试失败分支" : "重试当前步骤"}</button>}
-    </div>
+    </div>}
   </article>;
 }
 

@@ -243,6 +243,9 @@ func run(cfgPath string) error {
 			return fmt.Errorf("recover local automation: %w", err)
 		}
 		srv.Work.Attach(work.LocalLink{N: n})
+		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, n.Info(ctx), cfg.Deliveries); err != nil {
+			return err
+		}
 		go n.WatchOutside(ctx)
 	}
 	go srv.Work.RunAutomation(ctx)
