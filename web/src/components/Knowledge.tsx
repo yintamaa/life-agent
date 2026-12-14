@@ -1,15 +1,16 @@
-import { BookOpen, BookmarkPlus, Clock3, Plus, Search, X } from "lucide-react";
+import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, Search, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { postJSON, req } from "../api";
 import { Md } from "../lib/md";
+import { LibraryView } from "./LibraryView";
 import "./studio.css";
 
 type Entry = { id?: string; kind: string; title: string; body: string; source: string; project: string; state: string; updated?: number };
 type Review = { day: string; at: number; added: number; pending: number };
 type Library = { items: Entry[]; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
 const kinds = ["知识", "偏好", "经验", "目标", "技能"];
-const states = { active: "已确认", pending: "待审核", archive: "已归档" };
+const states = { active: "已确认", library: "知识库", pending: "待审核", archive: "已归档" };
 export const admin = { "X-Lifeagent-Admin": "1" };
 const save = (k: Entry) => postJSON<Entry>("/api/knowledge/save", k, admin);
 export const stamp = (v: number) => new Date(v).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -50,7 +51,7 @@ function Editor({ entry, close }: { entry: Entry; close: (changed?: boolean) => 
   </StudioDialog>;
 }
 
-export function Contribute({ text = "", source = "", compact = false, onSaved }: { text?: string; source?: string; compact?: boolean; onSaved?: () => void }) {
+export function Contribute({ text = "", source = "", compact = false, project = "", title, onSaved }: { project?: string; title?: string; text?: string; source?: string; compact?: boolean; onSaved?: () => void }) {
   const [open, set] = useState(false);
   const [saved, mark] = useState(false);
   useEffect(() => { if (saved) { const timer = setTimeout(() => mark(false), 2500); return () => clearTimeout(timer); } }, [saved]);
@@ -58,12 +59,13 @@ export function Contribute({ text = "", source = "", compact = false, onSaved }:
     <button className={compact ? "icon-btn im-reply" : text ? "btn btn-quiet btn-sm" : "btn btn-primary"} aria-label={saved ? "已保存" : "贡献知识"} title={saved ? "已保存" : "贡献知识"} onClick={() => set(true)}>
       {saved ? "已保存" : text ? <><BookmarkPlus size={15}/>{!compact && "存为知识"}</> : <><Plus size={15}/>贡献知识</>}
     </button>
-    {open && <Editor entry={{ title: text.trim().split("\n")[0].slice(0, 36), kind: "知识", project: "", body: text, source, state: "active" }} close={ok => { set(false); if (ok) { mark(true); onSaved?.(); } }}/>}
+    {open && <Editor entry={{ title: title || text.trim().split("\n")[0].slice(0, 36), kind: "知识", project, body: text, source: source.slice(0,300), state: "active" }} close={ok => { set(false); if (ok) { mark(true); onSaved?.(); } }}/>}
   </>;
 }
 
 export function MemoryPage() {
-  const [state, select] = useState("active");
+  const [state, select] = useState(location.hash.includes("tab=library") ? "library" : "active");
+  const [attach, show] = useState(false);
   const [q, search] = useState("");
   const [data, set] = useState<Library>();
   const [edit, open] = useState<Entry>();
@@ -72,6 +74,7 @@ export function MemoryPage() {
   const [rev, reload] = useState(0);
   function refresh() { reload(n => n + 1); }
   useEffect(() => {
+    if (state === "library") return;
     let live = true;
     const id = setTimeout(() => {
       req<Library>("/api/knowledge?" + new URLSearchParams({ state, q })).then(v => { if (live) { set(v); fail(""); } }).catch(e => { if (live) fail(e.message); });
@@ -94,10 +97,10 @@ export function MemoryPage() {
   }
   return <div className="page studio">
     <header className="page-head">
-      <div className="page-title-row"><h1>长期记忆</h1><Contribute onSaved={() => { select("active"); search(""); refresh(); }}/></div>
-      <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); set(undefined); say(""); }}>{label}</button>)}</div>
+      <div className="page-title-row"><h1>长期记忆</h1><div className="studio-meta"><button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>挂链接</button><Contribute onSaved={() => { select("active"); search(""); refresh(); }}/></div></div>
+      <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); set(undefined); say(""); }}>{label}</button>)}</div>
     </header>
-    <div className="studio-scroll"><div className="studio-grid">
+    {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="studio-grid">
       <section>
         <label className="studio-find"><Search size={16}/><input aria-label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={e => search(e.target.value)}/></label>
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
@@ -131,7 +134,7 @@ export function MemoryPage() {
       </div>
       <div className="studio-hint">已确认的全局知识会按相关性、类别和时间选取。限定项目的内容仅在给小刺的消息中单独写出 #项目名 时选取。</div>
       </aside>
-    </div></div>
+    </div></div>}
     {edit && <Editor entry={edit} close={ok => { open(undefined); if (ok) { say("已保存到已确认记忆"); refresh(); } }}/>}
   </div>;
 }
