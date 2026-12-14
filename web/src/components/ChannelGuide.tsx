@@ -4,23 +4,27 @@ import { api, isMock, type Connection, type LoginPrompt } from "../api";
 import { PlatformMark, STATE_LABEL } from "../platform";
 import type { Source } from "../types";
 
-export function ChannelGuide({ sources, refresh }: { sources: Source[]; refresh: () => void }) {
+type GuideProps = {
+  sources: Source[];
+  refresh: () => void;
+  loginID?: string;
+  showLogin: (id: string) => void;
+};
+
+export function ChannelGuide({ sources, refresh, loginID, showLogin }: GuideProps) {
   const [opened, setOpened] = useState(false);
-  const [loginID, setLoginID] = useState<string>();
   const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
   return <>
-    {feishu && <button className="btn btn-primary inbox-login" onClick={() => { setLoginID(feishu.id); setOpened(true); }}>
+    {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
       <QrCode size={15} />飞书扫码登录
     </button>}
     <button className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
     {opened && <Connections sources={sources} refresh={refresh} loginID={loginID}
-      clearLogin={() => setLoginID(undefined)} close={() => { setLoginID(undefined); setOpened(false); }} />}
+      showLogin={showLogin} close={() => setOpened(false)} />}
   </>;
 }
 
-function Connections({ sources, refresh, close, loginID, clearLogin }: {
-  sources: Source[]; refresh: () => void; close: () => void; loginID?: string; clearLogin: () => void;
-}) {
+function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<Connection[]>();
   const [busy, setBusy] = useState("");
@@ -75,7 +79,12 @@ function Connections({ sources, refresh, close, loginID, clearLogin }: {
           </>}
           {!c.enabled && <p className="handoff-hint">启用后会在本机运行这个已登记的插件。</p>}
           {!c.enabled && c.settings && <PluginSettings row={c} reload={load} />}
-          {c.enabled && c.login && <DeviceLogin key={c.login} row={c} start={loginID === c.id} onStart={clearLogin} reload={async () => { await load(); refresh(); }} />}
+          {c.enabled && c.login && (c.platform === "feishu" && c.login === "available"
+            ? <button className="btn btn-primary" onClick={() => {
+                close();
+                if (loginID !== c.id) showLogin(c.id);
+              }}><QrCode size={15} />{loginID === c.id ? "返回消息页扫码" : "扫码登录"}</button>
+            : <DeviceLogin key={c.login} row={c} reload={async () => { await load(); refresh(); }} />)}
           <div className="connection-actions">
             <button className="btn btn-ghost" disabled={!!busy} onClick={() => act(c.id, c.enabled ? "pause" : "start")}>
               {c.enabled ? <><Pause size={14} />暂停同步</> : <><Play size={14} />启用同步</>}
@@ -97,8 +106,20 @@ function Connections({ sources, refresh, close, loginID, clearLogin }: {
   </dialog>;
 }
 
-function DeviceLogin({ row, reload, start, onStart }: {
-  row: Connection; reload: () => Promise<void>; start: boolean; onStart: () => void;
+export function FeishuLogin({ source, refresh, showHistory }: {
+  source: Source; refresh: () => void; showHistory?: () => void;
+}) {
+  return <section className="feishu-login" aria-label="飞书扫码登录">
+    <div className="feishu-login-content">
+      <h2><PlatformMark platform="feishu" size={26} />登录飞书</h2>
+      <DeviceLogin row={source} inline reload={refresh} />
+      {showHistory && <button className="btn btn-ghost" onClick={showHistory}>查看本地历史消息</button>}
+    </div>
+  </section>;
+}
+
+function DeviceLogin({ row, reload, inline = false }: {
+  row: Pick<Connection, "id" | "name" | "login">; reload: () => void | Promise<void>; inline?: boolean;
 }) {
   const [prompt, setPrompt] = useState<LoginPrompt>();
   const [error, setError] = useState("");
@@ -144,16 +165,17 @@ function DeviceLogin({ row, reload, start, onStart }: {
       if (ticket === generation.current) setBusy("");
     }
   };
-  // Only a click on the inbox shortcut starts login. Opening channel
-  // settings or receiving a status update must never create a new QR.
+  // Start once per visit. Source/status refreshes must not rotate the code.
   useEffect(() => {
-    if (!start) return;
-    const timer = setTimeout(() => {
-      onStart();
-      if (!active) void act("login");
-    }, 0);
+    if (!inline || active) return;
+    const timer = setTimeout(() => void act("login"), 0);
     return () => clearTimeout(timer);
-  }, [start, active]);
+  }, [row.id, inline, active]);
+  useEffect(() => {
+    if (!inline || !finishing) return;
+    const timer = setInterval(reload, 1500);
+    return () => clearInterval(timer);
+  }, [inline, finishing]);
   useEffect(() => {
     if (!prompt || active) return;
     const timer = setTimeout(() => act("poll"), (prompt.interval || 5) * 1000 + 200);
@@ -174,12 +196,13 @@ function DeviceLogin({ row, reload, start, onStart }: {
       if (confirm("确认退出当前插件账号？历史消息会保留。")) act("logout");
     }}>退出插件账号</button> : prompt || busy === "login" ? <div className="connection-qr">
       {prompt?.png ? <>
-        <img src={"data:image/png;base64," + prompt.png} alt={row.name + "登录二维码"} width={200} height={200} />
-        <strong role="status">{prompt.issuer} · 等待确认</strong>
-        <p className="handoff-hint">{row.platform === "feishu" && !prompt.url ? "仅在获准的账号上使用飞书扫码。确认后将建立新的网页版会话。" : "请使用手机扫码，核对授权信息后确认登录。"}</p>
+        {inline && <p>请用手机飞书「扫一扫」扫描下方二维码</p>}
+        <img src={"data:image/png;base64," + prompt.png} alt={row.name + "登录二维码"} width={inline ? 280 : 200} height={inline ? 280 : 200} />
+        <strong role="status">{prompt.issuer} · 等待手机确认</strong>
+        <p className="handoff-hint">{inline && !prompt.url ? "在手机上确认后将建立网页版会话，同步飞书消息。" : "请使用手机扫码，核对授权信息后确认登录。"}</p>
         {prompt.url && <a target="_blank" rel="noreferrer" href={prompt.url}>打开 {new URL(prompt.url).hostname} 授权页</a>}
         {prompt.user_code && <strong>{prompt.user_code}</strong>}
-      </> : <p role="status">正在获取登录二维码…</p>}
+      </> : <p className="qr-wait" role="status">正在获取登录二维码…</p>}
       <div className="connection-actions">
         {prompt && <button className="btn btn-ghost" disabled={!!busy} onClick={() => act("login")}><RefreshCw size={14} />刷新二维码</button>}
         <button className="btn btn-ghost" onClick={stop}>取消登录</button>

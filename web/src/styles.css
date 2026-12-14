@@ -1011,4 +1011,20 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .connection-qr { display: grid; justify-items: center; text-align: center; gap: 6px; font-size: 13px; }
 .connection-qr img { background: white; border-radius: 6px; max-width: 100%; height: auto; image-rendering: pixelated; }
 .connection-qr a { color: var(--accent); }
+.source-signin { font-size: 12px; color: var(--accent); }
+.page-head.connection-head { padding-bottom: 10px; }
+.feishu-login {
+  flex: 1; min-height: 0; overflow: auto; display: flex; padding: 24px 16px;
+  text-align: center; font-size: 14px;
+}
+.feishu-login-content { margin: auto; display: grid; justify-items: center; gap: 14px; min-width: 0; }
+.feishu-login h2 { display: flex; gap: 10px; align-items: center; margin: 0; font-size: 22px; font-weight: 650; }
+.feishu-login .connection-qr { gap: 12px; color: var(--text-2); font-size: 14px; }
+.feishu-login .connection-qr p { margin: 0; line-height: 1.6; }
+.feishu-login .connection-qr img, .feishu-login .qr-wait {
+  width: min(280px, 74vw, max(200px, 40dvh)); aspect-ratio: 1; border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.feishu-login .qr-wait { display: grid; place-items: center; background: var(--surface); }
+.feishu-login .connection-actions { justify-content: center; }
 .connection-options { display: grid; gap: 8px; }
