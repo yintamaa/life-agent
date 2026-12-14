@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 )
 
@@ -237,6 +238,9 @@ func (m *Manager) advanceWorkflow(ctx context.Context, id string) error {
 	}
 	if r.DraftReply && r.Current == len(r.Steps)-1 {
 		r.Reply = replyDraft(t.Result)
+		if r.Trigger != nil && r.Trigger.Owner && r.Reply != "" && !strings.HasSuffix(r.Reply, model.AIReplySuffix) {
+			r.Reply += "\n\n" + model.AIReplySuffix
+		}
 	}
 	// Keep line breaks in structured outputs and bound downstream context.
 	step.Output = t.Result

@@ -78,6 +78,9 @@ func TestIdempotentSend(t *testing.T) {
 	if n := fc.sends.Load(); n != 1 {
 		t.Fatalf("connector called %d times, want 1", n)
 	}
+	if w := do(h, "POST", "/api/conversations/x:c/send", `{"text":"changed"}`, hdr); w.Code != 409 || fc.sends.Load() != 1 {
+		t.Fatal("changed payload reused send receipt", w.Code)
+	}
 	// Failures are replayed too (a user-initiated retry uses a new key).
 	fc.fail = true
 	hdr = map[string]string{"Idempotency-Key": "def"}

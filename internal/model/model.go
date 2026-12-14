@@ -54,9 +54,17 @@ type Conversation struct {
 	Avatar   string `json:"avatar"`
 }
 
+// OwnerCommand is trusted connector metadata, never deserialized from an API request.
+type OwnerCommand struct {
+	Agent, Request, ParentID, Quote string
+	Stop                            bool
+}
+
 // Message is one message inside a conversation.
 // ID is globally unique: "<source>:<native message id>".
 type Message struct {
+	Command *OwnerCommand `json:"-"`
+
 	ImageCount     int       `json:"image_count,omitempty"`
 	ImageKeys      []string  `json:"-"` // private provider references, never exposed to clients
 	ID             string    `json:"id"`
@@ -98,3 +106,5 @@ type SourceStatus struct {
 	LastSyncAt *time.Time `json:"last_sync_at"`
 	Error      string     `json:"error"`
 }
+
+const AIReplySuffix = "🤖 AI 代答，仅供参考"

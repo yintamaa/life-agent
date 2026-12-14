@@ -45,6 +45,11 @@ type Sender interface {
 	Send(ctx context.Context, conversationNativeID, text string) error
 }
 
+// KeyedSender carries a single stable operation id through to the provider.
+type KeyedSender interface {
+	SendOnce(ctx context.Context, conversation, replyTo, text, key string) error
+}
+
 // Replier quotes a specific message within its original conversation.
 type Replier interface {
 	Reply(ctx context.Context, conversation, message, text string) error

@@ -235,3 +235,35 @@ func TestWorkflowSendErrorRequiresVerification(t *testing.T) {
 		t.Fatal(fc.sends.Load())
 	}
 }
+
+type keyedReply struct {
+	*capturedReply
+	key string
+}
+
+func (c *keyedReply) SendOnce(ctx context.Context, chat, quote, body, key string) error {
+	c.key = key
+	return c.Reply(ctx, chat, quote, body)
+}
+
+func TestKeyedPersonalReply(t *testing.T) {
+	srv, db, fc := setup(t)
+	srv.Work = work.New(db)
+	out := &keyedReply{capturedReply: &capturedReply{fakeConn: fc}}
+	srv.Connectors["x"] = out
+	h := srv.Handler()
+	for range 2 {
+		w := do(h, "POST", "/api/conversations/x:c/send", `{"text":"manual","reply_to":"x:1"}`, map[string]string{"Idempotency-Key": "key"})
+		if w.Code != 204 || out.key != "x:c|key" || out.quoted != "1" || fc.sends.Load() != 1 {
+			t.Fatal(w.Code, out.key, out.quoted, fc.sends.Load())
+		}
+	}
+	run := store.WorkflowRun{ID: "owner-test", ConversationID: "x:c", State: store.RunDraft, Trigger: &store.MessageTrigger{MessageID: "x:1", Owner: true}}
+	if err := db.SaveRun(t.Context(), &run); err != nil {
+		t.Fatal(err)
+	}
+	w := do(h, "POST", "/api/workflow-runs/owner-test/reply", `{"revision":1,"text":"confirmed"}`, nil)
+	if w.Code != 200 || out.key != "workflow/owner-test" || out.quoted != "1" || out.body != "confirmed" || out.target != "c" || fc.sends.Load() != 2 {
+		t.Fatal(w.Code, out.key, out.quoted, out.body, out.target, fc.sends.Load())
+	}
+}

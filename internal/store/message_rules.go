@@ -36,6 +36,7 @@ type MessageRule struct {
 }
 
 type MessageTrigger struct {
+	Owner     bool      `json:"owner,omitempty"`
 	IsBot     bool      `json:"is_bot,omitempty"`
 	RuleID    string    `json:"rule_id"`
 	MessageID string    `json:"message_id"`

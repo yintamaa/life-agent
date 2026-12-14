@@ -15,7 +15,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -370,6 +372,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	}
 
 	send := snd.Send
+	var replyID string
 	if body.ReplyTo != "" {
 		replier, ok := snd.(connector.Replier)
 		if !ok {
@@ -381,6 +384,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 			notFoundOr500(w, err)
 			return
 		}
+		replyID = target.ID
 		send = func(ctx context.Context, chat, text string) error { return replier.Reply(ctx, chat, target.ID, text) }
 	}
 
@@ -389,7 +393,12 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key != "" {
 		key = conv.ID + "|" + key
-		prev, err := s.Store.BeginOp(r.Context(), key)
+		digest := sha256.Sum256([]byte(replyID + "\x00" + body.Text))
+		prev, err := s.Store.BeginBoundOp(r.Context(), key, hex.EncodeToString(digest[:]))
+		if errors.Is(err, store.ErrOpMismatch) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -411,7 +420,12 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
-	if err := send(ctx, conv.NativeID, body.Text); err != nil {
+	if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
+		err = keyed.SendOnce(ctx, conv.NativeID, replyID, body.Text, key)
+	} else {
+		err = send(ctx, conv.NativeID, body.Text)
+	}
+	if err != nil {
 		status, msg = http.StatusBadGateway, err.Error()
 		if errors.Is(err, connector.ErrSendUnsupported) {
 			status = http.StatusNotImplemented

@@ -222,12 +222,14 @@ func (s *Server) workflowReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send := snd.Send
+	var replyID string
 	if replier, ok := snd.(connector.Replier); ok && run.Trigger != nil {
 		target, err := s.Store.MessageTarget(ctx, conv, run.Trigger.MessageID)
 		if err != nil {
 			notFoundOr500(w, err)
 			return
 		}
+		replyID = target.ID
 		send = func(sendCtx context.Context, chat, text string) error {
 			return replier.Reply(sendCtx, chat, target.ID, text)
 		}
@@ -239,7 +241,12 @@ func (s *Server) workflowReply(w http.ResponseWriter, r *http.Request) {
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	sendErr := send(sendCtx, conv.NativeID, run.Reply)
+	var sendErr error
+	if keyed, ok := snd.(connector.KeyedSender); ok {
+		sendErr = keyed.SendOnce(sendCtx, conv.NativeID, replyID, run.Reply, "workflow/"+run.ID)
+	} else {
+		sendErr = send(sendCtx, conv.NativeID, run.Reply)
+	}
 	result, err := s.Work.FinishWorkflowReply(context.WithoutCancel(ctx), run.ID, sendErr)
 	if err != nil {
 		notFoundOr500(w, err)
