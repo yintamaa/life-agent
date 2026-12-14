@@ -205,11 +205,11 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
             const active = filters.includes(s.id);
             const unread = s.counts?.unread ?? 0;
             return <button key={s.id} aria-pressed={active}
-              title={`${s.name} · ${STATE_LABEL[s.state]} · ${s.can_send ? "可发送" : "只读"} · ${unread} 个未读会话`}
+              title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "可发送" : "只读"} · ${unread} 个未读会话`}
               onClick={() => filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id])}>
               <PlatformMark platform={s.platform} />{s.name}
               {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
-              {s.state === "error" && <span className="source-fault" aria-label="连接异常">!</span>}
+              {s.state === "error" && !s.can_login && <span className="source-fault" aria-label="连接异常">!</span>}
             </button>;
           })}
         </div>}

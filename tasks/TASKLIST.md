@@ -30,5 +30,5 @@
 | TASK-022 | 页面管理扩展和飞书连接 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-022.md) | 本地页面管理、账号和审批测试通过，真实飞书同步正常，本人发送仍受限（TASK-020） |
 | TASK-023 | 消息页移除 CLI 依赖，飞书通过 Persona 扩展接入 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-023.md) | 预览仅加载 larkx，旧来源只读，保留任务 CLI。扩展未登录，真实收发仍属 TASK-020 |
 | TASK-024 | Persona 扩展消息收发验收 | blocked | P1 | agent | 2026-12-14 | [context](context/TASK-024.md) | 离线私聊与群聊文字收发、回执、防重、重启和页面交互通过。真实收发缺少获准的登录方式及测试账号 |
-| TASK-025 | 消息页插件扫码登录 | blocked | P1 | agent | 2026-12-14 | [context](context/TASK-025.md) | 原版插件离线扫码、二维码解码、刷新、取消、只读同步和退出通过。真实账号待确认授权 |
+| TASK-025 | 消息页插件扫码登录 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-025.md) | 主预览已启用只读扫码，真实插件返回二维码，取消通过。手机确认和真实同步待用户操作 |
 | TASK-026 | 预览版直连原会话，保留分支与历史恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-026.md) | 全量测试、race、临时 Codex 原线程及预览页面验证通过 |

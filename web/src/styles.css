@@ -953,6 +953,8 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .channel-guide-status .task-pill { margin-left: auto; }
 .channel-guide .notice { overflow-wrap: anywhere; }
 @media (max-width: 480px) {
+  .inbox-login ~ .status-pill-wrap .status-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .inbox-login { padding: 0 6px; font-size: 12px; gap: 3px; }
   .channel-guide-button { padding: 0 4px; font-size: 12px; gap: 2px; }
   .page-title-actions { gap: 3px; }
 }

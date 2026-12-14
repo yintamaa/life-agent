@@ -6,13 +6,21 @@ import type { Source } from "../types";
 
 export function ChannelGuide({ sources, refresh }: { sources: Source[]; refresh: () => void }) {
   const [opened, setOpened] = useState(false);
+  const [loginID, setLoginID] = useState<string>();
+  const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
   return <>
+    {feishu && <button className="btn btn-primary inbox-login" onClick={() => { setLoginID(feishu.id); setOpened(true); }}>
+      <QrCode size={15} />飞书扫码登录
+    </button>}
     <button className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
-    {opened && <Connections sources={sources} refresh={refresh} close={() => setOpened(false)} />}
+    {opened && <Connections sources={sources} refresh={refresh} loginID={loginID}
+      clearLogin={() => setLoginID(undefined)} close={() => { setLoginID(undefined); setOpened(false); }} />}
   </>;
 }
 
-function Connections({ sources, refresh, close }: { sources: Source[]; refresh: () => void; close: () => void }) {
+function Connections({ sources, refresh, close, loginID, clearLogin }: {
+  sources: Source[]; refresh: () => void; close: () => void; loginID?: string; clearLogin: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<Connection[]>();
   const [busy, setBusy] = useState("");
@@ -67,7 +75,7 @@ function Connections({ sources, refresh, close }: { sources: Source[]; refresh: 
           </>}
           {!c.enabled && <p className="handoff-hint">启用后会在本机运行这个已登记的插件。</p>}
           {!c.enabled && c.settings && <PluginSettings row={c} reload={load} />}
-          {c.enabled && c.login && <DeviceLogin key={c.login} row={c} reload={async () => { await load(); refresh(); }} />}
+          {c.enabled && c.login && <DeviceLogin key={c.login} row={c} start={loginID === c.id} onStart={clearLogin} reload={async () => { await load(); refresh(); }} />}
           <div className="connection-actions">
             <button className="btn btn-ghost" disabled={!!busy} onClick={() => act(c.id, c.enabled ? "pause" : "start")}>
               {c.enabled ? <><Pause size={14} />暂停同步</> : <><Play size={14} />启用同步</>}
@@ -89,7 +97,9 @@ function Connections({ sources, refresh, close }: { sources: Source[]; refresh: 
   </dialog>;
 }
 
-function DeviceLogin({ row, reload }: { row: Connection; reload: () => Promise<void> }) {
+function DeviceLogin({ row, reload, start, onStart }: {
+  row: Connection; reload: () => Promise<void>; start: boolean; onStart: () => void;
+}) {
   const [prompt, setPrompt] = useState<LoginPrompt>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -134,6 +144,16 @@ function DeviceLogin({ row, reload }: { row: Connection; reload: () => Promise<v
       if (ticket === generation.current) setBusy("");
     }
   };
+  // Only a click on the inbox shortcut starts login. Opening channel
+  // settings or receiving a status update must never create a new QR.
+  useEffect(() => {
+    if (!start) return;
+    const timer = setTimeout(() => {
+      onStart();
+      if (!active) void act("login");
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [start, active]);
   useEffect(() => {
     if (!prompt || active) return;
     const timer = setTimeout(() => act("poll"), (prompt.interval || 5) * 1000 + 200);

@@ -172,6 +172,7 @@ def run(root, binary, port, preview, qr):
             return
         if qr:
             base = "connections/extension:larkx:larkx/"
+            assert api("sources")[0]["can_login"]
             first = api(base + "login", {})
             assert base64.b64decode(first["png"]).startswith(b"\x89PNG") and "url" not in first
             second = api(base + "login", {})
@@ -186,6 +187,7 @@ def run(root, binary, port, preview, qr):
                 current = api(base + "poll", {"flow": current["flow"]})
             assert current["done"]
             wait_for(lambda: api("connections")[0].get("login") == "signed_in")
+            assert not api("sources")[0].get("can_login")
             assert not any(c["can_send"] for c in wait_for(conversations).values())
             api(base + "logout", {})
             wait_for(lambda: api("connections")[0].get("login") == "available")

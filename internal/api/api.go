@@ -184,6 +184,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	type source struct {
 		model.SourceStatus
 		CanSend     bool           `json:"can_send"`
+		CanLogin    bool           `json:"can_login,omitempty"`
 		SendBlocked string         `json:"send_blocked,omitempty"`
 		Counts      map[string]int `json:"counts,omitempty"`
 	}
@@ -200,6 +201,9 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	for _, st := range s.Statuses {
 		snap := st.Snapshot()
 		row := source{SourceStatus: snap, CanSend: s.canSend(snap.ID), Counts: counts[snap.ID]}
+		if ext, ok := s.Connectors[snap.ID].(*extension.Archive); ok && ext.LoginAvailable() && ext.NeedsLogin() {
+			row.CanLogin = directLocalRequest(r)
+		}
 		if gate, ok := s.Connectors[snap.ID].(interface{ SendBlockedReason() string }); ok && !row.CanSend {
 			row.SendBlocked = gate.SendBlockedReason()
 		}
