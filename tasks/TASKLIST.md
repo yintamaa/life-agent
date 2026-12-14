@@ -32,3 +32,4 @@
 | TASK-024 | Persona 扩展消息收发验收 | blocked | P1 | agent | 2026-12-14 | [context](context/TASK-024.md) | 离线私聊与群聊文字收发、回执、防重、重启和页面交互通过。真实收发缺少获准的登录方式及测试账号 |
 | TASK-025 | 消息页插件扫码登录 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-025.md) | 主预览已启用只读扫码，真实插件返回二维码，取消通过。手机确认和真实同步待用户操作 |
 | TASK-026 | 预览版直连原会话，保留分支与历史恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-026.md) | 全量测试、race、临时 Codex 原线程及预览页面验证通过 |
+| TASK-027 | 多标签加载卡住与打开会话自动直连 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-027.md) | 多标签六连接回归、Chrome 五页、临时 Codex 自动连接和断开通过 |

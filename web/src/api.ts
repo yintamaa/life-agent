@@ -152,7 +152,7 @@ export const api = {
   teamStart: (id: string, plan = "") => call(() => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`), () => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
   outsideControl: (node: string, id: string, cmd: object, opKey: string) =>
-    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey }),
+    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey }).then(notify),
   /** Sessions the user runs themselves on each node. */
   outside: () => call(() => req<OutsideSession[]>("/api/outside"), mock.outside),
   /** Incremental like taskEvents; read live from the node. 404 once the session ended. */
@@ -238,17 +238,33 @@ function connectEvents(recovering = false, delay = 3000) {
   });
 }
 
+function closeEvents() {
+  clearTimeout(retry);
+  retry = undefined;
+  es?.close();
+  es = null;
+}
+
+// A hidden tab must not monopolize an HTTP/1 connection. On return,
+// refresh even if changes happened while the old stream was closed.
+function syncVisibility() {
+  if (document.hidden) closeEvents();
+  else if (!es && !useMock && listeners.size) {
+    connectEvents();
+    notify();
+  }
+}
+
 export function subscribe(onChange: () => void): () => void {
   if (useMock || typeof EventSource === "undefined") return () => {};
   listeners.add(onChange);
-  if (!es) connectEvents();
+  if (listeners.size === 1) document.addEventListener("visibilitychange", syncVisibility);
+  if (!es && !document.hidden) connectEvents();
   return () => {
     listeners.delete(onChange);
-    if (listeners.size === 0 && es) {
-      clearTimeout(retry);
-      retry = undefined;
-      es.close();
-      es = null;
+    if (listeners.size === 0) {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      closeEvents();
     }
   };
 }

@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -59,6 +60,7 @@ type Server struct {
 }
 
 type subscriber struct {
+	peer string // HTTP/1 only: browser connection slots are shared across tabs
 	ch   chan event
 	gone chan struct{} // closed when the hub drops a slow subscriber
 }
@@ -496,7 +498,32 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	sub := &subscriber{ch: make(chan event, 32), gone: make(chan struct{})}
+	// Old tabs can reconnect together after a hub restart. Reserve HTTP/1
+	// connections for normal API calls even before they reload the new UI.
+	if r.ProtoMajor == 1 {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			host = r.RemoteAddr
+		}
+		sub.peer = host + "\x00" + r.Host + "\x00" + r.UserAgent()
+	}
 	s.mu.Lock()
+	if sub.peer != "" {
+		active := 0
+		for other := range s.subs {
+			if other.peer == sub.peer {
+				active++
+			}
+		}
+		if active >= 4 {
+			s.mu.Unlock()
+			// After EOF, EventSource waits before reconnecting. The socket
+			// can serve regular requests in the meantime. Refresh even when
+			// only unsequenced state (such as agent status) has changed.
+			_, _ = w.Write([]byte("retry: 10000\nevent: changed\ndata: {}\n\n"))
+			return
+		}
+	}
 	s.subs[sub] = struct{}{}
 	s.mu.Unlock()
 	defer func() {

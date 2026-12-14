@@ -138,8 +138,8 @@ export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && !stopped && <OutsideControl key={session.control.lease ?? "connect"} session={session} />}
-      {session && !session.control?.lease && <BranchOrResume session={session} onOpen={onOpen} />}
+      {session?.control && !stopped && <OutsideControl session={session} />}
+      {session && <BranchOrResume session={session} onOpen={onOpen} />}
       {(!session?.control || stopped) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">

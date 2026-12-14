@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SendHorizontal, Square } from "lucide-react";
 import { api, newOpKey } from "../api";
 import type { OutsideSession } from "../types";
@@ -6,6 +6,8 @@ import type { OutsideSession } from "../types";
 export function OutsideControl({ session: o }: { session: OutsideSession }) {
   const c = o.control!;
   const [input, setInput] = useState("");
+  const opened = useRef(false);
+  const [connecting, setConnecting] = useState(!c.lease);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -13,12 +15,31 @@ export function OutsideControl({ session: o }: { session: OutsideSession }) {
   const [submitted, setSubmitted] = useState("");
   const question = c.pending?.[0];
   useEffect(() => { setAnswers({}); setInfo(""); setError(""); }, [question?.id]);
+  // The panel is keyed by session. Never auto-rejoin on a detach, an
+  // updated snapshot, or a second StrictMode effect on the same panel.
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    if (!c.lease) void send("attach");
+  }, []);
+  useEffect(() => {
+    if (c.lease) { setConnecting(false); setError(""); }
+  }, [c.lease]);
+  useEffect(() => {
+    if (!connecting || busy || c.lease) return;
+    const timer = setTimeout(() => {
+      setConnecting(false);
+      setError("未收到连接状态，请重试。");
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [c.lease, connecting, busy]);
   const waiting = o.state === "needs";
   const peer = c.channel === "peer";
   const active = o.state !== "idle";
   const send = async (action: string) => {
     if (busy) return;
     if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会要求它停止当前工作，可能不会立即生效。" : "中断 Codex 当前轮次？")) return;
+    if (action === "attach") setConnecting(true);
     setBusy(true); setError(""); setInfo("");
     try {
       await api.outsideControl(o.node, o.id, {
@@ -26,16 +47,16 @@ export function OutsideControl({ session: o }: { session: OutsideSession }) {
         text: action === "send" ? input.trim() : undefined,
         request: question?.id, answers: action === "answer" ? answers : undefined,
       }, newOpKey());
-      if (action === "send") setInput("");
+      if (action === "send" || action === "detach") setInput("");
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
-      setInfo(action === "send" ? "已发送到原会话" : action === "interrupt" ? "已提交中断请求" : "操作已提交");
-    } catch (e) { setError((e as Error).message); }
+      if (action !== "attach" && action !== "detach") setInfo(action === "send" ? "已发送到原会话" : action === "interrupt" ? "已提交中断请求" : "操作已提交");
+    } catch (e) { setConnecting(false); setError((e as Error).message); }
     finally { setBusy(false); }
   };
   return <div className="outside-controls">
     {!c.lease ? <div className="outside-foot">
-      <span className="outside-foot-text">消息将发到{peer ? " Claude" : " Codex"} 原会话，沿用原窗口的权限。</span>
-      <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => send("attach")}>连接原会话</button>
+      <span className="outside-foot-text">{connecting ? "正在连接原会话…" : "原会话未连接"}</span>
+      {!connecting && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => send("attach")}>重新连接</button>}
     </div> : <>
       <div className="outside-actions">
         <span>已连接原会话</span>
@@ -61,6 +82,6 @@ export function OutsideControl({ session: o }: { session: OutsideSession }) {
           <button className="btn btn-primary btn-sm" disabled={!input.trim() || busy}><SendHorizontal size={14} />发送</button>
         </form>}
     </>}
-    {(busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
+    {!connecting && (busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
   </div>;
 }
