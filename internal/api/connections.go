@@ -10,6 +10,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/model"
+	"github.com/yintamaa/life-agent/internal/work"
 )
 
 type connection struct {
@@ -173,8 +174,16 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agents := []string{}
+	defaultAgent := ""
+	runtimes := map[string]string{}
 	for _, p := range s.Work.Presets {
 		agents = append(agents, p.Name)
+		runtimes[p.Name] = p.Runtime
+		// Bind a conversation to a stable preset, independent of which
+		// machines happen to be online when the settings are opened.
+		if defaultAgent == "" && p.Runtime == work.DefaultRuntime {
+			defaultAgent = p.Name
+		}
 	}
 	if r.Method == "POST" {
 		var body struct {
@@ -194,5 +203,8 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "无法读取本人指令")
 		return
 	}
-	writeJSON(w, map[string]any{"agent": cfg.Agent, "agents": agents, "prefix": cfg.Prefix})
+	writeJSON(w, map[string]any{
+		"agent": cfg.Agent, "agents": agents, "prefix": cfg.Prefix,
+		"default_agent": defaultAgent, "runtime": runtimes[cfg.Agent],
+	})
 }

@@ -45,3 +45,4 @@
 | TASK-037 | 复用 Persona 原会话交互逻辑 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-037.md) | 已更新预览。共享查询、重连与取消、Codex 双线程和 Claude 精确中断通过 |
 | TASK-038 | 飞书消息回复 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-038.md) | 本机预览已支持手动话题回复，私聊和群聊离线验证通过。真实会话仅预检和取消 |
 | TASK-039 | 小刺长期记忆、主动贡献知识与研发事件自动化 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-039.md) | 已更新主预览。隔离知识与事件测试、构建、全量测试和新增竞态测试通过 |
+| TASK-041 | 默认使用 Codex 与消息本人指令开关 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-041.md) | 主预览已使用 Codex，消息指令改为按会话开关。配置、接口与模拟交互验证通过 |

@@ -1,6 +1,7 @@
 import { Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, isMock, type Commands } from "../api";
+import { RUNTIME_LABEL } from "../lib/task";
 import type { Conversation, MessageRule, Template } from "../types";
 
 function condition(rule: MessageRule) {
@@ -128,15 +129,16 @@ function OwnerCommands({ id }: { id: string }) {
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
+  const runtime = cfg?.agent ? RUNTIME_LABEL[cfg.runtime] || "已绑定的助手" : "Codex";
   return <section className="connection-card">
-    <label className="template-field">本人指令 · {cfg?.prefix || "/ai、/agent"}
-      {cfg && <select disabled={busy} value={cfg.agent} onChange={(e) => choose(e.target.value)}>
-        <option value="">关闭</option>
-        {cfg.agents.map((name) => <option key={name} value={name}>{name}</option>)}
-      </select>}
-    </label>
-    {cfg && <p className="handoff-hint">{cfg.agents.length ? "仅处理你在此会话新发的指令，选择后自动保存。确认执行后可复制草稿。" : "请先在服务端配置 Agent 预设。"}</p>}
-    {cfg?.agent && <p className="handoff-hint">插件负责标识本人，指令只生成待确认任务。请在运行记录中停止任务或复制草稿。</p>}
+    {cfg && <label className="template-check">
+      <input type="checkbox" role="switch" checked={!!cfg.agent} disabled={busy || (!cfg.agent && !cfg.default_agent)}
+        onChange={(e) => choose(e.target.checked ? cfg.default_agent : "")} />
+      在此会话用 {runtime} 处理我的指令
+    </label>}
+    {cfg && (cfg.agent || cfg.default_agent
+      ? <p className="handoff-hint">开启后，只有你新发的 {cfg.prefix || "/ai 或 /agent"} 指令会创建待确认任务。指令对会话成员可见。到「运行记录」确认后才会执行，不会自动发消息。</p>
+      : <p className="handoff-hint">尚未配置 Codex 助手。</p>)}
     {error && <p className="notice" role="alert">{error}</p>}
   </section>;
 }

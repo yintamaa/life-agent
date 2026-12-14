@@ -66,7 +66,7 @@ export interface Connection extends Source {
   settings?: { name: string; title: string; options: string[]; value: string }[];
 }
 export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expires_at?: number; url?: string; user_code?: string; interval?: number; done?: boolean };
-export type Commands = { agents: string[]; agent: string; prefix: string };
+export type Commands = { agent: string; prefix: string; default_agent: string; runtime: string };
 const admin = { "X-Lifeagent-Admin": "1" };
 export const api = {
   connections: () => req<Connection[]>("/api/connections", { headers: admin }),

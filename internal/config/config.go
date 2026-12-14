@@ -84,9 +84,13 @@ func Load(path string) (*Config, error) {
 		c.DataDir = "data"
 	}
 	names := map[string]bool{}
-	for _, a := range c.Agents {
-		if a.Name == "" || a.Node == "" || a.Workspace == "" || a.Runtime == "" {
-			return nil, fmt.Errorf("agent preset needs name, node, workspace and runtime: %q", a.Name)
+	for i := range c.Agents {
+		a := &c.Agents[i]
+		if a.Runtime == "" {
+			a.Runtime = work.DefaultRuntime
+		}
+		if a.Name == "" || a.Node == "" || a.Workspace == "" {
+			return nil, fmt.Errorf("agent preset needs name, node and workspace: %q", a.Name)
 		}
 		if names[a.Name] {
 			return nil, fmt.Errorf("duplicate agent preset %q", a.Name)
