@@ -284,6 +284,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
     if (!target?.can_send || target.id !== task.conversation_id) return;
     const t = text.trim();
     if (!t || state === "sending" || state === "sent") return;
+    if (target.source.startsWith("extension:") && !confirm(`确认以本人身份发送至「${target.title}」？\n\n${t}`)) return;
     if (!key.current || key.current.text !== t) key.current = { key: newOpKey(), text: t };
     setState("sending"); setErr("");
     try {
@@ -291,8 +292,8 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
       setState("sent");
     } catch (e) {
       if (e instanceof ApiError && e.status === 501) { setState("unsupported"); return; }
-      if (e instanceof ApiError && e.status !== 409) key.current = null; // final answer → new key on manual retry
-      setErr(e instanceof ApiError && e.status === 409 ? "这条回复还在发送中" : `发送失败：${(e as Error).message}`);
+      if (e instanceof ApiError && ![409, 504].includes(e.status)) key.current = null;
+      setErr(e instanceof ApiError && e.status === 409 ? "这条回复还在发送中" : e instanceof ApiError && e.status === 504 ? e.message : `发送失败：${(e as Error).message}`);
       setState("idle");
     }
   };

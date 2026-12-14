@@ -80,6 +80,7 @@ func (a *Archive) Login(ctx context.Context, action string) (DevicePrompt, error
 	if action == "logout" {
 		f.proc = nil
 		a.live.Store(nil)
+		s.writable.Store(nil)
 		if err := s.invoke(ctx, "connector.logout", ConnectorParams{Contribution: s.contribution}, nil); err != nil {
 			return empty, err
 		}

@@ -18,7 +18,7 @@ import (
 // LarkxSource keeps the extension archive distinct from the legacy Feishu source.
 const LarkxSource = "extension:larkx:larkx"
 
-// Archive exposes only a connector's archive, never its actions or channel.
+// Archive syncs a connector's archive and optionally delivers user-confirmed text.
 type Archive struct {
 	started time.Time
 	login   loginFlow
@@ -105,14 +105,16 @@ func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.St
 			wait := 30 * time.Second
 			if status != "ok" {
 				a.live.Store(nil)
+				s.writable.Store(nil)
 			}
 			switch status {
 			case "ok":
-				a.live.Store(s)
 				st.Syncing()
 				if err := a.sync(ctx, sink, s); err != nil {
 					return err
 				}
+				a.refreshOutbound(ctx, s, result.Account)
+				a.live.Store(s)
 				st.OK()
 			case "starting":
 				st.Connecting()

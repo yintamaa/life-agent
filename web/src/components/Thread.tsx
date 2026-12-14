@@ -25,7 +25,8 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [sending, setSending] = useState(false);
   const legacy = conv.source === "feishu" && source?.state !== "ok";
   const disconnected = source?.state === "disabled" || legacy;
-  const canSend = !disconnected && conv.can_send && (conv.platform !== "feishu" || source?.can_send !== false);
+  const extension = conv.source.startsWith("extension:");
+  const canSend = !disconnected && conv.can_send && (extension || conv.platform === "feishu" ? source?.can_send !== false : true);
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
   const [loading, setLoading] = useState(true);
@@ -157,9 +158,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected ? imageCount(m, conv.source.startsWith("extension:") ? "extension" : conv.platform) : 0}
-                video={!disconnected && !conv.source.startsWith("extension:") && conv.platform === "feishu" && m.type === "video"}
-                onReply={interactive && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
+              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected ? imageCount(m, extension ? "extension" : conv.platform) : 0}
+                video={!disconnected && !extension && conv.platform === "feishu" && m.type === "video"}
+                onReply={interactive && !extension && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
           );
         })}
@@ -268,7 +269,7 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
   const submit = async () => {
     const t = text.trim();
     if (!t || busy || disabled) return;
-    if (conv.platform === "feishu" && !confirm(`确认以本人身份发送至「${conv.title}」？\n\n${t}`)) return;
+    if ((conv.platform === "feishu" || conv.source.startsWith("extension:")) && !confirm(`确认以本人身份发送至「${conv.title}」？\n\n${t}`)) return;
     setBusy(true); setErr("");
     const signature = JSON.stringify([quote?.id, t]);
     if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
@@ -280,11 +281,11 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
       opKey.current = null;
       onSent();
     } catch (e) {
-      // The hub answered: the outcome is final for this key, so a manual
-      // retry gets a new one. Network failures keep the key (may have sent).
-      if (e instanceof ApiError && e.status !== 409) opKey.current = null;
+      // Reuse the original key when delivery may already have happened.
+      if (e instanceof ApiError && ![409, 504].includes(e.status)) opKey.current = null;
       setErr(e instanceof ApiError && e.status === 501 ? "该渠道暂不支持发送"
         : e instanceof ApiError && e.status === 409 ? "这条消息还在发送中，请稍候"
+        : e instanceof ApiError && e.status === 504 ? e.message
         : `发送失败：${(e as Error).message}`);
     } finally {
       setBusy(false);
