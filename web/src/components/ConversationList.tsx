@@ -1,4 +1,5 @@
 import { AtSign, BellRing } from "lucide-react";
+import { feishuPreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { listTime } from "../lib/time";
@@ -21,7 +22,8 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
   return (
     <ul className="conv-list" role="listbox" aria-label="会话">
       {items.map((c) => {
-        const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${c.last_preview}` : c.last_preview;
+        const body = c.platform === "feishu" ? feishuPreview(c.last_preview) : c.last_preview;
+        const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${body}` : body;
         return (
           <li key={c.id}>
             <button
@@ -34,6 +36,7 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
               <span className="conv-main">
                 <span className="conv-line1">
                   <span className="conv-title">{c.title}</span>
+                  {c.source === "feishu" && <small className="conv-archive">历史</small>}
                   {c.is_alert && <BellRing size={12} className="conv-alert" />}
                   <span className="conv-time">{listTime(c.last_message_at)}</span>
                 </span>

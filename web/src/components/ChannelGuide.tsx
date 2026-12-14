@@ -2,6 +2,7 @@ import { Power, Plus, QrCode, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, isMock, type Connection, type LoginPrompt } from "../api";
 import { PlatformMark, STATE_LABEL } from "../platform";
+import { FeishuSettings } from "./FeishuContent";
 import { ChannelCatalog, ConfiguredSource } from "./ChannelCatalog";
 import type { Source } from "../types";
 
@@ -88,6 +89,7 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
             {c.error && c.state === "error" && c.login !== "available" && <p className="notice">{c.error}</p>}
           </>}
           {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? "飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。" : "已停止接收新消息。"}本地历史记录仍可查看，重启服务不会自动启用。</p>}
+          {c.platform === "feishu" && <FeishuSettings inline />}
           {!c.enabled && c.settings && <PluginSettings row={c} reload={load} />}
           {c.enabled && c.login && (c.platform === "feishu" && c.login === "available"
             ? <button className="btn btn-primary" onClick={() => {

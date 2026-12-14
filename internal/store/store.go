@@ -224,6 +224,42 @@ WHERE conversations.kind != excluded.kind
 	return nil
 }
 
+// RepairContent only enriches messages already present in the same chat.
+// Do not change their text, ordering, read state or existing image bindings.
+func (s *Store) RepairContent(ctx context.Context, source string, rows []model.Message) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, row := range rows {
+		if row.Type != model.TypeText {
+			if _, err = tx.ExecContext(ctx, "UPDATE messages SET type=? WHERE source=? AND conversation_id=? AND id=? AND type='text'", row.Type, source, row.ConversationID, row.ID); err != nil {
+				return err
+			}
+		}
+		if len(row.ImageKeys) > 0 {
+			keys, err := json.Marshal(row.ImageKeys)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO message_images(message_id,count,keys_json) SELECT id,?,? FROM messages WHERE source=? AND conversation_id=? AND id=?", len(row.ImageKeys), string(keys), source, row.ConversationID, row.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.changed(source)
+	return nil
+}
+
 // IngestMessages stores messages idempotently and updates conversation
 // aggregates (last message, unread, mentions, needs-attention, alert).
 func (s *Store) IngestMessages(ctx context.Context, msgs []model.Message) error {

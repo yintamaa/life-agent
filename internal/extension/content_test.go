@@ -1,0 +1,56 @@
+package extension
+
+import (
+	"testing"
+	"time"
+
+	"github.com/yintamaa/life-agent/internal/model"
+)
+
+func TestContentRepair(t *testing.T) {
+	ctx, db := t.Context(), database(t)
+	a := &Archive{pkg: &Package{Report: Report{ID: "larkx", Connector: ConnectorItem{ID: "larkx"}}}}
+	now := time.Now()
+	batch := ConnectorChatBatch{Chat: &ConnectorArchiveChat{ID: "chat", Kind: "group"}, Messages: []ConnectorArchiveMessage{
+		{ID: "sticker", Type: "TEXT", Text: "old", At: now},
+		{ID: "post", Type: "POST", Text: "before[图片][图片]after", Media: []string{"one", "two"}, At: now.Add(time.Second)},
+		{ID: "card", Type: "CARD", Text: "summary", At: now.Add(2 * time.Second)},
+		{ID: "new", Type: "STICKER", Text: "sticker", Media: []string{"third"}, At: now.Add(3 * time.Second)},
+	}}
+	if err := a.ingest(ctx, db, batch, false); err != nil {
+		t.Fatal(err)
+	}
+	inbox, err := db.Inbox(ctx, "all", nil, time.Time{}, "", 10)
+	if err != nil || len(inbox) != 1 {
+		t.Fatal("missing chat", err)
+	}
+	c := inbox[0].Conversation
+	messages, err := db.ListMessages(ctx, c.ID, time.Time{}, 20)
+	if err != nil || len(messages) != 4 || messages[1].ImageCount != 2 || messages[2].Type != model.TypeCard || messages[3].Type != model.TypeSticker || messages[3].ImageCount != 1 {
+		t.Fatal("incorrect media types", err)
+	}
+	repair := model.Message{ID: messages[0].ID, ConversationID: c.ID, Type: model.TypeText}
+	setContent(&repair, ConnectorArchiveMessage{Type: "STICKER", Media: []string{"original"}})
+	bad := repair
+	bad.ConversationID = "other"
+	if err := db.RepairContent(ctx, a.ID(), []model.Message{bad}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := db.MessageTarget(ctx, c, repair.ID); err != nil || m.ImageCount != 0 {
+		t.Fatal("cross-chat repair")
+	}
+	for range 2 {
+		if err := db.RepairContent(ctx, a.ID(), []model.Message{repair}); err != nil {
+			t.Fatal(err)
+		}
+		repair.ImageKeys = []string{"changed"}
+	}
+	m, err := db.MessageTarget(ctx, c, repair.ID)
+	if err != nil || m.Type != model.TypeSticker || m.Text != "old" || len(m.ImageKeys) != 1 || m.ImageKeys[0] != "original" {
+		t.Fatal("invalid repair", err)
+	}
+	after, err := db.Inbox(ctx, "all", nil, time.Time{}, "", 10)
+	if err != nil || len(after) != 1 || after[0].Unread != inbox[0].Unread {
+		t.Fatal("unread count changed", err)
+	}
+}

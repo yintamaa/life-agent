@@ -32,16 +32,17 @@ const (
 
 // Message types.
 const (
-	TypeText   = "text"
-	TypeImage  = "image"
-	TypeFile   = "file"
-	TypeCard   = "card"
-	TypeVoice  = "voice"
-	TypeVideo  = "video"
-	TypeLink   = "link"
-	TypeSystem = "system"
-	TypeMail   = "mail"
-	TypeOther  = "other"
+	TypeText    = "text"
+	TypeImage   = "image"
+	TypeSticker = "sticker"
+	TypeFile    = "file"
+	TypeCard    = "card"
+	TypeVoice   = "voice"
+	TypeVideo   = "video"
+	TypeLink    = "link"
+	TypeSystem  = "system"
+	TypeMail    = "mail"
+	TypeOther   = "other"
 )
 
 // Conversation is one chat / mail thread from one source.

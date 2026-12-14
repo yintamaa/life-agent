@@ -37,7 +37,7 @@ export interface Conversation {
 }
 
 export type MessageType =
-  | "text" | "image" | "file" | "card" | "voice" | "video" | "link" | "system" | "mail" | "other";
+  | "text" | "image" | "sticker" | "file" | "card" | "voice" | "video" | "link" | "system" | "mail" | "other";
 
 export interface Message {
   image_count?: number;

@@ -1,3 +1,4 @@
+import { FeishuBody, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { MessageRules } from "./MessageRules";
 import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -23,6 +24,8 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [rulesOpen, setRulesOpen] = useState(false);
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
+  const prefs = useFeishuDisplay();
+  const larkx = conv.source === "extension:larkx:larkx";
   const legacy = conv.source === "feishu" && source?.state !== "ok";
   const disconnected = source?.state === "disabled" || legacy;
   const extension = conv.source.startsWith("extension:");
@@ -114,7 +117,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       setPendingNew(true);
     }
     lastID.current = latest;
-  }, [msgs]);
+  }, [msgs, prefs]);
 
   const byID = new Map(msgs.map((m) => [m.id, m]));
   const isGroup = conv.kind === "group";
@@ -132,6 +135,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           </span>
         </div>
         <div className="thread-actions">
+          {larkx && <FeishuSettings />}
           {onHandoff && <button className="btn btn-ghost" title="消息规则" aria-label="消息规则" onClick={() => setRulesOpen(true)}>
             <Workflow size={14} /><span className="btn-label">消息规则</span>
           </button>}
@@ -149,6 +153,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         </div>
       </header>
 
+      {legacy && <div className="archive-note">这是旧版飞书的本地记录。图片请在「飞书（LarkAgentX）」已同步的会话中查看。</div>}
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
       </a>}
@@ -174,7 +179,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected ? imageCount(m, extension ? "extension" : conv.platform) : 0}
+              <MessageRow m={m} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
                 video={!disconnected && !extension && conv.platform === "feishu" && m.type === "video"}
                 onReply={interactive && !extension && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
@@ -217,26 +222,32 @@ function VideoPreview({ m }: { m: Message }) {
     poster={`${mediaPath(m)}/images/0?v=${attempt}`} src={url} onError={() => setFailed(true)} />;
 }
 
-function Preview({ m, index }: { m: Message; index: number }) {
+function Preview({ m, index, enabled = true }: { m: Message; index: number; enabled?: boolean }) {
+  const [revealed, setRevealed] = useState(false);
+  const [large, setLarge] = useState(false);
+  const sticker = m.type === "sticker";
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const url = `${mediaPath(m)}/images/${index}?v=${attempt}`;
-  if (failed) return <button className="btn btn-ghost" onClick={() => { retry(attempt + 1); setFailed(false); }}>图片加载失败 · 重试</button>;
+  if (!enabled && !revealed) return <button className="im-reveal" onClick={() => setRevealed(true)}>
+    <ImageIcon size={14} />{sticker ? "查看表情包" : "查看图片"}
+  </button>;
+  if (failed) return <button className="im-reveal" onClick={() => { retry(attempt + 1); setFailed(false); }}>{sticker ? "表情包" : "图片"}加载失败 · 重试</button>;
   return (
-    <div className="im-photo">
-      <button type="button" aria-label="查看大图" onClick={() => dialog.current?.showModal()}>
-        <img loading="lazy" src={url} alt="消息图片" onError={() => setFailed(true)} />
+    <div className={sticker ? "im-photo is-sticker" : "im-photo"}>
+      <button type="button" aria-label="查看大图" onClick={() => { setLarge(true); dialog.current?.showModal(); }}>
+        <img loading="lazy" src={url} alt={sticker ? "表情包" : "消息图片"} onError={() => setFailed(true)} />
       </button>
-      <dialog ref={dialog} onClick={() => dialog.current?.close()} aria-label="查看大图">
+      <dialog ref={dialog} onClose={() => setLarge(false)} onClick={() => dialog.current?.close()} aria-label="查看大图">
         <button className="icon-btn" aria-label="关闭大图"><X size={20} /></button>
-        <img loading="lazy" src={url} alt="消息大图" />
+        {large && <img src={url} alt="消息大图" />}
       </dialog>
     </div>
   );
 }
 
-function MessageRow({ m, thread, showName, compact, images, video, onReply }: { video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs }: { prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   return (
@@ -248,8 +259,11 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply }: { 
           {m.subject && <div className="bubble-subject">{m.subject}</div>}
           {!video && !images && Icon && <Icon size={14} className="bubble-icon" />}
           {video && <VideoPreview m={m} />}
-          {!video && (!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
-          {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
+          {prefs ? <FeishuBody message={m} images={images} prefs={prefs}
+            renderImage={(i, enabled) => <Preview key={i + "-" + enabled} m={m} index={i} enabled={enabled} />} /> : <>
+            {!video && (!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
+            {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
+          </>}
         </div>
       </div>
       {onReply && <button className="icon-btn im-reply" aria-label="引用回复" title="引用回复" onClick={onReply}><Reply size={15} /></button>}
