@@ -17,9 +17,11 @@ import (
 // Control is the node's view of one explicitly joined live session. Lease
 // changes on each join. A previous tab cannot act on a later connection.
 type Control struct {
-	Channel string          `json:"channel"`
-	Lease   string          `json:"lease,omitempty"`
-	Pending []OutsidePrompt `json:"pending,omitempty"`
+	OwnerInput bool            `json:"owner_input,omitempty"`
+	TurnID     string          `json:"turn_id,omitempty"`
+	Channel    string          `json:"channel"`
+	Lease      string          `json:"lease,omitempty"`
+	Pending    []OutsidePrompt `json:"pending,omitempty"`
 }
 
 type OutsideQuestion struct {
@@ -35,6 +37,9 @@ type OutsidePrompt struct {
 }
 type ControlRequest struct {
 	ID      string            `json:"id"`
+	Images  []string          `json:"images,omitempty"`
+	Skill   string            `json:"skill,omitempty"`
+	TurnID  string            `json:"turn_id,omitempty"`
 	Action  string            `json:"action"`
 	Lease   string            `json:"lease"`
 	Text    string            `json:"text"`
@@ -49,6 +54,9 @@ type waitingPrompt struct {
 	answer func(ControlRequest) error
 }
 type joinedSession struct {
+	owner   ownerBridge
+	native  nativeState
+	closed  bool
 	pid     int
 	lease   string
 	cx      *codexClient
@@ -110,6 +118,28 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 		live[o.ID] = true
 		o.Control.Lease = j.lease
 		j.mu.Lock()
+		o.Control.OwnerInput = j.owner.available()
+		if j.closed {
+			delete(live, o.ID)
+			o.Control.Lease = ""
+			j.mu.Unlock()
+			continue
+		}
+		if j.cx != nil {
+			v := &j.native
+			if v.Turn != "" {
+				if o.turnID != v.Turn || o.State == OutsideIdle {
+					o.State = OutsideWorking
+				}
+				o.turnID = v.Turn
+				if !v.started.IsZero() {
+					o.TurnAt = v.started
+				}
+			} else if v.ended != "" && v.ended == o.turnID {
+				o.State = OutsideIdle
+			}
+			o.Control.TurnID = o.turnID
+		}
 		for _, p := range j.pending {
 			o.Control.Pending = append(o.Control.Pending, p.OutsidePrompt)
 		}
@@ -186,9 +216,9 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			if j != nil {
 				return errors.New("已经连接，请刷新")
 			}
-			j = &joinedSession{pid: o.PID, lease: nonce(), pending: map[string]waitingPrompt{}, wake: s.notify}
+			j = &joinedSession{native: nativeState{queueRevision: 1}, pid: o.PID, lease: nonce(), pending: map[string]waitingPrompt{}, wake: s.notify}
 			if o.Runtime == "codex" {
-				c, err := joinCodex(ctx, s.codexSocket(), o.SessionID, j)
+				c, err := s.pool.join(ctx, s.codexSocket(), o.SessionID, o.Cwd, j)
 				if err != nil {
 					return err
 				}
@@ -216,13 +246,13 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			return nil
 		case "allow", "deny", "answer":
 			return j.resolve(r)
-		case "send":
+		case "send", "queue", "owner":
 			// An instruction meant for an active turn must not start a new one, or vice versa.
-			if r.State != o.State || !r.TurnAt.Equal(o.TurnAt) {
+			if (r.TurnID != "" && r.TurnID != o.turnID) || r.State != o.State || !r.TurnAt.Equal(o.TurnAt) {
 				return errors.New("原会话状态已变化，请确认后重新发送")
 			}
 		case "interrupt":
-			if o.State == OutsideIdle || !r.TurnAt.Equal(o.TurnAt) {
+			if (r.TurnID != "" && r.TurnID != o.turnID) || o.State == OutsideIdle || !r.TurnAt.Equal(o.TurnAt) {
 				return errors.New("轮次已变化，请刷新")
 			}
 		default:
@@ -232,9 +262,18 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			if o.State == OutsideNeeds {
 				return errors.New("请先处理等待中的确认")
 			}
-			if strings.TrimSpace(r.Text) == "" || len(r.Text) > 64<<10 {
+			if j.cx == nil && (len(r.Images) > 0 || r.Skill != "" || r.Action == "queue") {
+				return errors.New("该通道不支持图片、技能或原生队列")
+			}
+			if (strings.TrimSpace(r.Text) == "" && len(r.Images) == 0 && r.Skill == "") || len(r.Text) > 64<<10 {
 				return errors.New("消息为空或超过 64 KiB")
 			}
+		}
+		if r.Action == "owner" {
+			if j.cx != nil || o.Runtime != "claude-code" {
+				return errors.New("本人输入仅支持 Claude 插件")
+			}
+			return j.submitOwner(ctx, o.SessionID, r.Text)
 		}
 		if j.cx != nil {
 			return j.cx.act(ctx, r, o)

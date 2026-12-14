@@ -38,6 +38,15 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/outside", func(w http.ResponseWriter, r *http.Request) {
 		if s.workOK(w) {
 			list := s.Work.Outside()
+			if !directLocalRequest(r) || UserFrom(r.Context()) != "local" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+				for i, o := range list {
+					if o.Control != nil && o.Control.OwnerInput {
+						c := *o.Control
+						c.OwnerInput = false
+						list[i].Control = &c
+					}
+				}
+			}
 			if list == nil {
 				list = []work.OutsideSession{}
 			}
@@ -45,6 +54,18 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("GET /api/outside/{node}/{id}/events", s.outsideEvents)
+	mux.HandleFunc("GET /api/outside/{node}/{id}/native", func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		view, err := s.Work.NativeView(r.Context(), r.PathValue("node"), node.NativeQuery{ID: r.PathValue("id"), Lease: r.Header.Get("X-Outside-Lease"), Skills: r.URL.Query().Get("skills") == "1"})
+		if err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		writeJSON(w, view)
+	})
 	mux.HandleFunc("POST /api/outside/{node}/{id}/control", s.outsideControl)
 	mux.HandleFunc("GET /api/approvals", s.listApprovals)
 	mux.HandleFunc("POST /api/approvals/{id}", s.decideApproval)
@@ -343,12 +364,17 @@ func (s *Server) outsideControl(w http.ResponseWriter, r *http.Request) {
 	}
 	var cmd node.ControlRequest
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" || len(key) > 120 || json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&cmd) != nil {
+	if key == "" || len(key) > 120 || json.NewDecoder(http.MaxBytesReader(w, r.Body, 6<<20)).Decode(&cmd) != nil {
 		writeErr(w, 400, "无效操作或缺少操作编号")
 		return
 	}
 	switch cmd.Action {
-	case "attach", "detach", "send", "interrupt", "answer", "allow", "deny":
+	case "owner":
+		if !directLocalRequest(r) || UserFrom(r.Context()) != "local" || r.Header.Get("Origin") == "" || r.Header.Get("X-Lifeagent-Admin") != "1" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+			writeErr(w, 403, "本人输入仅允许本机同源页面手动提交")
+			return
+		}
+	case "attach", "detach", "send", "queue", "interrupt", "answer", "allow", "deny":
 	default:
 		writeErr(w, 400, "无效的会话操作")
 		return

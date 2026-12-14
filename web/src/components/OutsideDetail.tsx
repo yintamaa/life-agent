@@ -4,7 +4,7 @@ import { api, ApiError, newOpKey } from "../api";
 import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
-import type { OutsideSession, TaskEvent } from "../types";
+import type { NativeView, OutsideSession, TaskEvent } from "../types";
 import { outsideItem } from "./AgentRow";
 import { OutsideControl } from "./OutsideControl";
 import { StatusMark } from "./StatusMark";
@@ -67,6 +67,33 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
     stick.current = true;
   }, [key]);
 
+  const [native, setNative] = useState<NativeView>();
+  const lease = session?.control?.channel === "app-server" ? session.control.lease : undefined;
+  const working = session?.state === "working";
+  useEffect(() => {
+    setNative(undefined);
+    if (!lease) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let turn: string | undefined;
+    const read = async () => {
+      let delay = 1800;
+      if (!document.hidden) {
+        try {
+          const next = await api.outsideNative(node, id, lease, false, controller.signal);
+          if (controller.signal.aborted) return;
+          if (turn !== next.turn) void refreshOutside();
+          turn = next.turn;
+          setNative(next);
+          if (working || turn) delay = 250;
+        } catch { if (!controller.signal.aborted) setNative(undefined); }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(read, delay);
+    };
+    void read();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [node, id, lease, working, refreshOutside]);
+
   const stopped = session?.state === "stopped";
   const revision = stopped && !err && !gone ? session.updated_at : version;
   useEffect(() => {
@@ -86,12 +113,12 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
       if (e instanceof ApiError && e.status === 404) setGone(true);
       else setErr(String((e as Error).message ?? e));
     }).finally(() => { if (inflight.current === k) inflight.current = null; });
-  }, [key, node, id, revision]);
+  }, [key, node, id, revision, native?.revision]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events]);
+  }, [events, native?.text, native?.tool]);
 
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const o = session ?? last;
@@ -122,7 +149,7 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
         {err && <div className="tl-error">读不到这个会话的记录：{err}</div>}
-        {!err && rows.length === 0 && <div className="thread-empty">{loaded ? "这个会话还没有记录" : "加载中…"}</div>}
+        {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? "这个会话还没有记录" : "加载中…"}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && live} />
         ) : (
@@ -130,16 +157,17 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} /> : <EventView ev={r.it.ev} />}
           </Fragment>
         ))}
+        {native?.text && <div className="native-stream" key={native.item}>{native.text}</div>}
       </div>
 
       {live && o && (
         <div className={`run-bar is-${st}`} role="status">
           <StatusMark state={st} />
-          <span className="run-bar-what">{activityLine(st, item?.activity)}</span>
+          <span className="run-bar-what">{native?.tool || activityLine(st, item?.activity)}</span>
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && !stopped && <OutsideControl session={session} refreshOutside={refreshOutside} />}
+      {session?.control && !stopped && <OutsideControl queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && <BranchOrResume session={session} onOpen={onOpen} />}
       {(!session?.control || stopped) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />

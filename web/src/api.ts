@@ -1,6 +1,6 @@
 import { mock } from "./mock";
 import type {
-  AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, OutsideSession, SearchHit, Source, Task,
+  AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
@@ -153,8 +153,10 @@ export const api = {
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string, plan = "") => call(() => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`), () => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
+  outsideNative: (node: string, id: string, lease: string, skills = false, signal?: AbortSignal) =>
+    req<NativeView>(`/api/outside/${enc(node)}/${enc(id)}/native${skills ? "?skills=1" : ""}`, { headers: { "X-Outside-Lease": lease }, signal }),
   outsideControl: (node: string, id: string, cmd: object, opKey: string, signal?: AbortSignal) =>
-    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey }, signal).then(notify),
+    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey, ...admin }, signal).then(notify),
   /** Sessions the user runs themselves on each node. */
   outside: () => call(() => req<OutsideSession[]>("/api/outside"), mock.outside),
   /** Incremental like taskEvents; read live from the node. 404 once the session ended. */

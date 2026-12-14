@@ -93,6 +93,9 @@ func OutsideSettings(exe string) string {
 }
 
 func approvalPath(dir, id string) string {
+	if path := filepath.Join(dir, "life-agent", id+".sock"); len(path) < 104 && ValidOutsideID(id) {
+		return path
+	}
 	return filepath.Join(dir, "life-agent", fmt.Sprintf("%x", sha256.Sum256([]byte(id)))[:24]+".sock")
 }
 
@@ -174,7 +177,12 @@ func (j *joinedSession) listenClaude(dir, id string) error {
 		ln.Close()
 		return err
 	}
-	srv := http.Server{ReadTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	j.owner.send = make(chan *ownerDelivery)
+	srv := http.Server{ConnContext: ownerContext, ReadTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/owner/") {
+			j.ownerHTTP(w, r, id)
+			return
+		}
 		var ev claudePermission
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&ev) != nil || ev.Session != id || ev.Event != "PermissionRequest" || ev.Tool == "" {
 			w.WriteHeader(400)
