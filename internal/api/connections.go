@@ -70,7 +70,7 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, err.Error())
 		return
 	}
-	writeJSON(w, map[string]string{"fingerprint": fingerprint})
+	writeJSON(w, map[string]any{"fingerprint": fingerprint, "can_reply": ext.CanReplyManual(conv.NativeID)})
 }
 
 func (s *Server) manualSend(id string, r *http.Request) bool {

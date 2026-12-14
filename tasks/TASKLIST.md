@@ -42,3 +42,4 @@
 | TASK-034 | 飞书媒体显示与内容选项 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-034.md) | 5 项显示偏好，补齐表情包索引。主预览已验证自动恢复登录、三类图片和聊天页渲染 |
 | TASK-035 | 原生会话输入、队列、事件与 Claude 本人输入验证 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-035.md) | 已更新主预览。Codex 双线程、图片、技能、队列与增量通过。Claude 插件验证到本人输入记录，未验证模型回复 |
 | TASK-036 | 移除旧版飞书历史来源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-036.md) | 主预览仅保留 LarkAgentX，列表、搜索、统计、旧链接与重启登录验证通过 |
+| TASK-038 | 飞书消息回复 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-038.md) | 本机预览已支持手动话题回复，私聊和群聊离线验证通过。真实会话仅预检和取消 |

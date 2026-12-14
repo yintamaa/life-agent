@@ -860,8 +860,10 @@ button.wall-title:hover { color: var(--text); }
 .takeover textarea { width: 100%; display: block; resize: vertical; margin: 8px 0; padding: 8px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; }
 .takeover > div:last-child { display: flex; justify-content: flex-end; gap: 8px; }
 .im-reply { flex-shrink: 0; color: var(--muted); }
+.im-reply-topic { display: inline-flex; align-items: center; gap: 3px; padding: 6px 4px; border-radius: 6px; font-size: 12px; color: var(--text-2); }
+.im-reply-topic:hover, .im-reply-topic:focus-visible { background: var(--surface); color: var(--text); }
 @media (hover: hover) {
-  .msg:not(:hover):not(:focus-within) .im-reply { opacity: 0; }
+  .msg:not(:hover):not(:focus-within) .icon-btn.im-reply { opacity: 0; }
 }
 .im-quote { margin: 0 24px 6px; display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 .im-quote span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
