@@ -1,0 +1,121 @@
+import { Fragment, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
+import type { Message } from "../types";
+
+const options = [
+  ["images", "图片", ImageIcon],
+  ["inline", "富文本配图", PanelsTopLeft],
+  ["stickers", "表情包", Smile],
+  ["cards", "展开卡片正文", FileText],
+  ["links", "可点击链接", Link2],
+] as const;
+type Key = typeof options[number][0];
+type Preferences = Record<Key, boolean>;
+const defaults: Preferences = { images: true, inline: true, stickers: true, cards: true, links: true };
+const storageKey = "life-agent.feishu.display.v1";
+function read(): Preferences {
+  const result = { ...defaults };
+  try {
+    const raw = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    for (const [key] of options) if (typeof raw?.[key] === "boolean") result[key] = raw[key];
+  } catch { /* Private browsing may disable site storage. */ }
+  return result;
+}
+let current = read();
+const listeners = new Set<() => void>();
+function update(value: Preferences) {
+  current = value;
+  listeners.forEach(fn => fn());
+}
+function onStorage(event: StorageEvent) {
+  if (!event.key || event.key === storageKey) update(read());
+}
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(fn);
+    if (!listeners.size) window.removeEventListener("storage", onStorage);
+  };
+}
+export const useFeishuDisplay = () => useSyncExternalStore(subscribe, () => current);
+
+export function FeishuSettings({ inline = false }: { inline?: boolean }) {
+  const prefs = useFeishuDisplay();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [temporary, setTemporary] = useState(false);
+  const change = (value: Preferences) => {
+    update(value);
+    try { localStorage.setItem(storageKey, JSON.stringify(value)); setTemporary(false); }
+    catch { setTemporary(true); }
+  };
+  const fields = <div className="feishu-options">
+    <p>勾选后在聊天中直接显示。取消勾选不会删除消息，图片仍可点开查看。</p>
+    {options.map(([key, label, Icon]) => <label key={key}>
+      <Icon size={16} /><span>{label}</span>
+      <input type="checkbox" checked={prefs[key]} onChange={e => change({ ...prefs, [key]: e.target.checked })} />
+    </label>)}
+    <div><small>{temporary ? "本次更改仅在当前页面生效" : "自动保存到此浏览器"}</small>
+      <button className="btn btn-ghost btn-sm" onClick={() => change(defaults)}>恢复默认</button>
+    </div>
+  </div>;
+  if (inline) return <details className="feishu-settings">
+    <summary><SlidersHorizontal size={15} />飞书内容<ChevronDown size={14} /></summary>{fields}
+  </details>;
+  return <>
+    <button className="btn btn-ghost" aria-label="飞书内容" title="飞书内容" onClick={() => dialog.current?.showModal()}>
+      <SlidersHorizontal size={15} /><span className="btn-label">飞书内容</span>
+    </button>
+    <dialog ref={dialog} className="modal handoff template-editor feishu-dialog" aria-label="飞书内容">
+      <div className="handoff-head">飞书内容<button className="handoff-x" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={16} /></button></div>
+      {fields}
+    </dialog>
+  </>;
+}
+
+function linked(text: string, enable: boolean) {
+  if (!enable) return text;
+  return text.split(/(https?:\/\/[^\s<>"'，。！？、；：）】」]+)/gi).map((piece, index) => {
+    if (index % 2 === 0) return piece;
+    const href = piece.replace(/[.,;!?)}\]]+$/, "");
+    try {
+      const url = new URL(href);
+      if (!url.hostname || url.username || url.password) return piece;
+    } catch { return piece; }
+    return <Fragment key={index}><a href={href} target="_blank" rel="noopener noreferrer">{href}</a>{piece.slice(href.length)}</Fragment>;
+  });
+}
+
+// Media keys stay out of the bubble and the conversation list.
+export function feishuPreview(text: string) {
+  return text.replace(/^\[图片\]\s*imageKey=.*/s, "[图片]")
+    .replace(/^\[(?:表情包|贴纸|表情)\].*(?:[Kk]ey|[Ii]d)=.*/s, "[表情包]")
+    .replace(/^(\[(?:语音|视频|文件)\].*?)[,， ]+\w*[Kk]ey=.*/s, "$1");
+}
+
+export function FeishuBody({ message: m, prefs, images, renderImage }: {
+  message: Message; prefs: Preferences; images: number; renderImage: (i: number, enabled: boolean) => ReactNode;
+}) {
+  const sticker = m.type === "sticker";
+  if (sticker || m.type === "image") {
+    if (!images) return <span className="im-unavailable">{sticker ? "表情包" : "图片"} · 暂无可用预览</span>;
+    return <>{Array.from({ length: images }, (_, i) => renderImage(i, sticker ? prefs.stickers : prefs.images))}</>;
+  }
+  if (m.type === "card" || m.text.startsWith("[卡片]")) {
+    const text = m.text.replace(/^\[卡片\]\s*/, "");
+    if (!text) return <span className="im-unavailable">请在飞书查看原卡片</span>;
+    return <details className="im-card" open={prefs.cards}>
+      <summary>飞书卡片</summary><div>{linked(text, prefs.links)}</div>
+    </details>;
+  }
+  const text = feishuPreview(m.text).replace(/^\[富文本\]\s*/, "");
+  if (!images) return <span className="bubble-text">{linked(text, prefs.links)}</span>;
+  const parts = text.split("[图片]");
+  const used = Math.min(parts.length - 1, images);
+  return <>{parts.map((part, i) => <Fragment key={i}>
+    {i > 0 && (i <= images ? renderImage(i - 1, prefs.inline) : "[图片]")}
+    {linked(part, prefs.links)}
+  </Fragment>)}
+    {Array.from({ length: images - used }, (_, i) => renderImage(used + i, prefs.inline))}
+  </>;
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -179,6 +180,13 @@ func (a *Archive) sync(ctx context.Context, sink connector.Sink, s *process) err
 	if err != nil {
 		return err
 	}
+	if a.ID() == LarkxSource {
+		// Only installations with an old cursor need to replay retained metadata.
+		// A repair failure must not interrupt live synchronization.
+		if err := a.repairContent(ctx, sink, s, saved == ""); err != nil && ctx.Err() == nil {
+			slog.Warn("飞书历史消息的图片索引更新失败，将在下次同步重试")
+		}
+	}
 	// Keep an explicit first-import flag even for providers whose first page is empty.
 	initial := !strings.HasPrefix(saved, "ready:")
 	_, cursor, _ := strings.Cut(saved, ":")
@@ -240,18 +248,7 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 		msg := model.Message{ID: model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), ConversationID: conv.ID, Source: a.ID(),
 			SentAt: m.At, Type: model.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
 			IsBot: ch.Bot || m.SenderType == "bot" || m.SenderType == "agent", MentionsMe: m.Mentioned, AlreadyRead: initial || ch.Muted}
-		switch strings.ToUpper(m.Type) {
-		case "IMAGE", "POST":
-			if strings.EqualFold(m.Type, "image") {
-				msg.Type = model.TypeImage
-			}
-			msg.ImageKeys = m.Media
-			msg.ImageCount = len(m.Media)
-		case "SYSTEM":
-			msg.Type = model.TypeSystem
-		case "FILE":
-			msg.Type = model.TypeFile
-		}
+		setContent(&msg, m)
 		if !initial && m.Mine && m.Type == "TEXT" && !a.started.IsZero() {
 			cfg, since, err := a.CommandDefaults().CommandsFor(ctx, sink, a.ID(), ch.ID)
 			if err != nil {
@@ -265,6 +262,77 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 		messages = append(messages, msg)
 	}
 	return sink.IngestMessages(ctx, messages)
+}
+
+func setContent(msg *model.Message, m ConnectorArchiveMessage) {
+	switch strings.ToUpper(m.Type) {
+	case "IMAGE", "POST", "STICKER":
+		if strings.EqualFold(m.Type, "image") {
+			msg.Type = model.TypeImage
+		} else if strings.EqualFold(m.Type, "sticker") {
+			msg.Type = model.TypeSticker
+		}
+		msg.ImageKeys = m.Media
+		msg.ImageCount = len(m.Media)
+	case "SYSTEM":
+		msg.Type = model.TypeSystem
+	case "FILE":
+		msg.Type = model.TypeFile
+	case "CARD":
+		msg.Type = model.TypeCard
+	case "AUDIO":
+		msg.Type = model.TypeVoice
+	case "MEDIA":
+		msg.Type = model.TypeVideo
+	}
+}
+
+// A separate cursor repairs one page per round. Never feed history back into
+// the new-message path (unread counts, commands, workflow triggers).
+func (a *Archive) repairContent(ctx context.Context, sink connector.Sink, s *process, fresh bool) error {
+	const key = "archive.content.v1"
+	db, ok := sink.(interface {
+		RepairContent(context.Context, string, []model.Message) error
+	})
+	if !ok {
+		return nil
+	}
+	cursor, err := sink.Cursor(ctx, a.ID(), key)
+	if err != nil || cursor == "done" {
+		return err
+	}
+	if fresh {
+		return sink.SetCursor(ctx, a.ID(), key, "done")
+	}
+	var page ConnectorChangesResult
+	req := ConnectorChangesParams{Contribution: s.contribution, Cursor: cursor, Limit: 50}
+	if err := s.invoke(ctx, "connector.archive.changes", req, &page); err != nil {
+		return err
+	}
+	if page.More && (page.Next == "" || page.Next == cursor) {
+		return errors.New("扩展分页游标未前进")
+	}
+	var rows []model.Message
+	for _, b := range page.Batches {
+		if b.Chat == nil || b.Chat.ID == "" || (b.Source != "" && b.Source != s.contribution) {
+			continue
+		}
+		conv := model.ConvID(a.ID(), base64.RawURLEncoding.EncodeToString([]byte(b.Chat.ID)))
+		for _, m := range b.Messages {
+			msg := model.Message{ConversationID: conv, ID: model.ConvID(conv, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), Type: model.TypeText}
+			setContent(&msg, m)
+			if msg.ImageCount != 0 || msg.Type != model.TypeText {
+				rows = append(rows, msg)
+			}
+		}
+	}
+	if err := db.RepairContent(ctx, a.ID(), rows); err != nil {
+		return err
+	}
+	if !page.More {
+		page.Next = "done"
+	}
+	return sink.SetCursor(ctx, a.ID(), key, page.Next)
 }
 
 func (a *Archive) Image(ctx context.Context, _ string, m model.Message, index int) ([]byte, error) {
