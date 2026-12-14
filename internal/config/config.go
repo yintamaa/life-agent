@@ -18,6 +18,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector/slack"
 	"github.com/yintamaa/life-agent/internal/connector/telegram"
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
@@ -25,6 +26,8 @@ import (
 
 // Config is the whole file.
 type Config struct {
+	Extensions []extension.Config `yaml:"extensions"`
+
 	WeCom    enterprise.WeComConfig    `yaml:"wecom"`
 	DingTalk enterprise.DingTalkConfig `yaml:"dingtalk"`
 	Listen   string                    `yaml:"listen"`

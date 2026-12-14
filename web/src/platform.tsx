@@ -1,6 +1,7 @@
 import type { Platform, SourceState } from "./types";
 
 export const PLATFORM: Record<Platform, { label: string; color: string; glyph: string }> = {
+  extension: { label: "扩展", color: "#406B78", glyph: "扩" },
   wechat: { label: "微信", color: "#07C160", glyph: "微" },
   feishu: { label: "飞书", color: "#3370FF", glyph: "飞" },
   qq: { label: "QQ", color: "#12B7F5", glyph: "Q" },

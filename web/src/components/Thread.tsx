@@ -166,7 +166,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
       {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
-      <Composer conv={conv} canSend={canSend} blocked={disconnected ? "仅历史消息，连接飞书后可加载媒体和回复" : source?.send_blocked} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
+      <Composer conv={conv} canSend={canSend} blocked={disconnected ? "仅历史消息，重新连接来源后可加载媒体" : source?.send_blocked} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
   );
 }
@@ -174,6 +174,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
 function imageCount(m: Message, platform: string) {
   if (platform === "feishu" && m.type === "video") return 0; // cover belongs to the player
   if (platform === "feishu" && m.type === "text" && !m.text) return m.image_count || 1;
+  if (platform === "extension") return m.image_count || 0;
   if (m.image_count) return m.image_count;
   if (m.type === "image" && m.text !== "[表情]") return 1;
   return platform === "discord" && m.type === "file" && /\.(png|jpe?g|webp|gif)$/im.test(m.text) ? 1 : 0;
@@ -298,7 +299,7 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
         rows={1}
         value={text}
         ref={input} disabled={disabled || busy}
-        placeholder={disabled ? conv.platform === "notification" ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
+        placeholder={disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
         onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }

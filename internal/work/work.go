@@ -452,7 +452,7 @@ func hasWorkspace(info node.Info, name string) bool {
 var platformName = map[string]string{
 	model.PlatformFeishu: "飞书", model.PlatformWeChat: "微信", model.PlatformQQ: "QQ", model.PlatformMail: "邮件",
 	model.PlatformWeCom: "企业微信", model.PlatformDingTalk: "钉钉", model.PlatformDiscord: "Discord", model.PlatformTelegram: "Telegram", model.PlatformSlack: "Slack", model.PlatformIMessage: "iMessage",
-	model.PlatformSMS: "短信", model.PlatformNotification: "手机通知",
+	model.PlatformExtension: "扩展", model.PlatformSMS: "短信", model.PlatformNotification: "手机通知",
 }
 
 // buildPrompt wraps the instruction with the source conversation's recent

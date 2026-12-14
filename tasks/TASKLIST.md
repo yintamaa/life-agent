@@ -26,3 +26,4 @@
 | TASK-018 | 跨 IM 和 Agent 联合长时验证 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 179 条消息各执行一次，11 次强制重启、102 轮远程故障与全量回归通过 |
 | TASK-019 | 精简消息渠道和导航，修复最近会话折叠 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-019.md) | 构建、DOM 边界用例与 Chrome 预览页验证通过 |
 | TASK-020 | 飞书实时收发与图片、视频预览 | in_progress | P1 | agent | 2026-12-14 | [context](context/TASK-020.md) | 真实同步、图片和视频通过，当前租户不允许本人发送授权，个人指令与 Messaging 适配器模拟验证通过，待获准服务实测 |
+| TASK-021 | 兼容 Persona 进程扩展（只读连接器） | completed | P1 | agent | 2026-12-14 | [context](context/TASK-021.md) | 原版 larkx 离线归档和图片、feishu-sidebar 工具调用、全量测试和扩展并发检测通过 |
