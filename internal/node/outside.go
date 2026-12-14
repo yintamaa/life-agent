@@ -175,6 +175,7 @@ type procInfo struct {
 
 // outsideScanner finds outside sessions; the zero value uses the default directories.
 type outsideScanner struct {
+	startACP                    func(context.Context, OutsideSession) (*joinedSession, error)
 	claudeDir, codexDir, agyDir string
 	agyWorkspaces               map[string]bool
 	agyACP                      map[string]string
@@ -268,6 +269,11 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 		out = s.withHistory(ctx, out, files)
 	}
 	s.files = files
+	for _, o := range stopped {
+		if r := s.retries[o.ID]; r != nil && r.matches(o) {
+			o.Control.Reconnect = r.token
+		}
+	}
 	return append(out, stopped...)
 }
 

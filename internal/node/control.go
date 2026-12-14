@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/node/agyacp"
+	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/internal/node/persona"
 )
 
 // Control is the node's view of one explicitly joined live session. Lease
 // changes on each join. A previous tab cannot act on a later connection.
 type Control struct {
+	Features   []string        `json:"features,omitempty"`
 	Reconnect  string          `json:"reconnect,omitempty"`
 	OwnerInput bool            `json:"owner_input,omitempty"`
 	TurnID     string          `json:"turn_id,omitempty"`
@@ -29,6 +31,7 @@ type Control struct {
 }
 
 type OutsideQuestion struct {
+	Multi    bool     `json:"multi,omitempty"`
 	ID       string   `json:"id"`
 	Question string   `json:"question"`
 	Options  []string `json:"options,omitempty"`
@@ -40,6 +43,7 @@ type OutsidePrompt struct {
 	Questions []OutsideQuestion `json:"questions,omitempty"`
 }
 type ControlRequest struct {
+	Channel string            `json:"channel,omitempty"`
 	ID      string            `json:"id"`
 	Images  []string          `json:"images,omitempty"`
 	Skill   string            `json:"skill,omitempty"`
@@ -58,19 +62,22 @@ type waitingPrompt struct {
 	answer func(ControlRequest) error
 }
 type joinedSession struct {
-	owner   ownerBridge
-	native  nativeState
-	closed  bool
-	pid     int
-	lease   string
-	cx      *codexClient
-	agy     *agyacp.Client
-	agyCwd  string
-	stop    func()
-	done    <-chan struct{}
-	mu      sync.Mutex
-	pending map[string]waitingPrompt
-	wake    func()
+	channel, peer string
+	started       time.Time
+	socketAlive   func() bool
+	owner         ownerBridge
+	native        nativeState
+	closed        bool
+	pid           int
+	lease         string
+	cx            *codexClient
+	agy           *agyacp.Client
+	agyCwd        string
+	stop          func()
+	done          <-chan struct{}
+	mu            sync.Mutex
+	pending       map[string]waitingPrompt
+	wake          func()
 }
 
 func nonce() string {
@@ -109,14 +116,17 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 			channel = "app-server"
 		}
 		if o.Runtime == "agy" && o.Control != nil {
-			channel = agyChannel
+			channel = o.Control.Channel
 		}
 		if channel == "" {
 			continue
 		}
-		o.Control = &Control{Channel: channel}
+		o.Control = controlFor(channel)
 		j := s.joined[o.ID]
-		if j == nil || j.pid != o.PID {
+		if j == nil || j.pid != o.PID || j.channel != channel || j.peer != o.peer {
+			continue
+		}
+		if channel == "peer" && (!o.StartedAt.Equal(j.started) || j.socketAlive == nil || !j.socketAlive()) {
 			continue
 		}
 		select {
@@ -191,7 +201,7 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 		}
 	}
 	for i, o := range list {
-		if r := s.retries[o.ID]; r != nil && o.Control != nil && o.Control.Lease == "" {
+		if r := s.retries[o.ID]; r != nil && r.matches(o) && o.Control.Lease == "" {
 			list[i].Control.Reconnect = r.token
 		}
 	}
@@ -265,17 +275,14 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if r.Channel != "" && r.Channel != o.Control.Channel {
+			return errors.New("会话通道已变化，请刷新后重试")
+		}
 		if r.Action == "attach" {
 			if j != nil {
 				return errors.New("已经连接，请刷新")
 			}
-			var joined *joinedSession
-			var err error
-			if o.Runtime == "agy" {
-				joined, err = n.connectAgy(ctx, o)
-			} else {
-				joined, err = s.connect(ctx, o)
-			}
+			joined, err := s.connect(ctx, o)
 			if err != nil {
 				return err
 			}
@@ -288,8 +295,11 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			s.mu.Unlock()
 			return nil
 		}
-		if j == nil || j.lease != r.Lease || r.Lease == "" {
+		if j == nil || j.lease != r.Lease || r.Lease == "" || o.Control.Lease != r.Lease {
 			return errors.New("连接已失效，请重新连接")
+		}
+		if len(r.Images) > 0 && !o.Control.supports("images") || r.Skill != "" && !o.Control.supports("skills") || r.Action == "queue" && !o.Control.supports("queue") {
+			return errors.New("原会话不支持该操作")
 		}
 		switch r.Action {
 		case "detach":
@@ -321,6 +331,15 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 		if j.agy != nil {
 			return s.actAgy(ctx, j, o, r)
 		}
+		if j.channel == agyterminal.Channel {
+			if r.Action != "send" && r.Action != "interrupt" {
+				return errors.New("agy 终端仅支持发送和中断")
+			}
+			if r.Action == "send" && (o.State == OutsideNeeds || strings.TrimSpace(r.Text) == "" || len(r.Text) > 64<<10) {
+				return errors.New("请先确认终端状态与消息内容")
+			}
+			return agyterminal.Act(ctx, j.peer, o.SessionID, r.Action, r.Text)
+		}
 		route, err := persona.Resolve(o.Control.Channel, r.Action, o.State != OutsideIdle)
 		if err != nil {
 			return err
@@ -328,9 +347,6 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 		if r.Action != "interrupt" && r.Action != "abort" {
 			if o.State == OutsideNeeds {
 				return errors.New("请先处理等待中的确认")
-			}
-			if j.cx == nil && (len(r.Images) > 0 || r.Skill != "") {
-				return errors.New("该通道不支持图片、技能或原生队列")
 			}
 			if (strings.TrimSpace(r.Text) == "" && len(r.Images) == 0 && r.Skill == "") || len(r.Text) > 64<<10 {
 				return errors.New("消息为空或超过 64 KiB")

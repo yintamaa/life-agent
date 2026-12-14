@@ -33,6 +33,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   return send({id,result:{sessionId:fs.existsSync(dir+"/wrong")?"wrong":sid}})
  }
  if(!method){
+  if(id===98){
+   assert.deepEqual(result,answer==="ask"?{action:"accept",content:{q1:"1",q2:["r","b"]}}:{action:"cancel"})
+   text(answer);return end()
+  }
   assert.equal(id,99)
   assert.deepEqual(result,{outcome:{outcome:"selected",optionId:answer}})
   text(answer);return end()
@@ -46,7 +50,18 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  const input=p.prompt[0].text
  text("other","wrong");text("private",sid,"agent_thought_chunk");text("visible")
  if(input==="wait")return
- if(input==="fail")return send({id,error:{code:-32000,message:"private error"}})
+ if(input==="ask"||input==="secret"||input==="cancel"){
+  answer=input
+  return send({id:98,method:"elicitation/create",params:{sessionId:sid,mode:"form",message:"choose",requestedSchema:{type:"object",properties:{
+   q1:{type:"string",title:input==="secret"?"Password":"Fruit",oneOf:[{const:"1",title:"Apple"}]},
+   q2:{type:"array",title:"Colors",items:{anyOf:[{const:"r",title:"Red"},{const:"b",title:"Blue"}]}}
+  }}}})
+ }
+ if(input==="plan"){
+  answer="allow"
+  return send({id:99,method:"session/request_permission",params:{sessionId:sid,toolCall:{name:"exit_plan_mode",rawInput:{plan:"# Plan\nRun checks"}},options:[{kind:"allow_once",optionId:"allow"}]}})
+ }
+ if(input==="fail"){active=null;return send({id,error:{code:-32000,message:"private error"}})}
  if(input==="allow" || input==="deny"){
   answer=input
   if(input==="allow")assert.equal(p.prompt[1].mimeType,"image/png")
@@ -135,6 +150,9 @@ func TestAgyACP(t *testing.T) {
 		t.Fatal("queued headless turn")
 	}
 	delete(n.sessions, "other")
+	if n.ControlOutside(ctx, ControlRequest{ID: id, Action: "attach", Channel: "agy-terminal"}) == nil {
+		t.Fatal("switched from live to ACP")
+	}
 	if err := n.ControlOutside(ctx, attach); err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +207,40 @@ func TestAgyACP(t *testing.T) {
 			t.Fatal(v)
 		}
 	}
+	for _, scenario := range []string{"ask", "secret", "cancel", "plan"} {
+		act(idle, "send", scenario, true)
+		if scenario != "secret" {
+			o := wait(OutsideNeeds)
+			item := o.Control.Pending[0]
+			if scenario == "plan" {
+				if item.Detail != "# Plan\nRun checks" {
+					t.Fatal("incomplete plan", item)
+				}
+				act(o, "allow", "", true)
+			} else {
+				if len(item.Questions) != 2 || !item.Questions[1].Multi {
+					t.Fatal("missing questions", item)
+				}
+				act(o, "allow", "", false)
+				if scenario == "ask" {
+					act(o, "answer", "", false)
+					if err := n.ControlOutside(ctx, ControlRequest{ID: id, Lease: lease, Action: "answer", TurnID: o.Control.TurnID, Request: item.ID, Answers: map[string]string{"0": "Apple", "1": "Red, Blue"}}); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					act(o, "deny", "", true)
+				}
+			}
+		}
+		idle = wait(OutsideIdle)
+		expected := scenario
+		if scenario == "plan" {
+			expected = "allow"
+		}
+		if v := view(); v.Text != "visible"+expected {
+			t.Fatal(scenario, v)
+		}
+	}
 	previous := idle
 	act(idle, "send", "wait", true)
 	busy := wait(OutsideWorking)
@@ -207,6 +259,40 @@ func TestAgyACP(t *testing.T) {
 	if v := view(); v.Failure == "" {
 		t.Fatal(v)
 	}
+	// A transport loss with a pending approval must not replay the prompt,
+	// inherit approval state or reconnect to a different workspace.
+	act(idle, "send", "deny", true)
+	pending := wait(OutsideNeeds)
+	j.stop()
+	select {
+	case <-j.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("failed to stop old worker")
+	}
+	stopped := wait(OutsideStopped)
+	if stopped.Control.Reconnect == "" || stopped.Control.Lease != "" {
+		t.Fatal("lost ACP recovery token")
+	}
+	changed := stopped
+	changed.Cwd = d + "-moved"
+	s.rejoin(ctx, []OutsideSession{changed})
+	s.recoveryWG.Wait()
+	if s.joined[id] != nil {
+		t.Fatal("resumed different workspace")
+	}
+	s.rejoin(ctx, []OutsideSession{stopped})
+	s.recoveryWG.Wait()
+	j = s.joined[id]
+	if j == nil || j.lease == lease {
+		t.Fatal("missing fresh ACP session")
+	}
+	defer j.stop()
+	act(pending, "allow", "", false)
+	lease = j.lease
+	idle = wait(OutsideIdle)
+	if v := view(); v.Text != "" || v.Turn != "" || v.Failure == "" || len(idle.Control.Pending) != 0 {
+		t.Fatal("replayed prior turn")
+	}
 	act(idle, "detach", "", true)
 	select {
 	case <-j.done:
@@ -214,6 +300,9 @@ func TestAgyACP(t *testing.T) {
 		t.Fatal("worker leaked")
 	}
 	wait(OutsideStopped)
+	if len(s.retries) != 0 {
+		t.Fatal("retry on explicit detach")
+	}
 	writeFile(t, filepath.Join(d, "wrong"), "")
 	if n.ControlOutside(ctx, attach) == nil {
 		t.Fatal("mismatched session")

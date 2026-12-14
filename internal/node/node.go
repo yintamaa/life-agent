@@ -193,6 +193,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		agyDir = expandHome("~/.gemini/antigravity-cli")
 	}
 	n.outside.agyDir = agyDir
+	n.outside.startACP = n.connectAgy
 	n.outside.agyACP = map[string]string{}
 	for _, path := range cfg.Outside.AgyACPWorkspaces {
 		cwd := filepath.Clean(expandHome(path))

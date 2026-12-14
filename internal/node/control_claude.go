@@ -177,6 +177,17 @@ func (j *joinedSession) listenClaude(dir, id string) error {
 		ln.Close()
 		return err
 	}
+	original, err := os.Lstat(path)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	// Closing an old listener must never unlink a replacement socket.
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	j.socketAlive = func() bool {
+		fi, err := os.Lstat(path)
+		return err == nil && os.SameFile(original, fi) && privateSocket(path)
+	}
 	j.owner.send = make(chan *ownerDelivery)
 	srv := http.Server{ConnContext: ownerContext, ReadTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/owner/") {
@@ -229,7 +240,13 @@ func (j *joinedSession) listenClaude(dir, id string) error {
 	})}
 	done := make(chan struct{})
 	j.done = done
-	j.stop = func() { srv.Close(); ln.Close() }
+	j.stop = func() {
+		srv.Close()
+		ln.Close()
+		if j.socketAlive() {
+			os.Remove(path)
+		}
+	}
 	go func() { defer close(done); srv.Serve(ln) }()
 	return nil
 }

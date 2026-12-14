@@ -1,5 +1,6 @@
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { supports } from "../lib/outsideControl";
 import { api, ApiError, newOpKey } from "../api";
 import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -70,8 +71,8 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
   // Keep the one-shot join guard across temporary gaps in the node listing.
   const opened = useRef(false);
   const [native, setNative] = useState<NativeView>();
-  const agyACP = session?.control?.channel === "agy-acp";
-  const lease = session?.control?.channel === "app-server" || agyACP ? session.control?.lease : undefined;
+  const agyACP = supports(session?.control, "resume");
+  const lease = supports(session?.control, "stream") ? session?.control?.lease : undefined;
   const working = session?.state === "working";
   useEffect(() => {
     setNative(undefined);
@@ -181,7 +182,7 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
         <span className="outside-foot-text">
           {ended ? "会话已移出列表或节点已离线。"
             : stopped ? "仅显示已保存的记录。用下方命令可在原机器上继续原会话。"
-            : o?.runtime === "agy" ? "请在原窗口操作。退出后可以继续原会话。"
+            : o?.runtime === "agy" ? "请在原窗口操作。下次用 lifeagent agy 启动，可从这里连接原终端。"
             : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
             : `暂时无法直连，请在${spaced(o?.where ?? "原窗口")}里继续，或检查节点的会话控制设置。`}
         </span>

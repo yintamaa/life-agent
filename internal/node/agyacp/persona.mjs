@@ -219,11 +219,162 @@ var RESUME_WAIT = 120 * 1e3;
 var SEND_TTL = 10 * 60 * 1e3;
 var NEW_NODE_MAX = 10 * 6e4;
 
+// integrations/runtime-sdk/lib/input-clip.js
+var inputClipMarker = "zz_persona_clipped";
+var jsonLen = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
+var InputClipNode = class {
+  constructor(value) {
+    this.value = value, this.kind = "", this.key = "", this.keySize = 0, this.kids = [], this.size = 0, this.order = 0, this.active = true, this.index = -1;
+  }
+  remaining() {
+    return this.kids.length;
+  }
+};
+var InputClipTree = class {
+  constructor(value) {
+    this.arrays = [], this.objects = [], this.order = 0, this.root = this.build(value);
+  }
+  build(value) {
+    const node = new InputClipNode(value);
+    if (Array.isArray(value)) {
+      node.kind = "[", node.order = this.order++, this.arrays.push(node);
+      for (const entry of value) node.kids.push(this.build(entry));
+    } else if (value !== null && typeof value == "object") {
+      node.kind = "{", node.order = this.order++, this.objects.push(node);
+      const keys = Object.keys(value).sort((a, b3) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b3, "utf8")));
+      for (const key of keys) {
+        const child = this.build(value[key]);
+        child.key = key, child.keySize = jsonLen(key), node.kids.push(child);
+      }
+    } else node.size = jsonLen(value);
+    return node;
+  }
+};
+function inputClipSize(node) {
+  if (node.kind === "") return node.size;
+  let size = 2 + Math.max(0, node.kids.length - 1);
+  for (const child of node.kids) size += inputClipSize(child), node.kind === "{" && (size += child.keySize + 1);
+  return size;
+}
+function heapLess(a, b3) {
+  return a.remaining() === b3.remaining() ? a.order < b3.order : a.remaining() > b3.remaining();
+}
+function heapDown(heap, start) {
+  let i = start;
+  for (; ; ) {
+    const left = i * 2 + 1, right = left + 1;
+    let best = i;
+    if (left < heap.length && heapLess(heap[left], heap[best]) && (best = left), right < heap.length && heapLess(heap[right], heap[best]) && (best = right), best === i) return;
+    const node = heap[i];
+    heap[i] = heap[best], heap[best] = node, heap[i].index = i, node.index = best, i = best;
+  }
+}
+function heapInit(heap) {
+  heap.forEach((node, i) => {
+    node.index = i;
+  });
+  for (let i = Math.floor((heap.length - 2) / 2); i >= 0; i--) heapDown(heap, i);
+}
+function heapPop(heap) {
+  const first = heap[0], last = heap.pop();
+  return heap.length > 0 && (heap[0] = last, last.index = 0, heapDown(heap, 0)), first.index = -1, first;
+}
+function nextInputClipNode(heap) {
+  for (; heap.length > 0; ) {
+    const node = heap[0];
+    if (!node.active) {
+      heapPop(heap);
+      continue;
+    }
+    return node.remaining() === 0 ? null : node;
+  }
+  return null;
+}
+function deactivateInputClipNode(node) {
+  node.active = false;
+  for (const child of node.kids) deactivateInputClipNode(child);
+}
+function dropInputClipTail(heap, node, root) {
+  const child = node.kids.pop();
+  let saved = inputClipSize(child);
+  return node.kind === "{" ? (saved += child.keySize + 1, delete node.value[child.key]) : node.value.pop(), (node === root || node.kids.length > 0) && saved++, deactivateInputClipNode(child), heapDown(heap, node.index), saved;
+}
+function inputClipNote(originalSize, arrayItems, objectFields, clipNoteFormat2) {
+  return `Omitted ${arrayItems} array items and ${objectFields} object fields.${clipNoteFormat2.replace("%d", String(originalSize))}`;
+}
+function inputClipMarkerValue(originalSize, arrayItems, objectFields, clipNoteFormat2) {
+  return { note: inputClipNote(originalSize, arrayItems, objectFields, clipNoteFormat2) };
+}
+function boundInput(candidate, originalSize, maxInput, clipNoteFormat2) {
+  const value = JSON.parse(JSON.stringify(candidate)), tree = new InputClipTree(value), root = tree.root;
+  heapInit(tree.arrays), heapInit(tree.objects);
+  let markerKey = inputClipMarker;
+  for (let suffix = 2; Object.hasOwn(value, markerKey); suffix++) markerKey = `${inputClipMarker}_${suffix}`;
+  let arrayItems = 0, objectFields = 0, markerValue = inputClipMarkerValue(originalSize, arrayItems, objectFields, clipNoteFormat2), noteSize = jsonLen(markerValue), size = inputClipSize(root) + jsonLen(markerKey) + 1 + noteSize;
+  for (root.kids.length > 0 && size++; size > maxInput; ) {
+    const array = nextInputClipNode(tree.arrays);
+    if (array !== null) size -= dropInputClipTail(tree.arrays, array, root), arrayItems++;
+    else {
+      const object = nextInputClipNode(tree.objects);
+      if (object === null) break;
+      size -= dropInputClipTail(tree.objects, object, root), objectFields++;
+    }
+    markerValue = inputClipMarkerValue(originalSize, arrayItems, objectFields, clipNoteFormat2);
+    const nextSize = jsonLen(markerValue);
+    size += nextSize - noteSize, noteSize = nextSize;
+  }
+  return value[markerKey] = markerValue, value;
+}
+
 // integrations/runtime-sdk/lib/items.js
 var PAGE_TEXT = 24 * 1024;
 var PAGE_REPLY = 48 * 1024;
 var PAGE_OUTPUT = 4 * 1024;
 var MAX_INPUT = 24 * 1024;
+var clipNoteFormat = `
+\u2026\uFF08\u5DF2\u622A\u65AD\uFF0C\u5171 %d \u5B57\u8282\uFF09`;
+function clipTo(s, n, note = clipNoteFormat) {
+  const buf = Buffer.from(s, "utf8");
+  if (buf.length <= n) return s;
+  let end = n;
+  for (; end > 0 && (buf[end] & 192) === 128; ) end--;
+  return buf.subarray(0, end).toString("utf8") + note.replace("%d", String(buf.length));
+}
+var minInputShare = 256;
+var clipNoteRoom = 48;
+function jsonLen2(value) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+function mapStrings(value, f) {
+  return typeof value == "string" ? f(value) : Array.isArray(value) ? value.map((v3) => mapStrings(v3, f)) : value !== null && typeof value == "object" ? Object.fromEntries(Object.entries(value).map(([k3, v3]) => [k3, mapStrings(v3, f)])) : value;
+}
+function clipIfShorter(s, n) {
+  const size = Buffer.byteLength(s, "utf8");
+  if (size <= n) return s;
+  const clipped = clipTo(s, n);
+  return size > n + clipNoteRoom || jsonLen2(clipped) < jsonLen2(s) ? clipped : s;
+}
+function clipInput(input) {
+  if (input === null || typeof input != "object" || Array.isArray(input)) return input;
+  const originalSize = jsonLen2(input);
+  if (originalSize <= MAX_INPUT) return input;
+  const out = mapStrings(input, (s) => clipTo(s, MAX_INPUT / 2)), size = jsonLen2(out);
+  if (size <= MAX_INPUT) return out;
+  let long = 0, kept = 0;
+  const rest = jsonLen2(mapStrings(input, (s) => {
+    const bytes = Buffer.byteLength(s, "utf8");
+    return bytes <= minInputShare ? s : (long++, kept += Math.min(bytes, MAX_INPUT / 2), "");
+  }));
+  if (long === 0) return boundInput(out, originalSize, MAX_INPUT, clipNoteFormat);
+  let share = Math.trunc((MAX_INPUT - rest) * kept / (size - rest) / long);
+  share = Math.min(Math.max(share - clipNoteRoom, minInputShare), MAX_INPUT / 2);
+  const clipped = mapStrings(input, (s) => clipIfShorter(s, share));
+  return jsonLen2(clipped) <= MAX_INPUT ? clipped : boundInput(clipped, originalSize, MAX_INPUT, clipNoteFormat);
+}
+var APP_TOOLS = { bash: "Bash", read: "Read", write: "Write", edit: "Edit", multi_edit: "MultiEdit", grep: "Grep", glob: "Glob", ls: "LS", web_fetch: "WebFetch", web_search: "WebSearch", todo_write: "TodoWrite" };
+function appToolName(name, own2 = {}) {
+  return own2[name] ?? APP_TOOLS[name] ?? name;
+}
 
 // integrations/runtime-sdk/lib/package.js
 import { createHash, randomBytes } from "node:crypto";
@@ -1272,6 +1423,7 @@ var STEP_IDENTITY = Symbol("persona.agy.stepIdentity");
 var IMMUTABLE_STEPS = Symbol("persona.agy.immutableSteps");
 var LIVE_TOOL_USE_ID = Symbol("persona.agy.liveToolUseId");
 var OBSERVED_WAKE = Symbol("persona.agy.observedWake");
+var OWN_TOOLS = { run_command: "Bash", view_file: "Read", read_file: "Read", write_to_file: "Write", write_file: "Write", replace_file_content: "Edit", multi_replace_file_content: "MultiEdit", edit_file: "Edit", notebook_edit: "NotebookEdit", grep_search: "Grep", find_by_name: "Glob", search_web: "WebSearch", read_url_content: "WebFetch", ask_question: "AskUserQuestion", exit_plan_mode: "ExitPlanMode", invoke_subagent: "Agent" };
 var USER_REQ_RE = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/;
 var AGY_COMPACT_TAIL_RE = /([\s\S]+?)(\r?\n|<\/attached_images>)\/compact$/;
 var AGY_TRUNCATED_RE = /<truncated \d+ bytes>/;
@@ -1285,6 +1437,214 @@ function cleanUserText(raw) {
   return body.trim();
 }
 var PERSONA_MCP_TOOL_RE = new RegExp(`^(?:Run +)?(?:mcp_(?:${MCP_SERVER_NAMES.join("|")})_(?!a2a_)(?:[0-9a-fA-F]{8,16}_)?([a-z][a-z0-9_]*)|mcp\\((?:${MCP_SERVER_NAMES.join("|")})(?:_[0-9a-fA-F]{8,16})?\\/([a-z][a-z0-9_]*)\\))$`);
+var PERSONA_MCP_SERVER_RE = /^persona(?:_[0-9a-fA-F]{8,16})?$/;
+var BARE_TOOL_NAME_RE = /^[a-z][a-z0-9_]*$/;
+function mapToolName(name) {
+  if (typeof name == "string") {
+    const m = PERSONA_MCP_TOOL_RE.exec(name.trim());
+    if (m) return `mcp__persona__${m[1] || m[2]}`;
+  }
+  return appToolName(name, OWN_TOOLS);
+}
+function isPlainObj(v3) {
+  if (!v3 || typeof v3 != "object") return false;
+  const p = Object.getPrototypeOf(v3);
+  return p === Object.prototype || p === null;
+}
+function own(o, k3) {
+  return isPlainObj(o) && Object.hasOwn(o, k3) ? o[k3] : void 0;
+}
+var FOLD_CALL_TOOLS = /* @__PURE__ */ new Set(["mcp__persona__persona_call", "mcp__persona__persona_tool_call"]);
+function isCallMcpToolName(name) {
+  if (typeof name != "string") return false;
+  const n = name.trim();
+  return n === "call_mcp_tool" || n === "default_api:call_mcp_tool";
+}
+function unwrapPersonaCall(mapped, args) {
+  if (!FOLD_CALL_TOOLS.has(mapped) || !isPlainObj(args)) return null;
+  const rawTarget = own(args, "name"), target = typeof rawTarget == "string" ? rawTarget.trim() : "", innerArgs = own(args, "arguments");
+  if (!BARE_TOOL_NAME_RE.test(target) || FOLD_CALL_TOOLS.has(`mcp__persona__${target}`) || innerArgs !== void 0 && innerArgs !== null && !isPlainObj(innerArgs)) return null;
+  return { toolName: `mcp__persona__${target}`, toolInput: clipInput(innerArgs || {}) };
+}
+function unwrapCallMcpArgs(args) {
+  const s = own(args, "ServerName");
+  if (typeof s != "string" || !PERSONA_MCP_SERVER_RE.test(s)) return null;
+  const t = own(args, "ToolName");
+  if (typeof t != "string" || !BARE_TOOL_NAME_RE.test(t)) return null;
+  const rawArgs = own(args, "Arguments");
+  if (rawArgs !== void 0 && rawArgs !== null && !isPlainObj(rawArgs)) return null;
+  const directName = `mcp__persona__${t}`, mcpArgs = rawArgs || {};
+  return unwrapPersonaCall(directName, mcpArgs) || { toolName: directName, toolInput: clipInput(mcpArgs) };
+}
+function mapToolCall(name, args) {
+  const rawName = name || "tool";
+  if (isCallMcpToolName(rawName)) {
+    const unwrapped = unwrapCallMcpArgs(args);
+    if (unwrapped) return unwrapped;
+  }
+  const mapped = mapToolName(rawName);
+  return unwrapPersonaCall(mapped, args) || { toolName: mapped, toolInput: mapToolInput(rawName, args) };
+}
+function mapPermissionCallMcp(tc, rawName, args) {
+  const hasRaw = isPlainObj(tc) && Object.hasOwn(tc, "rawInput") && tc.rawInput !== void 0, hasInp = isPlainObj(tc) && Object.hasOwn(tc, "input") && tc.input !== void 0, fallback = () => ({ toolName: rawName, toolInput: hasRaw && hasInp ? clipInput({ rawInput: tc.rawInput, input: tc.input }) : mapToolInput(rawName, args) });
+  if (!isPlainObj(tc)) return fallback();
+  const meta = own(tc, "_meta");
+  if (meta != null && !isPlainObj(meta)) return fallback();
+  const m = isPlainObj(meta) ? own(meta, "toolName") : void 0, d = own(tc, "name");
+  if (m != null && typeof m != "string" || d != null && typeof d != "string" || m && !m.trim() || d && !d.trim()) return fallback();
+  const mt = m ? m.trim() : "", dt = d ? d.trim() : "";
+  if (!mt && !dt || mt && dt && mt !== dt) return fallback();
+  if (hasRaw && hasInp) {
+    const u1 = unwrapCallMcpArgs(tc.rawInput), u2 = unwrapCallMcpArgs(tc.input);
+    if (!u1 || !u2 || u1.toolName !== u2.toolName) return fallback();
+  }
+  return mapToolCall(rawName, args);
+}
+function mapPermissionToolCall(tc) {
+  const planArgs = tc?.rawInput || tc?.input || {}, name = tc?._meta?.toolName || tc?.name || tc?.title?.trim();
+  let metadata = planArgs.ArtifactMetadata;
+  if (typeof metadata === "string") {
+    try {
+      metadata = JSON.parse(metadata);
+    } catch {
+    }
+  }
+  if (name === "exit_plan_mode" || ["write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"].includes(name) && metadata?.RequestFeedback === true) {
+    const plan = planArgs.plan ?? planArgs.Plan ?? planArgs.CodeContent ?? planArgs.Content ?? planArgs.content ?? planArgs.ReplacementContent ?? planArgs.new_string ?? "";
+    return { toolName: "ExitPlanMode", toolInput: mapToolInput(name, planArgs), isPlan: true, plan: typeof plan === "string" ? plan : "" };
+  }
+  const original = planArgs, title = typeof tc?.title == "string" ? tc.title.trim() : "", titlePath = title.startsWith("File ") && title.length > 5 ? title.slice(5) : "";
+  let rawName = tc?._meta?.toolName || tc?.name, args = original;
+  const obj = !!(args && typeof args == "object" && !Array.isArray(args)), hasPascalOrCmd = obj && (args.CommandLine !== void 0 || args.command !== void 0 || args.Cwd !== void 0 || args.AbsolutePath !== void 0 || args.TargetFile !== void 0 || args.Path !== void 0 || args.Content !== void 0 || args.CodeContent !== void 0 || args.TargetContent !== void 0 || args.Target !== void 0 || args.old_string !== void 0 || args.ReplacementContent !== void 0 || args.Replacement !== void 0 || args.new_string !== void 0 || args.ReplacementChunks !== void 0), hasExecField = hasPascalOrCmd || obj && (args.cwd !== void 0 || args.file_path !== void 0);
+  if (!rawName && obj) {
+    const path = args.TargetFile ?? args.AbsolutePath ?? args.Path ?? args.file_path ?? titlePath;
+    args.CommandLine !== void 0 || args.command !== void 0 ? rawName = "run_command" : path && args.ReplacementChunks !== void 0 ? rawName = "multi_replace_file_content" : path && (args.TargetContent !== void 0 || args.Target !== void 0 || args.old_string !== void 0 || args.ReplacementContent !== void 0 || args.Replacement !== void 0 || args.new_string !== void 0) ? rawName = "replace_file_content" : path && (args.CodeContent !== void 0 || args.Content !== void 0 || args.content !== void 0) && (rawName = "write_to_file");
+  }
+  const kindName = { execute: "run_command", edit: "edit_file", read: "view_file" }[tc?.kind], mcpTitle = PERSONA_MCP_TOOL_RE.test(title) && (kindName ? tc?.kind === "execute" && title.startsWith("Run ") && !hasExecField : !hasPascalOrCmd);
+  if (!rawName && !kindName && hasPascalOrCmd && PERSONA_MCP_TOOL_RE.test(title)) if (args.Cwd !== void 0) rawName = "run_command";
+  else if (args.AbsolutePath !== void 0 || args.TargetFile !== void 0 || args.Path !== void 0) rawName = "view_file";
+  else return { toolName: title, toolInput: clipInput(args) };
+  return rawName ||= (mcpTitle ? title : kindName) || title || "run_command", rawName === "run_command" && args.CommandLine === void 0 && args.command === void 0 && title && title !== rawName && (args = { ...args, CommandLine: title }), rawName === "run_command" && args.toolSummary === void 0 && args.Cwd === void 0 && title && !titlePath && title !== rawName && title !== args.CommandLine && title !== args.command && (args = { ...args, toolSummary: title }), titlePath && (["write_to_file", "write_file", "replace_file_content", "multi_replace_file_content", "edit_file"].includes(rawName) && args.TargetFile === void 0 && args.Path === void 0 && args.file_path === void 0 && (args = { ...args, TargetFile: args.AbsolutePath ?? titlePath }), ["view_file", "read_file"].includes(rawName) && args.AbsolutePath === void 0 && args.Path === void 0 && args.file_path === void 0 && (args = { ...args, AbsolutePath: titlePath })), isCallMcpToolName(rawName) ? mapPermissionCallMcp(tc, rawName, args) : mapToolCall(rawName, args);
+}
+function mapToolInput(name, args) {
+  if (!args || typeof args != "object") return {};
+  switch (name) {
+    case "run_command":
+      return clipInput({ command: args.CommandLine ?? args.command ?? "", description: args.toolSummary ?? args.Cwd ?? "" });
+    case "view_file":
+    case "read_file":
+      return clipInput({ file_path: args.AbsolutePath ?? args.Path ?? args.file_path ?? "" });
+    case "write_to_file":
+    case "write_file":
+      return clipInput({ file_path: args.TargetFile ?? args.Path ?? args.file_path ?? "", content: args.CodeContent ?? args.Content ?? args.content ?? "" });
+    case "replace_file_content":
+    case "edit_file":
+      return clipInput({ file_path: args.TargetFile ?? args.Path ?? args.file_path ?? "", old_string: args.TargetContent ?? args.Target ?? args.old_string ?? "", new_string: args.ReplacementContent ?? args.Replacement ?? args.new_string ?? "" });
+    case "multi_replace_file_content":
+      return clipInput({ file_path: args.TargetFile ?? args.Path ?? args.file_path ?? "", ...args.ReplacementChunks !== void 0 ? { ReplacementChunks: args.ReplacementChunks } : {} });
+    case "notebook_edit":
+      return clipInput({ ...args, notebook_path: args.notebook_path ?? args.NotebookPath ?? args.TargetFile ?? args.Path ?? args.file_path ?? "" });
+    case "grep_search":
+      return clipInput({ pattern: args.Query ?? args.Pattern ?? args.pattern ?? "", path: args.SearchPath ?? args.Path ?? args.path ?? "" });
+    case "find_by_name":
+      return clipInput({ pattern: args.Pattern ?? args.pattern ?? "", path: args.SearchDirectory ?? args.Path ?? args.path ?? "" });
+    case "search_web":
+      return clipInput({ query: args.query ?? args.Query ?? "" });
+    case "read_url_content":
+      return clipInput({ url: args.Url ?? args.url ?? "" });
+    case "invoke_subagent":
+      return clipInput({ description: args.toolSummary ?? args.Role ?? args.TypeName ?? "subagent", prompt: typeof args.Subagents == "string" ? args.Subagents : args.Subagents === void 0 && typeof args.Prompt == "string" ? args.Prompt : JSON.stringify(args.Subagents ?? "") });
+    case "ask_question": {
+      let qs = args.questions;
+      if (typeof qs == "string") try {
+        qs = JSON.parse(qs);
+      } catch {
+      }
+      return Array.isArray(qs) ? clipInput({ questions: qs.map((q2) => q2 && typeof q2 == "object" ? { question: q2.question ?? "", ...q2.header ? { header: q2.header } : {}, multiSelect: q2.multiSelect === true || q2.multi_select === true || q2.is_multi_select === true, options: Array.isArray(q2.options) ? q2.options.map((o) => typeof o == "string" ? { label: o } : o) : [] } : q2) }) : clipInput(args);
+    }
+    default:
+      return clipInput(args);
+  }
+}
+function schemaChoices(schema) {
+  const list = Array.isArray(schema?.oneOf) ? schema.oneOf : Array.isArray(schema?.anyOf) ? schema.anyOf : null;
+  return list ? list.filter((o) => o && o.const !== void 0).map((o) => ({ id: o.const, label: String(o.title ?? o.const).trim() || String(o.const), description: typeof o.description == "string" ? o.description : "" })) : Array.isArray(schema?.enum) ? schema.enum.map((v3, i) => ({ id: v3, label: String(schema.enumNames?.[i] ?? v3).trim() || String(v3), description: "" })) : [];
+}
+function mapElicitationRequest(params) {
+  if (params?.mode === "url") {
+    if (typeof params.url !== "string") return null;
+    try {
+      const { protocol, hostname } = new URL(params.url);
+      if (!hostname || protocol !== "http:" && protocol !== "https:") return null;
+    } catch {
+      return null;
+    }
+    return { mode: "url", url: params.url, message: params.message ?? "", elicitationId: params.elicitationId ?? "" };
+  }
+  if (!params || typeof params != "object" || params.mode && params.mode !== "form") return null;
+  const props = params.requestedSchema?.properties;
+  if (!props || typeof props != "object" || Array.isArray(props)) return null;
+  const entries = Object.entries(props);
+  if (!entries.length) return null;
+  const otherKeys = /* @__PURE__ */ new Set();
+  for (const [k3] of entries) Object.hasOwn(props, `${k3}_other`) && props[`${k3}_other`]?.type === "string" && otherKeys.add(`${k3}_other`);
+  const primary = entries.filter(([k3]) => !otherKeys.has(k3));
+  if (!primary.length) return null;
+  const fallbackMsg = primary.length === 1 && typeof params.message == "string" ? params.message.trim() : "", questions = [], fields = [], used = /* @__PURE__ */ new Set();
+  for (const [key, schema] of primary) {
+    if (!schema || typeof schema != "object") continue;
+    let question = (typeof schema.title == "string" ? schema.title.trim() : "") || (typeof schema.description == "string" ? schema.description.trim() : "") || fallbackMsg || key;
+    used.has(question) && (question = `${question} (${key})`), used.add(question);
+    const multi = schema.type === "array", choices = multi ? schemaChoices(schema.items) : schema.type === "boolean" ? [{ id: true, label: "Yes", description: "" }, { id: false, label: "No", description: "" }] : schemaChoices(schema), otherKey = otherKeys.has(`${key}_other`) ? `${key}_other` : "";
+    questions.push({ question, multi_select: multi, options: choices.map((c) => ({ label: c.label, ...c.description ? { description: c.description } : {} })) }), fields.push({ key, otherKey, question, multi, type: schema.type, choices });
+  }
+  return questions.length ? { questions, fields } : null;
+}
+function coerceScalar(type, text) {
+  if (type === "integer" || type === "number") {
+    const n = Number(text);
+    if (Number.isFinite(n) && (type === "number" || Number.isInteger(n))) return n;
+  }
+  if (type === "boolean") {
+    if (/^(?:true|yes|1)$/i.test(text)) return true;
+    if (/^(?:false|no|0)$/i.test(text)) return false;
+  }
+  return text;
+}
+function splitMultiAnswer(text, choices) {
+  const exact = choices.find((c) => c.label === text);
+  if (exact) return { ids: [exact.id], other: "" };
+  const byLen = [...choices].sort((a, b3) => b3.label.length - a.label.length), ids = [], rest = [];
+  for (let pos2 = 0; pos2 < text.length; ) {
+    for (; pos2 < text.length && text[pos2] === " "; ) pos2++;
+    const rem = text.slice(pos2), hit = byLen.find((c) => rem === c.label || rem.startsWith(`${c.label}, `));
+    if (hit) {
+      ids.includes(hit.id) || ids.push(hit.id), pos2 += hit.label.length + (rem.length > hit.label.length ? 2 : 0);
+      continue;
+    }
+    const comma = text.indexOf(", ", pos2), end = comma >= 0 ? comma : text.length, part = text.slice(pos2, end).trim();
+    part && rest.push(part), pos2 = comma >= 0 ? comma + 2 : text.length;
+  }
+  return { ids, other: rest.join(", ") };
+}
+function mapElicitationAnswer(mapped, res) {
+  if (mapped?.mode === "url") return { action: !res?.cancel && !res?.dismiss && ["accept", "decline", "cancel"].includes(res?.action) ? res.action : "cancel" };
+  if (!mapped || !res || res.cancel || res.dismiss || !res.answers || typeof res.answers != "object") return { action: "cancel" };
+  const content = {};
+  for (const f of mapped.fields) {
+    const raw = res.answers[f.question];
+    if (typeof raw != "string") continue;
+    const text = raw.trim();
+    if (text) if (f.multi) {
+      const { ids, other } = splitMultiAnswer(text, f.choices);
+      ids.length && (content[f.key] = ids), other && (f.otherKey ? content[f.otherKey] = other : !ids.length && (content[f.key] = other.split(", ").filter(Boolean)));
+    } else if (f.choices.length) {
+      const hit = f.choices.find((c) => c.label === text);
+      hit ? content[f.key] = hit.id : f.otherKey ? content[f.otherKey] = text : content[f.key] = coerceScalar(f.type, text);
+    } else content[f.key] = coerceScalar(f.type, text);
+  }
+  return Object.keys(content).length ? { action: "accept", content } : { action: "cancel" };
+}
 var EXTERNAL_OUTPUT_META = Symbol("persona.agy.externalOutputMeta");
 var MAX_ITEMS_CACHE_BYTES = 48 * 1024 * 1024;
 var MAX_PROTECTED_ITEMS_CACHE_BYTES = 64 * 1024 * 1024;
@@ -1444,5 +1804,8 @@ var $2 = class {
 };
 export {
   Ce as AgyAcpClient,
-  $2 as PromptSession
+  $2 as PromptSession,
+  mapElicitationAnswer,
+  mapElicitationRequest,
+  mapPermissionToolCall
 };

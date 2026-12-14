@@ -17,17 +17,25 @@ import (
 //go:embed persona.mjs bridge.mjs LICENSE
 var assets embed.FS
 
+type Question struct {
+	ID, Question string
+	Multi        bool
+	Options      []string
+}
 type Event struct {
+	Title                     string
+	Questions                 []Question
 	Type, Turn, Request, Text string
 	OK, Failed                bool
 	PID                       int
 }
 type Command struct {
-	Action  string   `json:"action"`
-	Turn    string   `json:"turn"`
-	Request string   `json:"request,omitempty"`
-	Text    string   `json:"text,omitempty"`
-	Images  []string `json:"images,omitempty"`
+	Answers map[string]string `json:"answers,omitempty"`
+	Action  string            `json:"action"`
+	Turn    string            `json:"turn"`
+	Request string            `json:"request,omitempty"`
+	Text    string            `json:"text,omitempty"`
+	Images  []string          `json:"images,omitempty"`
 }
 
 type Client struct {
