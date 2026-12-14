@@ -1,6 +1,8 @@
-import { Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
+import { MemoryPage } from "./components/Knowledge";
+import { DeveloperPage } from "./components/DeveloperPage";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPanel } from "./components/AgentPanel";
 import { AssistantPage } from "./components/AssistantPage";
@@ -136,6 +138,8 @@ export default function App() {
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
     { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
     { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
+    { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
+    { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
   ];
 
   const route = tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
@@ -144,7 +148,7 @@ export default function App() {
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
         agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={(id) => id === peek ? closePeek() : setPeek(id)}
-        workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
+        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
@@ -156,6 +160,10 @@ export default function App() {
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
+        ) : route === "memory" ? (
+          <MemoryPage />
+        ) : route === "dev" ? (
+          <DeveloperPage onPeek={setPeek} />
         ) : route === "agents" ? (
           <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />

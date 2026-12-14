@@ -10,7 +10,7 @@ export const isMock = () => useMock;
 
 const enc = encodeURIComponent;
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, init);
   if (!r.ok) {
     let msg = `${r.status}`;
@@ -50,7 +50,7 @@ const post = (path: string, body?: unknown, headers: Record<string, string> = {}
     body: body ? JSON.stringify(body) : undefined,
   });
 
-const postJSON = <T>(path: string, body: unknown, headers: Record<string, string> = {}) =>
+export const postJSON = <T>(path: string, body: unknown, headers: Record<string, string> = {}) =>
   req<T>(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 /** A fresh idempotency key; reuse the same key only for automatic retries of one send. */

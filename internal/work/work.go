@@ -79,6 +79,8 @@ type Manager struct {
 	remoteMu sync.Mutex
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
 	automationMu sync.Mutex
+	devMu        sync.Mutex
+	digestMu     sync.Mutex
 	inputMu      sync.Mutex
 	// activity caches each task's last activity line to skip redundant writes.
 	activity sync.Map
@@ -240,6 +242,7 @@ type CreateReq struct {
 	residentNotes   string
 	workflowContext bool // include history without exposing an independent task reply button
 	reservedID      string
+	readOnly        bool
 	AutoStart       bool `json:"auto_start"` // dispatch plans without waiting for 开始
 
 	parent *store.Task // set when a lead (or 小刺) dispatches a subtask
@@ -359,10 +362,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			return store.Task{}, errors.New("请将原会话目录配置为该节点的工作区（worktree: false）")
 		}
 	}
-	if req.mainGen > 0 && req.Runtime == "agy" {
+	readOnly := req.mainGen > 0 || req.readOnly
+	if readOnly && req.Runtime == "agy" {
 		return store.Task{}, errors.New("agy 不支持小刺只读主会话")
 	}
-	if req.mainGen > 0 && !info.ReadOnlyTurns {
+	if readOnly && !info.ReadOnlyTurns {
 		return store.Task{}, errNoReadOnly(req.Node)
 	}
 	if !hasRuntime(info, req.Runtime) {
@@ -412,7 +416,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": req.Instruction}, time.Now())
-	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: req.mainGen > 0}
+	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: readOnly}
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
 	}
@@ -578,7 +582,14 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	if t.Runtime == "agy" && t.SessionID == "" {
 		return errors.New("缺少 agy 会话 ID，请从历史会话重新选择")
 	}
-	readOnly := isMain(t)
+	restricted, err := m.store.IsReadOnlyTask(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	readOnly := isMain(t) || restricted
+	if restricted && t.Runtime == "agy" {
+		return errNoReadOnly(t.Node)
+	}
 	if readOnly && !l.Info(ctx).ReadOnlyTurns {
 		return errNoReadOnly(t.Node)
 	}

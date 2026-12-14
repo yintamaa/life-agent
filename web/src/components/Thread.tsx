@@ -1,3 +1,4 @@
+import { Contribute } from "./Knowledge";
 import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { MessageRules } from "./MessageRules";
 import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
@@ -266,6 +267,7 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
           </>}
         </div>
       </div>
+      {m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
       {onReply && <button className={prefs ? "im-reply im-reply-topic" : "icon-btn im-reply"} aria-label={replyLabel} title={replyLabel} onClick={onReply}>
         <Reply size={15} />{prefs && "回复"}
       </button>}
