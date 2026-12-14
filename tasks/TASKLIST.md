@@ -34,4 +34,5 @@
 | TASK-026 | 预览版直连原会话，保留分支与历史恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-026.md) | 全量测试、race、临时 Codex 原线程及预览页面验证通过 |
 | TASK-027 | 多标签加载卡住与打开会话自动直连 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-027.md) | 多标签六连接回归、Chrome 五页、临时 Codex 自动连接和断开通过 |
 | TASK-028 | 飞书渠道窗口内直接扫码 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-028.md) | 主预览验证真实二维码内嵌、切换取消。离线验证刷新和登录后显示会话，全量测试通过 |
+| TASK-029 | 接入渠道目录与启停说明 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-029.md) | 主预览已验证飞书待登录和 11 个配置入口，离线验证停用、重新启用与历史去重 |
 | TASK-030 | 原会话立即可输入，主动确认连接状态 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-030.md) | 慢连接草稿、发送保护、临时 Codex 和预览恢复通过 |

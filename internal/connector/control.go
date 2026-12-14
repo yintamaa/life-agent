@@ -31,7 +31,7 @@ func Manage(ctx context.Context, c Connector, st *Status, sink Sink, enabled boo
 	if mode == "on" || (mode == "" && enabled) {
 		m.start()
 	} else {
-		st.Disabled("已暂停")
+		st.Disabled("渠道已停用，不再接收新消息")
 	}
 	return m, nil
 }
@@ -92,7 +92,7 @@ func (m *Control) Change(ctx context.Context, action string) error {
 	}
 	m.stop()
 	if action == "pause" {
-		m.Status.Disabled("已暂停，保留历史记录")
+		m.Status.Disabled("渠道已停用，不再接收新消息")
 	} else {
 		m.start()
 	}
