@@ -9,6 +9,7 @@ package connector
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -52,6 +53,11 @@ type Replier interface {
 // ImageSource resolves a stored message, never an arbitrary client URL.
 type ImageSource interface {
 	Image(ctx context.Context, conversation string, message model.Message, index int) ([]byte, error)
+}
+
+// VideoSource opens a seekable copy for byte range requests. The caller closes it.
+type VideoSource interface {
+	Video(ctx context.Context, conversation string, message model.Message) (io.ReadSeekCloser, error)
 }
 
 // ErrSendUnsupported is returned when a source cannot send.

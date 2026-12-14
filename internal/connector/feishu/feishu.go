@@ -22,10 +22,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/connector"
@@ -47,11 +49,12 @@ type Config struct {
 
 // Connector implements connector.Connector and connector.Sender.
 type Connector struct {
-	cfg     Config
-	selfID  string
-	names   sync.Map // open_id -> display name
-	members sync.Map // chat_id -> true once its member list was loaded
-	learned sync.Map // open_id -> name learned this round, to back-fill
+	cfg            Config
+	sendAuthorized atomic.Bool
+	selfID         string
+	names          sync.Map // open_id -> display name
+	members        sync.Map // chat_id -> true once its member list was loaded
+	learned        sync.Map // open_id -> name learned this round, to back-fill
 	// restricted: chats whose messages the API refuses to hand out (restricted
 	// mode, no copying or forwarding). Skipped instead of failing every round.
 	restricted sync.Map
@@ -141,10 +144,13 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink, st *connector.
 		return ctx.Err()
 	}
 	return connector.PollLoop(ctx, st, c.cfg.PollInterval, func(ctx context.Context) error {
-		if c.selfID == "" {
+		if c.selfID == "" || c.cfg.Send {
 			if err := c.loadSelf(ctx); err != nil {
+				c.sendAuthorized.Store(false)
 				return err
 			}
+		}
+		if !c.initialized {
 			v, err := sink.Cursor(ctx, c.ID(), "init")
 			if err != nil {
 				return err
@@ -156,7 +162,7 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink, st *connector.
 }
 
 func (c *Connector) loadSelf(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, c.cfg.CLIPath, "auth", "status")
+	cmd := exec.CommandContext(ctx, c.cfg.CLIPath, "auth", "status", "--json")
 	b, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("lark-cli auth status: %w", err)
@@ -165,6 +171,7 @@ func (c *Connector) loadSelf(ctx context.Context) error {
 		Identities struct {
 			User struct {
 				Available bool   `json:"available"`
+				Scope     string `json:"scope"`
 				OpenID    string `json:"openId"`
 				UserName  string `json:"userName"`
 				Message   string `json:"message"`
@@ -178,6 +185,11 @@ func (c *Connector) loadSelf(ctx context.Context) error {
 	if !u.Available || u.OpenID == "" {
 		return fmt.Errorf("飞书用户身份不可用：%s（运行 lark-cli auth login）", u.Message)
 	}
+	if c.selfID != "" && c.selfID != u.OpenID {
+		return errors.New("飞书账号已切换，请恢复原账号后再同步")
+	}
+	scopes := strings.Fields(u.Scope)
+	c.sendAuthorized.Store(slices.Contains(scopes, "im:message") && slices.Contains(scopes, "im:message.send_as_user"))
 	c.selfID = u.OpenID
 	c.names.Store(u.OpenID, u.UserName)
 	return nil
@@ -579,11 +591,21 @@ func dedupe(ss []string) []string {
 
 // Send posts a text message as the user.
 func (c *Connector) Send(ctx context.Context, chatID, text string) error {
-	if !c.cfg.Send {
+	if !c.CanSend() {
 		return connector.ErrSendUnsupported
 	}
-	return c.cli(ctx, nil, "im", "+messages-send", "--as", "user", "--chat-id", chatID, "--text", text)
+	return c.sendText(ctx, "+messages-send", "--chat-id", chatID, text)
 }
 
-// CanSend reports whether sending is enabled in config.
-func (c *Connector) CanSend() bool { return c.cfg.Send }
+// CanSend reports whether both the local switch and the user grant allow sending.
+func (c *Connector) CanSend() bool { return c.cfg.Send && c.sendAuthorized.Load() }
+
+func (c *Connector) SendBlockedReason() string {
+	if !c.cfg.Send {
+		return "此服务未开启飞书发送（feishu.send）"
+	}
+	if !c.sendAuthorized.Load() {
+		return "飞书尚未授权以本人身份发送消息，授权后自动启用"
+	}
+	return ""
+}

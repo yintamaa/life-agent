@@ -4,14 +4,15 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
 import { clockTime, dayLabel, sameDay } from "../lib/time";
-import type { Conversation, Message } from "../types";
+import type { Conversation, Message, Source } from "../types";
 
 const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
 };
 
-export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady = false, onHandoff }: {
+export function Thread({ conv, source, pending = 0, version, onDone, onSent, agentReady = false, onHandoff }: {
   conv: Conversation;
+  source?: Source;
   pending?: number;
   version: number;
   onDone: (c: Conversation, seenAt?: string) => void;
@@ -22,6 +23,8 @@ export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady 
   const [rulesOpen, setRulesOpen] = useState(false);
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
+  const canSend = conv.platform === "feishu" ? source?.can_send ?? conv.can_send : conv.can_send;
+  const disconnected = source?.state === "disabled";
   const interactive = ["feishu", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
   const [loading, setLoading] = useState(true);
@@ -153,8 +156,9 @@ export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady 
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive ? imageCount(m, conv.platform) : 0}
-                onReply={interactive && conv.can_send && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
+              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected ? imageCount(m, conv.platform) : 0}
+                video={!disconnected && conv.platform === "feishu" && m.type === "video"}
+                onReply={interactive && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
           );
         })}
@@ -162,22 +166,41 @@ export function Thread({ conv, pending = 0, version, onDone, onSent, agentReady 
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
       {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
-      <Composer conv={conv} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
+      <Composer conv={conv} canSend={canSend} blocked={disconnected ? "仅历史消息，连接飞书后可加载媒体和回复" : source?.send_blocked} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
   );
 }
 
 function imageCount(m: Message, platform: string) {
+  if (platform === "feishu" && m.type === "video") return 0; // cover belongs to the player
+  if (platform === "feishu" && m.type === "text" && !m.text) return m.image_count || 1;
   if (m.image_count) return m.image_count;
   if (m.type === "image" && m.text !== "[表情]") return 1;
   return platform === "discord" && m.type === "file" && /\.(png|jpe?g|webp|gif)$/im.test(m.text) ? 1 : 0;
+}
+
+function mediaPath(m: Message) {
+  return `/api/conversations/${encodeURIComponent(m.conversation_id)}/messages/${encodeURIComponent(m.id)}`;
+}
+
+function VideoPreview({ m }: { m: Message }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const url = `${mediaPath(m)}/video?v=${attempt}`;
+  if (failed) return <div className="im-video-error">
+    <span>播放失败，请检查飞书权限或下载后播放。</span>
+    <button className="btn btn-ghost" onClick={() => { setAttempt(attempt + 1); setFailed(false); }}>重试</button>
+    <a className="btn btn-ghost" href={url} download={m.text.replace(/^\[视频\]\s*/, "") || "视频"}>下载视频</a>
+  </div>;
+  return <video className="im-video" aria-label="飞书视频" controls playsInline preload="none"
+    poster={`${mediaPath(m)}/images/0?v=${attempt}`} src={url} onError={() => setFailed(true)} />;
 }
 
 function Preview({ m, index }: { m: Message; index: number }) {
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
-  const url = `/api/conversations/${encodeURIComponent(m.conversation_id)}/messages/${encodeURIComponent(m.id)}/images/${index}?v=${attempt}`;
+  const url = `${mediaPath(m)}/images/${index}?v=${attempt}`;
   if (failed) return <button className="btn btn-ghost" onClick={() => { retry(attempt + 1); setFailed(false); }}>图片加载失败 · 重试</button>;
   return (
     <div className="im-photo">
@@ -192,7 +215,7 @@ function Preview({ m, index }: { m: Message; index: number }) {
   );
 }
 
-function MessageRow({ m, thread, showName, compact, images, onReply }: { thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function MessageRow({ m, thread, showName, compact, images, video, onReply }: { video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   return (
@@ -202,8 +225,9 @@ function MessageRow({ m, thread, showName, compact, images, onReply }: { thread?
         <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>
           {thread && <div className="thread-quote">线程回复 · {thread}</div>}
           {m.subject && <div className="bubble-subject">{m.subject}</div>}
-          {!images && Icon && <Icon size={14} className="bubble-icon" />}
-          {(!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
+          {!video && !images && Icon && <Icon size={14} className="bubble-icon" />}
+          {video && <VideoPreview m={m} />}
+          {!video && (!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
           {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
         </div>
       </div>
@@ -213,8 +237,8 @@ function MessageRow({ m, thread, showName, compact, images, onReply }: { thread?
   );
 }
 
-function Composer({ conv, onSent, quote, clearQuote, busy, setBusy }: {
-  conv: Conversation; onSent: () => void; quote?: Message; clearQuote: () => void;
+function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, setBusy }: {
+  conv: Conversation; canSend: boolean; blocked?: string; onSent: () => void; quote?: Message; clearQuote: () => void;
   busy: boolean; setBusy: (busy: boolean) => void;
 }) {
   const [text, setText] = useState("");
@@ -232,7 +256,7 @@ function Composer({ conv, onSent, quote, clearQuote, busy, setBusy }: {
   const opKey = useRef<{ key: string; text: string } | null>(null);
   useEffect(() => { setText(""); setErr(""); opKey.current = null; }, [conv.id]);
 
-  const disabled = !conv.can_send;
+  const disabled = !canSend;
   const submit = async () => {
     const t = text.trim();
     if (!t || busy || disabled) return;
@@ -266,10 +290,10 @@ function Composer({ conv, onSent, quote, clearQuote, busy, setBusy }: {
     </div>}
     {sent && <div role="status" className="im-quote"><Check size={14} /> 已发送，消息记录随同步更新</div>}
     {disabled && ["feishu", "qq", "discord", "telegram", "slack", "wecom", "dingtalk"].includes(conv.platform) && <div className="im-quote">
-      {conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
-        <>需启用 {conv.platform}.send 并连接渠道{conv.platform === "feishu" && "，需授权 im:message 和 im:message.send_as_user"}</>}
+      {conv.platform === "feishu" ? blocked || "飞书当前只读，请检查发送授权和服务配置" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
+        <>需启用 {conv.platform}.send 并连接渠道</>}
     </div>}
-    <div className={`composer${disabled ? " is-disabled" : ""}`} title={disabled ? "该渠道暂不支持发送" : undefined}>
+    <div className={`composer${disabled ? " is-disabled" : ""}`} title={disabled ? blocked || "此会话当前只读" : undefined}>
       <textarea
         rows={1}
         value={text}
