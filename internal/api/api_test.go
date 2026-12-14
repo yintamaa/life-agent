@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -105,6 +106,36 @@ func TestDoneConflict(t *testing.T) {
 	}
 	if w := do(h, "POST", "/api/conversations/x:nope/done", "", nil); w.Code != 404 {
 		t.Fatalf("want 404, got %d", w.Code)
+	}
+}
+
+func TestSSELeavesRoomForPageRequests(t *testing.T) {
+	srv, _, _ := setup(t)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	tr := &http.Transport{MaxConnsPerHost: 6}
+	t.Cleanup(tr.CloseIdleConnections)
+	client := &http.Client{Transport: tr, Timeout: 4 * time.Second}
+	for i := 0; i < 8; i++ {
+		resp, err := client.Get(ts.URL + "/api/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		if i >= 4 {
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || !strings.Contains(string(body), "retry: 10000") || !strings.Contains(string(body), "event: changed") {
+				t.Fatalf("expected short refresh on overflow: %q %v", body, err)
+			}
+		}
+	}
+	resp, err := client.Get(ts.URL + "/api/counts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.Status)
 	}
 }
 
