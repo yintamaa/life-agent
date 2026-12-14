@@ -32,6 +32,8 @@ type NodeLink interface {
 	OutsideEvents(ctx context.Context, id string, after int64) ([]node.OutsideEvent, error)
 }
 
+const DefaultRuntime = "codex"
+
 // Preset is a named agent: where it runs, with which CLI, plus standing
 // instructions. Defined in config.yaml (no DB, no CRUD UI — keep it small).
 type Preset struct {
@@ -203,6 +205,11 @@ func (m *Manager) Agents(ctx context.Context) []AgentStatus {
 		}
 		out = append(out, a)
 	}
+	// The assistant, team lead and Web task forms all take the first
+	// eligible preset. Preserve config order within each priority.
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Runtime == DefaultRuntime && out[j].Runtime != DefaultRuntime
+	})
 	return out
 }
 
@@ -341,6 +348,8 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			req.Model = p.Model
 		}
 		standing = p.Instructions
+	} else if req.Runtime == "" && source.ID == "" {
+		req.Runtime = DefaultRuntime
 	}
 	l, err := m.link(req.Node)
 	if err != nil {

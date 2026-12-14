@@ -34,3 +34,20 @@ device: {enabled: true, im_apps: {example.chat: Example}}
 		t.Fatal("new connector config not parsed")
 	}
 }
+
+func TestDefaultAgentRuntime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(`agents:
+  - {name: default, node: local, workspace: repo}
+  - {name: explicit, node: local, workspace: repo, runtime: claude-code}
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Agents[0].Runtime != "codex" || cfg.Agents[1].Runtime != "claude-code" {
+		t.Fatal(cfg.Agents)
+	}
+}

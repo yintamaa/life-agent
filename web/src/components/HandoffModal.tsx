@@ -30,7 +30,7 @@ export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
   const [instruction, setInstruction] = useState("");
   const [choice, setChoice] = useState(""); // preset name or CUSTOM
   const [target, setTarget] = useState(""); // "node\u0000workspace"
-  const [runtime, setRuntime] = useState<RuntimeName>("claude-code");
+  const [runtime, setRuntime] = useState<RuntimeName>("codex");
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
   const [autoStart, setAutoStart] = useState(false);

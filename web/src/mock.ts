@@ -168,7 +168,7 @@ const mockNodes: NodeStatus[] = [
 ];
 
 const mockAgents: AgentPreset[] = [
-  { name: "life-agent-dev", title: "life-agent 开发", node: "mac-mini", workspace: "life-agent", runtime: "claude-code", available: true,
+  { name: "life-agent-dev", title: "life-agent 开发", node: "mac-mini", workspace: "life-agent", runtime: "codex", available: true,
     instructions: "保持实现精简，完成后跑 make test。" },
   { name: "tos-dev", title: "TOS 开发", node: "work-laptop", workspace: "tos-increment", runtime: "claude-code", available: false,
     reason: "节点 work-laptop 不在线" },

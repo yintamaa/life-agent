@@ -50,7 +50,7 @@ func TestManageFeishuExtension(t *testing.T) {
 		}
 	}
 	srv.Work = work.New(db)
-	srv.Work.Presets = []work.Preset{{Name: "local"}}
+	srv.Work.Presets = []work.Preset{{Name: "other", Runtime: "claude-code"}, {Name: "local", Runtime: "codex"}}
 	h := srv.Handler()
 	base := "http://127.0.0.1:7789/api/"
 	path := base + "connections/" + ext.ID() + "/"
@@ -100,13 +100,19 @@ func TestManageFeishuExtension(t *testing.T) {
 	if body := call("GET", base+"sources", "", 200); strings.Contains(body, "can_start") {
 		t.Fatal("running connector still offers start")
 	}
+	if body := call("GET", cmd, "", 200); !strings.Contains(body, `"default_agent":"local"`) || !strings.Contains(body, `"agent":""`) {
+		t.Fatal(body)
+	}
 	call("POST", cmd, `{"agent":"unknown"}`, 400)
 	call("POST", cmd, `{"agent":"local"}`, 200)
-	if !strings.Contains(call("GET", cmd, "", 200), `"agent":"local"`) {
+	if body := call("GET", cmd, "", 200); !strings.Contains(body, `"agent":"local"`) || !strings.Contains(body, `"runtime":"codex"`) {
 		t.Fatal("command missing")
 	}
 	call("POST", base+"conversations/"+ext.ID()+":demo/send", `{"text":"test"}`, http.StatusNotImplemented)
 	call("POST", cmd, `{"agent":""}`, 200)
+	if !strings.Contains(call("GET", cmd, "", 200), `"agent":""`) {
+		t.Fatal("commands still enabled")
+	}
 	call("POST", base+"conversations/feishu:demo/send", `{"text":"test"}`, http.StatusNotImplemented)
 	call("POST", path+"refresh", "", 204)
 	call("POST", path+"pause", "", 204)
