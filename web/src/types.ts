@@ -10,6 +10,7 @@ export interface Source {
   last_sync_at: string | null;
   can_send?: boolean;
   can_login?: boolean;
+  can_start?: boolean;
   send_blocked?: string;
   counts?: Counts;
   error: string;

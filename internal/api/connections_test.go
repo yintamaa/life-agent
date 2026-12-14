@@ -74,8 +74,17 @@ func TestManageFeishuExtension(t *testing.T) {
 	call("POST", base+"connections/feishu/login", "", 404)
 	call("POST", base+"connections/feishu/start", "", 404)
 	call("GET", base+"conversations/feishu:demo/commands", "", 404)
+	if body := call("GET", base+"sources?counts=1", "", 200); strings.Count(body, `"can_start":true`) != 1 {
+		t.Fatal("only the managed extension may be started")
+	}
+	if w := do(h, "GET", base+"sources", "", map[string]string{"X-Forwarded-For": "192.0.2.1"}); strings.Contains(w.Body.String(), "can_start") {
+		t.Fatal("unexpected start control on remote page")
+	}
 	call("POST", path+"login", "", 400)
 	call("POST", path+"start", "", 204)
+	if body := call("GET", base+"sources", "", 200); strings.Contains(body, "can_start") {
+		t.Fatal("running connector still offers start")
+	}
 	call("POST", cmd, `{"agent":"unknown"}`, 400)
 	call("POST", cmd, `{"agent":"local"}`, 200)
 	if !strings.Contains(call("GET", cmd, "", 200), `"agent":"local"`) {

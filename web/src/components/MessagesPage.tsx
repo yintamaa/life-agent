@@ -47,6 +47,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<string[]>([]);
   const [historyOnly, setHistoryOnly] = useState(false);
+  const [starting, setStarting] = useState(false);
   const listSeq = useRef(0);
   const jumpSeq = useRef(0);
   const [more, setMore] = useState(false);
@@ -122,6 +123,17 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     setView("all");
     setSelected(null);
     void loadSources();
+  };
+  const startFeishu = async (id: string) => {
+    setStarting(true);
+    try {
+      await api.connectionAction(id, "start");
+      await loadSources();
+    } catch (e) {
+      setNotice(`启用飞书失败：${(e as Error).message}`);
+    } finally {
+      setStarting(false);
+    }
   };
   const single = filters.length === 1 ? sources.find((s) => s.id === filters[0]) : undefined;
   const loginSource = !selected && !historyOnly && single?.platform === "feishu" && single.can_login ? single : undefined;
@@ -223,7 +235,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
                 else filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id]);
               }}>
               <PlatformMark platform={s.platform} />{s.name}
-              {s.can_login && <span className="source-signin">待登录</span>}
+              {(s.can_login || s.can_start) && <span className="source-signin">{s.can_start ? "已停用" : "待登录"}</span>}
               {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
               {s.state === "error" && !s.can_login && <span className="source-fault" aria-label="连接异常">!</span>}
             </button>;
@@ -255,9 +267,11 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
         <div className="thread-placeholder" role="status">
           <PlatformMark platform="feishu" size={32} />
           <strong>{connectionNotice.name}</strong>
-          <span>{connectionNotice.state === "disabled" ? "请在「接入渠道」中启用同步"
+          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「接入渠道」，查看已配置的飞书账号。")
             : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查接入渠道"
             : connectionNotice.state === "syncing" ? "正在同步飞书消息…" : "正在连接飞书…"}</span>
+          {connectionNotice.can_start && <button className="btn btn-primary" disabled={starting}
+            onClick={() => void startFeishu(connectionNotice.id)}>{starting ? "正在启用…" : "启用飞书"}</button>}
         </div>
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
