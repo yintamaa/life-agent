@@ -261,6 +261,9 @@ func (m *Manager) WorkflowAction(ctx context.Context, id, action string, revisio
 	if err != nil {
 		return r, err
 	}
+	if r.Delivery != nil {
+		return r, errors.New("请从研发自动化的 Meego 交付页操作")
+	}
 	if r.Revision != revision {
 		return r, errors.New("工作流已更新，请刷新后再操作")
 	}

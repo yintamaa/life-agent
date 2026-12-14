@@ -33,6 +33,7 @@ func studioBody(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 func (s *Server) registerStudio(mux *http.ServeMux) {
 	s.registerLibrary(mux)
+	s.registerDelivery(mux)
 	mux.HandleFunc("GET /api/knowledge", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		state := r.URL.Query().Get("state")

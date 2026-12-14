@@ -444,7 +444,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}
-      <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
+      {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
         title={canContinue(task.status) ? undefined : "Agent 正在运行，这一轮结束后可继续追问"}>
         <textarea rows={1} value={input} disabled={!canContinue(task.status) || busy}
           placeholder={canContinue(task.status) ? (isLead(task) ? "和主 Agent 讨论或调整计划（Enter 发送）" : "继续追问或补充要求（Enter 发送，Shift+Enter 换行）") : task.status === "done" ? "任务已关闭" : "Agent 正在运行…"}
@@ -454,7 +454,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
         <button className="btn btn-primary" disabled={!input.trim() || !canContinue(task.status) || busy} onClick={submit} aria-label="发送">
           <CornerDownLeft size={14} />
         </button>
-      </div>
+      </div>}
     </section>
   );
 }

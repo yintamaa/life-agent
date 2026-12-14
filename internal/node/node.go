@@ -100,13 +100,15 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
-	ForkFrom  string `json:"fork_from,omitempty"`
-	TaskID    string `json:"task_id"`
-	Runtime   string `json:"runtime"`
-	Workspace string `json:"workspace"`
-	Prompt    string `json:"prompt"`
-	Model     string `json:"model,omitempty"`
-	SessionID string `json:"session_id,omitempty"` // resume this native session
+	// Only set in-process for a server-generated, isolated delivery checkout.
+	DeliveryDir string `json:"-"`
+	ForkFrom    string `json:"fork_from,omitempty"`
+	TaskID      string `json:"task_id"`
+	Runtime     string `json:"runtime"`
+	Workspace   string `json:"workspace"`
+	Prompt      string `json:"prompt"`
+	Model       string `json:"model,omitempty"`
+	SessionID   string `json:"session_id,omitempty"` // resume this native session
 	// ReadOnly: the agent may only read (小刺, the main session). Anything
 	// else is refused on the spot instead of asking the user.
 	ReadOnly bool `json:"read_only,omitempty"`
@@ -395,6 +397,9 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		n.mu.Lock()
 		delete(n.sessions, req.TaskID)
 		n.mu.Unlock()
+	}
+	if req.DeliveryDir != "" {
+		ws.Path, ws.Worktree = req.DeliveryDir, false
 	}
 	workdir, err := n.prepareWorkdir(ctx, ws, req.TaskID)
 	if err != nil {

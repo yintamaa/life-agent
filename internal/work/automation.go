@@ -335,6 +335,10 @@ func (m *Manager) tickAutomation(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
+		if run.Delivery != nil {
+			m.queueDelivery(ctx, run)
+			continue
+		}
 		if err := m.advanceWorkflow(ctx, run.ID); err != nil {
 			slog.Warn("advance workflow", "id", run.ID, "err", err)
 		}

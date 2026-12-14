@@ -161,6 +161,17 @@ agents:                       # Agent 预设：手机上派活只需选一个名
   #   workspace: client
   #   runtime: codex
 
+# 单仓库 Meego 交付。未配置时，启用 worktree 的本机 Go 项目仅本地验证。
+# 请先阅读 docs/knowledge/meego-delivery.md，确认源分支独占与平台审批保护。
+# deliveries:
+#   - agent: life-agent-dev
+#     project: demo
+#     origin_host: code.example.invalid
+#     repo: org/demo
+#     target: main
+#     exclusive_source: true
+#     test: [go, test, ./...]
+
 team:                         # 团队模式：主 Agent 拆解任务，分派给上面的多个预设（可以在不同机器上）并行执行，再汇总
   # lead: life-agent-dev      # 默认的主 Agent；不填优先用可用的 Codex 预设
   max_subtasks: 6             # 每轮最多几个子任务

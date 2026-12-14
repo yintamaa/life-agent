@@ -121,6 +121,7 @@ type RunStep struct {
 }
 
 type WorkflowRun struct {
+	Delivery    *Delivery  `json:"delivery,omitempty"`
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
 	// Derived for history views, including leads outside the recent task list.
 	TeamPhase      string          `json:"team_phase,omitempty"`

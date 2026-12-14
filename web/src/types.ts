@@ -374,6 +374,10 @@ export interface Template extends TemplateSpec {
   last_error?: string;
 }
 export interface WorkflowRun {
+  delivery?: {
+    profile: string; project: string; item: string; repo?: string; target?: string; branch: string;
+    base?: string; head?: string; tested?: string; mr?: number; url?: string; pending?: string; history?: string[];
+  };
   scheduled_at?: string;
   team_phase?: TeamPhase;
   trigger?: { owner?: boolean; is_bot?: boolean; rule_id: string; message_id: string; source: string; title: string; sender: string; text: string; sent_at: string };
