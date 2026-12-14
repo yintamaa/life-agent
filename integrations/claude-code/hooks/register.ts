@@ -1,8 +1,12 @@
 import type { EngineInterface, Register } from "claude-code";
 
+// Active turn tracking and abort adapted from nwverse/persona adb7866e8a,
+// integrations/claude-code-plugin/hooks/register.ts. See ../LICENSE.
+type ActiveTurn = { session: string; turnId: string };
+
 // Explicit opt-in via --plugin-dir. Neither approvals nor forwarded messages
 // are ever handled here. Recheck the session after every long poll (/clear).
-async function receive($: EngineInterface, current: () => boolean) {
+async function receive($: EngineInterface, current: () => boolean, active: () => ActiveTurn | undefined) {
   const dir = await $.env.get("CLAUDE_CONFIG_DIR") || (await $.env.get("HOME")) + "/.claude";
   while (current()) {
     try {
@@ -13,14 +17,24 @@ async function receive($: EngineInterface, current: () => boolean) {
         headers: { "content-type": "application/json" }, timeoutMs: 5500,
         body: JSON.stringify({ session, ...body }),
       });
-      const reply = await post("poll", {});
+      const turn = active();
+      const reply = await post("poll", { turn: turn?.session === session ? turn.turnId : "" });
       if (!current()) return;
       if (reply.status === 204) continue;
       if (reply.status === 200) {
         const m = JSON.parse(reply.text);
         if (m.session !== session || session !== await $.session.id() || !current()) continue;
         let accepted = false;
-        if (typeof m.text === "string" && m.text.trim() && !m.text.trim().startsWith("/") &&
+        if (m.turn) {
+          // A delayed Stop must never interrupt a successor turn or a subagent.
+          if (m.expires > await $.clock.now() && current() && active() === turn &&
+              turn?.session === session && turn.turnId === m.turn) {
+            try {
+              await $.turn.abort({ turnId: turn.turnId });
+              accepted = true;
+            } catch { /* Report rejection; do not inject a stop message. */ }
+          }
+        } else if (typeof m.text === "string" && m.text.trim() && !m.text.trim().startsWith("/") &&
             m.expires > await $.clock.now()) {
           const result = await $.prompt.submit({ text: m.text, asUser: true });
           accepted = result.drop === undefined;
@@ -35,10 +49,22 @@ async function receive($: EngineInterface, current: () => boolean) {
 
 export const register: Register = on => {
   let generation = 0;
+  let activeTurn: ActiveTurn | undefined;
+  on("turn.start", async ($, e, next) => {
+    if (e.agentId === undefined) {
+      const session = await $.session.id().catch(() => "");
+      activeTurn = { session, turnId: e.turnId };
+    }
+    return next(e);
+  });
+  on("turn.complete", (_$, e, next) => {
+    if (e.agentId === undefined && activeTurn?.turnId === e.turnId) activeTurn = undefined;
+    return next(e);
+  });
   on("session.start", async ($, e, next) => {
     const result = await next(e);
     const mine = ++generation;
-    void receive($, () => mine === generation).catch(() => {});
+    void receive($, () => mine === generation, () => activeTurn).catch(() => {});
     return result;
   });
   on("session.end", ($, e, next) => {

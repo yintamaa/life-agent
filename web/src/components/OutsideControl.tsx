@@ -47,7 +47,7 @@ export function OutsideControl({ session: o, queued, refreshOutside }: { queued?
     finally { setLoading(false); }
   };
   const opened = useRef(false);
-  const [pending, setPending] = useState<"attach" | "detach" | null>(c.lease ? null : "attach");
+  const [pending, setPending] = useState<"attach" | "detach" | null>(c.lease || c.reconnect ? null : "attach");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -60,13 +60,13 @@ export function OutsideControl({ session: o, queued, refreshOutside }: { queued?
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
-    if (!c.lease) void send("attach");
+    if (!c.lease && !c.reconnect) void send("attach");
   }, []);
   // A successful POST can precede the node's snapshot. Check it directly
   // instead of waiting for debounced SSE or the periodic list refresh.
   useEffect(() => {
     if (!pending) return;
-    if (!!c.lease === (pending === "attach")) {
+    if (pending === "attach" ? !!c.lease : !c.lease && !c.reconnect) {
       setPending(null);
       setError("");
       return;
@@ -84,14 +84,17 @@ export function OutsideControl({ session: o, queued, refreshOutside }: { queued?
       setError("未收到连接状态，请重试。");
     }, 8000);
     return () => { stopped = true; clearTimeout(poll); clearTimeout(timeout); };
-  }, [c.lease, pending, busy, refreshOutside]);
+  }, [c.lease, c.reconnect, pending, busy, refreshOutside]);
   const waiting = o.state === "needs";
   const peer = c.channel === "peer";
   const owner = peer && c.owner_input;
+  const preciseStop = owner && !!c.turn_id;
   const active = o.state !== "idle";
   const canSend = !!c.lease && !pending && !busy && !reading && !!(input.trim() || images.length || skill);
   const send = async (action: string) => {
-    if (busy || (action !== "attach" && (!c.lease || pending))) return;
+    const cancelRetry = action === "detach" && !!c.reconnect;
+    if (busy || (!cancelRetry && action !== "attach" && (!c.lease || pending))) return;
+    if (action === "abort" && !confirm("中断 Claude 当前轮次？")) return;
     if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会要求它停止当前工作，可能不会立即生效。" : "中断 Codex 当前轮次？")) return;
     const message = action === "queue" || action === "send" || action === "owner";
     if (message && !canSend) return;
@@ -106,13 +109,13 @@ export function OutsideControl({ session: o, queued, refreshOutside }: { queued?
         turn_id: c.turn_id, text: message ? input : undefined,
         images: message && images.length ? images.map((x) => x.url) : undefined,
         skill: message && skill ? skill : undefined,
-        request: question?.id, answers: action === "answer" ? answers : undefined,
+        request: cancelRetry ? c.reconnect : question?.id, answers: action === "answer" ? answers : undefined,
       }, newOpKey(), controller.signal);
       if (message) { setInput(""); setImages([]); setSkill(""); }
       if (!transition) void refreshOutside();
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
       if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? "已加入原生队列" : action === "owner" ? "Claude 已接收本人输入" :
-        action === "send" ? (peer ? "Claude 已收到转达消息" : active ? "已追加到当前轮次" : "已发送到原会话") : action === "interrupt" ? "已提交中断请求" : "操作已提交");
+        action === "send" ? (peer ? "Claude 已收到转达消息" : active ? "已追加到当前轮次" : "已发送到原会话") : (action === "interrupt" || action === "abort") ? "已提交中断请求" : "操作已提交");
     } catch (e) {
       setPending(null);
       setError(controller.signal.aborted ? "请求超时，请核对原会话状态。" : (e as Error).message);
@@ -121,11 +124,11 @@ export function OutsideControl({ session: o, queued, refreshOutside }: { queued?
   };
   return <div className="outside-controls">
     <div className="outside-actions">
-      <span role="status">{pending === "detach" ? "正在断开…" : c.lease ? "已连接原会话" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
+      <span role="status">{pending === "detach" ? "正在断开…" : c.lease ? "已连接原会话" : c.reconnect ? "连接中断，正在自动重连" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
       {!!queued && <span>排队中 {queued >= 100 ? "100+" : queued}</span>}
       {peer && <span>{c.owner_input ? "本人输入可用" : "跨会话转达"}</span>}
-      {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send("interrupt")}><Square size={12} />{peer ? "请求停止" : "中断"}</button>}
-      {c.lease ? <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send("detach")}>断开连接</button>
+      {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send(preciseStop ? "abort" : "interrupt")}><Square size={12} />{peer && !preciseStop ? "请求停止" : "中断"}</button>}
+      {c.lease || c.reconnect ? <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send("detach")}>{c.reconnect ? "停止重连" : "断开连接"}</button>
         : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => send("attach")}>重新连接</button>}
     </div>
     {question ? <section className="outside-question">

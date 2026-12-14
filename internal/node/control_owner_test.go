@@ -52,7 +52,7 @@ func TestOutsideOwnerDelivery(t *testing.T) {
 			}
 		}
 	}
-	if j.submitOwner(ctx, sidIdle, "early") == nil {
+	if j.submitOwner(ctx, sidIdle, "early", "") == nil {
 		t.Fatal("no plugin")
 	}
 	post("poll", map[string]string{"session": "other"}, 403, nil)
@@ -67,11 +67,11 @@ func TestOutsideOwnerDelivery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("poll timeout")
 	}
-	if j.submitOwner(ctx, sidIdle, " /quit") == nil {
+	if j.submitOwner(ctx, sidIdle, " /quit", "") == nil {
 		t.Fatal("slash submitted")
 	}
 	ack := make(chan error, 1)
-	go func() { ack <- j.submitOwner(ctx, sidIdle, "my text") }()
+	go func() { ack <- j.submitOwner(ctx, sidIdle, "my text", "") }()
 	m := <-received
 	if m.Text != "my text" || m.Session != sidIdle || m.ID == "" {
 		t.Fatal(m)
@@ -83,4 +83,27 @@ func TestOutsideOwnerDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	post("ack", req, 409, nil)
+	go func() {
+		var m ownerDelivery
+		post("poll", map[string]string{"session": sidIdle, "turn": "t2"}, 200, &m)
+		received <- m
+	}()
+	select {
+	case <-wake:
+	case <-ctx.Done():
+		t.Fatal("no active turn")
+	}
+	if j.submitOwner(ctx, sidIdle, "", "t1") == nil {
+		t.Fatal("accepted stale interrupt")
+	}
+	go func() { ack <- j.submitOwner(ctx, sidIdle, "", "t2") }()
+	m = <-received
+	if m.Text != "" || m.Turn != "t2" {
+		t.Fatal("abort became text", m)
+	}
+	post("ack", map[string]any{"session": sidIdle, "id": m.ID, "accepted": true}, 204, nil)
+	if err := <-ack; err != nil {
+		t.Fatal(err)
+	}
+
 }

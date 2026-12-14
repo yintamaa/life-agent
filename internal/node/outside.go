@@ -126,11 +126,13 @@ func (n *Node) WatchOutside(ctx context.Context) {
 		return
 	}
 	defer func() {
+		n.outside.recoveryWG.Wait()
 		n.outside.acting.Lock()
 		defer n.outside.acting.Unlock()
 		n.outside.mu.Lock()
 		defer n.outside.mu.Unlock()
 		n.outside.decorate(nil)
+		n.outside.retries = nil
 	}()
 	var last []byte
 	var sent time.Time
@@ -138,6 +140,7 @@ func (n *Node) WatchOutside(ctx context.Context) {
 	defer t.Stop()
 	for {
 		list := n.outside.scan(ctx)
+		n.outside.rejoin(ctx, list)
 		b, _ := json.Marshal(list)
 		if r, ok := n.hub.(outsideReporter); ok && (!bytes.Equal(b, last) || time.Since(sent) > outsideHeartbeat) {
 			if err := r.OutsideSessions(ctx, n.cfg.Name, list); err != nil {
@@ -178,6 +181,9 @@ type outsideScanner struct {
 	acting                      sync.RWMutex
 	inflight                    sync.Map
 	pool                        codexPool
+	retries                     map[string]*recovery
+	rejoining                   int
+	recoveryWG                  sync.WaitGroup
 	joined                      map[string]*joinedSession
 	// procs: the processes alive among pids.
 	procs func(ctx context.Context, pids []int) map[int]procInfo

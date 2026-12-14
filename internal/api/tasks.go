@@ -43,6 +43,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 					if o.Control != nil && o.Control.OwnerInput {
 						c := *o.Control
 						c.OwnerInput = false
+						c.TurnID = ""
 						list[i].Control = &c
 					}
 				}
@@ -369,7 +370,7 @@ func (s *Server) outsideControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch cmd.Action {
-	case "owner":
+	case "owner", "abort":
 		if !directLocalRequest(r) || UserFrom(r.Context()) != "local" || r.Header.Get("Origin") == "" || r.Header.Get("X-Lifeagent-Admin") != "1" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 			writeErr(w, 403, "本人输入仅允许本机同源页面手动提交")
 			return
