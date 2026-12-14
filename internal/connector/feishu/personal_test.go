@@ -26,7 +26,7 @@ func TestPersonalCommand(t *testing.T) {
 		{"/agent: summarize", "summarize"}, {"@dev /AI：查一下", "查一下"}, {"/agent\nnext", "next"}, {"/aim now", ""}, {"/ai", ""}, {"/ai generated\n🤖 AI 代答，仅供参考", ""}, {"/ai generated 🤖", ""}, {"/ai x", "x"}, {"/stop", ""},
 	} {
 		m := model.Message{Text: tc.text, SentAt: time.Now(), IsSelf: true, Type: model.TypeText, SenderID: "self"}
-		cmd.attach(&m, "chat", time.Now().Add(-time.Minute), "", "")
+		cmd.Attach(&m, "chat", time.Now().Add(-time.Minute), "", "")
 		if tc.want == "" && m.Command != nil || tc.want != "" && (m.Command == nil || m.Command.Request != tc.want) {
 			t.Errorf("%q -> %#v", tc.text, m.Command)
 		}
@@ -49,7 +49,7 @@ func TestPersonalCommand(t *testing.T) {
 		case "forward":
 			m.Type = model.TypeCard
 		}
-		cmd.attach(&m, chat, start, "", "")
+		cmd.Attach(&m, chat, start, "", "")
 		if m.Command != nil {
 			t.Error(bad)
 		}
