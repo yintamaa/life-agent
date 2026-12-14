@@ -65,14 +65,14 @@ export interface Connection extends Source {
   capabilities?: string[];
   settings?: { name: string; title: string; options: string[]; value: string }[];
 }
-export type LoginPrompt = { url: string; user_code?: string; interval?: number; done?: boolean };
+export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expires_at?: number; url?: string; user_code?: string; interval?: number; done?: boolean };
 export type Commands = { agents: string[]; agent: string; prefix: string };
 const admin = { "X-Lifeagent-Admin": "1" };
 export const api = {
   connections: () => req<Connection[]>("/api/connections", { headers: admin }),
   saveExtensionSettings: (id: string, values: Record<string, string>) => post(`/api/connections/${enc(id)}/settings`, values, admin),
-  connectionAction: (id: string, action: string) =>
-    postJSON<LoginPrompt | undefined>(`/api/connections/${enc(id)}/${action}`, {}, admin),
+  connectionAction: (id: string, action: string, flow?: string) =>
+    postJSON<LoginPrompt | undefined>(`/api/connections/${enc(id)}/${action}`, { flow }, admin),
   commands: (id: string, agent?: string) => {
     const path = `/api/conversations/${enc(id)}/commands`;
     return agent === undefined ? req<Commands>(path, { headers: admin }) : postJSON<Commands>(path, { agent }, admin);

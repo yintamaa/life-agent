@@ -120,8 +120,10 @@ func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.St
 				st.Connecting()
 				wait = 2 * time.Second
 			case "not_signed_in":
-				if a.ID() == LarkxSource {
-					st.Fail(errors.New("LarkAgentX 尚未登录，当前宿主不支持该插件的扫码登录"))
+				if a.LoginAvailable() {
+					st.Fail(errors.New("请在「接入渠道」扫码登录"))
+				} else if a.ID() == LarkxSource {
+					st.Fail(errors.New("LarkAgentX 尚未登录，未启用扫码授权"))
 				} else {
 					st.Fail(errors.New("插件尚未登录"))
 				}
