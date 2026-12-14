@@ -107,6 +107,11 @@ func (m *Manager) Outside() []OutsideSession {
 		}
 		for _, o := range s.list {
 			item := OutsideSession{OutsideSession: o, Node: name}
+			if _, local := s.link.(LocalLink); !local && o.Control != nil && o.Control.OwnerInput {
+				c := *o.Control
+				c.OwnerInput = false
+				item.Control = &c
+			}
 			if o.State != node.OutsideIdle && o.Tool != "" {
 				item.Activity = Activity(o.Tool, o.ToolInput)
 			}
@@ -164,6 +169,9 @@ func (m *Manager) ControlOutside(ctx context.Context, name string, r node.Contro
 	l := m.nodes[name]
 	snap := m.outside[name]
 	m.mu.RUnlock()
+	if _, local := l.(LocalLink); r.Action == "owner" && !local {
+		return errors.New("本人输入仅支持本机节点")
+	}
 	if l != nil && l == snap.link {
 		for _, o := range snap.list {
 			if o.ID == r.ID && o.Control != nil && o.Control.Lease == r.Lease {
@@ -174,4 +182,34 @@ func (m *Manager) ControlOutside(ctx context.Context, name string, r node.Contro
 		}
 	}
 	return errors.New("会话不可操作或连接已更换，请刷新")
+}
+
+func (l LocalLink) NativeView(ctx context.Context, q node.NativeQuery) (node.NativeView, error) {
+	return l.N.NativeView(ctx, q)
+}
+func (l *remoteLink) NativeView(ctx context.Context, q node.NativeQuery) (node.NativeView, error) {
+	var view node.NativeView
+	raw, err := l.callResult(ctx, "outside_native", q)
+	if err == nil {
+		err = json.Unmarshal(raw, &view)
+	}
+	return view, err
+}
+func (m *Manager) NativeView(ctx context.Context, name string, q node.NativeQuery) (node.NativeView, error) {
+	m.mu.RLock()
+	link, snap := m.nodes[name], m.outside[name]
+	m.mu.RUnlock()
+	reader, ok := link.(interface {
+		NativeView(context.Context, node.NativeQuery) (node.NativeView, error)
+	})
+	if ok && snap.link == link && q.Lease != "" {
+		for _, o := range snap.list {
+			if o.ID == q.ID && o.Control != nil && o.Control.Lease == q.Lease {
+				ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+				defer cancel()
+				return reader.NativeView(ctx, q)
+			}
+		}
+	}
+	return node.NativeView{}, ErrOutsideGone
 }

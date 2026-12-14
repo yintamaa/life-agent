@@ -109,7 +109,7 @@ func TestOutsideScan(t *testing.T) {
 		t.Errorf("idle claude %+v", i)
 	}
 	c := got["codex:"+tidLive]
-	if c.State != OutsideWorking || c.Title != "启动项目" || c.Where != "VS Code" || c.Cwd != "/src/collie" || c.Tool != "shell" || c.ToolInput != "make build" {
+	if c.State != OutsideWorking || c.Title != "启动项目" || c.Where != "Codex" || c.Cwd != "/src/collie" || c.Tool != "shell" || c.ToolInput != "make build" {
 		t.Errorf("codex %+v", c)
 	}
 	if list[len(list)-1].State != OutsideIdle {

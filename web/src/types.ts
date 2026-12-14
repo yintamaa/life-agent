@@ -265,10 +265,22 @@ export interface AssistantState {
 
 /** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
 export type OutsideState = "working" | "needs" | "idle" | "stopped";
+export interface NativeSkill { id: string; name: string; scope: string }
+export interface NativeView {
+  revision: number;
+  turn?: string;
+  item?: string;
+  text?: string;
+  tool?: string;
+  queued?: number;
+  skills?: NativeSkill[];
+}
 export interface OutsideSession {
   resume_original?: boolean;
   control?: {
     channel: "peer" | "app-server";
+    turn_id?: string;
+    owner_input?: boolean;
     lease?: string;
     pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; options?: string[] }[] }[];
   };

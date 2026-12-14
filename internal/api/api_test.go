@@ -297,3 +297,29 @@ func TestOutsideControlEndpoint(t *testing.T) {
 		t.Fatal(l.count)
 	}
 }
+
+func (l *testOutsideLink) NativeView(_ context.Context, q node.NativeQuery) (node.NativeView, error) {
+	return node.NativeView{Text: "stream"}, nil
+}
+func TestOutsideNativeScope(t *testing.T) {
+	srv, st, _ := setup(t)
+	srv.Work = work.New(st)
+	srv.Auth = NewAuthenticator(AuthConfig{Tokens: []string{"test-token"}})
+	l := &testOutsideLink{}
+	srv.Work.Attach(l)
+	srv.Work.SetOutside(l.Name(), l, []node.OutsideSession{{ID: "codex:deadbeef", Runtime: "codex", SessionID: "deadbeef", Control: &node.Control{Lease: "fresh"}}})
+	h := srv.Handler()
+	path := "/api/outside/local/codex%3Adeadbeef/"
+	for _, lease := range []string{"", "old", "fresh"} {
+		w := do(h, "GET", path+"native", "", map[string]string{"X-Outside-Lease": lease})
+		if (w.Code == 200 && strings.Contains(w.Body.String(), "stream")) != (lease == "fresh") {
+			t.Fatal(lease, w.Code, w.Body)
+		}
+	}
+	for _, origin := range []string{"", "http://other", "http://localhost"} {
+		w := do(h, "POST", "http://localhost"+path+"control", `{"action":"owner","text":"继续","lease":"fresh"}`, map[string]string{"Authorization": "Bearer test-token", "Idempotency-Key": "owner", "Sec-Fetch-Site": "same-origin", "Origin": origin, "X-Lifeagent-Admin": "1"})
+		if w.Code != 403 || l.count != 0 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+}

@@ -427,10 +427,19 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, err
 		}
 		return nil, c.node.Decide(p.ID, p.Allow, p.Reason)
+	case "outside_native":
+		var q NativeQuery
+		if err := json.Unmarshal(f.Params, &q); err != nil {
+			return nil, err
+		}
+		return c.node.NativeView(ctx, q)
 	case "outside_control":
 		var r ControlRequest
 		if err := json.Unmarshal(f.Params, &r); err != nil {
 			return nil, err
+		}
+		if r.Action == "owner" {
+			return nil, errors.New("本人输入仅允许本机提交")
 		}
 		return nil, c.node.ControlOutside(ctx, r)
 	case "outside_events":

@@ -12,15 +12,26 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// One connection per explicitly attached thread. No thread/start, shell
-// input, configuration overrides or automatic replay after a disconnect.
+// One transport per scanner's app-server. Joining/leaving is serialized,
+// while requests and approvals on different threads are independent.
+type codexPool struct {
+	mu   sync.Mutex
+	wire *codexWire
+}
+type codexWire struct {
+	conn    *websocket.Conn
+	done    chan struct{}
+	writes  sync.Mutex
+	mu      sync.Mutex
+	threads map[string]*codexClient
+	calls   map[string]chan rpcMessage
+}
 type codexClient struct {
-	conn      *websocket.Conn
-	id        string
-	join      *joinedSession
-	done      chan struct{}
-	writes    sync.Mutex
-	responses chan rpcMessage
+	*codexWire
+	pool *codexPool
+	id   string
+	join *joinedSession
+	cwd  string
 }
 type rpcMessage struct {
 	ID     json.RawMessage `json:"id"`
@@ -32,7 +43,7 @@ type rpcMessage struct {
 	} `json:"error"`
 }
 
-func dialCodex(ctx context.Context, path, id string, j *joinedSession) (*codexClient, error) {
+func dialCodex(ctx context.Context, path string) (*codexWire, error) {
 	d := websocket.Dialer{HandshakeTimeout: 4 * time.Second, NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", path)
 	}}
@@ -41,17 +52,17 @@ func dialCodex(ctx context.Context, path, id string, j *joinedSession) (*codexCl
 		return nil, errors.New("无法连接本机 Codex app-server")
 	}
 	conn.SetReadLimit(32 << 20)
-	c := &codexClient{conn: conn, id: id, join: j, done: make(chan struct{}), responses: make(chan rpcMessage, 2)}
-	go c.read()
-	err = c.call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "life_agent", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}, nil)
+	w := &codexWire{conn: conn, done: make(chan struct{}), threads: make(map[string]*codexClient), calls: make(map[string]chan rpcMessage)}
+	go w.read()
+	err = w.call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "life_agent", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}, nil)
 	if err == nil {
-		err = c.write(map[string]any{"method": "initialized", "params": map[string]any{}})
+		err = w.write(map[string]any{"method": "initialized", "params": map[string]any{}})
 	}
 	if err != nil {
-		c.close()
+		conn.Close()
 		return nil, err
 	}
-	return c, nil
+	return w, nil
 }
 
 func (c *codexClient) loaded(ctx context.Context) error {
@@ -80,79 +91,172 @@ func (c *codexClient) loaded(ctx context.Context) error {
 	}
 }
 
-func joinCodex(ctx context.Context, path, id string, j *joinedSession) (*codexClient, error) {
-	c, err := dialCodex(ctx, path, id, j)
-	if err != nil {
-		return nil, err
-	}
-	var result struct{ Thread struct{ ID string } }
-	if err = c.loaded(ctx); err == nil {
-		err = c.call(ctx, "thread/resume", map[string]any{"threadId": id, "excludeTurns": true}, &result)
-		if err == nil && result.Thread.ID != id {
-			err = errors.New("Codex 返回的线程不匹配")
+func (p *codexPool) register(ctx context.Context, path, id, cwd string, j *joinedSession) (*codexClient, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.wire != nil {
+		select {
+		case <-p.wire.done:
+			p.wire = nil
+		default:
 		}
 	}
+	if p.wire == nil {
+		w, err := dialCodex(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		p.wire = w
+	}
+	w := p.wire
+	c := &codexClient{codexWire: w, pool: p, id: id, join: j, cwd: cwd}
+	w.mu.Lock()
+	if w.threads[id] != nil {
+		w.mu.Unlock()
+		return nil, errors.New("该线程已经连接")
+	}
+	w.threads[id] = c
+	w.mu.Unlock()
+	return c, nil
+}
+
+func (p *codexPool) join(ctx context.Context, path, id, cwd string, j *joinedSession) (*codexClient, error) {
+	c, err := p.register(ctx, path, id, cwd, j)
 	if err != nil {
-		c.close()
 		return nil, err
+	}
+	if err := c.loaded(ctx); err != nil {
+		c.release(false)
+		return nil, err
+	}
+	var reply struct{ Thread struct{ ID, Cwd string } }
+	err = c.call(ctx, "thread/resume", map[string]any{"threadId": id, "excludeTurns": true}, &reply)
+	if err == nil && reply.Thread.ID != id {
+		err = errors.New("Codex 返回的线程不匹配")
+	}
+	if err != nil {
+		c.release(true)
+		return nil, err
+	}
+	if reply.Thread.Cwd != "" {
+		c.cwd = reply.Thread.Cwd
 	}
 	return c, nil
 }
-func (c *codexClient) close() { c.conn.Close() }
-func (c *codexClient) write(m map[string]any) error {
+
+func (c *codexClient) close() { c.release(true) }
+
+// Hold pool.mu so a later resume can never race this unsubscribe.
+func (c *codexClient) release(subscribed bool) {
+	c.pool.mu.Lock()
+	defer c.pool.mu.Unlock()
+	c.mu.Lock()
+	if c.threads[c.id] != c {
+		c.mu.Unlock()
+		return
+	}
+	delete(c.threads, c.id)
+	last := len(c.threads) == 0
+	c.mu.Unlock()
+	if last {
+		if c.pool.wire == c.codexWire {
+			c.pool.wire = nil
+		}
+		c.conn.Close()
+	} else if subscribed {
+		// The response needs no waiter. Frames are ordered on this connection.
+		_ = c.write(map[string]any{"id": nonce(), "method": "thread/unsubscribe", "params": map[string]string{"threadId": c.id}})
+	}
+}
+
+func (c *codexWire) write(m map[string]any) error {
 	c.writes.Lock()
 	defer c.writes.Unlock()
 	c.conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
 	m["jsonrpc"] = "2.0"
-	return c.conn.WriteJSON(m)
+	err := c.conn.WriteJSON(m)
+	if err != nil {
+		c.conn.Close()
+	}
+	return err
 }
 
-// Only the serialized control path issues calls. Server requests are
-// multiplexed by the reader independently of client responses.
-func (c *codexClient) call(ctx context.Context, method string, params any, dst any) error {
-	id := nonce()
-	if err := c.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+func (c *codexWire) call(ctx context.Context, method string, params any, dst any) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			c.close()
-			return errors.New("Codex 超时，结果未知，请核对原窗口")
-		case <-c.done:
-			return errors.New("Codex 已断开，请核对原窗口")
-		case msg := <-c.responses:
-			if string(msg.ID) != `"`+id+`"` {
-				continue
-			}
-			if msg.Error != nil {
-				return fmt.Errorf("Codex %s: %s", method, msg.Error.Message)
-			}
-			if dst != nil {
-				return json.Unmarshal(msg.Result, dst)
-			}
-			return nil
+	id := nonce()
+	reply := make(chan rpcMessage, 1)
+	c.mu.Lock()
+	c.calls[id] = reply
+	c.mu.Unlock()
+	defer func() { c.mu.Lock(); delete(c.calls, id); c.mu.Unlock() }()
+	if err := c.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+		return errors.New("Codex 写入中断，结果未知，请核对原窗口")
+	}
+	select {
+	case <-ctx.Done():
+		return errors.New("Codex 超时，结果未知，请核对原窗口")
+	case <-c.done:
+		return errors.New("Codex 已断开，结果未知，请核对原窗口")
+	case m := <-reply:
+		if m.Error != nil {
+			return fmt.Errorf("Codex %s: %s", method, m.Error.Message)
 		}
+		if dst != nil {
+			return json.Unmarshal(m.Result, dst)
+		}
+		return nil
 	}
 }
-func (c *codexClient) read() {
-	defer func() { c.close(); close(c.done); c.join.wake() }()
+
+func (c *codexWire) read() {
+	defer func() {
+		c.conn.Close()
+		close(c.done)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, t := range c.threads {
+			t.join.wake()
+		}
+	}()
 	for {
 		var m rpcMessage
 		if c.conn.ReadJSON(&m) != nil {
 			return
 		}
 		if m.Method == "" {
-			select {
-			case c.responses <- m:
-			default:
-				return
+			var id string
+			if json.Unmarshal(m.ID, &id) != nil {
+				continue
 			}
-		} else if m.Method == "serverRequest/resolved" || len(m.ID) > 0 {
-			c.prompt(m)
+			c.mu.Lock()
+			ch := c.calls[id]
+			delete(c.calls, id)
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- m
+			}
+			continue
+		}
+		var target struct{ ThreadID string }
+		if json.Unmarshal(m.Params, &target) != nil || target.ThreadID == "" {
+			continue
+		}
+		c.mu.Lock()
+		t := c.threads[target.ThreadID]
+		c.mu.Unlock()
+		if t == nil {
+			continue
+		}
+		if m.Method == "serverRequest/resolved" || len(m.ID) > 0 {
+			t.prompt(m)
+		} else {
+			t.event(m)
 		}
 	}
 }
+
 func (c *codexClient) prompt(m rpcMessage) {
 	var p struct {
 		ThreadID  string
@@ -229,6 +333,14 @@ func (c *codexClient) prompt(m rpcMessage) {
 }
 
 func (c *codexClient) act(ctx context.Context, r ControlRequest, o OutsideSession) error {
+	var input []any
+	if r.Action != "interrupt" {
+		var err error
+		input, err = c.input(ctx, r)
+		if err != nil {
+			return err
+		}
+	}
 	var reply struct {
 		Thread struct {
 			ID     string
@@ -241,6 +353,16 @@ func (c *codexClient) act(ctx context.Context, r ControlRequest, o OutsideSessio
 	status := reply.Thread.Status.Type
 	if reply.Thread.ID != c.id || (status != "active" && status != "idle") {
 		return errors.New("Codex 线程不可操作")
+	}
+	// Resolving skills and reading the thread can span a turn boundary.
+	c.join.mu.Lock()
+	v := &c.join.native
+	stale := c.join.closed || v.Turn != "" && (v.Turn != o.turnID || o.State == OutsideIdle) ||
+		status == "active" && v.ended != "" && v.ended == o.turnID ||
+		r.Action != "interrupt" && len(c.join.pending) > 0
+	c.join.mu.Unlock()
+	if stale {
+		return errors.New("原轮次或审批状态已变化，请刷新")
 	}
 	params := map[string]any{"threadId": c.id}
 	if status == "active" {
@@ -255,9 +377,43 @@ func (c *codexClient) act(ctx context.Context, r ControlRequest, o OutsideSessio
 	} else if o.State != OutsideIdle || r.Action == "interrupt" {
 		return errors.New("原轮次已结束，请刷新")
 	}
-	params["input"] = []any{map[string]any{"type": "text", "text": r.Text, "text_elements": []any{}}}
-	if status == "active" {
-		return c.call(ctx, "turn/steer", params, nil)
+	params["input"] = input
+	if r.Action == "queue" {
+		if status != "active" {
+			return errors.New("原轮次已结束，请确认后再发送")
+		}
+		msgID := nonce()
+		var ack struct {
+			QueuedSubmission struct{ ID, ClientUserMessageID string }
+		}
+		err := c.call(ctx, "thread/queue/add", map[string]any{"threadId": c.id, "clientUserMessageId": msgID, "input": input}, &ack)
+		if err != nil {
+			return err
+		}
+		if ack.QueuedSubmission.ID == "" || ack.QueuedSubmission.ClientUserMessageID != msgID {
+			return errors.New("队列回执不匹配，请核对原窗口，勿重复发送")
+		}
+		c.join.mu.Lock()
+		c.join.native.queueRevision++
+		c.join.mu.Unlock()
+		return nil
 	}
-	return c.call(ctx, "turn/start", params, nil)
+	if status == "active" {
+		var ack struct{ TurnID string }
+		if err := c.call(ctx, "turn/steer", params, &ack); err != nil {
+			return err
+		}
+		if ack.TurnID != o.turnID {
+			return errors.New("追加回执不匹配，请核对原窗口")
+		}
+		return nil
+	}
+	var ack struct{ Turn struct{ ID string } }
+	if err := c.call(ctx, "turn/start", params, &ack); err != nil {
+		return err
+	}
+	if ack.Turn.ID == "" {
+		return errors.New("未收到轮次编号，请核对原窗口")
+	}
+	return nil
 }

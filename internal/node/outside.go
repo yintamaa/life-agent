@@ -177,6 +177,7 @@ type outsideScanner struct {
 	wake                        chan struct{}
 	acting                      sync.RWMutex
 	inflight                    sync.Map
+	pool                        codexPool
 	joined                      map[string]*joinedSession
 	// procs: the processes alive among pids.
 	procs func(ctx context.Context, pids []int) map[int]procInfo
@@ -461,6 +462,8 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 func codexWhere(m codexMeta) string {
 	src, org := strings.ToLower(m.Source), strings.ToLower(m.Originator)
 	switch {
+	case strings.Contains(src, "vscode") && strings.Contains(org, "tui"):
+		return "Codex"
 	case strings.Contains(src, "vscode"):
 		return "VS Code"
 	case strings.Contains(org, "desktop") || strings.Contains(org, "app"):

@@ -1,6 +1,6 @@
 # 让原会话执行用户的请求
 
-2026-12-14 评估，见 [TASK-033](../../tasks/context/TASK-033.md)。本文区分现有行为和方案建议。当前操作说明见[协同设计 3.7](../design-agents.md#37-你自己开的会话外部会话)。
+2026-12-14 [评估](../../tasks/context/TASK-033.md)，2026-12-15 [接入验证](../../tasks/context/TASK-035.md)。本文区分现有行为和方案建议。当前操作说明见[协同设计 3.7](../design-agents.md#37-你自己开的会话外部会话)。
 
 ## 判断标准
 
@@ -15,8 +15,12 @@
 
 ## Life Agent 当前行为
 
-- [Codex 控制](../../internal/node/control_codex.go)先查共享 app-server 已加载的线程，再用原 ID 加入。接入请求的 `excludeTurns` 只影响返回给客户端的历史体积。原会话发送文本时没有覆盖模型、推理强度和沙箱。空闲用 `turn/start`，运行中用包含 `expectedTurnId` 的 `turn/steer`。目前控制连接处理请求和审批，页面主要读本地记录。
-- [Claude 控制](../../internal/node/control_claude.go)按原会话登记的 socket 投递跨会话消息，以新增队列或 Peer 记录核对收取情况。连接成功不保证消息会被当作本人输入。停止是优先消息，转发新的审批与问题需要原进程加载相应 Hook。
+- [Codex 控制](../../internal/node/control_codex.go)在同一节点的默认 app-server 上共享 WebSocket，按 RPC 编号匹配回执，按线程分发事件和审批。打开面板后查已加载列表，再用原 ID 加入。两步之间仍有卸载竞态。`excludeTurns` 仅影响响应体积。断开单个线程时取消其订阅，最后一条断开时关闭连接。来源为 VS Code 但启动方是 TUI 时统一标记 Codex。
+- [原生输入与事件](../../internal/node/control_native.go)保留文本，支持 JPEG、PNG 和从原工作目录的 `skills/list` 选取的已启用技能。图片使用原生 `image` 数据 URL，技能只提交选择 ID，发送前节点重新解析，网页无法直接指定节点文件路径。沿用原模型、推理强度和沙箱。
+- 空闲用 `turn/start`，运行中可选带 `expectedTurnId` 的 `turn/steer` 或实验性的 `thread/queue/add`。队列要求返回非空提交 ID 且 `clientUserMessageId` 匹配。队列变化后查原生队列数量。排队不能原子绑定轮次，回执只确认入队。失败保留当前面板草稿，不自动重发。
+- 轮次、当前工具、输出增量与审批直接取自原生通知。当前可见面板在执行中约每 250 ms 读一次内存快照，空闲降频。只预览当前输出项的前 64 KiB，完成后由原记录接续。记录延迟时可能短暂空白。不要按单个增量触发全节点扫描。
+- [Claude 转达](../../internal/node/control_claude.go)保留跨会话来源，依据新增队列或 Peer 记录核对收取。停止为优先消息，转发新审批与问题需要单独的 Hook。
+- [Claude 本人输入](../../integrations/claude-code/hooks/register.ts)按会话加载，仅支持已有 Peer 接入、具备模块能力的 macOS 或 Linux 本机 Claude。插件轮询本机私有 socket，[节点](../../internal/node/control_owner.go)核对系统提供的对端 PID、会话 ID 和单次回执。仅向直接访问本机的同源页面开放手动提交，沿用 hub 信任本机进程的假设。代理、脚本令牌、远端节点和自动化不走该入口。插件不处理权限、斜杠命令或其他会话。原窗口在忙时可能延后接受，超时不要重复提交。
 - 平台启动的任务另走 [codex exec](../../internal/agent/codex.go) 或 [claude -p](../../internal/agent/claude.go)。它们也使用原生执行循环，但可带有平台任务的沙箱、工具策略和指令。不要把这条路径用作在线直连失败后的隐式重试。
 
 ## Persona 的能力与取舍
