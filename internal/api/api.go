@@ -415,7 +415,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	var replyID string
 	if body.ReplyTo != "" {
 		replier, ok := snd.(connector.Replier)
-		if !ok {
+		if manual && !snd.(*extension.Archive).CanReplyManual(conv.NativeID) || !manual && !ok {
 			writeErr(w, 501, "该渠道不支持引用回复")
 			return
 		}
@@ -424,8 +424,14 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 			notFoundOr500(w, err)
 			return
 		}
+		if manual && target.Type == model.TypeSystem {
+			writeErr(w, 400, "不能回复系统消息")
+			return
+		}
 		replyID = target.ID
-		send = func(ctx context.Context, chat, text string) error { return replier.Reply(ctx, chat, target.ID, text) }
+		if !manual {
+			send = func(ctx context.Context, chat, text string) error { return replier.Reply(ctx, chat, target.ID, text) }
+		}
 	}
 
 	// Idempotency: the same key always yields the first request's outcome,
@@ -465,7 +471,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
 	if manual {
-		err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, body.Text, key, body.Fingerprint)
+		err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, replyID, body.Text, key, body.Fingerprint)
 	} else if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
 		err = keyed.SendOnce(ctx, conv.NativeID, replyID, body.Text, key)
 	} else {

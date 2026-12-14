@@ -1,4 +1,4 @@
-import { FeishuBody, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
+import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { MessageRules } from "./MessageRules";
 import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -29,7 +29,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const disconnected = source?.state === "disabled";
   const extension = conv.source.startsWith("extension:");
   const manual = !disconnected && !!source?.manual_send;
-  const [check, setCheck] = useState<{ fingerprint?: string; error?: string }>({});
+  const [check, setCheck] = useState<{ fingerprint?: string; can_reply?: boolean; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setCheck({});
@@ -43,6 +43,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   }, [manual, conv.id, attempt]);
   const canSend = manual ? !!check.fingerprint :
     !disconnected && conv.can_send && (extension || conv.platform === "feishu" ? source?.can_send !== false : true);
+  const canReply = !extension || (larkx && manual && !!check.can_reply);
   const blocked = disconnected ? "仅历史消息，重新连接来源后可加载媒体"
     : manual ? check.error : source?.can_login ? "请先扫码登录飞书" : source?.send_blocked;
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
@@ -179,7 +180,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
               <MessageRow m={m} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
                 video={!disconnected && !extension && conv.platform === "feishu" && m.type === "video"}
-                onReply={interactive && !extension && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
+                onReply={interactive && canReply && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
           );
         })}
@@ -187,7 +188,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
       {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
-      <Composer conv={conv} canSend={canSend} blocked={blocked}
+      <Composer conv={conv} canSend={canSend && (!quote || canReply)} blocked={blocked}
         fingerprint={manual ? check.fingerprint : undefined} retry={manual ? () => setAttempt(n => n + 1) : undefined}
         quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
@@ -248,6 +249,7 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
 function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs }: { prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
+  const replyLabel = prefs ? "回复到话题" : "引用回复";
   return (
     <div className={`msg${m.is_self ? " is-self" : ""}${compact ? " is-compact" : ""}`}>
       <div className="msg-col">
@@ -264,7 +266,9 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
           </>}
         </div>
       </div>
-      {onReply && <button className="icon-btn im-reply" aria-label="引用回复" title="引用回复" onClick={onReply}><Reply size={15} /></button>}
+      {onReply && <button className={prefs ? "im-reply im-reply-topic" : "icon-btn im-reply"} aria-label={replyLabel} title={replyLabel} onClick={onReply}>
+        <Reply size={15} />{prefs && "回复"}
+      </button>}
       <time className="msg-time" dateTime={m.sent_at}>{clockTime(m.sent_at)}</time>
     </div>
   );
@@ -277,13 +281,16 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
-  const [sent, setSent] = useState(false);
+  const topic = !!quote && conv.source === "extension:larkx:larkx";
+  const preview = quote && (topic ? feishuPreview(quote.text) : quote.text);
+  const summary = quote && `${quote.is_self ? "自己" : quote.sender_name || "对方"} · ${(preview || (quote.type === "sticker" ? "[表情包]" : "[图片]")).replace(/\s+/g, " ").slice(0, 100)}`;
+  const [sent, setSent] = useState<"chat" | "topic">();
   useEffect(() => {
     if (!sent) return;
-    const timer = setTimeout(() => setSent(false), 4000);
+    const timer = setTimeout(() => setSent(undefined), 4000);
     return () => clearTimeout(timer);
   }, [sent]);
-  useEffect(() => { if (quote) { input.current?.focus(); setSent(false); } }, [quote]);
+  useEffect(() => { if (quote) { input.current?.focus(); setSent(undefined); } }, [quote]);
   const [err, setErr] = useState("");
   // One idempotency key per message the user means to send. It survives a
   // network-level retry (no response → maybe sent), so the hub dedupes it.
@@ -301,14 +308,17 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
   const submit = async () => {
     const t = text.trim();
     if (!t || busy || disabled) return;
-    if ((conv.platform === "feishu" || conv.source.startsWith("extension:")) && !confirm(`确认以本人身份发送至「${conv.title}」？\n\n${t}`)) return;
+    if (conv.platform === "feishu" || conv.source.startsWith("extension:")) {
+      const destination = topic ? `回复到「${conv.title}」的以下话题？\n${summary}` : `发送至「${conv.title}」？`;
+      if (!confirm(`确认以本人身份${destination}\n\n${t}`)) return;
+    }
     setBusy(true); setErr("");
     const signature = JSON.stringify([quote?.id, t]);
     if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
     try {
       await api.send(conv.id, t, opKey.current.key, quote?.id, fingerprint);
       clearQuote();
-      setSent(true);
+      setSent(topic ? "topic" : "chat");
       setText("");
       opKey.current = null;
       onSent();
@@ -330,10 +340,10 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
   return (
     <>
     {quote && <div className="im-quote">
-      <Reply size={14} /><span>回复 {quote.is_self ? "自己" : quote.sender_name || "对方"} · {quote.text || "[图片]"}</span>
+      <Reply size={14} /><span>{topic ? "回复到话题" : "回复"} · {summary}</span>
       <button className="icon-btn" aria-label="取消引用" disabled={busy} onClick={clearQuote}><X size={14} /></button>
     </div>}
-    {sent && <div role="status" className="im-quote"><Check size={14} /> 已发送，消息记录随同步更新</div>}
+    {sent && <div role="status" className="im-quote"><Check size={14} />{sent === "topic" ? "已回复到话题" : "已发送，消息记录随同步更新"}</div>}
     {disabled && ["feishu", "qq", "discord", "telegram", "slack", "wecom", "dingtalk"].includes(conv.platform) && <div className="im-quote">
       {checking ? "正在检查此会话的发送权限…" : conv.platform === "feishu" ? blocked || "飞书消息只读，可复制草稿" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
         <>需启用 {conv.platform}.send 并连接渠道</>}
@@ -345,8 +355,9 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
         value={text}
         ref={input} disabled={(disabled && !draft) || busy}
         placeholder={checking ? "输入回复…" : draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
-        onChange={(e) => { setText(e.target.value); setCopied(false); setSent(false); }}
+        onChange={(e) => { setText(e.target.value); setCopied(false); setSent(undefined); }}
         onKeyDown={(e) => {
+          if (quote && e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); clearQuote(); }
           if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
       />

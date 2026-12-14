@@ -62,13 +62,15 @@ LarkAgentX 升级时通过独立游标 `archive.content.v1` 分页检查插件�
 
 ## 确认发送文字
 
-本机 Web 消息页默认允许在已登录的 LarkAgentX 会话中手动发送文字。插件必须声明 `outbound_send`。省略 `outbound_bindings` 时，打开会话才向插件检查该会话的本人发送选项。浏览器只收到选项指纹。用户确认后服务端用实际正文重新核对，账号、会话、类型或选项发生变化时停止发送。这个入口不授予自动任务或工作流发送权限。其他扩展默认只读。
+本机 Web 消息页默认允许在已登录的 LarkAgentX 会话中手动发送文字。插件必须声明 `outbound_send`。省略 `outbound_bindings` 时，打开会话才向插件检查该会话的本人发送选项。浏览器收到选项指纹和当前会话的话题回复能力。用户确认后服务端用实际正文重新核对，账号、会话、类型或选项发生变化时停止发送。这个入口不授予自动任务或工作流发送权限。其他扩展默认只读。
+
+当 LarkAgentX 同时声明 `inbox` 时，默认手动发送模式会在可发送的私聊和群聊中显示「回复」。点选原消息后，输入框上方和确认框展示原消息摘要。按 Esc 或点叉取消，保留草稿。确认后，宿主校验原消息属于当前会话，复核账号和正文，使用 `connector.inbox.reply` 回复到话题。已在话题中的消息由插件定位到原话题。主聊天流里的行内引用尚未接入，回复失败不会改发普通消息。
 
 显式设置 `outbound_bindings: {}` 可保持只读。需要限定会话时，为已获授权的连接器配置 `outbound_bindings`，键为已存在的原生会话 ID，值为服务方批准的 `option_key`。要求插件将这个选项绑定到本人账号、目标会话和会话类型。没有获批的选项、账号未登录或插件未声明 `outbound_send` 时不要配置。宿主配置无法授予平台权限。
 
-显式绑定的会话在同步后通过只读的 `connector.outbound.prepare` 核对配置，页面只对通过核对的会话启用发送。用户确认正文和会话后，宿主重新检查在线状态和本次正文的发送选项。拒绝目标重定向、重复选项、身份变化和不可用的选项。当前支持私聊和群聊的普通文字，不支持引用、线程回复或附件外发。
+显式绑定的会话在同步后通过只读的 `connector.outbound.prepare` 核对配置，页面只对通过核对的会话启用发送。用户确认正文和会话后，宿主重新检查在线状态和本次正文的发送选项。拒绝目标重定向、重复选项、身份变化和不可用的选项。显式绑定只支持普通文字。两种模式都未接入附件外发。
 
-请求需要 `Idempotency-Key`。宿主把会话和请求键绑定到正文，插件收到稳定的 `request_key`。仅接受带消息引用的 `sent` 或 `already_delivered` 回执，发送记录随归档同步显示。结果不明时保留请求键，先核对原会话，不自动重发。重启后保留归档游标、消息和请求结果。账号授权的有效期另见上面的页面管理说明。
+请求需要 `Idempotency-Key`。宿主把会话和请求键绑定到正文和原消息。普通发送使用稳定的 `request_key`，仅接受带消息引用的 `sent` 或 `already_delivered` 回执。话题回复使用稳定的 `client_id`，LarkAgentX 成功时返回空对象。消息记录随归档同步显示。结果不明时保留请求键，先核对原会话，不自动重发。重启后保留归档游标、消息和请求结果。账号授权的有效期另见上面的页面管理说明。
 
 ## 宿主分工和兼容范围
 
@@ -79,7 +81,7 @@ LarkAgentX 升级时通过独立游标 `archive.content.v1` 分页检查插件�
 | 清单 v1、进程协议 1 | 支持包内程序路径或平台映射及参数，标准输入输出每行一个 JSON 对象。依次调用 `manifest`、`initialize`、`ping`，校验身份和协议。 |
 | `connectors` v2 子集 | 只激活一个连接器。支持 `connector.status`、`connector.changed`、`connector.archive.changes` 与图片 `connector.archive.media`。只接受当前连接器来源。 |
 | 连接器工具 | 本地命令行支持 `connector.tools.list` 和 `connector.tools.call`。只有工具的插件可单独调用，无需配置成消息渠道。 |
-| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的会话存取。拒绝其他反向调用。通过 `connector.outbound.prepare` 预检，仅对已确认的目标调用 `connector.outbound.send`，不开放通用写操作。 |
+| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的会话存取。拒绝其他反向调用。通过 `connector.outbound.prepare` 预检，仅对已确认的目标调用 `connector.outbound.send` 或本机手动话题回复 `connector.inbox.reply`，不开放通用写操作。 |
 | 其他扩展点 | 暂未启用 `assistant`、`channel`、`messaging`、`ui`，不支持远程 socket、HTTP 或自定义运行环境。 |
 
 [原版 larkx](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/persona-extension.json) 同时声明了 `connectors`、`assistant` 和 `channel`。消息归档、助手提示与会话指令属于不同接口。支持归档不意味着已接通飞书本人账号或 `/agent` 回复。已有的 [Messaging v1 服务适配器](feishu-personal.md) 是另一条独立接入路径。

@@ -3,8 +3,10 @@ package extension
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -97,6 +99,28 @@ func (a *Archive) ManualSend() bool {
 	return a.pkg.manualSend && a.live.Load() != nil
 }
 
+// Only LarkAgentX defines inbox threads as chat:root. A colon in the
+// chat would change the destination when the plugin splits the thread.
+func (a *Archive) CanReplyManual(chat string) bool {
+	return a.ID() == LarkxSource && a.ManualSend() && slices.Contains(a.pkg.Connector.Capabilities, "inbox") && validThreadPart(chat)
+}
+
+func validThreadPart(id string) bool {
+	return id != "" && id != "0" && strings.TrimSpace(id) == id && utf8.ValidString(id) && !strings.ContainsAny(id, ":\x00\r\n")
+}
+
+// MessageTarget has already checked local ownership and removed the source
+// prefix. Reverse the chat and message encoding used by Archive.ingest.
+func replyThread(chat, target string) (string, error) {
+	enc := base64.RawURLEncoding
+	suffix, ok := strings.CutPrefix(target, enc.EncodeToString([]byte(chat))+":")
+	id, err := enc.Strict().DecodeString(suffix)
+	if !ok || err != nil || !validThreadPart(chat) || !validThreadPart(string(id)) || enc.EncodeToString(id) != suffix {
+		return "", errors.New("无法确认要回复的飞书消息，未发送")
+	}
+	return chat + ":" + string(id), nil
+}
+
 // LarkAgentX binds its owner option to account, target and scope. Return
 // only a fingerprint to the browser and repeat preparation on submission.
 func (p outboundPlan) ownerOption(chat string) (string, string) {
@@ -152,17 +176,32 @@ func (a *Archive) SendOnce(ctx context.Context, chat, reply, text, key string) e
 	if reply != "" || !a.CanSendTo(chat) {
 		return connector.ErrSendUnsupported
 	}
-	return a.deliver(ctx, chat, text, key, "")
+	return a.deliver(ctx, chat, text, key, "", "")
 }
 
-func (a *Archive) SendManual(ctx context.Context, chat, text, key, fingerprint string) error {
+func (a *Archive) SendManual(ctx context.Context, chat, reply, text, key, fingerprint string) error {
 	if fingerprint == "" || !a.ManualSend() {
 		return connector.ErrSendUnsupported
 	}
-	return a.deliver(ctx, chat, text, key, fingerprint)
+	var thread string
+	if reply != "" {
+		if !a.CanReplyManual(chat) {
+			return connector.ErrSendUnsupported
+		}
+		var err error
+		thread, err = replyThread(chat, reply)
+		if err != nil {
+			return err
+		}
+		// inbox.reply has no option_key. Serialize with login/logout so that
+		// the account cannot change between the final check and dispatch.
+		a.login.mu.Lock()
+		defer a.login.mu.Unlock()
+	}
+	return a.deliver(ctx, chat, text, key, fingerprint, thread)
 }
 
-func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint string) error {
+func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string) error {
 	s := a.live.Load()
 	if s == nil || strings.TrimSpace(key) == "" {
 		return connector.ErrSendUnsupported
@@ -199,6 +238,18 @@ func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint stri
 
 	sum := sha256.Sum256([]byte(a.ID() + "\x00" + chat + "\x00" + key))
 	req.OptionKey, req.ResolvedTarget, req.RequestKey = binding, chat, hex.EncodeToString(sum[:])
+	if thread != "" {
+		// Persona inbox.reply acknowledges with {}. Never retry via a
+		// normal send: it would lose the thread and risk a duplicate.
+		params := map[string]string{"contribution": s.contribution, "thread": thread, "text": text, "client_id": req.RequestKey}
+		var ack map[string]any
+		err := s.invoke(ctx, "connector.inbox.reply", params, &ack)
+		s.wake()
+		if err != nil || ack == nil || len(ack) != 0 {
+			return ErrDeliveryUnknown
+		}
+		return nil
+	}
 	var receipt struct {
 		Outcome    string `json:"outcome"`
 		MessageRef string `json:"message_ref"`

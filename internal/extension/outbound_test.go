@@ -52,14 +52,14 @@ func TestManualSendRechecksIdentity(t *testing.T) {
 	if err != nil || token == "" || a.CanSendTo("c") {
 		t.Fatal("expected manual send only", err)
 	}
-	if a.SendManual(ctx, "c", "switch", "k", token) == nil {
+	if a.SendManual(ctx, "c", "", "switch", "k", token) == nil {
 		t.Fatal("changed account")
 	}
-	if err := a.SendManual(ctx, "c", "text", "k2", token); err != nil {
+	if err := a.SendManual(ctx, "c", "", "text", "k2", token); err != nil {
 		t.Fatal(err)
 	}
 	a.live.Store(nil)
-	if a.SendManual(ctx, "c", "text", "k3", token) == nil {
+	if a.SendManual(ctx, "c", "", "text", "k3", token) == nil {
 		t.Fatal("signed out")
 	}
 }
@@ -115,5 +115,16 @@ func TestOutboundRequiresVerifiedBinding(t *testing.T) {
 	a.live.Store(nil)
 	if a.CanSend() || a.CanSendTo("c") {
 		t.Fatal("offline")
+	}
+}
+
+func TestReplyThread(t *testing.T) {
+	if got, err := replyThread("c", "Yw:bQ"); err != nil || got != "c:m" {
+		t.Fatal(got, err)
+	}
+	for _, pair := range [][2]string{{"other", "Yw:bQ"}, {"c", "Yw:"}, {"c", "Yw:bQ=="}, {"c", "Yw:bQ\n"}, {"c", "Yw:Og"}, {"c", "Yw:MA"}, {"c", "Yw:AA"}, {"c:d", "Yzpk:bQ"}} {
+		if _, err := replyThread(pair[0], pair[1]); err == nil {
+			t.Errorf("accepted invalid thread %q", pair)
+		}
 	}
 }

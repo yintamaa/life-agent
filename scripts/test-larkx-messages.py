@@ -68,9 +68,10 @@ def offline_plugin():
             return "离线测试联系人"
 
         def send(self, chat, text, root, mentions=(), **kwargs):
-            assert chat in CHATS and not root and not mentions
+            assert chat in CHATS and not mentions
+            assert root is None or root == "start" + chat
             with open("dispatches", "a") as log:
-                log.write(chat + "\n")
+                log.write(chat + (":" + root if root else "") + "\n")
             if text == "[unknown]":
                 return None
             pos = time.time_ns() // 1000
@@ -219,7 +220,15 @@ def run(root, binary, port, preview, qr):
             api(send, data, "remote", 403, local=False)
             api(send, data, status=400)
             api(send, {"text": "no confirmation"}, "no-plan", 501)
-            api(send, dict(data, reply_to="quoted"), "quoted", 501)
+            assert dm["can_reply"] and group["can_reply"]
+            api(send, dict(data, reply_to="quoted"), "quoted", 404)
+            originals = {chat: api(route + "/messages")[0]["id"] for chat, route in routes.items()}
+            api(send, dict(data, reply_to=originals["6002"]), "foreign", 404)
+            reply = dict(data, reply_to=originals["6001"])
+            api(send, reply, "remote-reply", 403, local=False)
+            api(send, dict(reply, fingerprint=group["fingerprint"]), "wrong-account", 502)
+            api(send, dict(reply, fingerprint=""), "no-check", 501)
+            api(routes["6003"] + "/send", dict(data, reply_to=originals["6003"]), "blocked-reply", 502)
             api(routes["6002"] + "/send", data, "wrong-target", 502)
             api(routes["6003"] + "/send", data, "readonly", 502)
             assert not (root / "fixture/dispatches").exists()
@@ -227,6 +236,15 @@ def run(root, binary, port, preview, qr):
                 for _ in range(2):
                     api(routes[chat]+"/send", dict(plan, text=data["text"]), "manual", 204)
                 wait_for(lambda: len(api(routes[chat]+"/messages")) == 3)
+                quoted = dict(plan, text=data["text"], reply_to=originals[chat])
+                api(routes[chat]+"/send", quoted, "manual", 409)
+                for _ in range(2):
+                    api(routes[chat]+"/send", quoted, "reply", 204)
+                wait_for(lambda: len(api(routes[chat]+"/messages")) == 5)
+                other = api(routes[chat]+"/messages")[-1]["id"]
+                api(routes[chat]+"/send", dict(quoted, reply_to=other), "reply", 409)
+            for _ in range(2):
+                api(send, dict(reply, text="[unknown]"), "uncertain-reply", 504)
             api(base + "refresh", {}, status=204)
             wait_for(lambda: api("connections")[0].get("login") == "signed_in")
             assert api(preflight("6001"), {}) == dm
@@ -263,6 +281,8 @@ def run(root, binary, port, preview, qr):
             wait_for(lambda: api("connections")[0].get("login") == "signed_in")
             assert api(preflight("6001"), {}) == dm
             assert api("sources")[0]["manual_send"]
+            api(send, reply, "reply", 204)
+            api(send, dict(reply, text="[unknown]"), "uncertain-reply", 504)
         expired = root / "fixture/expired"
         expired.touch()
         with hub():
@@ -283,8 +303,9 @@ def run(root, binary, port, preview, qr):
         with hub():
             assert api("sources")[0].get("can_login")
             assert not list((root / "db/sessions").glob("*.enc"))
-            assert (root / "fixture/dispatches").read_text().splitlines() == ["6001", "6002"]
-        print("PASS offline QR: login, DM/group, local checks, dedupe, reconnect, crash, offline retry, expiry, re-login, restart, logout")
+            assert (root / "fixture/dispatches").read_text().splitlines() == [
+                "6001", "6001:start6001", "6002", "6002:start6002", "6001:start6001"]
+        print("PASS offline QR: login, DM/group, topic replies, cross-chat isolation, unknown receipt, local checks, dedupe, reconnect, crash, offline retry, expiry, re-login, restart, logout")
         return
     with hub():
         for chat in ("6001", "6002"):
