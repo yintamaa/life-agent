@@ -83,8 +83,8 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
             {c.last_sync_at && <span> · 上次同步 {new Date(c.last_sync_at).toLocaleString()}</span>}
           </p>
           {c.enabled && <>
-            {c.login === "available" && <p className="handoff-hint">{c.platform === "feishu" ? "尚未登录，扫码后才能接收新消息。停用飞书后无法扫码，本地记录会保留。" : "请先登录以接收新消息。"}</p>}
-            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "正在接收消息。打开会话即可检查发送权限，确认后以本人身份发送文字。" : "正在接收消息。此连接当前未启用发送。"}停用后不再接收新消息，本地记录会保留。</p>}
+            {c.login === "available" && <p className="handoff-hint">{c.platform === "feishu" ? c.error || "请使用手机飞书扫码登录。" : "请先登录以接收新消息。"}</p>}
+            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "正在接收消息。打开会话即可检查发送权限，确认后以本人身份发送文字。" : "正在接收消息。此连接当前未启用发送。"}停用后不再接收新消息，本地记录会保留。{c.platform === "feishu" && c.login === "signed_in" && "重启后会自动恢复有效登录。"}</p>}
             {c.error && c.state === "error" && c.login !== "available" && <p className="notice">{c.error}</p>}
           </>}
           {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? "飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。" : "已停止接收新消息。"}本地历史记录仍可查看，重启服务不会自动启用。</p>}
@@ -120,6 +120,7 @@ export function FeishuLogin({ source, refresh, showHistory }: {
   return <section className="feishu-login" aria-label="飞书扫码登录">
     <div className="feishu-login-content">
       <h2><PlatformMark platform="feishu" size={26} />登录飞书</h2>
+      {source.error && <p className="handoff-hint">{source.error}</p>}
       <DeviceLogin row={source} inline reload={refresh} />
       {showHistory && <button className="btn btn-ghost" onClick={showHistory}>查看本地历史消息</button>}
     </div>
@@ -207,7 +208,7 @@ function DeviceLogin({ row, reload, inline = false }: {
         {inline && <p>请用手机飞书「扫一扫」扫描下方二维码</p>}
         <img src={"data:image/png;base64," + prompt.png} alt={row.name + "登录二维码"} width={inline ? 280 : 200} height={inline ? 280 : 200} />
         <strong role="status">{prompt.issuer} · 等待手机确认</strong>
-        <p className="handoff-hint">{inline && !prompt.url ? "在手机上确认后将建立网页版会话，同步飞书消息。" : "请使用手机扫码，核对授权信息后确认登录。"}</p>
+        <p className="handoff-hint">{inline && !prompt.url ? "确认后会在本机加密保存登录信息，重启后自动恢复。退出飞书账号会清除登录信息。" : "请使用手机扫码，核对授权信息后确认登录。"}</p>
         {prompt.url && <a target="_blank" rel="noreferrer" href={prompt.url}>打开 {new URL(prompt.url).hostname} 授权页</a>}
         {prompt.user_code && <strong>{prompt.user_code}</strong>}
       </> : <p className="qr-wait" role="status">正在获取登录二维码…</p>}

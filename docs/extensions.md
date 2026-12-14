@@ -52,7 +52,9 @@ extensions:
 - `editable_settings` 是允许在停用期间修改的非敏感配置键列表。只支持清单定义了有效默认值或已配置值的布尔和字符串枚举。页面保存值在下次启用时生效。未列出的字段不传给浏览器。
 - `login_hosts` 默认为空。可为可信插件的 `device_code` 或 `qr` 登记经批准的精确 HTTPS 授权主机名。设备授权支持打开授权页和查看设备码。
 - 应用专用的结构化二维码需要单独批准，默认关闭。登录与发送分别检查。仅对获准使用相应客户端登录、同步个人消息的账号使用。宿主不会替插件限制其在操作系统中的行为。
-- 本机消息页选择待登录的飞书渠道后，消息区直接显示登录二维码。顶部「飞书扫码登录」和「接入渠道」里的「扫码登录」进入同一界面。已有本地记录时可选择查看历史。只有已启用登录且明确返回待登录的插件才展示入口。页面支持刷新、取消等待、查看已登录账号和退出。刷新后前一次的轮询标识失效。切换渠道或离开扫码界面会停止轮询，不能撤销已在手机上确认的登录。插件会话按包和连接器隔离，宿主仅保存在内存中。退出账号或宿主重启后需重新授权。不同账号应使用独立数据目录。
+- 本机消息页选择待登录的飞书渠道后，消息区直接显示登录二维码。顶部「飞书扫码登录」和「接入渠道」里的「扫码登录」进入同一界面。已有本地记录时可选择查看历史。只有已启用登录且明确返回待登录的插件才展示入口。页面支持刷新、取消等待、查看已登录账号和退出。刷新后前一次的轮询标识失效。切换渠道或离开扫码界面会停止轮询，不能撤销已在手机上确认的登录。不同账号应使用独立数据目录。
+- LarkAgentX 会把登录信息保存在本机。刷新网页、清理浏览器缓存、重新连接和宿主重启后可继续使用有效会话。临时断网由插件重试。飞书撤销登录或会话过期时需要重新扫码。「停用飞书」保留登录，「退出飞书账号」清除保存的会话。其他插件仍仅在宿主内存中保存登录。
+- 登录信息用 AES-256-GCM 加密，密文位于数据目录的 `sessions/` 下，密钥位于系统用户配置目录的 `life-agent/session.key`。会话绑定数据目录、插件安装路径与连接器。路径或系统用户变化后需要重新扫码。请勿将密钥连同数据目录一起分享或打包。此机制无法隔离同一系统用户运行的恶意代码。
 - 已连接的扩展会话可在「消息规则 → 本人指令」指定 Agent。页面选择覆盖该会话默认设置，支持关闭。仅对新收到的本人文字指令生成待确认工作流。扩展依赖受信任的插件正确标注 `mine` 和发送者。历史回填、重复投递和他人指令不会创建任务。执行需确认，生成的草稿须由用户另行确认才能发到已授权会话。此功能使用消息归档，未调用 Persona 的 `channel.receive`。
 - 飞书消息源为 `extension:larkx:larkx`，页面归类到飞书。旧来源 `feishu` 仅保留历史，任务工具与插件的连接状态互相独立。`larkx` 返回应用专用 `qr` 提示，已用原版插件的离线后端测试。在未登录状态不会拉取真实消息。
 
@@ -75,7 +77,7 @@ extensions:
 | 清单 v1、进程协议 1 | 支持包内程序路径或平台映射及参数，标准输入输出每行一个 JSON 对象。依次调用 `manifest`、`initialize`、`ping`，校验身份和协议。 |
 | `connectors` v2 子集 | 只激活一个连接器。支持 `connector.status`、`connector.changed`、`connector.archive.changes` 与图片 `connector.archive.media`。只接受当前连接器来源。 |
 | 连接器工具 | 本地命令行支持 `connector.tools.list` 和 `connector.tools.call`。只有工具的插件可单独调用，无需配置成消息渠道。 |
-| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的内存会话。拒绝其他反向调用。通过 `connector.outbound.prepare` 预检，仅对已确认的目标调用 `connector.outbound.send`，不开放通用写操作。 |
+| 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的会话存取。拒绝其他反向调用。通过 `connector.outbound.prepare` 预检，仅对已确认的目标调用 `connector.outbound.send`，不开放通用写操作。 |
 | 其他扩展点 | 暂未启用 `assistant`、`channel`、`messaging`、`ui`，不支持远程 socket、HTTP 或自定义运行环境。 |
 
 [原版 larkx](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/persona-extension.json) 同时声明了 `connectors`、`assistant` 和 `channel`。消息归档、助手提示与会话指令属于不同接口。支持归档不意味着已接通飞书本人账号或 `/agent` 回复。已有的 [Messaging v1 服务适配器](feishu-personal.md) 是另一条独立接入路径。
@@ -89,6 +91,6 @@ scripts/test-persona-extensions.sh ../persona-extensions
 
 第二条命令需要可信的上游仓库、兼容的 Go 工具链和 Python 3。在临时目录构建原版 `feishu-sidebar`，验证生成链接，再使用原版 `larkx` 的 fixture 后端与模拟凭据，验证事件、归档、重复同步和 PNG。还会在独立目录运行原版插件的收发协议和本地回声后端，验证私聊、群聊、只读会话、重复提交、未知回执和重启恢复。该后端禁用网络，测试不登录真实账号、不给真实会话发送消息。验证版本为 `persona-extensions@acf0ea37`。
 
-使用已构建的二进制运行 `python3 scripts/test-larkx-messages.py bin/lifeagent ../persona-extensions/extensions/larkx --preview 7790`，可打开本机 7790 端口的消息页试用离线收发。附加 `--qr` 参数可模拟扫码确认并测试默认手动发送、拒绝发送和退出登录。演示二维码不能用于真实登录。只输入测试数据。测试数据放在临时目录，正常退出后清除。
+使用已构建的二进制运行 `python3 scripts/test-larkx-messages.py bin/lifeagent ../persona-extensions/extensions/larkx --preview 7790`，可打开本机 7790 端口的消息页试用离线收发。附加 `--qr` 参数可模拟扫码确认。非预览模式下还会测试强制终止、断网恢复、登录过期、重新扫码以及退出后的重启。演示二维码不能用于真实登录。只输入测试数据。测试数据放在临时目录，正常退出后清除。
 
 宿主代码在 `internal/extension/`。Persona 的生产宿主位于其 Go `internal` 目录，SDK 的传输实现未导出。这里沿用 [SDK 的 RPC 实现](https://github.com/nwverse/persona/blob/d8de80f70715088b81db0fc5806f0978044073bb/sdk/go/ext/rpc.go) 和所需的 wire 字段，保留 MIT 许可。升级时对照源码头中的版本更新并复跑上述验证。新增能力先核对上游扩展点和授权约定，再映射到现有应用接口。

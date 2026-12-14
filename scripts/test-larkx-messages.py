@@ -27,13 +27,23 @@ def offline_plugin():
 
     sys.addaudithook(deny_network)
     sys.path.insert(0, str(Path.cwd() / "src"))
-    from larkx_persona import main
+    from larkx_persona import main, connector
+    connector.RESTORE_RETRY_SECONDS = 1
     from larkx_persona.fixture import FixtureBackend, ME, _message
 
     class Echo(FixtureBackend):
         def __init__(self):
             super().__init__()
             self.pending = queue.Queue()
+
+        def restore(self, saved):
+            if saved != self.login_finish()[1]:
+                raise self.Expired()
+            if Path("expired").exists():
+                raise self.Expired()
+            if Path("offline").exists():
+                raise ConnectionError("offline")
+            return super().restore(saved)
 
         def listen(self, on_message, on_link, stop):
             for chat, (kind, name) in CHATS.items():
@@ -72,7 +82,7 @@ def offline_plugin():
 
     main.make_backend = lambda *_: Echo()
     if "--qr" not in sys.argv:
-        main.Connector._load_credentials = lambda self: {"fixture": True}
+        main.Connector._load_credentials = lambda self: self.backend.login_finish()[1]
     main.main()
 
 
@@ -147,13 +157,13 @@ def run(root, binary, port, preview, qr):
         raise RuntimeError(("timed out", api("connections")))
 
     @contextlib.contextmanager
-    def hub():
+    def hub(login="available"):
         nonlocal proc
         proc = subprocess.Popen([binary, "-config", "config.yaml"], cwd=root,
                                 env={"PATH": os.environ["PATH"], "HOME": str(root)})
         try:
             if qr:
-                wait_for(lambda: any(c["name"] == "离线扫码演示（模拟确认）" and c.get("login") == "available"
+                wait_for(lambda: any(c["name"] == "离线扫码演示（模拟确认）" and c.get("login") == login
                                      for c in api("connections")))
             else:
                 wait_for(lambda: any(c["name"] == "飞书 · 离线测试" and c["can_send"]
@@ -217,32 +227,65 @@ def run(root, binary, port, preview, qr):
                 for _ in range(2):
                     api(routes[chat]+"/send", dict(plan, text=data["text"]), "manual", 204)
                 wait_for(lambda: len(api(routes[chat]+"/messages")) == 3)
+            api(base + "refresh", {}, status=204)
+            wait_for(lambda: api("connections")[0].get("login") == "signed_in")
+            assert api(preflight("6001"), {}) == dm
+            proc.kill()
+            proc.wait(timeout=5)
+        else:
+            chats = wait_for(conversations)
+            assert all(c["source"] == "extension:larkx:larkx" for c in chats.values())
+            route = lambda chat: "conversations/" + chats[chat]["id"]
+            messages = lambda chat: api(route(chat) + "/messages")
+            assert not chats["6003"]["can_send"]
+            body = {"text": "你好 🌱\n第二行"}
+            api(route("6003")+"/send", body, "blocked", 501)
+            api(route("6001")+"/send", body, None, 400)
+            api(route("6001")+"/send", dict(body, reply_to="missing"), "quote", 501)
+            for chat in ("6001", "6002"):
+                assert chats[chat]["can_send"]
+                send = route(chat)+"/send"
+                api(send, body, "same", 204)
+                api(send, body, "same", 204)
+                api(send, {"text": "changed"}, "same", 409)
+                wait_for(lambda: len(messages(chat)) == 3)
+                assert {(m.get("is_self", False), m["text"]) for m in messages(chat)
+                        if body["text"] in m["text"]} == {(True, body["text"]), (False, "离线回声 · " + body["text"])}
+            for _ in range(2):
+                api(send, {"text": "[unknown]"}, "uncertain", 504)
+    if qr:
+        offline = root / "fixture/offline"
+        offline.touch()
+        with hub(login=None):
+            wait_for(lambda: api("connections")[0]["state"] == "error")
+            assert not api("sources")[0].get("can_login")
+            offline.unlink()
+            wait_for(lambda: api("connections")[0].get("login") == "signed_in")
+            assert api(preflight("6001"), {}) == dm
+            assert api("sources")[0]["manual_send"]
+        expired = root / "fixture/expired"
+        expired.touch()
+        with hub():
+            assert "失效" in api("sources")[0]["error"]
+            assert not api("connections")[0]["can_send"]
+            expired.unlink()
+            current = api(base + "login", {})
+            for _ in range(2):
+                time.sleep(current["interval"]+.1)
+                current = api(base + "poll", {"flow": current["flow"]})
+            assert current["done"]
+            wait_for(lambda: api("connections")[0].get("login") == "signed_in")
+        with hub(login="signed_in"):
+            assert api(preflight("6002"), {}) == group
             api(base + "logout", {})
             wait_for(lambda: api("connections")[0].get("login") == "available")
             api(send, data, "expired", 403)
+        with hub():
+            assert api("sources")[0].get("can_login")
+            assert not list((root / "db/sessions").glob("*.enc"))
             assert (root / "fixture/dispatches").read_text().splitlines() == ["6001", "6002"]
-            print("PASS offline QR: login, manual DM/group, target and local checks, idempotency, logout")
-            return
-        chats = wait_for(conversations)
-        assert all(c["source"] == "extension:larkx:larkx" for c in chats.values())
-        route = lambda chat: "conversations/" + chats[chat]["id"]
-        messages = lambda chat: api(route(chat) + "/messages")
-        assert not chats["6003"]["can_send"]
-        body = {"text": "你好 🌱\n第二行"}
-        api(route("6003")+"/send", body, "blocked", 501)
-        api(route("6001")+"/send", body, None, 400)
-        api(route("6001")+"/send", dict(body, reply_to="missing"), "quote", 501)
-        for chat in ("6001", "6002"):
-            assert chats[chat]["can_send"]
-            send = route(chat)+"/send"
-            api(send, body, "same", 204)
-            api(send, body, "same", 204)
-            api(send, {"text": "changed"}, "same", 409)
-            wait_for(lambda: len(messages(chat)) == 3)
-            assert {(m.get("is_self", False), m["text"]) for m in messages(chat)
-                    if body["text"] in m["text"]} == {(True, body["text"]), (False, "离线回声 · " + body["text"])}
-        for _ in range(2):
-            api(send, {"text": "[unknown]"}, "uncertain", 504)
+        print("PASS offline QR: login, DM/group, local checks, dedupe, reconnect, crash, offline retry, expiry, re-login, restart, logout")
+        return
     with hub():
         for chat in ("6001", "6002"):
             api(route(chat)+"/send", body, "same", 204)
