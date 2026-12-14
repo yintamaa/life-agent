@@ -46,6 +46,8 @@ def offline_plugin():
                     continue
 
         def outbound_chat(self, chat):
+            if chat == "6003":
+                return {"scope": "unknown"}
             kind, name = CHATS[chat]
             return {"scope": "owner_dm" if kind == "dm" else "group", "name": name}
 
@@ -115,8 +117,10 @@ def run(root, binary, port, preview, qr):
     url = "http://127.0.0.1:" + str(port)
     opener = build_opener(ProxyHandler({}))
 
-    def api(route, body=None, key=None, status=200):
+    def api(route, body=None, key=None, status=200, local=True):
         headers = {"Content-Type": "application/json", "X-Lifeagent-Admin": "1"}
+        if not local:
+            headers["X-Forwarded-For"] = "192.0.2.1"
         if key:
             headers["Idempotency-Key"] = key
         data = json.dumps(body).encode() if body is not None else None
@@ -188,10 +192,36 @@ def run(root, binary, port, preview, qr):
             assert current["done"]
             wait_for(lambda: api("connections")[0].get("login") == "signed_in")
             assert not api("sources")[0].get("can_login")
-            assert not any(c["can_send"] for c in wait_for(conversations).values())
+            assert api("sources")[0]["manual_send"] and api("connections")[0]["can_send"]
+            api("sources", status=403, local=False)
+            # The default manual path must not grant background sends.
+            chats = wait_for(conversations)
+            assert not any(c["can_send"] for c in chats.values())
+            routes = {chat: "conversations/" + c["id"] for chat, c in chats.items()}
+            preflight = lambda chat: routes[chat] + "/prepare-send"
+            api(preflight("6003"), {}, status=422)
+            api(preflight("6001"), {}, status=403, local=False)
+            dm = api(preflight("6001"), {})
+            group = api(preflight("6002"), {})
+            assert dm != group and not (root / "fixture/dispatches").exists()
+            data = dict(dm, text="扫码后离线发送")
+            send = routes["6001"] + "/send"
+            api(send, data, "remote", 403, local=False)
+            api(send, data, status=400)
+            api(send, {"text": "no confirmation"}, "no-plan", 501)
+            api(send, dict(data, reply_to="quoted"), "quoted", 501)
+            api(routes["6002"] + "/send", data, "wrong-target", 502)
+            api(routes["6003"] + "/send", data, "readonly", 502)
+            assert not (root / "fixture/dispatches").exists()
+            for chat, plan in (("6001", dm), ("6002", group)):
+                for _ in range(2):
+                    api(routes[chat]+"/send", dict(plan, text=data["text"]), "manual", 204)
+                wait_for(lambda: len(api(routes[chat]+"/messages")) == 3)
             api(base + "logout", {})
             wait_for(lambda: api("connections")[0].get("login") == "available")
-            print("PASS offline native QR: refresh, stale poll, cancel, login, read-only, logout")
+            api(send, data, "expired", 403)
+            assert (root / "fixture/dispatches").read_text().splitlines() == ["6001", "6002"]
+            print("PASS offline QR: login, manual DM/group, target and local checks, idempotency, logout")
             return
         chats = wait_for(conversations)
         assert all(c["source"] == "extension:larkx:larkx" for c in chats.values())
@@ -231,7 +261,7 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--preview", type=int, metavar="PORT")
-    parser.add_argument("--qr", action="store_true", help="exercise native offline QR and read-only sync")
+    parser.add_argument("--qr", action="store_true", help="exercise native offline QR and manual sends")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         with socket.socket() as sock:

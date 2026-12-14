@@ -5,8 +5,8 @@ import type { Platform, Source } from "../types";
 // Only include connectors registered by the hub. The scope describes what
 // can be connected, independently of the permissions of a specific account.
 const channels: { platform: Platform; scope: string; setup: string }[] = [
-  { platform: "feishu", scope: "LarkAgentX · 扫码登录，只读",
-    setup: "在 extensions 中登记已获准的 Persona larkx 插件并开启只读扫码。启动后，在消息页选择飞书扫码登录。" },
+  { platform: "feishu", scope: "LarkAgentX · 扫码登录，私聊和群聊可确认发送文字",
+    setup: "在 extensions 中登记已获准的 Persona larkx 插件并开启 structured_qr。启动后，在消息页选择飞书扫码登录。" },
   { platform: "wechat", scope: "本地聊天记录 · 只读",
     setup: "需要已获授权的明文数据库副本。启用 wechat.enabled，设置 wechat.db_dir 和 wechat.self_wxid。不能直接用微信扫码接入。" },
   { platform: "qq", scope: "OneBot v11 · 私聊和群聊",
