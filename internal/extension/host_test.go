@@ -356,6 +356,39 @@ func TestInspectUnsupportedPoints(t *testing.T) {
 	}
 }
 
+func TestLoginQRRequiresApproval(t *testing.T) {
+	p := &Package{hosts: []string{"login.example.org"}}
+	const payload = `{"demo":"sample"}`
+	for _, bad := range []string{"https://login.example.org.evil.invalid/", "https://user@login.example.org", "http://login.example.org", "javascript:alert(1)", payload} {
+		if _, err := p.loginPrompt("qr", bad, ""); err == nil {
+			t.Fatal("unapproved QR accepted")
+		}
+	}
+	prompt, err := p.loginPrompt("qr", "https://login.example.org/signin", "")
+	if err != nil || prompt.URL != "" || prompt.Issuer != "login.example.org" || len(prompt.PNG) == 0 {
+		t.Fatal("invalid HTTPS prompt")
+	}
+	p.structuredQR = true
+	if _, err := p.loginPrompt("qr", "https://unapproved.invalid/", ""); err == nil {
+		t.Fatal("structured prompt accepted arbitrary URL")
+	}
+	if _, err := p.loginPrompt("device_code", payload, ""); err == nil {
+		t.Fatal("device authorization must be HTTPS")
+	}
+	prompt, err = p.loginPrompt("qr", payload, "")
+	if err != nil || prompt.URL != "" || !bytes.HasPrefix(prompt.PNG, []byte("\x89PNG")) {
+		t.Fatal("native QR unavailable")
+	}
+	dir := fixture(t)
+	manifest := strings.Replace(sample, `"actions"`, `"login","outbound_send"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "persona-extension.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Inspect(Config{Dir: dir, StructuredQR: true, OutboundBindings: map[string]string{"c": "bound"}}); err == nil {
+		t.Fatal("structured QR must remain read-only")
+	}
+}
+
 func TestManagedExtensionLogin(t *testing.T) {
 	dir := fixture(t)
 	if err := os.WriteFile(filepath.Join(dir, "persona-extension.json"), []byte(strings.Replace(sample, `"actions"`, `"actions","login"`, 1)), 0600); err != nil {
@@ -373,23 +406,31 @@ func TestManagedExtensionLogin(t *testing.T) {
 	}
 	defer p.close()
 	a.process.Store(p)
-	if _, err := a.Login(ctx, "poll"); err == nil {
+	if _, err := a.Login(ctx, "poll", ""); err == nil {
 		t.Fatal("unbound step")
 	}
 	a.pkg.hosts = []string{"untrusted.example.org"}
-	if _, err := a.Login(ctx, "login"); err == nil {
+	if _, err := a.Login(ctx, "login", ""); err == nil {
 		t.Fatal("unapproved host")
 	}
 	a.pkg.hosts = []string{"device.example.org"}
-	prompt, err := a.Login(ctx, "login")
-	if err != nil || prompt.Code != "ABCD" || prompt.Done {
+	prompt, err := a.Login(ctx, "login", "")
+	if err != nil || prompt.Code != "ABCD" || prompt.Done || prompt.Flow == "" || !bytes.HasPrefix(prompt.PNG, []byte("\x89PNG")) {
 		t.Fatal(prompt, err)
 	}
-	if _, err := a.Login(ctx, "poll"); err == nil {
+	if _, err := a.Login(ctx, "poll", prompt.Flow); err == nil {
 		t.Fatal("unlimited polling")
 	}
+	a.login.expires = time.Now().Add(-time.Second)
+	if _, err := a.Login(ctx, "poll", prompt.Flow); err == nil {
+		t.Fatal("expired QR accepted")
+	}
+	prompt, err = a.Login(ctx, "login", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	a.login.next = time.Now().Add(-time.Second)
-	prompt, err = a.Login(ctx, "poll")
+	prompt, err = a.Login(ctx, "poll", prompt.Flow)
 	if err != nil || !prompt.Done {
 		t.Fatal(prompt, err)
 	}
@@ -400,7 +441,7 @@ func TestManagedExtensionLogin(t *testing.T) {
 	if stored() != "dGVzdA==" {
 		t.Fatal("session missing")
 	}
-	if _, err := a.Login(ctx, "logout"); err != nil || stored() != "" {
+	if _, err := a.Login(ctx, "logout", ""); err != nil || stored() != "" {
 		t.Fatal("logout", err)
 	}
 }

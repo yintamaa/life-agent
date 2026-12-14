@@ -69,11 +69,12 @@ def offline_plugin():
             return str(pos)
 
     main.make_backend = lambda *_: Echo()
-    main.Connector._load_credentials = lambda self: {"fixture": True}
+    if "--qr" not in sys.argv:
+        main.Connector._load_credentials = lambda self: {"fixture": True}
     main.main()
 
 
-def stage(root, upstream, port):
+def stage(root, upstream, port, qr):
     pkg = root / "fixture"
     pkg.mkdir()
     shutil.copytree(upstream / "src", pkg / "src", ignore=shutil.ignore_patterns("__pycache__"))
@@ -81,6 +82,9 @@ def stage(root, upstream, port):
     assert manifest["id"] == "larkx"
     manifest["contributes"]["connectors"][0]["name"] = "飞书 · 离线测试"
     manifest["runtime"] = {"command": "echo", "args": ["--fixture"]}
+    if qr:
+        manifest["runtime"]["args"].append("--qr")
+        manifest["contributes"]["connectors"][0]["name"] = "离线扫码演示（模拟确认）"
     (pkg / "persona-extension.json").write_text(json.dumps(manifest))
     shutil.copyfile(__file__, pkg / "echo")
     (pkg / "echo").chmod(0o700)
@@ -101,10 +105,13 @@ def stage(root, upstream, port):
            "node": {"enabled": False}, "push": {"disabled": True},
            "extensions": [{"enabled": True, "dir": str(pkg), "connector": "larkx",
                            "outbound_bindings": bindings}]}
+    if qr:
+        cfg["extensions"][0].pop("outbound_bindings")
+        cfg["extensions"][0]["structured_qr"] = True
     (root / "config.yaml").write_text(json.dumps(cfg))
 
 
-def run(root, binary, port, preview):
+def run(root, binary, port, preview, qr):
     url = "http://127.0.0.1:" + str(port)
     opener = build_opener(ProxyHandler({}))
 
@@ -141,8 +148,12 @@ def run(root, binary, port, preview):
         proc = subprocess.Popen([binary, "-config", "config.yaml"], cwd=root,
                                 env={"PATH": os.environ["PATH"], "HOME": str(root)})
         try:
-            wait_for(lambda: any(c["name"] == "飞书 · 离线测试" and c["can_send"]
-                                 for c in api("connections")))
+            if qr:
+                wait_for(lambda: any(c["name"] == "离线扫码演示（模拟确认）" and c.get("login") == "available"
+                                     for c in api("connections")))
+            else:
+                wait_for(lambda: any(c["name"] == "飞书 · 离线测试" and c["can_send"]
+                                     for c in api("connections")))
             yield
         finally:
             proc.terminate()
@@ -155,14 +166,35 @@ def run(root, binary, port, preview):
 
     proc = None
     with hub():
-        chats = wait_for(conversations)
-        assert all(c["source"] == "extension:larkx:larkx" for c in chats.values())
-        route = lambda chat: "conversations/" + chats[chat]["id"]
-        messages = lambda chat: api(route(chat) + "/messages")
         if preview:
             print(url + "/#/messages  (offline only)", flush=True)
             proc.wait()
             return
+        if qr:
+            base = "connections/extension:larkx:larkx/"
+            first = api(base + "login", {})
+            assert base64.b64decode(first["png"]).startswith(b"\x89PNG") and "url" not in first
+            second = api(base + "login", {})
+            assert second["flow"] != first["flow"]
+            api(base + "cancel", {"flow": first["flow"]})
+            api(base + "poll", {"flow": first["flow"]}, status=400)
+            api(base + "cancel", {"flow": second["flow"]})
+            api(base + "poll", {"flow": second["flow"]}, status=400)
+            current = api(base + "login", {})
+            for _ in range(2):
+                time.sleep(current["interval"]+.1)
+                current = api(base + "poll", {"flow": current["flow"]})
+            assert current["done"]
+            wait_for(lambda: api("connections")[0].get("login") == "signed_in")
+            assert not any(c["can_send"] for c in wait_for(conversations).values())
+            api(base + "logout", {})
+            wait_for(lambda: api("connections")[0].get("login") == "available")
+            print("PASS offline native QR: refresh, stale poll, cancel, login, read-only, logout")
+            return
+        chats = wait_for(conversations)
+        assert all(c["source"] == "extension:larkx:larkx" for c in chats.values())
+        route = lambda chat: "conversations/" + chats[chat]["id"]
+        messages = lambda chat: api(route(chat) + "/messages")
         assert not chats["6003"]["can_send"]
         body = {"text": "你好 🌱\n第二行"}
         api(route("6003")+"/send", body, "blocked", 501)
@@ -190,18 +222,19 @@ def run(root, binary, port, preview):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--fixture"]:
+    if sys.argv[1:2] == ["--fixture"]:
         offline_plugin()
         sys.exit()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--preview", type=int, metavar="PORT")
+    parser.add_argument("--qr", action="store_true", help="exercise native offline QR and read-only sync")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         with socket.socket() as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", args.preview or 0))
             port = sock.getsockname()[1]
-        stage(Path(tmp), args.upstream.resolve(), port)
-        run(Path(tmp), args.binary.resolve(), port, args.preview)
+        stage(Path(tmp), args.upstream.resolve(), port, args.qr)
+        run(Path(tmp), args.binary.resolve(), port, args.preview, args.qr)

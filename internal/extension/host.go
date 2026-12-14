@@ -27,6 +27,7 @@ var validID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,63}$")
 type Config struct {
 	OutboundBindings map[string]string `yaml:"outbound_bindings"`
 	Editable         []string          `yaml:"editable_settings"`
+	StructuredQR     bool              `yaml:"structured_qr"`
 	LoginHosts       []string          `yaml:"login_hosts"`
 	Managed          bool              `yaml:"managed"`
 	Enabled          bool              `yaml:"enabled"`
@@ -63,10 +64,11 @@ type Report struct {
 }
 
 type Package struct {
-	bindings map[string]string
-	fields   []Setting
-	hosts    []string
-	session  *session
+	bindings     map[string]string
+	fields       []Setting
+	structuredQR bool
+	hosts        []string
+	session      *session
 	Report
 	dir      string
 	runtime  Runtime
@@ -142,7 +144,13 @@ func Inspect(cfg Config) (*Package, error) {
 		pkg.bindings = cfg.OutboundBindings
 		pkg.Supported = append(pkg.Supported, "outbound_send")
 	}
-	if len(cfg.LoginHosts) > 0 {
+	if cfg.StructuredQR {
+		if len(cfg.OutboundBindings) != 0 {
+			return nil, errors.New("结构化扫码登录仅允许只读归档")
+		}
+		pkg.structuredQR = true
+	}
+	if len(cfg.LoginHosts) > 0 || cfg.StructuredQR {
 		if !slices.Contains(pkg.Connector.Capabilities, "login") {
 			return nil, errors.New("插件没有声明 login")
 		}

@@ -70,7 +70,7 @@ func (s *Server) connections(w http.ResponseWriter, r *http.Request) {
 			if c.LoginAvailable() {
 				if c.SignedIn() {
 					row.Login = "signed_in"
-				} else {
+				} else if c.NeedsLogin() {
 					row.Login = "available"
 				}
 			}
@@ -106,8 +106,15 @@ func (s *Server) changeConnection(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	if ext, ok := m.Source.(*extension.Archive); ok && (action == "login" || action == "poll" || action == "logout") {
-		prompt, err := ext.Login(r.Context(), action)
+	if ext, ok := m.Source.(*extension.Archive); ok && (action == "login" || action == "poll" || action == "cancel" || action == "logout") {
+		var body struct {
+			Flow string `json:"flow"`
+		}
+		if (action == "poll" || action == "cancel") && json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil {
+			writeErr(w, 400, "无效的扫码请求")
+			return
+		}
+		prompt, err := ext.Login(r.Context(), action, body.Flow)
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
