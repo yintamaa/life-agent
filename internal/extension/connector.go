@@ -15,6 +15,9 @@ import (
 	"github.com/yintamaa/life-agent/internal/model"
 )
 
+// LarkxSource keeps the extension archive distinct from the legacy Feishu source.
+const LarkxSource = "extension:larkx:larkx"
+
 // Archive exposes only a connector's archive, never its actions or channel.
 type Archive struct {
 	started time.Time
@@ -59,8 +62,13 @@ func Load(configs []Config, base, data string) ([]*Archive, error) {
 func (a *Archive) CommandDefaults() connector.CommandConfig { return connector.CommandConfig{} }
 func (a *Archive) Info() Report                             { return a.pkg.Report }
 
-func (a *Archive) ID() string       { return "extension:" + a.pkg.ID + ":" + a.pkg.Connector.ID }
-func (a *Archive) Platform() string { return model.PlatformExtension }
+func (a *Archive) ID() string { return "extension:" + a.pkg.ID + ":" + a.pkg.Connector.ID }
+func (a *Archive) Platform() string {
+	if a.ID() == LarkxSource {
+		return model.PlatformFeishu
+	}
+	return model.PlatformExtension
+}
 func (a *Archive) Name() string {
 	if name := a.pkg.Connector.Name; name != "" {
 		return name
@@ -109,7 +117,13 @@ func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.St
 			case "starting":
 				st.Connecting()
 				wait = 2 * time.Second
-			case "not_signed_in", "not_configured":
+			case "not_signed_in":
+				if a.ID() == LarkxSource {
+					st.Fail(errors.New("LarkAgentX 尚未登录，当前宿主不支持该插件的扫码登录"))
+				} else {
+					st.Fail(errors.New("插件尚未登录"))
+				}
+			case "not_configured":
 				st.Fail(errors.New("扩展未登录或未配置，请检查连接设置"))
 			default:
 				st.Fail(errors.New("扩展暂不可用"))

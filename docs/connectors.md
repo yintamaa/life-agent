@@ -6,34 +6,17 @@
 
 ## 引用回复、图片和视频
 
-飞书、QQ、Discord 的发送开关分别为 `feishu.send`、`qq.send`、`discord.send`，修改后重启 hub。直接在输入框发送会发到当前会话。点消息旁的回复箭头会引用该条消息，发送前可以取消引用。发送成功后等渠道同步更新聊天记录。Discord 以 Bot 身份发送，QQ 需要 OneBot 支持消息段。
+QQ、Discord 的发送开关分别为 `qq.send`、`discord.send`，修改后重启 hub。支持引用的会话可点消息旁的回复箭头。Discord 以 Bot 身份发送，QQ 需要 OneBot 支持消息段。
 
-图片可点击放大。飞书支持单图和富文本图片，QQ 支持 OneBot 数组消息里的图片段，Discord 支持图片附件。hub 按需读取，不向浏览器返回平台凭据、资源键或临时地址。支持 PNG、JPEG、GIF、WebP，单张最多 12 MiB。飞书旧单图、无文字的旧富文本可按消息 ID 回查第一张图。旧图文混排和多图需重新同步才有完整的图片索引。QQ 需要 `get_msg` 返回支持的 HTTPS 图片地址，Discord 需要 Bot 能读取原消息。原消息被删除、权限不足或资源过期时可能无法预览。
+图片可点击放大，支持 PNG、JPEG、GIF、WebP，单张最多 12 MiB。hub 按需读取，不向浏览器返回平台凭据、资源键或临时地址。QQ 需要 `get_msg` 返回支持的 HTTPS 图片地址，Discord 需要 Bot 能读取原消息。
 
 ## 飞书
 
-默认使用下述 CLI 方式。本人指令可在只读模式下生成草稿，另可配置已获准的 Messaging v1 服务，详见[个人会话指令与接入限制](feishu-personal.md)。
+消息页使用 Persona 的 `larkx` 扩展，显示为「飞书（LarkAgentX）」。在「消息 → 接入渠道」查看实际连接状态。[插件管理说明](extensions.md#页面管理)列出了启停和授权能力。插件启动成功后还需要账号登录。当前宿主支持标准设备授权，尚未支持该插件的自定义扫码登录。原版插件的离线归档与图片测试已通过，未接通真实收发或视频。
 
-视频消息显示封面，点击播放时按原消息 ID 读取视频。服务在本机临时目录下载文件，支持浏览器分段读取 MP4、MOV、WebM。浏览器无法解码时可重试或下载。每个新请求都可能重新下载原文件，大视频首次加载可能较慢。仅有历史数据库且未启用飞书连接器时，不能读取媒体或发送。
+旧 `feishu` 来源显示为「飞书 · 历史」，保留本地消息与搜索。历史记录不能回源加载媒体或回复。新扩展使用独立的来源 ID、会话和游标，不按会话名合并历史。旧配置中的 `feishu.enabled` 单独打开不会启动消息连接器。已有获准的独立 Messaging v1 服务可显式配置 `feishu.personal`，详见[接入限制](feishu-personal.md)。
 
-文字发送和引用回复需要同时打开 `feishu.send` 并授予本人身份 `im:message` 与 `im:message.send_as_user`。开启发送后，每轮同步重新检查用户身份与权限。缺少权限时收件和媒体仍可用，消息页在授权完成后自动更新。手工发送的消息由下一轮同步写入聊天记录。
-
-**方式**：驱动官方 `lark-cli`，以**你本人（user）身份**调用 OpenAPI。登录与 token 刷新由 lark-cli 负责，本项目不碰凭据。
-
-```bash
-lark-cli auth login --scope "im:chat:read im:message:readonly im:message.p2p_msg:get_as_user im:message.group_msg:get_as_user im:chat.members:read contact:user.base:readonly"
-# 如需以本人身份回复，改用下面的完整权限登录，并设置 feishu.send: true
-lark-cli auth login --scope "im:chat:read im:message:readonly im:message.p2p_msg:get_as_user im:message.group_msg:get_as_user im:chat.members:read contact:user.base:readonly im:message im:message.send_as_user"
-lark-cli auth status
-```
-
-**同步策略**：按活跃度列出前 `chat_limit` 个会话；每轮只拉头部 `hot_chats` 个和“排名上升”的会话（有新消息的会话会跳到顶部），每 `sweep_every` 轮全量扫一遍兜底。4 路并发。
-
-**发送者名字**：先查通讯录；查不到（大租户里很常见）就拉群成员列表；大群成员接口只返回前 100 人，剩下的名字在后续从 @ 提及里学到后，会**回填到历史消息**上。如果额外授权 `im:message.reactions:read`，以后可以改用 `+messages-mget` 拿到全部名字。
-
-**本机页面** 打开「消息 → 接入渠道」可立即同步或暂停飞书。暂停后可以为原账号扫码补充读取授权，登录态由本机 CLI 管理。当前账号没有本人发送权限时，草稿只可复制。在单个会话的「消息规则」中可选择 Agent 开启本人指令。详见[插件和账号管理](extensions.md#页面管理)。
-
-**刷新令牌**：refresh token 有效期 7 天，hub 常驻轮询期间会持续刷新；hub 停机超过 7 天就要重新 `lark-cli auth login`。
+任务执行环境可按授权继续使用 `lark-cli`。消息模块不调用它，也不读取、刷新或注销其登录态。
 
 > ⚠️ **合规**：如果是公司租户，把公司聊天记录同步到个人设备或服务器上存储，可能违反公司的数据安全规范。请先确认公司政策再启用；数据库默认只在本机 `data/` 下。
 

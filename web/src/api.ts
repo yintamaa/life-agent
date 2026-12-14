@@ -62,11 +62,10 @@ export interface Connection extends Source {
   login?: string;
   account?: string;
   version?: string;
-  blocked?: string;
   capabilities?: string[];
   settings?: { name: string; title: string; options: string[]; value: string }[];
 }
-export type LoginPrompt = { url: string; png?: string; user_code?: string; interval?: number; done?: boolean };
+export type LoginPrompt = { url: string; user_code?: string; interval?: number; done?: boolean };
 export type Commands = { agents: string[]; agent: string; prefix: string };
 const admin = { "X-Lifeagent-Admin": "1" };
 export const api = {

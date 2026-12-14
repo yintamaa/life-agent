@@ -28,3 +28,4 @@
 | TASK-020 | 飞书实时收发与图片、视频预览 | in_progress | P1 | agent | 2026-12-14 | [context](context/TASK-020.md) | 真实同步、图片和视频通过，当前租户不允许本人发送授权，个人指令与 Messaging 适配器模拟验证通过，待获准服务实测 |
 | TASK-021 | 兼容 Persona 进程扩展（只读连接器） | completed | P1 | agent | 2026-12-14 | [context](context/TASK-021.md) | 原版 larkx 离线归档和图片、feishu-sidebar 工具调用、全量测试和扩展并发检测通过 |
 | TASK-022 | 页面管理扩展和飞书连接 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-022.md) | 本地页面管理、账号和审批测试通过，真实飞书同步正常，本人发送仍受限（TASK-020） |
+| TASK-023 | 消息页移除 CLI 依赖，飞书通过 Persona 扩展接入 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-023.md) | 预览仅加载 larkx，旧来源只读，保留任务 CLI。扩展未登录，真实收发仍属 TASK-020 |

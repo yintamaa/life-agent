@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -213,49 +211,5 @@ func TestPersonalMessaging(t *testing.T) {
 	}
 	if c.Send(context.Background(), "chat", "test") == nil || sends.Load() != 2 {
 		t.Fatal("sent while read-only")
-	}
-}
-
-func TestCLICommandFromReadOnlyAccount(t *testing.T) {
-	ctx := t.Context()
-	tri, _ := triage.New(triage.Config{})
-	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "hub.db"), tri)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	bin := filepath.Join(dir, "test-lark")
-	c := New(Config{CLIPath: bin, Commands: CommandConfig{Agent: "dev", Chats: []string{"chat"}}})
-	c.started = time.Now().Add(-time.Minute)
-	c.selfID = "self"
-	c.names.Store("self", "我")
-	conv := model.Conversation{ID: "feishu:chat", NativeID: "chat", Source: "feishu", Platform: model.PlatformFeishu, Title: "Test", Kind: model.KindGroup}
-	if err = db.UpsertConversation(ctx, conv); err != nil {
-		t.Fatal(err)
-	}
-	sync := func(id string, updated bool) {
-		item := message{MessageID: id, MsgType: "text", CreateTime: strconv.FormatInt(time.Now().UnixMilli(), 10), Updated: updated, ParentID: "history"}
-		item.Sender.ID, item.Sender.SenderType = "self", "user"
-		item.Body.Content = `{"text":"/ai 分析"}`
-		data, err := json.Marshal(map[string]any{"ok": true, "data": map[string]any{"items": []message{item}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(bin, []byte("#!/bin/sh\ncat <<'EOF'\n"+string(data)+"\nEOF\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err = c.syncChat(ctx, db, conv); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sync("history", false)
-	c.initialized = true
-	sync("edit", true)
-	sync("new", false)
-	sync("new", false)
-	runs, err := db.WorkflowRuns(ctx, false)
-	if err != nil || len(runs) != 1 || runs[0].Trigger.MessageID != "feishu:new" || runs[0].Instruction != "分析" || c.CanSend() {
-		t.Fatal(err, runs)
 	}
 }

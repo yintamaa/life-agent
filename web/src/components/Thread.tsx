@@ -23,9 +23,10 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [rulesOpen, setRulesOpen] = useState(false);
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
-  const canSend = conv.platform === "feishu" ? source?.can_send ?? conv.can_send : conv.can_send;
-  const disconnected = source?.state === "disabled";
-  const interactive = ["feishu", "qq", "discord", "telegram", "slack"].includes(conv.platform);
+  const legacy = conv.source === "feishu" && source?.state !== "ok";
+  const disconnected = source?.state === "disabled" || legacy;
+  const canSend = !disconnected && conv.can_send && (conv.platform !== "feishu" || source?.can_send !== false);
+  const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -156,8 +157,8 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected ? imageCount(m, conv.platform) : 0}
-                video={!disconnected && conv.platform === "feishu" && m.type === "video"}
+              <MessageRow m={m} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected ? imageCount(m, conv.source.startsWith("extension:") ? "extension" : conv.platform) : 0}
+                video={!disconnected && !conv.source.startsWith("extension:") && conv.platform === "feishu" && m.type === "video"}
                 onReply={interactive && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
           );
@@ -166,7 +167,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
       {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
-      <Composer conv={conv} canSend={canSend} blocked={disconnected ? "仅历史消息，重新连接来源后可加载媒体" : source?.send_blocked} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
+      <Composer conv={conv} canSend={canSend} blocked={legacy ? "历史会话 · 仅保留本地消息" : disconnected ? "仅历史消息，重新连接来源后可加载媒体" : source?.send_blocked} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
   );
 }
@@ -298,7 +299,7 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
     </div>}
     {sent && <div role="status" className="im-quote"><Check size={14} /> 已发送，消息记录随同步更新</div>}
     {disabled && ["feishu", "qq", "discord", "telegram", "slack", "wecom", "dingtalk"].includes(conv.platform) && <div className="im-quote">
-      {conv.platform === "feishu" ? blocked || "飞书当前只读，请检查发送授权和服务配置" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
+      {conv.platform === "feishu" ? blocked || "飞书消息只读，可复制草稿" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
         <>需启用 {conv.platform}.send 并连接渠道</>}
     </div>}
     <div className={`composer${disabled && !draft ? " is-disabled" : ""}`} title={disabled ? blocked || "此会话当前只读" : undefined}>
