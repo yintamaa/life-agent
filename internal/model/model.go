@@ -6,6 +6,8 @@ import "time"
 
 // Platform identifiers.
 const (
+	PlatformExtension = "extension"
+
 	PlatformFeishu   = "feishu"
 	PlatformWeChat   = "wechat"
 	PlatformQQ       = "qq"

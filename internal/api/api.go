@@ -208,7 +208,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 		out = append(out, source{SourceStatus: model.SourceStatus{ID: id, Name: id + " · 历史", Platform: platform, State: model.StateDisabled}, Counts: c})
 	}
 	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformTelegram: 4, model.PlatformSlack: 5, model.PlatformIMessage: 6, model.PlatformMail: 7,
-		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11}
+		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11, model.PlatformExtension: 12}
 	sort.Slice(out, func(i, j int) bool {
 		if order[out[i].Platform] != order[out[j].Platform] {
 			return order[out[i].Platform] < order[out[j].Platform]

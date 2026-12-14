@@ -1,0 +1,219 @@
+package extension
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/yintamaa/life-agent/internal/connector"
+	"github.com/yintamaa/life-agent/internal/model"
+)
+
+// Archive exposes only a connector's archive, never its actions or channel.
+type Archive struct {
+	pkg  *Package
+	data string
+	live atomic.Pointer[process]
+}
+
+func Load(configs []Config, base, data string) ([]*Archive, error) {
+	var result []*Archive
+	ids := map[string]bool{}
+	for _, cfg := range configs {
+		if !cfg.Enabled {
+			continue
+		}
+		if cfg.Dir == "" {
+			return nil, errors.New("扩展目录不能为空")
+		}
+		if !filepath.IsAbs(cfg.Dir) {
+			cfg.Dir = filepath.Join(base, cfg.Dir)
+		}
+		p, err := Inspect(cfg)
+		if err != nil {
+			return nil, err
+		}
+		if ids[p.ID] {
+			return nil, fmt.Errorf("重复的扩展 ID %q", p.ID)
+		}
+		ids[p.ID] = true
+		if !slices.Contains(p.Supported, "archive") || !slices.Contains(p.Supported, "status") {
+			return nil, fmt.Errorf("%s 未同时声明 status 和 archive，无法作为消息来源", p.ID)
+		}
+		result = append(result, &Archive{pkg: p, data: filepath.Join(data, "extensions", p.ID, p.Connector.ID)})
+	}
+	return result, nil
+}
+
+func (a *Archive) ID() string       { return "extension:" + a.pkg.ID + ":" + a.pkg.Connector.ID }
+func (a *Archive) Platform() string { return model.PlatformExtension }
+func (a *Archive) Name() string {
+	if name := a.pkg.Connector.Name; name != "" {
+		return name
+	}
+	return a.pkg.ID
+}
+
+func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.Status) error {
+	// PollLoop backs off on transport failures. A new process always handshakes
+	// again and reads the last committed cursor before resuming.
+	return connector.PollLoop(ctx, st, 5*time.Second, func(ctx context.Context) error {
+		s, err := a.pkg.start(ctx, a.data)
+		if err != nil {
+			return fmt.Errorf("扩展 %s 启动失败，请检查程序和清单", a.pkg.ID)
+		}
+		defer s.close()
+		defer a.live.Store(nil)
+		for {
+			status, err := s.status(ctx)
+			if err != nil {
+				return err
+			}
+			wait := 30 * time.Second
+			if status != "ok" {
+				a.live.Store(nil)
+			}
+			switch status {
+			case "ok":
+				a.live.Store(s)
+				st.Syncing()
+				if err := a.sync(ctx, sink, s); err != nil {
+					return err
+				}
+				st.OK()
+			case "starting":
+				st.Connecting()
+				wait = 2 * time.Second
+			case "not_signed_in", "not_configured":
+				st.Fail(errors.New("扩展未登录或未配置，当前仅支持已有只读数据源"))
+			default:
+				st.Fail(errors.New("扩展暂不可用"))
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-s.closed:
+				return errors.New("扩展进程断开")
+			case <-time.After(wait):
+			case <-s.changed:
+				// Coalesce a burst of change events without polling in a tight loop.
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(time.Second):
+				}
+			}
+		}
+	})
+}
+
+func (s *process) status(ctx context.Context) (string, error) {
+	var status ConnectorStatus
+	err := s.invoke(ctx, "connector.status", ConnectorParams{Contribution: s.contribution}, &status)
+	if err == nil && status.State == "" {
+		return "", errors.New("扩展状态无效")
+	}
+	return status.State, err
+}
+
+func (a *Archive) sync(ctx context.Context, sink connector.Sink, s *process) error {
+	const key = "archive.changes"
+	saved, err := sink.Cursor(ctx, a.ID(), key)
+	if err != nil {
+		return err
+	}
+	// Keep an explicit first-import flag even for providers whose first page is empty.
+	initial := !strings.HasPrefix(saved, "ready:")
+	_, cursor, _ := strings.Cut(saved, ":")
+	for page := 0; page < 20; page++ {
+		var changes ConnectorChangesResult
+		req := ConnectorChangesParams{Contribution: s.contribution, Cursor: cursor, Limit: 50}
+		if err := s.invoke(ctx, "connector.archive.changes", req, &changes); err != nil {
+			return err
+		}
+		if changes.More && (changes.Next == "" || changes.Next == cursor) {
+			return errors.New("扩展分页游标未前进")
+		}
+		for _, b := range changes.Batches {
+			if err := a.ingest(ctx, sink, b, initial); err != nil {
+				return err
+			}
+		}
+		if changes.Next != "" {
+			cursor = changes.Next
+		}
+		next := "ready:" + cursor
+		if initial && changes.More {
+			next = "initial:" + cursor
+		}
+		if next != saved {
+			if err := sink.SetCursor(ctx, a.ID(), key, next); err != nil {
+				return err
+			}
+			saved = next
+		}
+		if !changes.More {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorChatBatch, initial bool) error {
+	if b.Chat == nil || b.Chat.ID == "" || b.Source != "" && b.Source != a.pkg.Connector.ID {
+		return errors.New("扩展返回了无效会话或未启用的来源")
+	}
+	ch := b.Chat
+	kind := model.KindGroup
+	switch ch.Kind {
+	case "dm", "bot":
+		kind = model.KindP2P
+	case "mail":
+		kind = model.KindMail
+	}
+	conv := model.Conversation{ID: model.ConvID(a.ID(), base64.RawURLEncoding.EncodeToString([]byte(ch.ID))), NativeID: ch.ID, Source: a.ID(), Platform: a.Platform(), Title: ch.Name, Kind: kind}
+	if err := sink.UpsertConversation(ctx, conv); err != nil {
+		return err
+	}
+	var messages []model.Message
+	for _, m := range b.Messages {
+		if m.ID == "" || m.At.IsZero() || m.Text == "" && len(m.Media) == 0 {
+			continue
+		}
+		msg := model.Message{ID: model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), ConversationID: conv.ID, Source: a.ID(),
+			SentAt: m.At, Type: model.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
+			IsBot: ch.Bot || m.SenderType == "bot" || m.SenderType == "agent", MentionsMe: m.Mentioned, AlreadyRead: initial || ch.Muted}
+		switch strings.ToUpper(m.Type) {
+		case "IMAGE", "POST":
+			if strings.EqualFold(m.Type, "image") {
+				msg.Type = model.TypeImage
+			}
+			msg.ImageKeys = m.Media
+			msg.ImageCount = len(m.Media)
+		case "SYSTEM":
+			msg.Type = model.TypeSystem
+		case "FILE":
+			msg.Type = model.TypeFile
+		}
+		messages = append(messages, msg)
+	}
+	return sink.IngestMessages(ctx, messages)
+}
+
+func (a *Archive) Image(ctx context.Context, _ string, m model.Message, index int) ([]byte, error) {
+	s := a.live.Load()
+	if s == nil || index < 0 || index >= len(m.ImageKeys) {
+		return nil, errors.New("扩展图片不可用")
+	}
+	var media ConnectorMedia
+	if err := s.invoke(ctx, "connector.archive.media", ConnectorMediaParams{Contribution: s.contribution, Ref: m.ImageKeys[index]}, &media); err != nil {
+		return nil, err
+	}
+	return connector.ReadImage(base64.NewDecoder(base64.StdEncoding, strings.NewReader(media.Data)))
+}

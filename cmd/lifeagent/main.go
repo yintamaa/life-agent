@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector/slack"
 	"github.com/yintamaa/life-agent/internal/connector/telegram"
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
@@ -49,6 +51,13 @@ func main() {
 		_ = fs.Parse(os.Args[2:])
 		if err := runNode(*path); err != nil {
 			slog.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "extension" {
+		if err := extension.Command(context.Background(), os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
@@ -86,6 +95,13 @@ func run(cfgPath string) error {
 	defer st.Close()
 
 	var conns []connector.Connector
+	plugins, err := extension.Load(cfg.Extensions, filepath.Dir(cfgPath), cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("extensions: %w", err)
+	}
+	for _, plug := range plugins {
+		conns = append(conns, plug)
+	}
 	if cfg.WeChat.Enabled {
 		conns = append(conns, wechat.New(cfg.WeChat))
 	}
@@ -201,8 +217,17 @@ func run(cfgPath string) error {
 		go n.WatchOutside(ctx)
 	}
 	go srv.Work.RunAutomation(ctx)
+	var extensions sync.WaitGroup
+	defer func() { stop(); extensions.Wait() }()
 	for _, c := range conns {
+		_, external := c.(*extension.Archive)
+		if external {
+			extensions.Add(1)
+		}
 		go func(c connector.Connector) {
+			if external {
+				defer extensions.Done()
+			}
 			slog.Info("connector start", "source", c.ID())
 			if err := c.Run(ctx, st, stats[c.ID()]); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("connector stopped", "source", c.ID(), "err", err)

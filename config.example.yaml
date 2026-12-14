@@ -2,6 +2,13 @@
 listen: 127.0.0.1:7788      # 只监听本机；跨设备访问建议走 Tailscale
 data_dir: data              # SQLite 数据库位置
 
+# 只启动显式启用且已审核的本地 Persona 扩展，详见 docs/extensions.md
+# extensions:
+#   - enabled: false
+#     dir: ./extensions/example   # 相对本配置文件
+#     connector: example          # 需同时声明 status 和 archive
+#     settings: {}                # 仅非敏感配置
+
 triage:
   fresh_window: 24h         # 早于此时间的历史消息（首次回填）不计未读/需要看
   self_names: ["你的微信昵称", "你的QQ群名片"]   # 文本里 "@名字" 视为 @我（微信/QQ 文本兜底）
