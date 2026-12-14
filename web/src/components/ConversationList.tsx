@@ -36,7 +36,6 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
               <span className="conv-main">
                 <span className="conv-line1">
                   <span className="conv-title">{c.title}</span>
-                  {c.source === "feishu" && <small className="conv-archive">历史</small>}
                   {c.is_alert && <BellRing size={12} className="conv-alert" />}
                   <span className="conv-time">{listTime(c.last_message_at)}</span>
                 </span>

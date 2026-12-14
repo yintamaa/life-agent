@@ -26,8 +26,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [sending, setSending] = useState(false);
   const prefs = useFeishuDisplay();
   const larkx = conv.source === "extension:larkx:larkx";
-  const legacy = conv.source === "feishu" && source?.state !== "ok";
-  const disconnected = source?.state === "disabled" || legacy;
+  const disconnected = source?.state === "disabled";
   const extension = conv.source.startsWith("extension:");
   const manual = !disconnected && !!source?.manual_send;
   const [check, setCheck] = useState<{ fingerprint?: string; error?: string }>({});
@@ -44,7 +43,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   }, [manual, conv.id, attempt]);
   const canSend = manual ? !!check.fingerprint :
     !disconnected && conv.can_send && (extension || conv.platform === "feishu" ? source?.can_send !== false : true);
-  const blocked = legacy ? "历史会话 · 仅保留本地消息" : disconnected ? "仅历史消息，重新连接来源后可加载媒体"
+  const blocked = disconnected ? "仅历史消息，重新连接来源后可加载媒体"
     : manual ? check.error : source?.can_login ? "请先扫码登录飞书" : source?.send_blocked;
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
@@ -153,7 +152,6 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         </div>
       </header>
 
-      {legacy && <div className="archive-note">这是旧版飞书的本地记录。图片请在「飞书（LarkAgentX）」已同步的会话中查看。</div>}
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
       </a>}

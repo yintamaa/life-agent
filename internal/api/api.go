@@ -224,9 +224,6 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	for id, c := range counts {
 		platform, _, _ := strings.Cut(id, ":")
 		name := id + " · 历史"
-		if id == "feishu" {
-			name = "飞书 · 历史"
-		}
 		if id == extension.LarkxSource {
 			platform = model.PlatformFeishu
 			name = "飞书（LarkAgentX）· 历史"
@@ -334,6 +331,11 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
+	// A saved deep link must follow the same visibility rules as the inbox.
+	if _, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id")); err != nil {
+		notFoundOr500(w, err)
+		return
+	}
 	q := r.URL.Query()
 	msgs, err := s.Store.MessagePage(r.Context(), r.PathValue("id"), parseTime(q.Get("before")), q.Get("before_id"), atoi(q.Get("limit")))
 	if err != nil {

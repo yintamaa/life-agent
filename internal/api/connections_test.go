@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/extension"
@@ -43,6 +44,10 @@ func TestManageFeishuExtension(t *testing.T) {
 		if err := db.UpsertConversation(ctx, conv); err != nil {
 			t.Fatal(err)
 		}
+		msg := model.Message{ID: model.ConvID(src, "item"), Source: src, ConversationID: conv.ID, Type: model.TypeText, Text: "shared sample", SentAt: time.Now()}
+		if err := db.IngestMessages(ctx, []model.Message{msg}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	srv.Work = work.New(db)
 	srv.Work.Presets = []work.Preset{{Name: "local"}}
@@ -66,6 +71,16 @@ func TestManageFeishuExtension(t *testing.T) {
 			t.Fatalf("%s got %d: %s", url, w.Code, w.Body.String())
 		}
 		return w.Body.String()
+	}
+	for _, route := range []string{"sources?counts=1", "conversations?view=all", "changes?since=0", "search?q=shared", "search?q=sh"} {
+		body := call("GET", base+route, "", 200)
+		if strings.Contains(body, `"feishu:demo"`) || strings.Contains(body, `"id":"feishu"`) || !strings.Contains(body, ext.ID()) {
+			t.Fatalf("wrong inbox sources for %s: %s", route, body)
+		}
+	}
+	for _, suffix := range []string{"", "/messages"} {
+		call("GET", base+"conversations/feishu:demo"+suffix, "", 404)
+		call("GET", base+"conversations/"+ext.ID()+":demo"+suffix, "", 200)
 	}
 	list := call("GET", base+"connections", "", 200)
 	if !strings.Contains(list, "LarkAgentX") || strings.Contains(list, `"id":"feishu"`) {
