@@ -12,8 +12,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector"
 )
 
-// Only an explicitly provisioned user option may be used. A provider must
-// change its option key if the account, chat or scope changes.
+// The provider must change its option key if the account, chat or scope changes.
 type outboundRequest struct {
 	Contribution   string `json:"contribution"`
 	Channel        string `json:"channel"`
@@ -92,6 +91,40 @@ func (s *process) prepare(ctx context.Context, req outboundRequest, binding stri
 	return s.invoke(ctx, "connector.outbound.prepare", req, &plan) == nil && plan.allows(req.Target, binding)
 }
 
+// ManualSend is scoped to the interactive Web composer. It never grants
+// CanSendTo to a workflow or background sender.
+func (a *Archive) ManualSend() bool {
+	return a.pkg.manualSend && a.live.Load() != nil
+}
+
+// LarkAgentX binds its owner option to account, target and scope. Return
+// only a fingerprint to the browser and repeat preparation on submission.
+func (p outboundPlan) ownerOption(chat string) (string, string) {
+	if len(p.Options) != 1 || strings.TrimSpace(p.Options[0].OptionKey) == "" || !p.allows(chat, p.Options[0].OptionKey) {
+		return "", ""
+	}
+	key := p.Options[0].OptionKey
+	sum := sha256.Sum256([]byte(chat + "\x00" + p.Options[0].ChatScope + "\x00" + key))
+	return key, hex.EncodeToString(sum[:])
+}
+
+func (a *Archive) PrepareManual(ctx context.Context, chat string) (string, error) {
+	s := a.live.Load()
+	if s == nil || !a.pkg.manualSend {
+		return "", connector.ErrSendUnsupported
+	}
+	req := outboundRequest{Contribution: s.contribution, Channel: s.contribution, Target: chat, Text: "probe"}
+	var plan outboundPlan
+	if err := s.invoke(ctx, "connector.outbound.prepare", req, &plan); err != nil || a.live.Load() != s {
+		return "", errors.New("飞书连接发生变化或检查超时，请重试")
+	}
+	_, fingerprint := plan.ownerOption(chat)
+	if fingerprint == "" {
+		return "", errors.New("飞书插件未能确认当前账号可以向此会话发送消息")
+	}
+	return fingerprint, nil
+}
+
 func (a *Archive) CanSend() bool {
 	if s := a.live.Load(); s != nil {
 		if access := s.writable.Load(); access != nil {
@@ -116,8 +149,22 @@ func (a *Archive) Send(context.Context, string, string) error {
 }
 
 func (a *Archive) SendOnce(ctx context.Context, chat, reply, text, key string) error {
+	if reply != "" || !a.CanSendTo(chat) {
+		return connector.ErrSendUnsupported
+	}
+	return a.deliver(ctx, chat, text, key, "")
+}
+
+func (a *Archive) SendManual(ctx context.Context, chat, text, key, fingerprint string) error {
+	if fingerprint == "" || !a.ManualSend() {
+		return connector.ErrSendUnsupported
+	}
+	return a.deliver(ctx, chat, text, key, fingerprint)
+}
+
+func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint string) error {
 	s := a.live.Load()
-	if s == nil || !a.CanSendTo(chat) || reply != "" || strings.TrimSpace(key) == "" {
+	if s == nil || strings.TrimSpace(key) == "" {
 		return connector.ErrSendUnsupported
 	}
 	if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) ||
@@ -131,7 +178,20 @@ func (a *Archive) SendOnce(ctx context.Context, chat, reply, text, key string) e
 	}
 	req := outboundRequest{Contribution: s.contribution, Channel: s.contribution, Target: chat, Text: text}
 	binding := a.pkg.bindings[chat]
-	if !s.prepare(ctx, req, binding) || a.live.Load() != s || ctx.Err() != nil {
+	var plan outboundPlan
+	if err := s.invoke(ctx, "connector.outbound.prepare", req, &plan); err != nil {
+		s.writable.Store(nil)
+		s.wake()
+		return errors.New("插件未能完成发送检查，消息未发送")
+	}
+	if fingerprint != "" {
+		var current string
+		binding, current = plan.ownerOption(chat)
+		if current != fingerprint {
+			return errors.New("账号或会话权限已变化，消息未发送。请重新检查后再确认")
+		}
+	}
+	if !plan.allows(chat, binding) || a.live.Load() != s || ctx.Err() != nil {
 		s.writable.Store(nil)
 		s.wake()
 		return errors.New("未能确认发送账号、目标会话或消息内容，消息未发送")

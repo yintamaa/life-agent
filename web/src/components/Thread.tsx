@@ -26,7 +26,23 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const legacy = conv.source === "feishu" && source?.state !== "ok";
   const disconnected = source?.state === "disabled" || legacy;
   const extension = conv.source.startsWith("extension:");
-  const canSend = !disconnected && conv.can_send && (extension || conv.platform === "feishu" ? source?.can_send !== false : true);
+  const manual = !disconnected && !!source?.manual_send;
+  const [check, setCheck] = useState<{ fingerprint?: string; error?: string }>({});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setCheck({});
+    if (!manual) return;
+    let active = true;
+    api.prepareSend(conv.id).then(
+      result => { if (active) setCheck(result); },
+      error => { if (active) setCheck({ error: error.message || "暂时无法检查飞书发送权限" }); },
+    );
+    return () => { active = false; };
+  }, [manual, conv.id, attempt]);
+  const canSend = manual ? !!check.fingerprint :
+    !disconnected && conv.can_send && (extension || conv.platform === "feishu" ? source?.can_send !== false : true);
+  const blocked = legacy ? "历史会话 · 仅保留本地消息" : disconnected ? "仅历史消息，重新连接来源后可加载媒体"
+    : manual ? check.error : source?.can_login ? "请先扫码登录飞书" : source?.send_blocked;
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
   const [loading, setLoading] = useState(true);
@@ -168,7 +184,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
       {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
-      <Composer conv={conv} canSend={canSend} blocked={legacy ? "历史会话 · 仅保留本地消息" : disconnected ? "仅历史消息，重新连接来源后可加载媒体" : source?.send_blocked} quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
+      <Composer conv={conv} canSend={canSend} blocked={blocked}
+        fingerprint={manual ? check.fingerprint : undefined} retry={manual ? () => setAttempt(n => n + 1) : undefined}
+        quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
   );
 }
@@ -240,7 +258,8 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply }: { 
   );
 }
 
-function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, setBusy }: {
+function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, clearQuote, busy, setBusy }: {
+  fingerprint?: string; retry?: () => void;
   conv: Conversation; canSend: boolean; blocked?: string; onSent: () => void; quote?: Message; clearQuote: () => void;
   busy: boolean; setBusy: (busy: boolean) => void;
 }) {
@@ -262,6 +281,7 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
   const draft = !canSend && conv.platform === "feishu";
   const [copied, setCopied] = useState(false);
   const disabled = !canSend;
+  const checking = !!retry && !canSend && !fingerprint && !blocked;
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setCopied(true); setErr(""); }
     catch { input.current?.select(); setErr("请手动复制已选中的草稿"); }
@@ -274,7 +294,7 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
     const signature = JSON.stringify([quote?.id, t]);
     if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
     try {
-      await api.send(conv.id, t, opKey.current.key, quote?.id);
+      await api.send(conv.id, t, opKey.current.key, quote?.id, fingerprint);
       clearQuote();
       setSent(true);
       setText("");
@@ -282,7 +302,10 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
       onSent();
     } catch (e) {
       // Reuse the original key when delivery may already have happened.
-      if (e instanceof ApiError && ![409, 504].includes(e.status)) opKey.current = null;
+      if (e instanceof ApiError && ![409, 504].includes(e.status)) {
+        opKey.current = null;
+        if (fingerprint && [403, 502].includes(e.status)) retry?.();
+      }
       setErr(e instanceof ApiError && e.status === 501 ? "该渠道暂不支持发送"
         : e instanceof ApiError && e.status === 409 ? "这条消息还在发送中，请稍候"
         : e instanceof ApiError && e.status === 504 ? e.message
@@ -300,22 +323,23 @@ function Composer({ conv, canSend, blocked, onSent, quote, clearQuote, busy, set
     </div>}
     {sent && <div role="status" className="im-quote"><Check size={14} /> 已发送，消息记录随同步更新</div>}
     {disabled && ["feishu", "qq", "discord", "telegram", "slack", "wecom", "dingtalk"].includes(conv.platform) && <div className="im-quote">
-      {conv.platform === "feishu" ? blocked || "飞书消息只读，可复制草稿" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
+      {checking ? "正在检查此会话的发送权限…" : conv.platform === "feishu" ? blocked || "飞书消息只读，可复制草稿" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
         <>需启用 {conv.platform}.send 并连接渠道</>}
+      {retry && !checking && <button className="btn btn-ghost btn-sm" onClick={retry}>重新检查</button>}
     </div>}
-    <div className={`composer${disabled && !draft ? " is-disabled" : ""}`} title={disabled ? blocked || "此会话当前只读" : undefined}>
+    <div className={`composer${disabled && !draft ? " is-disabled" : ""}`} title={disabled && !checking ? blocked || "此会话当前只读" : undefined}>
       <textarea
         rows={1}
         value={text}
         ref={input} disabled={(disabled && !draft) || busy}
-        placeholder={draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
+        placeholder={checking ? "输入回复…" : draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
         onChange={(e) => { setText(e.target.value); setCopied(false); setSent(false); }}
         onKeyDown={(e) => {
           if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
       />
       {err && <span className="composer-err">{err}</span>}
-      {draft ? (
+      {checking ? <span className="composer-hint">检查中</span> : draft ? (
         <button className="btn btn-ghost" disabled={!text.trim()} onClick={copy}><Copy size={14} />{copied ? "已复制" : "复制草稿"}</button>
       ) : disabled ? (
         <span className="composer-hint"><ExternalLink size={13} /> 只读</span>

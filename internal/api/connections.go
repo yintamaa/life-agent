@@ -49,14 +49,40 @@ func localManagement(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) registerConnections(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/connections", localManagement(s.connections))
 	mux.HandleFunc("POST /api/connections/{id}/{action}", localManagement(s.changeConnection))
+	mux.HandleFunc("POST /api/conversations/{id}/prepare-send", localManagement(s.prepareSend))
 	mux.HandleFunc("GET /api/conversations/{id}/commands", localManagement(s.commands))
 	mux.HandleFunc("POST /api/conversations/{id}/commands", localManagement(s.commands))
+}
+
+func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request) {
+	conv, err := s.Store.GetConversation(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	ext, ok := s.Connectors[conv.Source].(*extension.Archive)
+	if !ok || !s.manualSend(conv.Source, r) {
+		writeErr(w, 403, "请确认已在本机登录飞书且此渠道允许手动发送")
+		return
+	}
+	fingerprint, err := ext.PrepareManual(r.Context(), conv.NativeID)
+	if err != nil {
+		writeErr(w, 422, err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"fingerprint": fingerprint})
+}
+
+func (s *Server) manualSend(id string, r *http.Request) bool {
+	ext, ok := s.Connectors[id].(*extension.Archive)
+	control := s.Controls[id]
+	return ok && ext.ManualSend() && (control == nil || control.Running()) && directLocalRequest(r)
 }
 
 func (s *Server) connections(w http.ResponseWriter, r *http.Request) {
 	rows := []connection{}
 	for id, m := range s.Controls {
-		row := connection{SourceStatus: m.Status.Snapshot(), Enabled: m.Running(), CanSend: s.canSend(id)}
+		row := connection{SourceStatus: m.Status.Snapshot(), Enabled: m.Running(), CanSend: s.canSend(id) || s.manualSend(id, r)}
 		if c, ok := m.Source.(*extension.Archive); ok {
 			if !row.Enabled {
 				settings, err := c.Settings(r.Context(), s.Store)

@@ -186,6 +186,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	type source struct {
 		model.SourceStatus
 		CanSend     bool           `json:"can_send"`
+		ManualSend  bool           `json:"manual_send,omitempty"`
 		CanStart    bool           `json:"can_start,omitempty"`
 		CanLogin    bool           `json:"can_login,omitempty"`
 		SendBlocked string         `json:"send_blocked,omitempty"`
@@ -204,6 +205,9 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	for _, st := range s.Statuses {
 		snap := st.Snapshot()
 		row := source{SourceStatus: snap, CanSend: s.canSend(snap.ID), Counts: counts[snap.ID]}
+		if s.manualSend(snap.ID, r) {
+			row.ManualSend, row.CanSend = true, true
+		}
 		if control := s.Controls[snap.ID]; control != nil && !control.Running() {
 			row.CanStart = directLocalRequest(r)
 		}
@@ -378,8 +382,9 @@ func (s *Server) done(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ReplyTo string `json:"reply_to"`
-		Text    string `json:"text"`
+		Fingerprint string `json:"fingerprint"`
+		ReplyTo     string `json:"reply_to"`
+		Text        string `json:"text"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
 		writeErr(w, 400, "text required")
@@ -394,7 +399,12 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snd, ok := s.Connectors[conv.Source].(connector.Sender)
-	if !ok || !s.canSendTo(conv) {
+	manual := body.Fingerprint != ""
+	if manual && (!s.manualSend(conv.Source, r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
+		writeErr(w, http.StatusForbidden, "请在本机重新检查飞书发送权限")
+		return
+	}
+	if !ok || (!manual && !s.canSendTo(conv)) {
 		writeErr(w, http.StatusNotImplemented, connector.ErrSendUnsupported.Error())
 		return
 	}
@@ -452,7 +462,9 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
-	if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
+	if manual {
+		err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, body.Text, key, body.Fingerprint)
+	} else if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
 		err = keyed.SendOnce(ctx, conv.NativeID, replyID, body.Text, key)
 	} else {
 		err = send(ctx, conv.NativeID, body.Text)

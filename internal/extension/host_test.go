@@ -384,8 +384,19 @@ func TestLoginQRRequiresApproval(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "persona-extension.json"), []byte(manifest), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Inspect(Config{Dir: dir, StructuredQR: true, OutboundBindings: map[string]string{"c": "bound"}}); err == nil {
-		t.Fatal("structured QR must remain read-only")
+	if _, err := Inspect(Config{Dir: dir, StructuredQR: true, OutboundBindings: map[string]string{"c": "bound"}}); err != nil {
+		t.Fatal(err)
+	}
+	manifest = strings.Replace(manifest, `"example"`, `"larkx"`, 1)
+	manifest = strings.ReplaceAll(manifest, `"demo"`, `"larkx"`)
+	if err := os.WriteFile(filepath.Join(dir, "persona-extension.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bindings := range []map[string]string{nil, {}, {"c": "bound"}} {
+		p, err := Inspect(Config{Dir: dir, StructuredQR: true, OutboundBindings: bindings})
+		if err != nil || p.manualSend != (bindings == nil) {
+			t.Fatalf("unexpected manual send mode for %#v: %v", bindings, err)
+		}
 	}
 }
 

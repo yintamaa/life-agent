@@ -84,7 +84,7 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
           </p>
           {c.enabled && <>
             {c.login === "available" && <p className="handoff-hint">{c.platform === "feishu" ? "尚未登录，扫码后才能接收新消息。停用飞书后无法扫码，本地记录会保留。" : "请先登录以接收新消息。"}</p>}
-            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "正在接收消息，可在已授权的会话中确认发送文字。" : "正在接收消息，当前账号只能查看，不能发送。"}停用后不再接收新消息，本地记录会保留。</p>}
+            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "正在接收消息。打开会话即可检查发送权限，确认后以本人身份发送文字。" : "正在接收消息。此连接当前未启用发送。"}停用后不再接收新消息，本地记录会保留。</p>}
             {c.error && c.state === "error" && c.login !== "available" && <p className="notice">{c.error}</p>}
           </>}
           {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? "飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。" : "已停止接收新消息。"}本地历史记录仍可查看，重启服务不会自动启用。</p>}

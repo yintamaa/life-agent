@@ -28,9 +28,39 @@ func TestOutboundSelection(t *testing.T) {
 		bad := plan
 		bad.Options = []outboundOption{good}
 		change(&bad)
-		if bad.allows("dm", "a") {
+		if _, fingerprint := bad.ownerOption("dm"); fingerprint != "" || bad.allows("dm", "a") {
 			t.Fatalf("allowed %+v", bad)
 		}
+	}
+}
+
+func TestManualSendRechecksIdentity(t *testing.T) {
+	p, err := Inspect(Config{Dir: fixture(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.manualSend = true
+	ctx := t.Context()
+	s, err := p.start(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	a := &Archive{pkg: p}
+	a.live.Store(s)
+	token, err := a.PrepareManual(ctx, "c")
+	if err != nil || token == "" || a.CanSendTo("c") {
+		t.Fatal("expected manual send only", err)
+	}
+	if a.SendManual(ctx, "c", "switch", "k", token) == nil {
+		t.Fatal("changed account")
+	}
+	if err := a.SendManual(ctx, "c", "text", "k2", token); err != nil {
+		t.Fatal(err)
+	}
+	a.live.Store(nil)
+	if a.SendManual(ctx, "c", "text", "k3", token) == nil {
+		t.Fatal("signed out")
 	}
 }
 

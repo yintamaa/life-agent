@@ -10,7 +10,9 @@ data_dir: data              # SQLite 数据库位置
 #     connector: example          # 需同时声明 status 和 archive
 #     settings: {}                # 仅非敏感配置
 #     editable_settings: []       # 允许在页面调整的布尔或枚举字段
-#     outbound_bindings: {}      # 已批准的原生会话 ID 到账号发送选项的映射，默认只读
+#     structured_qr: true        # 仅对已认可的插件开启扫码登录
+#     # LarkAgentX 省略下项时默认允许在本机网页确认发送文字。空映射保持只读。
+#     outbound_bindings: {}      # 可限定到已授权的原生会话 ID 和对应发送选项
 #     login_hosts: []             # 仅已批准的 HTTPS 设备授权站点，填精确主机名
 
 triage:

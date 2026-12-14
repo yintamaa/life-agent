@@ -65,6 +65,7 @@ type Report struct {
 
 type Package struct {
 	bindings     map[string]string
+	manualSend   bool
 	fields       []Setting
 	structuredQR bool
 	hosts        []string
@@ -143,13 +144,13 @@ func Inspect(cfg Config) (*Package, error) {
 		}
 		pkg.bindings = cfg.OutboundBindings
 		pkg.Supported = append(pkg.Supported, "outbound_send")
+	} else if cfg.OutboundBindings == nil && pkg.ID == "larkx" && pkg.Connector.ID == "larkx" &&
+		slices.Contains(pkg.Connector.Capabilities, "outbound_send") {
+		// An explicit map, including {}, overrides the default manual flow.
+		pkg.manualSend = true
+		pkg.Supported = append(pkg.Supported, "outbound_send")
 	}
-	if cfg.StructuredQR {
-		if len(cfg.OutboundBindings) != 0 {
-			return nil, errors.New("结构化扫码登录仅允许只读归档")
-		}
-		pkg.structuredQR = true
-	}
+	pkg.structuredQR = cfg.StructuredQR
 	if len(cfg.LoginHosts) > 0 || cfg.StructuredQR {
 		if !slices.Contains(pkg.Connector.Capabilities, "login") {
 			return nil, errors.New("插件没有声明 login")
