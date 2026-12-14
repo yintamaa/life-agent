@@ -224,9 +224,11 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 ### 3.8 Antigravity CLI
 
 - **调用边界**：按 [Google 官方 FAQ](https://antigravity.google/docs/faq/) 和 [Headless 文档](https://antigravity.google/docs/cli/headless/)，单用户可通过官方支持的接口运行未修改的 CLI。认证由 agy 自行处理。不要提取凭据、绕过官方运行时、将其用作裸模型代理或向多人共享个人额度。
-- **发现和回看**：随节点的外部会话发现启用，遵循 `outside.disabled` 和 `outside.live_only`。目录依次取 `outside.agy_dir`、`ANTIGRAVITY_CLI_CONFIG_DIR`、`~/.gemini/antigravity-cli`。使用 agy 自己的持久化索引 `conversation_summaries.db`，从最近 1000 个顶层候选中发现同时有会话数据库和可读日志的记录，最多展示 200 个已停会话。读取 `cache/conversation_metadata.json` 补标题和过滤内部记录，以 `presence/*.lock` 是否被持有判断是否打开。只展示 `brain/<id>/.system_generated/logs/transcript.jsonl` 中用户明确输入和可见回复，跳过系统消息、思考字段和附加元数据。运行状态根据日志推断。这些本地格式在 1.5.30 上核对过，可能随版本变化。
+- **发现和回看**：随节点的外部会话发现启用，遵循 `outside.disabled` 和 `outside.live_only`。目录依次取 `outside.agy_dir`、`ANTIGRAVITY_CLI_CONFIG_DIR`、`~/.gemini/antigravity-cli`。使用 agy 自己的持久化索引 `conversation_summaries.db`，从最近 1000 个顶层候选中发现同时有会话数据库和可读日志的记录，最多展示 200 个已停会话。读取 `cache/conversation_metadata.json` 补标题和过滤内部记录，检查 `presence/*.lock` 和 `conversations/<id>.db` 的打开进程。独立 ACP 进程可能只打开数据库。只展示 `brain/<id>/.system_generated/logs/transcript.jsonl` 中用户明确输入和可见回复，跳过系统消息、思考字段和附加元数据。运行状态根据日志推断。这些本地格式在 1.5.30 上核对过，可能随版本变化。
 - **执行**：内置节点在 `node.agy` 下设置 `enabled: true` 和可执行文件 `path`，独立节点使用顶层 `agy`。默认不执行。使用官方 `--print`、`--output-format stream-json`、`--sandbox`、`--disable-slash-commands`。沿用本机权限设置，无逐步审批转发，不使用跳过权限的参数，不支持小刺只读主会话。
-- **续聊**：可在终端用 `agy --conversation <ID>`。网页直接写入原会话，要求用户明确选择「继续原会话」、原窗口已关闭、单个本地工作目录与节点配置的 `worktree: false` 工作区匹配。节点按会话 ID 互斥，执行前重新检查目录与占用。不要同时在终端打开同一会话。未验证真实模型调用。
+- **原生 ACP 续聊**。在内置节点的 `node.outside` 或独立节点的 `outside` 下设置 `control: true` 和 `agy_acp_workspaces: [~/projects/example]`。默认列表为空。需要可用的 Node.js 22.13+ 和已登录的 agy，优先使用 `agy.path`。只允许一个本地工作目录且路径精确匹配的历史。打开详情时自动按原 ID 恢复，列表不启动进程。多个页面共享同一连接，断开会释放该进程。已由外部进程打开的会话仅供查看。请先断开再从终端打开同一 ID。
+- **执行与审批**。复用 [Persona 的 ACP 客户端](../internal/node/agyacp) 调用 [官方 agy acp](https://antigravity.google/docs/cli/acp/)，启用沙箱。可发送文字、PNG、JPEG、轮中追加、取消以及处理一次性权限请求。CLI 自身权限设置仍然生效。审批只接受单次允许或拒绝，五分钟未处理时取消。不会开启常驻授权、接管外部终端、接入 Desktop 私有接口或自动重发。此设置独立于 `agy.enabled` 和普通任务工作区。
+- **终端与任务续聊**。可在终端用 `agy --conversation <ID>`。未配置 ACP 的工作目录沿用原来的无界面任务入口，要求用户明确选择「继续原会话」、原窗口已关闭、单个本地工作目录与节点配置的 `worktree: false` 工作区匹配。节点按会话 ID 互斥，执行前重新检查目录与占用。不要同时在终端打开同一会话。未验证真实模型调用。
 
 ### 3.9 常驻 Agent、团队与工作流
 

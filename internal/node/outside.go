@@ -43,9 +43,10 @@ type OutsideConfig struct {
 	Disabled bool `yaml:"disabled"`
 	LiveOnly bool `yaml:"live_only"`
 	// Where the CLIs keep their files; default $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex.
-	ClaudeDir string `yaml:"claude_dir"`
-	CodexDir  string `yaml:"codex_dir"`
-	AgyDir    string `yaml:"agy_dir"`
+	ClaudeDir        string   `yaml:"claude_dir"`
+	CodexDir         string   `yaml:"codex_dir"`
+	AgyDir           string   `yaml:"agy_dir"`
+	AgyACPWorkspaces []string `yaml:"agy_acp_workspaces"`
 }
 
 // Outside session states.
@@ -176,6 +177,7 @@ type procInfo struct {
 type outsideScanner struct {
 	claudeDir, codexDir, agyDir string
 	agyWorkspaces               map[string]bool
+	agyACP                      map[string]string
 	control                     bool
 	wake                        chan struct{}
 	acting                      sync.RWMutex
@@ -235,7 +237,7 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	defer s.mu.Unlock()
 	s.init()
 	files := map[string]outsideFile{}
-	var out []OutsideSession
+	out := []OutsideSession{}
 	out = append(out, s.scanClaude(ctx, files)...)
 	out = append(out, s.scanCodex(ctx, files)...)
 	agy, stopped := s.scanAgy(ctx, files)

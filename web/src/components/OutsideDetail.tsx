@@ -67,8 +67,11 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
     stick.current = true;
   }, [key]);
 
+  // Keep the one-shot join guard across temporary gaps in the node listing.
+  const opened = useRef(false);
   const [native, setNative] = useState<NativeView>();
-  const lease = session?.control?.channel === "app-server" ? session.control.lease : undefined;
+  const agyACP = session?.control?.channel === "agy-acp";
+  const lease = session?.control?.channel === "app-server" || agyACP ? session.control?.lease : undefined;
   const working = session?.state === "working";
   useEffect(() => {
     setNative(undefined);
@@ -120,6 +123,9 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [events, native?.text, native?.tool]);
 
+  // agy can return an ACP reply before exporting it to the JSONL transcript.
+  const lastEvent = events[events.length - 1];
+  const exported = agyACP && !native?.turn && lastEvent?.type === "text" && lastEvent.payload.text?.trim() === native?.text?.trim();
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const o = session ?? last;
   // Listed again (a node that reconnected) wins over an earlier 404.
@@ -157,7 +163,8 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} /> : <EventView ev={r.it.ev} />}
           </Fragment>
         ))}
-        {native?.text && <div className="native-stream" key={native.item}>{native.text}</div>}
+        {native?.text && !exported && <div className="native-stream" key={native.item}>{native.text}</div>}
+        {native?.failure && <div role="alert" className="tl-error">{native.failure}</div>}
       </div>
 
       {live && o && (
@@ -167,9 +174,9 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && !stopped && <OutsideControl queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
-      {session && <BranchOrResume session={session} onOpen={onOpen} />}
-      {(!session?.control || stopped) && <div className="outside-foot">
+      {session?.control && (!stopped || agyACP) && <OutsideControl opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
+      {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
+      {(!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
           {ended ? "会话已移出列表或节点已离线。"

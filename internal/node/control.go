@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/node/agyacp"
 	"github.com/yintamaa/life-agent/internal/node/persona"
 )
 
@@ -63,6 +64,8 @@ type joinedSession struct {
 	pid     int
 	lease   string
 	cx      *codexClient
+	agy     *agyacp.Client
+	agyCwd  string
 	stop    func()
 	done    <-chan struct{}
 	mu      sync.Mutex
@@ -105,6 +108,9 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 		if o.Runtime == "codex" && privateSocket(s.codexSocket()) {
 			channel = "app-server"
 		}
+		if o.Runtime == "agy" && o.Control != nil {
+			channel = agyChannel
+		}
 		if channel == "" {
 			continue
 		}
@@ -130,6 +136,15 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 			o.Control.Lease = ""
 			j.mu.Unlock()
 			continue
+		}
+		if j.agy != nil {
+			o.State = OutsideIdle
+			o.turnID = j.native.Turn
+			o.Control.TurnID = o.turnID
+			o.TurnAt = j.native.started
+			if o.turnID != "" {
+				o.State = OutsideWorking
+			}
 		}
 		if j.cx != nil {
 			v := &j.native
@@ -157,6 +172,19 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 	}
 	for id, j := range s.joined {
 		if !live[id] {
+			// A failed metadata/lock scan must not kill an in-flight ACP prompt.
+			if j.agy != nil && list != nil {
+				j.mu.Lock()
+				active := j.native.Turn != ""
+				j.mu.Unlock()
+				if active {
+					select {
+					case <-j.done:
+					default:
+						continue
+					}
+				}
+			}
 			s.lost(id, j)
 			j.stop()
 			delete(s.joined, id)
@@ -241,7 +269,13 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			if j != nil {
 				return errors.New("已经连接，请刷新")
 			}
-			joined, err := s.connect(ctx, o)
+			var joined *joinedSession
+			var err error
+			if o.Runtime == "agy" {
+				joined, err = n.connectAgy(ctx, o)
+			} else {
+				joined, err = s.connect(ctx, o)
+			}
 			if err != nil {
 				return err
 			}
@@ -259,12 +293,18 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 		}
 		switch r.Action {
 		case "detach":
+			if j.agy != nil && o.State != OutsideIdle {
+				return errors.New("请先中断 agy 当前轮次")
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			j.stop()
 			delete(s.joined, o.ID)
 			return nil
 		case "allow", "deny", "answer":
+			if j.agy != nil {
+				return s.actAgy(ctx, j, o, r)
+			}
 			return j.resolve(r)
 		case "send", "queue", "owner":
 			// An instruction meant for an active turn must not start a new one, or vice versa.
@@ -277,6 +317,9 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			}
 		default:
 			return errors.New("未知会话操作")
+		}
+		if j.agy != nil {
+			return s.actAgy(ctx, j, o, r)
 		}
 		route, err := persona.Resolve(o.Control.Channel, r.Action, o.State != OutsideIdle)
 		if err != nil {

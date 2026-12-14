@@ -267,6 +267,7 @@ export interface AssistantState {
 export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface NativeSkill { id: string; name: string; scope: string }
 export interface NativeView {
+  failure?: string;
   revision: number;
   turn?: string;
   item?: string;
@@ -278,7 +279,7 @@ export interface NativeView {
 export interface OutsideSession {
   resume_original?: boolean;
   control?: {
-    channel: "peer" | "app-server";
+    channel: "peer" | "app-server" | "agy-acp";
     turn_id?: string;
     owner_input?: boolean;
     reconnect?: string;

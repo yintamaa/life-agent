@@ -95,6 +95,7 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
     control: false             # 设为 true 后，可在网页逐个连接原会话。仅对可信 hub 开启
     disabled: false
     live_only: false          # 设为 true 只列活跃会话，停止扫描和更新历史索引
+    # agy_acp_workspaces: [~/projects/example]  # 仅允许这些原目录的 agy 会话通过 ACP 恢复，需 control 和 Node.js 22.13+
     # agy_dir: ~/.gemini/antigravity-cli  # 发现与执行使用同一配置目录
     # claude_dir: ~/.claude     # 默认 $CLAUDE_CONFIG_DIR 或 ~/.claude
     # codex_dir: ~/.codex       # 默认 $CODEX_HOME 或 ~/.codex
