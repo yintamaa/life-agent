@@ -14,7 +14,8 @@ workspaces:
 max_concurrent: 2                # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
 approval:
   timeout: 30m
-outside:                         # 列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（只读）
+outside:                         # 列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（默认只读）
+  control: false             # 设为 true 后，可在网页逐个连接原会话。仅对可信 hub 开启
   disabled: false                # 不想让这台机器的会话内容经过 hub 时设为 true
   live_only: false          # 设为 true 只列活跃会话，停止扫描和更新历史索引
   # agy_dir: ~/.gemini/antigravity-cli  # 发现与执行使用同一配置目录

@@ -196,6 +196,8 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		n.outside.agyWorkspaces = map[string]bool{}
 		n.runtimes["agy"] = &agent.Agy{Path: expandHome(cfg.Agy.Path), ConfigDir: agyDir}
 	}
+	n.outside.control = cfg.Outside.Control
+	n.outside.wake = make(chan struct{}, 1)
 	n.outside.claudeDir, n.outside.codexDir = expandHome(cfg.Outside.ClaudeDir), expandHome(cfg.Outside.CodexDir)
 	if !cfg.Outside.Disabled && !cfg.Outside.LiveOnly {
 		n.outside.history = &outsideHistory{path: filepath.Join(cfg.DataDir, "outside-index.json")}
@@ -600,7 +602,7 @@ func agentInput(tool string, in map[string]any) string {
 
 func (n *Node) validateFork(ctx context.Context, req TurnReq, ws Workspace) error {
 	if n.cfg.Outside.Disabled || req.SessionID != "" || !ValidOutsideID(req.ForkFrom) || strings.HasPrefix(req.ForkFrom, "-") || ws.Worktree || ws.Path == "" {
-		return errors.New("无效的接管请求")
+		return errors.New("无效的分支请求")
 	}
 	for _, o := range n.outside.scan(ctx) {
 		if o.Runtime == req.Runtime && o.SessionID == req.ForkFrom && (o.State == OutsideIdle || o.State == OutsideStopped) && o.Cwd == ws.Path {
@@ -614,7 +616,7 @@ func (n *Node) validateFork(ctx context.Context, req TurnReq, ws Workspace) erro
 				}
 			}
 			if file.path == "" {
-				return errors.New("原会话还没有可接管的历史记录")
+				return errors.New("原会话还没有可用于创建分支的历史记录")
 			}
 			return nil
 		}

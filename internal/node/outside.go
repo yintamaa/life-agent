@@ -4,7 +4,7 @@ package node
 // machine themselves (a terminal, VS Code, the desktop app), not through a
 // task. The node finds them from the CLIs' own files and reports a snapshot,
 // so the UI lists them next to our agents; their transcript is read on demand.
-// Read-only: nothing here types into, answers for or stops such a session.
+// Discovery is read-only. Optional, explicit joins are handled in control.go.
 //
 //   - Claude Code keeps a registry, <config dir>/sessions/<pid>.json, with the
 //     session id, cwd, status (busy / idle / shell / waiting) and name. Headless
@@ -39,6 +39,7 @@ import (
 
 // OutsideConfig: outside-session discovery (on unless disabled).
 type OutsideConfig struct {
+	Control  bool `yaml:"control"`
 	Disabled bool `yaml:"disabled"`
 	LiveOnly bool `yaml:"live_only"`
 	// Where the CLIs keep their files; default $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex.
@@ -57,15 +58,18 @@ const (
 
 // OutsideSession is one live or stopped session the user runs themselves.
 type OutsideSession struct {
-	ResumeOriginal bool   `json:"resume_original,omitempty"`
-	ID             string `json:"id"` // "claude:<session>" / "codex:<thread>"
-	Runtime        string `json:"runtime"`
-	SessionID      string `json:"session_id"`
-	PID            int    `json:"pid,omitempty"`
-	Title          string `json:"title"`
-	Cwd            string `json:"cwd"`
-	Where          string `json:"where"` // 终端 / VS Code / 桌面 App / 后台
-	State          string `json:"state"`
+	ResumeOriginal bool     `json:"resume_original,omitempty"`
+	ID             string   `json:"id"` // "claude:<session>" / "codex:<thread>"
+	Runtime        string   `json:"runtime"`
+	SessionID      string   `json:"session_id"`
+	PID            int      `json:"pid,omitempty"`
+	Title          string   `json:"title"`
+	Cwd            string   `json:"cwd"`
+	Where          string   `json:"where"` // 终端 / VS Code / 桌面 App / 后台
+	State          string   `json:"state"`
+	Control        *Control `json:"control,omitempty"`
+	peer           string
+	turnID         string
 	// Tool / ToolInput: the latest step when nothing was said after it (the hub turns it into an activity line).
 	Tool      string `json:"tool,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
@@ -121,6 +125,13 @@ func (n *Node) WatchOutside(ctx context.Context) {
 	if n.cfg.Outside.Disabled {
 		return
 	}
+	defer func() {
+		n.outside.acting.Lock()
+		defer n.outside.acting.Unlock()
+		n.outside.mu.Lock()
+		defer n.outside.mu.Unlock()
+		n.outside.decorate(nil)
+	}()
 	var last []byte
 	var sent time.Time
 	t := time.NewTicker(outsideEvery)
@@ -138,6 +149,7 @@ func (n *Node) WatchOutside(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-n.outside.wake:
 		case <-t.C:
 		}
 	}
@@ -161,6 +173,11 @@ type procInfo struct {
 type outsideScanner struct {
 	claudeDir, codexDir, agyDir string
 	agyWorkspaces               map[string]bool
+	control                     bool
+	wake                        chan struct{}
+	acting                      sync.RWMutex
+	inflight                    sync.Map
+	joined                      map[string]*joinedSession
 	// procs: the processes alive among pids.
 	procs func(ctx context.Context, pids []int) map[int]procInfo
 	// held: base names of the files some process holds open; an error means it could not tell.
@@ -227,6 +244,7 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 			delete(s.sums, p)
 		}
 	}
+	s.decorate(out)
 	rank := map[string]int{OutsideNeeds: 0, OutsideWorking: 1, OutsideIdle: 2}
 	sort.SliceStable(out, func(i, j int) bool {
 		if rank[out[i].State] != rank[out[j].State] {
@@ -245,6 +263,8 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 }
 
 type claudeEntry struct {
+	PeerProtocol    int    `json:"peerProtocol"`
+	Peer            string `json:"messagingSocketPath"`
 	PID             int    `json:"pid"`
 	SessionID       string `json:"sessionId"`
 	Cwd             string `json:"cwd"`
@@ -295,6 +315,9 @@ func (s *outsideScanner) scanClaude(ctx context.Context, files map[string]outsid
 			ID: "claude:" + e.SessionID, Runtime: "claude-code", SessionID: e.SessionID, PID: e.PID,
 			Title: e.Name, Cwd: e.Cwd, Where: claudeWhere(e), State: claudeState(e.Status),
 			StartedAt: msTime(e.StartedAt), UpdatedAt: msTime(max(e.UpdatedAt, e.StatusUpdatedAt)),
+		}
+		if e.PeerProtocol == 1 && filepath.Base(e.Peer) == strconv.Itoa(e.PID)+".sock" && filepath.IsAbs(e.Peer) {
+			o.peer = e.Peer
 		}
 		path := s.claudeTranscript(e.SessionID)
 		files[o.ID] = outsideFile{path: path, runtime: o.Runtime} // listed even before its first prompt
@@ -510,6 +533,7 @@ func (s *outsideScanner) codexTitles() map[string]string {
 // far (up to off) say about the session now. Each scan reads only what was
 // appended, so a long turn's start is never lost behind a fixed window.
 type outsideSum struct {
+	turnID   string
 	off      int64 // where to read next (end of the last complete line, once aligned)
 	aligned  bool  // off is at a line start
 	partial  bool  // reading started mid-file: turn boundaries before it are unknown
@@ -543,6 +567,7 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	}
 	o.LastText = sum.lastText
 	o.TurnAt = sum.turnAt
+	o.turnID = sum.turnID
 	if sum.lastAt.After(o.UpdatedAt) {
 		o.UpdatedAt = sum.lastAt
 	}
@@ -596,6 +621,7 @@ func (sum *outsideSum) fold(l agent.TranscriptLine) {
 		sum.title, sum.custom = l.Title, l.Custom || sum.custom
 	}
 	if l.TurnStart {
+		sum.turnID = l.TurnID
 		sum.turnAt, sum.inTurn, sum.approval, sum.tool, sum.boundary = l.At, true, false, agent.Event{}, true
 	}
 	if l.TurnEnd {

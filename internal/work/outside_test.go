@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +123,12 @@ func TestOutsideOverLink(t *testing.T) {
 	evs, err := m.OutsideEvents(ctx, "laptop", "codex:"+tid, 0)
 	if err != nil || len(evs) != 1 || evs[0].Type != "user" || evs[0].Text != "跑起来" {
 		t.Fatalf("events %+v %v", evs, err)
+	}
+	m.mu.RLock()
+	link := m.nodes["laptop"]
+	m.mu.RUnlock()
+	if err := link.ControlOutside(ctx, node.ControlRequest{ID: "codex:" + tid, Action: "attach"}); err == nil || !strings.Contains(err.Error(), "未开启") {
+		t.Fatalf("remote control opt-in: %v", err)
 	}
 	cancel()
 	cl.Close()
