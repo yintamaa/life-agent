@@ -3,7 +3,8 @@ import { BookOpen, FileText, GitBranch, Link2, Search } from "lucide-react";
 import { postJSON, req } from "../api";
 import { admin, Contribute, stamp, StudioDialog } from "./Knowledge";
 
-type Source = { id:string; link:string; project:string; kind:string; checked:number; disabled:boolean; due:number; revision:string; problem:string; parts:number; files:number; skipped:number };
+type Inventory = { members?: { title:string; link:string }[]; skipped:number };
+type Source = { members?:Source[]; pending?:number; failed?:number; title?:string; id:string; link:string; project:string; kind:string; checked:number; disabled:boolean; due:number; revision:string; problem:string; parts:number; files:number; skipped:number };
 type Report = { id:string; state:string; task:string; result?:string };
 type Group = { topic:string; project:string; count:number; duplicates:number; conflicts:number; reports?:Report[] };
 type Ref = { title:string; link:string; file:string };
@@ -16,14 +17,32 @@ const groupKey = (g:Group) => JSON.stringify([g.project, g.topic]);
 function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
   const [links, set] = useState("");
   const [project, scope] = useState("");
-  const [kind, type] = useState("auto");
+  const [code, mode] = useState(false);
+  const [folder, directory] = useState(false);
+  const [preview, result] = useState<Inventory>();
+  const [checking, check] = useState(false);
+  const kind = code ? "codebase" : folder ? "lark_dir" : "lark";
+  const clear = () => { result(undefined); fail(""); };
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
   const list = [...new Set(links.split("\n").map(s => s.trim()).filter(Boolean))];
+  async function inspect() {
+    check(true); clear();
+    try {
+      const all: Inventory = { members: [], skipped: 0 };
+      for (const link of list) {
+        const v = await postJSON<Inventory>("/api/library/preview", { link, kind }, admin);
+        all.members!.push(...(v.members ?? [])); all.skipped += v.skipped;
+      }
+      all.members = Array.from(new Map(all.members!.map(m => [m.link, m])).values());
+      result(all);
+    } catch (e) { fail((e as Error).message); }
+    finally { check(false); }
+  }
   return <StudioDialog title="挂链接" close={() => !busy && close()}>
     <form onSubmit={async e => {
       e.preventDefault();
-      if (busy || !list.length) return;
+      if (busy || checking || !list.length) return;
       lock(true);
       const bad:string[] = [], errors = new Set<string>();
       for (const link of list) {
@@ -32,18 +51,31 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
       }
       refresh();
       if (!bad.length) { close(); return; }
-      set(bad.join("\n")); lock(false);
+      result(undefined); set(bad.join("\n")); lock(false);
       fail("已添加 " + (list.length - bad.length) + " 条，以下链接未添加。" + [...errors].join(" · "));
     }}>
-      <label>知识来源 · 每行一个<textarea required autoFocus rows={5} placeholder={"https://github.com/owner/repo\nhttps://example.feishu.cn/wiki/…\nhttps://example.com/guide.md"} value={links} onChange={e => set(e.target.value)}/></label>
-      <div className="studio-fields">
-        <label>类型<select value={kind} onChange={e => type(e.target.value)}><option value="auto">自动识别</option><option value="git">Git 仓库</option><option value="doc">文档</option></select></label>
-        <label>限定项目<input maxLength={60} placeholder="留空为全局" value={project} onChange={e => scope(e.target.value)}/></label>
+      <div className="library-modes" role="group" aria-label="知识类型">
+        <button type="button" aria-pressed={!code} disabled={checking || busy} onClick={() => { mode(false); clear(); }}><FileText size={17}/>文档</button>
+        <button type="button" aria-pressed={code} disabled={checking || busy} onClick={() => { mode(true); clear(); }}><GitBranch size={17}/>代码</button>
       </div>
-      <small>支持 HTTPS 网页、Markdown、TXT、DOCX、飞书文档与 Wiki 单页。Git 支持 HTTPS、git@ 和本机仓库绝对路径，读取已提交的文档、依赖清单和源码目录。</small>
-      <small>请勿粘贴含密钥的地址。Git 单次最多读取 500 个文件、8 MB 文本。每 24 小时同步一次。小刺回答相关问题时可引用原文，限定项目需在提问时单独写出 #{project || "项目名"}。启用自动归纳后，正文会发送给小刺的模型。</small>
+      {!code && <div className="library-range">
+        <label className="studio-check"><input type="radio" name="scope" disabled={checking || busy} checked={!folder} onChange={() => { directory(false); clear(); }}/>当前文档</label>
+        <label className="studio-check"><input type="radio" name="scope" disabled={checking || busy} checked={folder} onChange={() => { directory(true); clear(); }}/>当前目录</label>
+      </div>}
+      <label>{code ? "Codebase 仓库或前缀" : folder ? "飞书 Wiki 节点或云盘文件夹" : "飞书文档链接"} · 每行一个
+        <textarea required autoFocus rows={3} disabled={checking || busy} placeholder={code ? "team/*\nteam/service-*\nteam/one-repo" : folder ? "https://example.feishu.cn/wiki/…\nhttps://example.feishu.cn/drive/folder/…" : "https://example.feishu.cn/docx/…"} value={links} onChange={e => { set(e.target.value); clear(); }}/>
+      </label>
+      <small>{code ? "使用 bytedcli。支持仓库链接或路径，末尾 * 匹配此前缀下所有可读仓库。同步根目录、说明文档、依赖清单和 docs、doc 下的文档。" : folder ? "使用 lark-cli 递归读取该 Wiki 节点及子节点，或云盘文件夹下的飞书新版文档。跳过快捷方式、表格等其他类型。" : "使用 lark-cli 仅读取链接指向的飞书新版文档或 Wiki 单页。"}</small>
+      {preview && <div className="library-preview" role="status">
+        <b>匹配 {preview.members?.length ?? 0} {code ? "个仓库" : "篇文档"}{preview.skipped > 0 && " · 已跳过 " + preview.skipped + " 项"}</b>
+        {preview.members?.map(m => <div key={m.link}>{m.title || m.link}</div>)}
+      </div>}
+      <label>限定项目<input maxLength={60} disabled={busy} placeholder="留空为全局" value={project} onChange={e => scope(e.target.value)}/></label>
+      <small>每 24 小时重新检查范围并同步。小刺会在相关对话中引用正文{project && "，提问时单独写出 #" + project}。启用自动归纳后会将正文发送给模型。</small>
       {error && <div role="alert">{error}</div>}
-      <footer><button disabled={busy} type="button" className="btn btn-quiet" onClick={close}>取消</button><button className="btn btn-primary" disabled={busy || !list.length}>{busy ? "添加中…" : "添加并同步"}</button></footer>
+      <footer><button disabled={busy} type="button" className="btn btn-quiet" onClick={close}>取消</button>
+        {(folder || code) && <button type="button" disabled={busy || checking || !list.length} className="btn btn-ghost" onClick={inspect}>{checking ? "查询中…" : "预览范围"}</button>}
+        <button className="btn btn-primary" disabled={busy || checking || !list.length}>{busy ? "添加中…" : "添加并同步"}</button></footer>
     </form>
   </StudioDialog>;
 }
@@ -54,6 +86,7 @@ function Address({ link }: { link:string }) {
 
 export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)=>void }) {
   const [data, set] = useState<Catalogue>();
+  const [source, filter] = useState("");
   const [key, select] = useState("");
   const [q, search] = useState("");
   const [conflicts, flag] = useState(false);
@@ -62,22 +95,23 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
   const [rev, load] = useState(0);
   const [busy, lock] = useState(false);
   const refresh = () => load(n => n + 1);
-  const reset = () => { select(""); search(""); page(0); flag(false); };
+  const reset = () => { filter(""); select(""); search(""); page(0); flag(false); };
   useEffect(() => {
     let live = true;
     const [project, topic] = key ? JSON.parse(key) : ["",""];
-    const params = new URLSearchParams({ project, topic, q, conflicts: conflicts ? "1" : "", offset: String(offset) });
+    const params = new URLSearchParams({ source, project, topic, q, conflicts: conflicts ? "1" : "", offset: String(offset) });
     const timer = setTimeout(() => {
       req<Catalogue>("/api/library?" + params).then(v => {
         if (!live) return;
+        if (source && !v.sources.some(s => s.id === source)) filter("");
         if (key && !v.groups.some(g => groupKey(g) === key)) { select(""); page(0); }
         if (offset && v.total <= offset) page(0);
         set(v);
       }).catch(e => { if (live) fail(e.message); });
     }, q ? 220 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [key, q, offset, conflicts, rev]);
-  const syncing = (s:Source) => !s.disabled && s.due <= Date.now();
+  }, [source, key, q, offset, conflicts, rev]);
+  const syncing = (s:Source) => !s.disabled && (s.due <= Date.now() || !!s.pending);
   const pending = data?.sources.some(syncing);
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) refresh(); }, pending ? 2400 : data?.auto ? 12000 : 60000);
@@ -101,6 +135,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         <div className="studio-meta library-stats"><b>{count} 条知识</b> · {groups.length} 个主题 · 已合并 {dup} 处重复
           {!!disputed && <button className="btn btn-ghost btn-sm" aria-pressed={conflicts} onClick={() => { select(""); flag(!conflicts); page(0); }}>{conflicts ? "取消筛选" : disputed + " 条同名待核对"}</button>}
         </div>
+        {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>已筛选 · {data?.sources.find(s => s.id === source)?.link} ×</button>}
         <div className="library-find">
           <label className="studio-find"><Search size={16}/><input aria-label="搜索全库" placeholder="搜索正文、标题或出处" value={q} onChange={e => { search(e.target.value); page(0); }}/></label>
           <select aria-label="选择主题" value={key} onChange={e => { select(e.target.value); page(0); }}>
@@ -134,9 +169,17 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
           <h2><Link2 size={16}/>知识来源 · {data?.sources.length ?? 0}</h2>
           <p>每 24 小时同步，失败后 1 小时重试。暂停会保留已同步的内容。</p>
           {data?.sources.map(s => <div className="library-origin" key={s.id}>
-            <div className="studio-meta">{s.kind === "git" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : "全局"}</b><span>{s.disabled ? "已暂停" : syncing(s) ? "等待同步" : s.problem ? "同步失败" : s.parts+" 条"}</span></div>
+            <div className="studio-meta">{s.kind === "git" || s.kind === "codebase" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : "全局"}</b>{s.kind === "codebase" ? "Codebase" : s.kind === "lark_dir" ? "飞书目录" : ""}
+              <span>{s.disabled ? "已暂停" : syncing(s) ? s.pending ? s.pending + " 项待同步" : "正在同步" : s.problem ? "同步失败" : s.failed ? s.failed + " 项失败" : "已同步"}</span></div>
             <Address link={s.link}/>
-            {!!s.parts && <button className="btn btn-quiet btn-sm" onClick={() => { reset(); search(s.link); }}>查看此来源的 {s.parts} 条知识</button>}
+            {(s.kind === "codebase" || s.kind === "lark_dir") && !!s.checked && <details>
+              <summary>{s.members?.length ?? 0} {s.kind === "codebase" ? "个仓库" : "篇文档"} · 展开清单</summary>
+              <div className="library-members">{s.members?.map(m => <div key={m.id}>
+                <a target="_blank" rel="noreferrer" href={m.link}>{m.title || m.link}</a>
+                <small>{m.problem || (!m.checked || !m.due ? "待同步" : m.parts + " 条 · " + stamp(m.checked))}</small>
+              </div>)}</div>
+            </details>}
+            {!!s.parts && <button className="btn btn-quiet btn-sm" onClick={() => { reset(); filter(s.id); }}>查看此来源知识</button>}
             <small>{s.checked ? "上次尝试 " + stamp(s.checked) : "首次读取"}{s.revision && " · " + s.revision.slice(0,9)}{s.files ? " · " + s.files + " 份资料" : ""}{s.skipped ? " · 跳过 " + s.skipped + " 份" : ""}</small>
             {!s.disabled && s.due > Date.now() && <small>下次同步 {stamp(s.due)}</small>}
             {s.problem && <p role="alert">{s.problem}{s.parts ? "。保留上次成功版本。" : ""}</p>}

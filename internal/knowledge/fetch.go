@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -39,13 +37,39 @@ const maxFile = 8 << 20
 var sshRepo = regexp.MustCompile(`^git@[A-Za-z0-9][a-zA-Z0-9.-]*:[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)+$`)
 var gitPath = regexp.MustCompile(`^/[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)+$`)
 
-func lark(u *url.URL) bool {
+func larkHost(u *url.URL) bool {
 	host := "." + strings.ToLower(u.Hostname())
-	return (strings.HasSuffix(host, ".feishu.cn") || strings.HasSuffix(host, ".larksuite.com") || strings.HasSuffix(host, ".larkoffice.com")) && (strings.HasPrefix(u.Path, "/docx/") || strings.HasPrefix(u.Path, "/wiki/"))
+	return (strings.HasSuffix(host, ".feishu.cn") || strings.HasSuffix(host, ".larksuite.com") || strings.HasSuffix(host, ".larkoffice.com") || strings.HasSuffix(host, ".doubao.com"))
+}
+func lark(u *url.URL) bool {
+	return larkHost(u) && (strings.HasPrefix(u.Path, "/docx/") || strings.HasPrefix(u.Path, "/wiki/"))
 }
 
 func Normalize(link, kind string) (string, string, error) {
 	link = strings.TrimSpace(link)
+	if kind == "codebase" || kind == "codebase_repo" {
+		return normalizeCodebase(link, kind)
+	}
+	if kind == "lark" || kind == "lark_dir" {
+		u, err := url.Parse(link)
+		if err != nil || len(link) > 1500 || u.Scheme != "https" || u.User != nil || u.Port() != "" || !larkHost(u) {
+			return "", "", errors.New("请粘贴飞书 HTTPS 链接")
+		}
+		u.Host = strings.ToLower(u.Host)
+		u.Path = strings.TrimSuffix(u.Path, "/")
+		u.RawPath = ""
+		u.RawQuery = ""
+		u.Fragment = ""
+		u.ForceQuery = false
+		folder := strings.HasPrefix(u.Path, "/drive/folder/") && strings.Count(u.Path, "/") == 3
+		if !tokenPattern.MatchString(path.Base(u.Path)) || !(lark(u) && strings.Count(u.Path, "/") == 2 || kind == "lark_dir" && folder) {
+			return "", "", errors.New("单篇支持飞书 docx 或 Wiki，目录支持 Wiki 节点或云盘文件夹")
+		}
+		if kind == "lark" {
+			kind = "doc"
+		}
+		return u.String(), kind, nil
+	}
 	bad := errors.New("请使用不含凭证的 HTTPS 文档、Git 仓库链接、git@ 地址或本机 Git 仓库绝对路径")
 	if len(link) > 1500 || link == "" || strings.ContainsAny(link, "\r\n\x00") || kind != "" && kind != "auto" && kind != "git" && kind != "doc" {
 		return "", "", bad
@@ -96,6 +120,12 @@ func Fetch(ctx context.Context, link, kind string) (Snapshot, error) {
 	link, kind, err := Normalize(link, kind)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	if kind == "codebase_repo" {
+		return fetchCodebase(ctx, link)
+	}
+	if IsScope(kind) {
+		return Snapshot{}, errors.New("需先展开目录或仓库列表")
 	}
 	if kind == "git" {
 		return repository(ctx, link)
@@ -343,25 +373,19 @@ func output(c *exec.Cmd, limit int64) ([]byte, error) {
 	return b, err
 }
 func fetchLark(ctx context.Context, link string) (Snapshot, error) {
-	c := exec.CommandContext(ctx, "lark-cli", "docs", "+fetch", "--doc", link, "--doc-format", "markdown", "--as", "user", "--format", "json")
-	c.Env = append(os.Environ(), "LARKSUITE_CLI_NO_UPDATE_NOTIFIER=1", "LARKSUITE_CLI_NO_SKILLS_NOTIFIER=1")
-	raw, err := output(c, 16<<20)
 	var r struct {
-		Data struct {
-			Document struct {
-				Content  string
-				Revision int64 `json:"revision_id"`
-			}
-			Markdown string
-			Title    string
+		Document struct {
+			Content  string
+			Revision int64 `json:"revision_id"`
 		}
+		Markdown, Title string
 	}
-	if err != nil || json.Unmarshal(raw, &r) != nil {
-		return Snapshot{}, errors.New("飞书读取失败，请检查本机 lark-cli 登录、文档类型和阅读权限")
+	if err := larkCommand(ctx, &r, "docs", "+fetch", "--doc", link, "--doc-format", "markdown"); err != nil {
+		return Snapshot{}, err
 	}
-	text := r.Data.Document.Content
+	text := r.Document.Content
 	if text == "" {
-		text = r.Data.Markdown
+		text = r.Markdown
 	}
 	if len(text) > maxFile {
 		return Snapshot{}, errors.New("飞书文档过大，请拆分后再导入")
@@ -369,5 +393,5 @@ func fetchLark(ctx context.Context, link string) (Snapshot, error) {
 	if strings.TrimSpace(text) == "" {
 		return Snapshot{}, errors.New("飞书文档无正文或没有阅读权限")
 	}
-	return Snapshot{Version: fmt.Sprint(r.Data.Document.Revision), Documents: []Document{{Title: r.Data.Title, Text: text}}}, nil
+	return Snapshot{Version: fmt.Sprint(r.Document.Revision), Documents: []Document{{Title: r.Title, Text: text}}}, nil
 }
