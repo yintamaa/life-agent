@@ -128,7 +128,7 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	if err := s.migrateTasks(); err != nil {
 		return nil, fmt.Errorf("migrate tasks: %w", err)
 	}
-	if _, err := db.Exec(automationSchema); err != nil {
+	if _, err := db.Exec(automationSchema + knowledgeSchema + devSchema); err != nil {
 		return nil, fmt.Errorf("migrate automation: %w", err)
 	}
 	if err := s.migratePush(); err != nil {

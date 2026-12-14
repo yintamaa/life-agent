@@ -1,3 +1,4 @@
+import { Contribute } from "./Knowledge";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
   ShieldCheck, ShieldX, Square, Terminal, Users, Wrench, X,
@@ -259,6 +260,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
           <div className="tl-result-head">{p.is_error ? "失败" : "结果"}{p.cost_usd ? <span className="tl-cost">${p.cost_usd.toFixed(2)}</span> : null}</div>
           <Md text={p.text ?? ""} />
+          {!p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
         </div>
       );
   }

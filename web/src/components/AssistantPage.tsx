@@ -1,3 +1,4 @@
+import { Contribute } from "./Knowledge";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Send, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
@@ -214,7 +215,7 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
             return (
               <div key={e.seq} className="chat-row is-xiaoci">
                 <Hedgehog mood="idle" size={32} animate={false} className="chat-avatar" />
-                <div className="chat-bubble is-md"><Md text={text} /><span className="chat-time">{relTime(e.at)}</span></div>
+                <div className="chat-bubble is-md"><Md text={text} /><Contribute text={text} source={"小刺回复 · " + e.at} /><span className="chat-time">{relTime(e.at)}</span></div>
               </div>
             );
           }
@@ -373,6 +374,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
             <div className="assistant-line">{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
+            <Contribute />
             {state?.main && (
               <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={state.busy}
                 title={state.suggest_handoff ? `已经跑了 ${state.main.team?.turns ?? 0} 轮，对话太长会变慢变糊涂，建议换代` : "让新的一代小刺接手"}>

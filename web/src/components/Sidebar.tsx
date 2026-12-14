@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { BookOpen, GitPullRequest, Bot, ChevronRight, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -14,12 +14,14 @@ interface Item { key: NavKey; label: string; icon: LucideIcon; badge?: number; a
 const RANK: Record<string, number> = { needs: 0, working: 1, queued: 2, idle: 4 };
 const RAIL_MAX = 8;
 
-export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
+export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
   agents = [], outside = [], agentTitles = {}, peek, onPeek }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
   /** things that need you across types (approvals + 需要看) */
+  memoryBadge?: number;
+  devBadge?: number;
   homeBadge?: number;
   workflowBadge?: number;
   /** 小刺's notes waiting for you */
@@ -78,6 +80,8 @@ export function Sidebar({ active, onNavigate, onSearch, homeBadge = 0, workflowB
         {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
         {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
         {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
+        {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
+        {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
 
         {items.length > 0 && (
           <section className="rail-agents" aria-label="最近会话">

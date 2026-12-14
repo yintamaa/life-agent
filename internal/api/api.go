@@ -42,17 +42,18 @@ import (
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
-	manageMu   sync.Mutex
-	Controls   map[string]*connector.Control
-	Store      *store.Store
-	Connectors map[string]connector.Connector
-	Statuses   map[string]*connector.Status
-	Static     fs.FS // web/dist; may be nil
-	Auth       *Authenticator
-	Work       *work.Manager    // nil when agent orchestration is disabled
-	Push       *push.Service    // nil when push is disabled
-	Feed       *push.Feed       // notification stream for the Android app; nil when push is disabled
-	Device     *device.Receiver // SMS / notifications reported by phones; nil when disabled
+	GitHubToken string
+	manageMu    sync.Mutex
+	Controls    map[string]*connector.Control
+	Store       *store.Store
+	Connectors  map[string]connector.Connector
+	Statuses    map[string]*connector.Status
+	Static      fs.FS // web/dist; may be nil
+	Auth        *Authenticator
+	Work        *work.Manager    // nil when agent orchestration is disabled
+	Push        *push.Service    // nil when push is disabled
+	Feed        *push.Feed       // notification stream for the Android app; nil when push is disabled
+	Device      *device.Receiver // SMS / notifications reported by phones; nil when disabled
 
 	mu   sync.Mutex
 	subs map[*subscriber]struct{}
@@ -153,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerPush(mux)
 	s.registerDevice(mux)
 	s.registerAssistant(mux)
+	s.registerStudio(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if s.Static != nil {
 		mux.Handle("/", spa(s.Static))
@@ -248,6 +250,10 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Work != nil {
+		if c["memory_pending"], c["dev_pending"], err = s.Store.StudioCounts(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 		if c["workflow_waiting"], err = s.Store.WaitingWorkflows(r.Context()); err != nil {
 			writeErr(w, 500, err.Error())
 			return

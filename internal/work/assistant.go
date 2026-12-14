@@ -152,6 +152,7 @@ func (m *Manager) snapshot(ctx context.Context) string {
 func (m *Manager) turnPrompt(ctx context.Context, tm *store.Team, user []string) string {
 	var b strings.Builder
 	b.WriteString(m.snapshot(ctx))
+	b.WriteString(m.store.Recall(ctx, strings.Join(user, " ")))
 	if len(tm.Signals) > 0 {
 		b.WriteString("\n## 督办\n")
 		for _, s := range tm.Signals {
@@ -285,7 +286,7 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string)
 	if err != nil {
 		return store.Task{}, err
 	}
-	prompt := m.mainBrief(ctx, gen) + "\n" + m.snapshot(ctx)
+	prompt := m.mainBrief(ctx, gen) + "\n" + m.snapshot(ctx) + m.store.Recall(ctx, text)
 	if briefing != "" {
 		prompt += "\n" + briefing
 	}
@@ -1000,14 +1001,18 @@ func (m *Manager) NoteAction(ctx context.Context, id, act, text string) error {
 // ---- handoff ----
 
 // Handoff starts the next generation of 小刺 with a briefing of the open
-// notes and retires the current one. Only the user triggers it.
-func (m *Manager) Handoff(ctx context.Context) (store.Task, error) {
+// notes and retires the current one. Scheduled handoff requires opt-in.
+func (m *Manager) Handoff(ctx context.Context) (store.Task, error) { return m.handoff(ctx, false) }
+func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, error) {
 	ctx = context.WithoutCancel(ctx)
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	old, ok := m.Main(ctx)
 	if !ok {
 		return store.Task{}, errors.New("还没有小刺")
+	}
+	if automatic && (!m.SuggestHandoff(old) || old.Status != store.TaskIdle || len(old.Team.Inbox)+len(old.Team.Signals)+len(old.Team.ActionErrors) > 0) {
+		return old, nil
 	}
 	if mainBusy(old) {
 		return store.Task{}, errors.New("小刺正在想事情，等这一轮结束再交接")

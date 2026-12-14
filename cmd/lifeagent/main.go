@@ -90,6 +90,10 @@ func main() {
 }
 
 func run(cfgPath string) error {
+	githubToken := os.Getenv("LIFEAGENT_GITHUB_TOKEN")
+	if err := os.Unsetenv("LIFEAGENT_GITHUB_TOKEN"); err != nil {
+		return err
+	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
@@ -164,6 +168,7 @@ func run(cfgPath string) error {
 	byID := map[string]connector.Connector{}
 	stats := map[string]*connector.Status{}
 	srv := api.NewServer(st, byID, stats, web.Dist())
+	srv.GitHubToken = githubToken
 	srv.Auth = api.NewAuthenticator(cfg.Auth)
 	srv.Device = dev
 	if host, _, _ := net.SplitHostPort(cfg.Listen); host != "127.0.0.1" && host != "localhost" && host != "::1" && len(cfg.Auth.Tokens) == 0 {
@@ -228,6 +233,7 @@ func run(cfgPath string) error {
 		go n.WatchOutside(ctx)
 	}
 	go srv.Work.RunAutomation(ctx)
+	go srv.RunStudio(ctx)
 	defer func() {
 		stop()
 		for _, m := range srv.Controls {
