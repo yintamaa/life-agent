@@ -883,9 +883,7 @@ dialog.feishu-dialog { width: min(364px, calc(100vw - 28px)); max-height: 88dvh;
 .feishu-options > div { justify-content: space-between; color: var(--muted); padding-top: 5px; }
 .feishu-options small { font-size: 12px; }
 .im-reveal { display: flex; align-items: center; gap: 5px; color: var(--accent); font-size: 13px; padding: 5px 0; }
-.im-unavailable, .conv-archive, .archive-note { color: var(--text-2); font-size: 12px; }
-.conv-archive { border: 1px solid var(--border-strong); border-radius: 4px; padding-inline: 4px; white-space: nowrap; }
-.archive-note { background: var(--surface-2); padding: 8px 16px; }
+.im-unavailable { color: var(--text-2); font-size: 12px; }
 .im-card summary { font-size: 12px; color: var(--accent); cursor: pointer; }
 .im-card[open] > div { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .bubble a { color: var(--run); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }

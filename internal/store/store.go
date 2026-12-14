@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE INDEX IF NOT EXISTS conv_last ON conversations(last_message_at DESC);
 CREATE INDEX IF NOT EXISTS conv_seq ON conversations(change_seq);
 
+-- The retired CLI used this exact source ID. Keep its underlying rows for
+-- existing task references; plugin and personal account IDs remain distinct.
+CREATE VIEW IF NOT EXISTS inbox_conversations AS
+  SELECT * FROM conversations WHERE source <> 'feishu';
+
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL,
@@ -461,7 +466,7 @@ func (s *Store) ListConversations(ctx context.Context, view, source string, befo
 	return s.Inbox(ctx, view, sources, before, "", limit)
 }
 
-const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, ` + isAlert + ` FROM conversations `
+const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, ` + isAlert + ` FROM inbox_conversations `
 
 func (s *Store) ConversationDetail(ctx context.Context, id string) (ConversationRow, error) {
 	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE id=?", id)
@@ -539,7 +544,7 @@ func (s *Store) SourceCounts(ctx context.Context) (map[string]map[string]int, er
 		names = append(names, name)
 		cols = append(cols, "COUNT(*) FILTER (WHERE "+where+")")
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT source,"+strings.Join(cols, ",")+" FROM conversations WHERE last_message_at>0 GROUP BY source")
+	rows, err := s.db.QueryContext(ctx, "SELECT source,"+strings.Join(cols, ",")+" FROM inbox_conversations WHERE last_message_at>0 GROUP BY source")
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +573,7 @@ func (s *Store) Counts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
 	for name, where := range Views {
 		var n int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conversations WHERE last_message_at > 0 AND `+where).Scan(&n); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox_conversations WHERE last_message_at > 0 AND `+where).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[name] = n
@@ -686,7 +691,7 @@ func (s *Store) MarkRead(ctx context.Context, id string, seenAt time.Time) error
 // markReadTx returns how many non-self messages remain unread after seenAt.
 func (s *Store) markReadTx(ctx context.Context, tx *sql.Tx, id string, seenAt time.Time) (int, error) {
 	var lastAt, lastRead int64
-	err := tx.QueryRowContext(ctx, `SELECT last_message_at, last_read_at FROM conversations WHERE id = ?`, id).Scan(&lastAt, &lastRead)
+	err := tx.QueryRowContext(ctx, `SELECT last_message_at, last_read_at FROM inbox_conversations WHERE id = ?`, id).Scan(&lastAt, &lastRead)
 	if err != nil {
 		return 0, err
 	}
@@ -757,7 +762,7 @@ func (s *Store) Changes(ctx context.Context, since int64, limit int) (rows []Con
 	}
 	r, err := s.db.QueryContext(ctx, `
 SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, `+isAlert+`
-FROM conversations WHERE change_seq > ? AND change_seq <= ? ORDER BY change_seq ASC LIMIT ?`, since, cur, limit+1)
+FROM inbox_conversations WHERE change_seq > ? AND change_seq <= ? ORDER BY change_seq ASC LIMIT ?`, since, cur, limit+1)
 	if err != nil {
 		return nil, cur, false, err
 	}
@@ -837,12 +842,12 @@ func (s *Store) Search(ctx context.Context, q string, limit int) ([]SearchHit, e
 		phrase := `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
 		rows, err = s.db.QueryContext(ctx, `
 SELECT `+msgCols+`, c.title, c.platform FROM messages_fts f
-JOIN messages m ON m.rowid = f.rowid JOIN conversations c ON c.id = m.conversation_id
+JOIN messages m ON m.rowid = f.rowid JOIN inbox_conversations c ON c.id = m.conversation_id
 WHERE messages_fts MATCH ? ORDER BY m.sent_at DESC LIMIT ?`, phrase, limit)
 	} else {
 		like := "%" + strings.NewReplacer("%", `\%`, "_", `\_`).Replace(q) + "%"
 		rows, err = s.db.QueryContext(ctx, `
-SELECT `+msgCols+`, c.title, c.platform FROM messages m JOIN conversations c ON c.id = m.conversation_id
+SELECT `+msgCols+`, c.title, c.platform FROM messages m JOIN inbox_conversations c ON c.id = m.conversation_id
 WHERE m.text LIKE ? ESCAPE '\' OR m.subject LIKE ? ESCAPE '\' OR m.sender_name LIKE ? ESCAPE '\'
 ORDER BY m.sent_at DESC LIMIT ?`, like, like, like, limit)
 	}

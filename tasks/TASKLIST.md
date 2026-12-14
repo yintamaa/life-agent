@@ -40,3 +40,4 @@
 | TASK-032 | 飞书登录态持久化与断线恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-032.md) | 已更新主预览。离线验证刷新、重启、崩溃、断网恢复、账号过期及退出清除 |
 | TASK-033 | Persona 原会话控制与原生 Harness 方案评估 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-033.md) | 源码对照、本机共享服务只读检查、协议 schema 与文档链接核对通过 |
 | TASK-034 | 飞书媒体显示与内容选项 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-034.md) | 5 项显示偏好，补齐表情包索引。主预览已验证自动恢复登录、三类图片和聊天页渲染 |
+| TASK-036 | 移除旧版飞书历史来源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-036.md) | 主预览仅保留 LarkAgentX，列表、搜索、统计、旧链接与重启登录验证通过 |
