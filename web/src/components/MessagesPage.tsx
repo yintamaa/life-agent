@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
-import { ChannelGuide } from "./ChannelGuide";
+import { ChannelGuide, FeishuLogin } from "./ChannelGuide";
 import { ConversationList } from "./ConversationList";
 import { PlatformMark, STATE_LABEL } from "../platform";
 import { SourceStrip } from "./SourceStrip";
@@ -46,6 +46,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
 }) {
   const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<string[]>([]);
+  const [historyOnly, setHistoryOnly] = useState(false);
   const listSeq = useRef(0);
   const jumpSeq = useRef(0);
   const [more, setMore] = useState(false);
@@ -113,8 +114,19 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     jumpSeq.current++;
     listSeq.current++;
     setFilters(ids);
+    setHistoryOnly(false);
     setSelected((c) => c && ids.length && !ids.includes(c.source) ? null : c);
   };
+  const showLogin = (id: string) => {
+    filter([id]);
+    setView("all");
+    setSelected(null);
+    void loadSources();
+  };
+  const single = filters.length === 1 ? sources.find((s) => s.id === filters[0]) : undefined;
+  const loginSource = !selected && !historyOnly && single?.platform === "feishu" && single.can_login ? single : undefined;
+  const connectionNotice = !selected && single?.id.startsWith("extension:") && single.platform === "feishu"
+    && !single.counts?.all && !loginSource && single.state !== "ok" ? single : undefined;
   useEffect(() => {
     const refresh = () => { loadSources(); loadCounts(); };
     refresh();
@@ -190,12 +202,12 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
 
   return (
     <div className={`page${selected ? " has-detail" : ""}`}>
-      <header className="page-head">
+      <header className={`page-head${loginSource || connectionNotice ? " connection-head" : ""}`}>
         <div className="page-title-row">
           <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
-            <ChannelGuide sources={sources} refresh={loadSources} />
+            <ChannelGuide sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
             <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
           </span>
         </div>
@@ -206,14 +218,18 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
             const unread = s.counts?.unread ?? 0;
             return <button key={s.id} aria-pressed={active}
               title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "可发送" : "只读"} · ${unread} 个未读会话`}
-              onClick={() => filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id])}>
+              onClick={() => {
+                if (!active && s.platform === "feishu" && s.can_login) showLogin(s.id);
+                else filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id]);
+              }}>
               <PlatformMark platform={s.platform} />{s.name}
+              {s.can_login && <span className="source-signin">待登录</span>}
               {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
               {s.state === "error" && !s.can_login && <span className="source-fault" aria-label="连接异常">!</span>}
             </button>;
           })}
         </div>}
-        <div className="tabs" role="tablist">
+        {!loginSource && !connectionNotice && <div className="tabs" role="tablist">
           {TABS.map((t) => {
             const Icon = t.icon;
             const n = filters.length ? sources.reduce((sum, s) => sum + (filters.includes(s.id) ? s.counts?.[t.view] ?? 0 : 0), 0)
@@ -228,35 +244,48 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
               </button>
             );
           })}
-        </div>
+        </div>}
       </header>
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
-      <div className={`panes${selected ? " has-selection" : ""}`}>
-        <div className="pane-list">
-          <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
-            emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
-          {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
-            if (!listError) pages.current++;
-            setLoading(true); loadList();
-          }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
+      {loginSource ? (
+        <FeishuLogin key={loginSource.id} source={loginSource} refresh={() => refreshAll.current()}
+          showHistory={loginSource.counts?.all ? () => setHistoryOnly(true) : undefined} />
+      ) : connectionNotice ? (
+        <div className="thread-placeholder" role="status">
+          <PlatformMark platform="feishu" size={32} />
+          <strong>{connectionNotice.name}</strong>
+          <span>{connectionNotice.state === "disabled" ? "请在「接入渠道」中启用同步"
+            : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查接入渠道"
+            : connectionNotice.state === "syncing" ? "正在同步飞书消息…" : "正在连接飞书…"}</span>
         </div>
-        <div className="pane-thread">
-          {selected ? (
-            <>
-              <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
-              <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
-                source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
-                agentReady={agentReady} onHandoff={onHandoff} />
-            </>
-          ) : (
-            <div className="thread-placeholder">
-              <Hedgehog mood="idle" size={64} />
-              <span>选一个会话，小刺陪你看</span>
-            </div>
-          )}
+      ) : (
+        <div className={`panes${selected ? " has-selection" : ""}`}>
+          <div className="pane-list">
+            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
+              emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
+            {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
+              if (!listError) pages.current++;
+              setLoading(true); loadList();
+            }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
+          </div>
+          <div className="pane-thread">
+            {selected ? (
+              <>
+                <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
+                <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
+                  source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
+                  agentReady={agentReady} onHandoff={onHandoff} />
+              </>
+            ) : (
+              <div className="thread-placeholder">
+                <Hedgehog mood="idle" size={64} />
+                <span>选一个会话，小刺陪你看</span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

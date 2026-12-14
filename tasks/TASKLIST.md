@@ -33,3 +33,4 @@
 | TASK-025 | 消息页插件扫码登录 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-025.md) | 主预览已启用只读扫码，真实插件返回二维码，取消通过。手机确认和真实同步待用户操作 |
 | TASK-026 | 预览版直连原会话，保留分支与历史恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-026.md) | 全量测试、race、临时 Codex 原线程及预览页面验证通过 |
 | TASK-027 | 多标签加载卡住与打开会话自动直连 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-027.md) | 多标签六连接回归、Chrome 五页、临时 Codex 自动连接和断开通过 |
+| TASK-028 | 飞书渠道窗口内直接扫码 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-028.md) | 主预览验证真实二维码内嵌、切换取消。离线验证刷新和登录后显示会话，全量测试通过 |
