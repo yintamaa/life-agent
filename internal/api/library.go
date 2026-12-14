@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -29,6 +30,16 @@ func (s *Server) changeLibrary(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
 	var err error
 	switch action {
+	case "preview":
+		child, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		inv, e := kb.Discover(child, form.Link, form.Kind)
+		if e != nil {
+			writeErr(w, 400, e.Error())
+			return
+		}
+		writeJSON(w, inv)
+		return
 	case "add":
 		form.ID, err = s.Store.AddLink(ctx, store.LibrarySource{Link: form.Link, Kind: form.Kind, Project: form.Project})
 	case "sync", "pause", "remove":
@@ -95,6 +106,20 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := r.URL.Query()
+	var selected map[string]bool
+	if id := v.Get("source"); id != "" {
+		selected = map[string]bool{}
+		for _, d := range sources {
+			if d.ID == id {
+				if !kb.IsScope(d.Kind) {
+					selected[d.Project+"\x00"+d.Link] = true
+				}
+				for _, m := range d.Members {
+					selected[d.Project+"\x00"+m.Link] = true
+				}
+			}
+		}
+	}
 	q := strings.ToLower(strings.TrimSpace(v.Get("q")))
 	offset, _ := strconv.Atoi(v.Get("offset"))
 	items := []store.Article{}
@@ -102,7 +127,7 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 	for i := range groups {
 		g := &groups[i]
 		if v.Get("topic") == "" || g.Topic == v.Get("topic") && g.Project == v.Get("project") {
-			if auto == "yes" || len(reports) > 0 {
+			if selected == nil && q == "" && (auto == "yes" || len(reports) > 0) {
 				for _, b := range g.Batches() {
 					report, ok := reports[b.ID]
 					if !ok && auto != "yes" {
@@ -118,6 +143,18 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 				if v.Get("conflicts") == "1" && !a.Conflict || !matchArticle(a, q) {
 					continue
 				}
+				if selected != nil {
+					found := false
+					for _, ref := range a.Sources {
+						if selected[a.Project+"\x00"+ref.Link] {
+							found = true
+							break
+						}
+					}
+					if !found {
+						continue
+					}
+				}
 				if total >= offset && len(items) < 25 {
 					items = append(items, a)
 				}
@@ -131,25 +168,61 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) syncLink(ctx context.Context, d store.LibrarySource) error {
-	child, cancel := context.WithTimeout(ctx, 90*time.Second)
+	timeout := 90 * time.Second
+	if kb.IsScope(d.Kind) {
+		timeout = 10 * time.Minute
+	}
+	if d.Kind == "codebase_repo" {
+		timeout = 20 * time.Minute
+	}
+	child, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	snap, err := kb.Fetch(child, d.Link, d.Kind)
-	if child.Err() != nil {
-		err = child.Err()
+	go func() {
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-child.Done():
+				return
+			case <-tick.C:
+				if ok, err := s.Store.LinkEnabled(child, d); err == nil && !ok {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	var snap kb.Snapshot
+	var inv kb.Inventory
+	var err error
+	if kb.IsScope(d.Kind) {
+		inv, err = kb.Discover(child, d.Link, d.Kind)
+	} else {
+		snap, err = kb.Fetch(child, d.Link, d.Kind)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err = s.Store.PublishLink(ctx, d, snap, err); err != nil {
-		return err
+	if child.Err() == context.Canceled {
+		return nil
 	}
-	s.Notify("knowledge")
-	return nil
+	if child.Err() == context.DeadlineExceeded {
+		err = errors.New("同步超时，请检查连接或缩小范围")
+	}
+	if kb.IsScope(d.Kind) {
+		err = s.Store.PublishInventory(ctx, d, inv, err)
+	} else {
+		err = s.Store.PublishLink(ctx, d, snap, err)
+	}
+	if err == nil {
+		s.Notify("knowledge")
+	}
+	return err
 }
 
 // One fetch at a time. Let a batch of links settle before scheduling summaries.
 func (s *Server) libraryLoop(ctx context.Context) {
-	tick := time.NewTicker(4 * time.Second)
+	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var checked time.Time
 	for {
