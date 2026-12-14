@@ -32,6 +32,7 @@ func studioBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 func (s *Server) registerStudio(mux *http.ServeMux) {
+	s.registerLibrary(mux)
 	mux.HandleFunc("GET /api/knowledge", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		state := r.URL.Query().Get("state")
@@ -260,6 +261,7 @@ func (s *Server) ingestDev(ctx context.Context, e store.DevEvent, id string) (bo
 
 func (s *Server) RunStudio(ctx context.Context) {
 	go s.pollLoop(ctx)
+	go s.libraryLoop(ctx)
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	var checked time.Time

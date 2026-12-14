@@ -47,3 +47,4 @@
 | TASK-039 | 小刺长期记忆、主动贡献知识与研发事件自动化 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-039.md) | 已更新主预览。隔离知识与事件测试、构建、全量测试和新增竞态测试通过 |
 | TASK-040 | 独立接入 Persona 的 agy 原生会话 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-040.md) | 本机预览已支持 ACP 恢复，真实隔离会话通过连接测试，模型回复受账号验证限制 |
 | TASK-041 | 默认使用 Codex 与消息本人指令开关 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-041.md) | 主预览已使用 Codex，消息指令改为按会话开关。配置、接口与模拟交互验证通过 |
+| TASK-042 | 链接知识源、定期同步和全库整理 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-042.md) | 主预览已更新，公开 Git、网页、隔离交互及只读归纳调度通过 |

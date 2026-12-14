@@ -168,6 +168,6 @@ func (s *Store) StudioCounts(ctx context.Context) (memory, dev int, err error) {
 
 func (s *Store) IsReadOnlyTask(ctx context.Context, id string) (bool, error) {
 	var yes bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM dev_readonly_tasks WHERE id=? UNION ALL SELECT 1 FROM memory_digests WHERE id=?)", id, id).Scan(&yes)
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM dev_readonly_tasks WHERE id=? UNION ALL SELECT 1 FROM memory_digests WHERE id=? UNION ALL SELECT 1 FROM library_reports WHERE task=?)", id, id, id).Scan(&yes)
 	return yes, err
 }

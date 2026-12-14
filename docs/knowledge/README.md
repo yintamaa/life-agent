@@ -8,7 +8,7 @@
 
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
-| [memory-dev.md](memory-dev.md) | 贡献知识、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |
+| [memory-dev.md](memory-dev.md) | 贡献知识、链接同步与归纳、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [tech-stack.md](tech-stack.md) | 后端语言、性能判断、客户端形态与轻量约束 | 考虑换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、加新页面或空状态时 |
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |

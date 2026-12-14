@@ -42,3 +42,18 @@
  .studio-dialog form { font-size:16px; }
  .studio-filter select { min-width:0; }
 }
+.library-stats { margin-bottom:14px; font-size:13px; }
+.library-find { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch; gap:8px; margin-bottom:16px; }
+.library-find .studio-find { margin:0; min-width:0; }
+.library-text { white-space:pre-wrap; }
+.library-origin { display:grid; font-size:13px; gap:6px; border-top:1px solid var(--border); padding-top:14px; margin-top:12px; }
+.library-origin footer { gap:4px; margin:0; }
+.library-source { display:block; }
+.library-report > div { margin-top:12px; }
+.library-view a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+@media (max-width:900px) {
+ .library-view aside { grid-row:1; }
+ .library-view aside > .studio-card:first-child { max-height:310px; overflow:auto; }
+ .library-find select { max-width:38vw; }
+ .studio .page-title-row { flex-wrap:wrap; }
+}
