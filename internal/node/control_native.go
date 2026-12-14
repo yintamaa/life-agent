@@ -28,6 +28,7 @@ type NativeView struct {
 	Item     string        `json:"item,omitempty"`
 	Text     string        `json:"text,omitempty"`
 	Tool     string        `json:"tool,omitempty"`
+	Failure  string        `json:"failure,omitempty"`
 	Revision uint64        `json:"revision"`
 	Queued   int           `json:"queued,omitempty"`
 	Skills   []NativeSkill `json:"skills,omitempty"`
@@ -147,7 +148,7 @@ func (n *Node) NativeView(ctx context.Context, q NativeQuery) (NativeView, error
 	s.mu.Lock()
 	j := s.joined[q.ID]
 	s.mu.Unlock()
-	if !s.control || j == nil || j.cx == nil || q.Lease == "" || j.lease != q.Lease {
+	if !s.control || j == nil || (j.cx == nil && (j.agy == nil || q.Skills)) || q.Lease == "" || j.lease != q.Lease {
 		return NativeView{}, errors.New("连接已失效")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -160,11 +161,11 @@ func (n *Node) NativeView(ctx context.Context, q NativeQuery) (NativeView, error
 	select {
 	case <-j.done:
 		j.mu.Unlock()
-		return NativeView{}, errors.New("Codex 已断开")
+		return NativeView{}, errors.New("原会话已断开")
 	default:
 	}
 	v := &j.native
-	if v.checked != v.queueRevision {
+	if j.cx != nil && v.checked != v.queueRevision {
 		v.checked = v.queueRevision
 		rev := v.checked
 		j.mu.Unlock()
@@ -223,24 +224,10 @@ func (c *codexClient) input(ctx context.Context, r ControlRequest) ([]any, error
 	if strings.TrimSpace(r.Text) != "" {
 		input = append(input, map[string]any{"type": "text", "text": r.Text, "text_elements": []any{}})
 	}
-	if len(r.Images) > 4 {
-		return nil, errors.New("最多添加 4 张图片")
+	if err := validateImages(r.Images); err != nil {
+		return nil, err
 	}
-	total := 0
 	for _, url := range r.Images {
-		head, data, _ := strings.Cut(url, ",")
-		if head != "data:image/png;base64" && head != "data:image/jpeg;base64" {
-			return nil, errors.New("仅接受 PNG 或 JPEG 图片")
-		}
-		b, err := base64.StdEncoding.DecodeString(data)
-		total += len(b)
-		if err != nil || total > 4<<20 {
-			return nil, errors.New("图片无效或总大小超过 4 MiB")
-		}
-		cfg, kind, err := image.DecodeConfig(bytes.NewReader(b))
-		if err != nil || head != "data:image/"+kind+";base64" || cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 24000000 {
-			return nil, errors.New("图片格式无效或超过 2400 万像素")
-		}
 		input = append(input, map[string]string{"type": "image", "url": url})
 	}
 	if r.Skill != "" {
@@ -256,4 +243,27 @@ func (c *codexClient) input(ctx context.Context, r ControlRequest) ([]any, error
 		return nil, errors.New("该技能已不可用，请重新选择")
 	}
 	return input, nil
+}
+
+func validateImages(images []string) error {
+	if len(images) > 4 {
+		return errors.New("最多添加 4 张图片")
+	}
+	total := 0
+	for _, url := range images {
+		head, data, _ := strings.Cut(url, ",")
+		if head != "data:image/png;base64" && head != "data:image/jpeg;base64" {
+			return errors.New("仅接受 PNG 或 JPEG 图片")
+		}
+		b, err := base64.StdEncoding.DecodeString(data)
+		total += len(b)
+		if err != nil || total > 4<<20 {
+			return errors.New("图片无效或总大小超过 4 MiB")
+		}
+		cfg, kind, err := image.DecodeConfig(bytes.NewReader(b))
+		if err != nil || head != "data:image/"+kind+";base64" || cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 24000000 {
+			return errors.New("图片格式无效或超过 2400 万像素")
+		}
+	}
+	return nil
 }

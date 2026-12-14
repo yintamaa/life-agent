@@ -96,6 +96,10 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 		if fileExists(p) {
 			locks = append(locks, p)
 		}
+		// ACP can keep the conversation database open without a terminal presence lock.
+		if db := filepath.Join(s.agyDir, "conversations", id+".db"); fileExists(db) {
+			locks = append(locks, db)
+		}
 	}
 	var held map[string]bool
 	if len(locks) > 0 {
@@ -106,7 +110,9 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 		}
 	}
 	for id, m := range meta {
-		active := held[id+".lock"]
+		j := s.joined["agy:"+id]
+		ours := j != nil && j.agy != nil
+		active := ours || held[id+".lock"] || held[id+".db"]
 		if !active && s.history == nil {
 			continue
 		}
@@ -128,7 +134,14 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 		if active {
 			o.State = OutsideIdle
 			s.apply(&o, p, agent.ParseAgyTranscript)
+			if ours {
+				o.Where = "agy ACP"
+				o.Control = &Control{Channel: agyChannel}
+			}
 			live = append(live, o)
+		} else if s.control && s.agyAllowed(o.Cwd) {
+			o.Control = &Control{Channel: agyChannel}
+			stopped = append(stopped, o)
 		} else {
 			o.ResumeOriginal = s.agyWorkspaces[o.Cwd]
 			stopped = append(stopped, o)
@@ -157,12 +170,5 @@ func (s *outsideScanner) validateAgyResume(ctx context.Context, id, workdir stri
 	if !ok || m.Cwd == "" || m.Cwd != filepath.Clean(workdir) {
 		return errors.New("agy 原会话工作目录不匹配")
 	}
-	path := filepath.Join(s.agyDir, "presence", id+".lock")
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		held, probeErr := lsofHeld(ctx, []string{path})
-		if err != nil || probeErr != nil || held[filepath.Base(path)] {
-			return errors.New("无法确认 agy 已关闭，请先退出原会话")
-		}
-	}
-	return nil
+	return s.checkAgyWriter(ctx, id, 0)
 }

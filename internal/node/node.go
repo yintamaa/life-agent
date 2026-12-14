@@ -139,9 +139,10 @@ type Node struct {
 	hookCmd  string
 	sock     string
 
-	mu       sync.Mutex
-	sessions map[string]*session
-	pending  map[string]chan hookResponse
+	mu           sync.Mutex
+	sessions     map[string]*session
+	agyConnected map[string]bool
+	pending      map[string]chan hookResponse
 
 	slots chan struct{} // nil = unlimited; see Config.MaxConcurrent
 
@@ -192,6 +193,16 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		agyDir = expandHome("~/.gemini/antigravity-cli")
 	}
 	n.outside.agyDir = agyDir
+	n.outside.agyACP = map[string]string{}
+	for _, path := range cfg.Outside.AgyACPWorkspaces {
+		cwd := filepath.Clean(expandHome(path))
+		if !filepath.IsAbs(cwd) || cwd == "/" {
+			return nil, errors.New("agy_acp_workspaces 需要具体的绝对目录")
+		}
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != "/" {
+			n.outside.agyACP[cwd] = real
+		}
+	}
 	if cfg.Agy.Enabled {
 		n.outside.agyWorkspaces = map[string]bool{}
 		n.runtimes["agy"] = &agent.Agy{Path: expandHome(cfg.Agy.Path), ConfigDir: agyDir}
@@ -365,6 +376,10 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		return errors.New("任务正在运行，等这一轮结束再继续")
 	}
 	if agyID != "" {
+		if n.agyConnected[agyID] {
+			n.mu.Unlock()
+			return errors.New("agy 会话已通过 ACP 连接")
+		}
 		for _, active := range n.sessions {
 			if active.agyID == agyID {
 				n.mu.Unlock()
