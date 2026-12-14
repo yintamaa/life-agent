@@ -6,6 +6,7 @@ import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import type { OutsideSession, TaskEvent } from "../types";
 import { outsideItem } from "./AgentRow";
+import { OutsideControl } from "./OutsideControl";
 import { StatusMark } from "./StatusMark";
 import { EventView, Steps, ToolRow, toItems, toRows } from "./TaskDetail";
 
@@ -137,29 +138,29 @@ export function OutsideDetail({ node, id, session, listed, version, onOpen }: {
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session && <Takeover session={session} onOpen={onOpen} />}
-      <div className="outside-foot">
+      {session?.control && !stopped && <OutsideControl key={session.control.lease ?? "connect"} session={session} />}
+      {session && !session.control?.lease && <BranchOrResume session={session} onOpen={onOpen} />}
+      {(!session?.control || stopped) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
           {ended ? "会话已移出列表或节点已离线。"
             : stopped ? "仅显示已保存的记录。用下方命令可在原机器上继续原会话。"
             : o?.runtime === "agy" ? "请在原窗口操作。退出后可以继续原会话。"
             : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
-            : `这个会话在你的${spaced(o?.where ?? "终端")}里运行，${live ? "空闲后可接管。" : "接管会保留原窗口，两个会话共用工作目录。"}`}
-          {o && !live && !stopped && o.runtime !== "agy" && " 手动续聊请先退出原进程。"}
+            : `暂时无法直连，请在${spaced(o?.where ?? "原窗口")}里继续，或检查节点的会话控制设置。`}
         </span>
-        {o && !live && (
+        {o && stopped && (
           <span className="outside-resume">
             <code>{resumeCommand(o)}</code>
             <CopyButton text={resumeCommand(o)} label="复制" />
           </span>
         )}
-      </div>
+      </div>}
     </section>
   );
 }
 
-function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
+function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -170,7 +171,7 @@ function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: s
   const idle = original ? stopped && !!session.resume_original : session.state === "idle" || stopped;
   if (!expanded) return idle ? (
     <div className="takeover">
-      <button className="btn btn-primary" onClick={() => setExpanded(true)}>{original ? "继续原会话" : stopped ? "从历史继续" : "接管会话"}</button>
+      <button className={stopped ? "btn btn-primary" : "btn btn-quiet btn-sm"} onClick={() => setExpanded(true)}>{original ? "继续原会话" : stopped ? "从历史继续" : "创建分支"}</button>
     </div>
   ) : null;
 
@@ -183,7 +184,7 @@ function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: s
     try {
       const task = await api.createTask({
         node: session.node, outside_id: session.id, resume_original: original || undefined, instruction,
-        title: (original ? "续聊 · " : "接管 · ") + (session.title || instruction.slice(0, 32)),
+        title: (original ? "续聊 · " : "分支 · ") + (session.title || instruction.slice(0, 32)),
       }, operation.current.key);
       onOpen(task.id);
     } catch (e) {
@@ -196,14 +197,14 @@ function Takeover({ session, onOpen }: { session: OutsideSession; onOpen: (id: s
 
   return (
     <div className="takeover">
-      <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "从当前历史创建独立任务，后续可在这里追问、审批或停止。"}</label>
+      <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。"}</label>
       <textarea id="fork-input" autoFocus rows={2} disabled={busy} value={text}
         placeholder="接下来要做什么？" onChange={(e) => setText(e.target.value)} />
       {error && <div role="alert" className="composer-err">{error}</div>}
       <div>
         <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>取消</button>
         <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
-          {busy ? "提交中…" : idle ? (original ? "发送到原会话" : stopped ? "创建任务并继续" : "接管并继续") : "等待会话空闲"}
+          {busy ? "提交中…" : idle ? (original ? "发送到原会话" : stopped ? "创建任务并继续" : "创建分支并发送") : "等待会话空闲"}
         </button>
       </div>
     </div>

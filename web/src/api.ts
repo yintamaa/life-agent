@@ -151,7 +151,9 @@ export const api = {
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string, plan = "") => call(() => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`), () => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), () => mock.teamStart(id)),
-  /** Sessions the user runs themselves on each node (read-only). */
+  outsideControl: (node: string, id: string, cmd: object, opKey: string) =>
+    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey }),
+  /** Sessions the user runs themselves on each node. */
   outside: () => call(() => req<OutsideSession[]>("/api/outside"), mock.outside),
   /** Incremental like taskEvents; read live from the node. 404 once the session ended. */
   outsideEvents: (node: string, id: string, after: number) =>

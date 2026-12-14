@@ -427,6 +427,12 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, err
 		}
 		return nil, c.node.Decide(p.ID, p.Allow, p.Reason)
+	case "outside_control":
+		var r ControlRequest
+		if err := json.Unmarshal(f.Params, &r); err != nil {
+			return nil, err
+		}
+		return nil, c.node.ControlOutside(ctx, r)
 	case "outside_events":
 		var p OutsideEventsParams
 		if err := json.Unmarshal(f.Params, &p); err != nil {

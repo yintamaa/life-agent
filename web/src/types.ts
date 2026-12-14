@@ -264,6 +264,11 @@ export interface AssistantState {
 export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface OutsideSession {
   resume_original?: boolean;
+  control?: {
+    channel: "peer" | "app-server";
+    lease?: string;
+    pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; options?: string[] }[] }[];
+  };
   /** "claude:<session>" / "codex:<thread>", unique per node */
   id: string;
   node: string;

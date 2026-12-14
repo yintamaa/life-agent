@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
 )
@@ -43,6 +45,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("GET /api/outside/{node}/{id}/events", s.outsideEvents)
+	mux.HandleFunc("POST /api/outside/{node}/{id}/control", s.outsideControl)
 	mux.HandleFunc("GET /api/approvals", s.listApprovals)
 	mux.HandleFunc("POST /api/approvals/{id}", s.decideApproval)
 	mux.HandleFunc("GET /api/node", func(w http.ResponseWriter, r *http.Request) {
@@ -332,4 +335,49 @@ func (s *Server) outsideEvents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, store.TaskEvent{Seq: e.Seq, Type: e.Type, Payload: b, At: e.At})
 	}
 	writeJSON(w, out)
+}
+
+func (s *Server) outsideControl(w http.ResponseWriter, r *http.Request) {
+	if !s.workOK(w) {
+		return
+	}
+	var cmd node.ControlRequest
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" || len(key) > 120 || json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&cmd) != nil {
+		writeErr(w, 400, "无效操作或缺少操作编号")
+		return
+	}
+	switch cmd.Action {
+	case "attach", "detach", "send", "interrupt", "answer", "allow", "deny":
+	default:
+		writeErr(w, 400, "无效的会话操作")
+		return
+	}
+	cmd.ID = r.PathValue("id")
+	key = "outside|" + key
+	prev, err := s.Store.BeginOp(r.Context(), key)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if prev != nil {
+		if prev.Status == 204 {
+			w.WriteHeader(204)
+		} else {
+			writeErr(w, 409, "该操作已提交，请在原会话核对结果")
+		}
+		return
+	}
+	err = s.Work.ControlOutside(r.Context(), r.PathValue("node"), cmd)
+	status := 204
+	if err != nil {
+		status = 409
+	}
+	// Keep the receipt only. Neither prompts nor permission details go into client_ops.
+	_ = s.Store.FinishOp(context.WithoutCancel(r.Context()), key, status, "")
+	if err != nil {
+		writeErr(w, status, err.Error())
+		return
+	}
+	w.WriteHeader(status)
 }

@@ -27,6 +27,7 @@ type NodeLink interface {
 	RunTurn(ctx context.Context, req node.TurnReq) error
 	Cancel(ctx context.Context, taskID string) error
 	Decide(ctx context.Context, approvalID string, allow bool, reason string) error
+	ControlOutside(context.Context, node.ControlRequest) error
 	// OutsideEvents reads an outside session's transcript (see node/outside.go).
 	OutsideEvents(ctx context.Context, id string, after int64) ([]node.OutsideEvent, error)
 }
@@ -296,7 +297,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	var source node.OutsideSession
 	if req.OutsideID != "" {
 		if req.Team || req.Agent != "" || req.ConversationID != "" || req.parent != nil || req.mainGen != 0 {
-			return store.Task{}, errors.New("接管不能与其他任务类型混用")
+			return store.Task{}, errors.New("从外部会话创建任务时不能混用其他任务类型")
 		}
 		for _, o := range m.Outside() {
 			if o.Node == req.Node && o.ID == req.OutsideID {
@@ -308,7 +309,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			return store.Task{}, ErrOutsideGone
 		}
 		if source.State != node.OutsideIdle && source.State != node.OutsideStopped {
-			return store.Task{}, errors.New("请等原会话空闲后再接管")
+			return store.Task{}, errors.New("请等原会话空闲后再继续")
 		}
 		if source.Runtime == "agy" {
 			if !req.ResumeOriginal || !source.ResumeOriginal || source.State != node.OutsideStopped {
@@ -345,7 +346,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	info := l.Info(ctx)
 	if source.ID != "" {
 		if !req.ResumeOriginal && !info.ForkTurns {
-			return store.Task{}, errors.New("请先更新节点以支持接管")
+			return store.Task{}, errors.New("请先更新节点以支持创建分支")
 		}
 		req.Workspace = ""
 		for _, ws := range info.Workspaces {
