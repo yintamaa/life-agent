@@ -1,5 +1,7 @@
 import { Contribute } from "./Knowledge";
 import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
+import { FeishuReactions, useEmotions } from "./FeishuReactions";
+import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
 import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -49,6 +51,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     : manual ? check.error : source?.can_login ? "请先扫码登录飞书" : source?.send_blocked;
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
+  const emotions = useEmotions(conv.id, msgs[msgs.length - 1]?.id, larkx && (source?.state === "ok" || source?.state === "syncing"));
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -71,6 +74,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     const first = msgs[0].id;
     try {
       const rows = await api.messages(conv.id, first);
+      if (rows.length) void emotions.load(first);
       const el = scroller.current;
       if (el) anchor.current = { first, offset: el.scrollHeight - el.scrollTop };
       setHistory((prev) => prev.msgs[0]?.id === first
@@ -118,7 +122,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       setPendingNew(true);
     }
     lastID.current = latest;
-  }, [msgs, prefs]);
+  }, [msgs, prefs, emotions.values]);
 
   const byID = new Map(msgs.map((m) => [m.id, m]));
   const isGroup = conv.kind === "group";
@@ -169,7 +173,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         {loading && <div className="thread-empty">加载中…</div>}
         {!loading && err && <div className="thread-empty error">加载失败：{err}</div>}
         {!loading && !err && msgs.length === 0 && <div className="thread-empty">暂无消息</div>}
-        {msgs.map((m, i) => {
+        {msgs.map((original, i) => {
+          const extra = emotions.values[original.id];
+          const m = extra?.inline ? { ...original, text: inlineEmotions(original.text, extra.inline) } : original;
           const prev = msgs[i - 1];
           const thread = conv.platform === "slack" ? m.id.slice(conv.id.length + 1).split(":")[1] : undefined;
           const parent = thread && byID.get(conv.id + ":" + thread);
@@ -179,7 +185,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
+              <MessageRow m={m} reactions={prefs.reactions ? extra?.reactions : undefined} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
                 video={!disconnected && !extension && conv.platform === "feishu" && m.type === "video"}
                 onReply={interactive && canReply && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
@@ -247,7 +253,7 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
   );
 }
 
-function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs }: { prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions }: { reactions?: Record<string, number>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   const replyLabel = prefs ? "回复到话题" : "引用回复";
@@ -266,6 +272,7 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
             {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
           </>}
         </div>
+        <FeishuReactions counts={reactions} />
       </div>
       {m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
       {onReply && <button className={prefs ? "im-reply im-reply-topic" : "icon-btn im-reply"} aria-label={replyLabel} title={replyLabel} onClick={onReply}>

@@ -1,0 +1,5 @@
+.feishu-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.feishu-reactions span {
+  padding: 2px 7px; border-radius: 12px; background: var(--surface-2);
+  font-size: 13px; color: var(--text-2); overflow-wrap: anywhere;
+}
