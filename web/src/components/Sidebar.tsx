@@ -61,35 +61,32 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
 
   return (
     <aside className="sidebar">
-      <button className="brand" onClick={() => onNavigate("today")} aria-label="life-agent 首页">
-        <Hedgehog mood={mood} size={32} animate={false} />
-        <span className="brand-text">
-          <span className="brand-name">life-agent</span>
-          <span className="brand-sub">小刺替你看着</span>
-        </span>
-      </button>
-
-      <nav className="nav-scroll" aria-label="主导航">
-        <button className="nav-search" onClick={onSearch}>
-          <Search size={15} strokeWidth={1.9} />
-          <span>搜索消息</span>
-          <kbd className="nav-kbd">⌘K</kbd>
+      <div className="rail-top">
+        <button className="brand" onClick={() => onNavigate("today")} aria-label="life-agent 首页">
+          <Hedgehog mood={mood} size={32} animate={false} />
+          <span className="brand-name">Life Agent</span>
         </button>
-        {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: todoAlert })}
-        {row({ key: "xiaoci", label: "小刺", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
-        {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
-        {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
-        {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
-        {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
-        {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
-
+        <button className="rail-search" aria-label="搜索消息" title="搜索消息 (⌘K)" onClick={onSearch}><Search size={17}/></button>
+      </div>
+      <nav className="nav-scroll" aria-label="主导航">
+        <div className="rail-primary">
+          {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: todoAlert })}
+          {row({ key: "xiaoci", label: "和小刺对话", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
+          {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
+        </div>
+        <div className="rail-quick">
+          {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
+          {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
+          {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
+          {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
+        </div>
         {items.length > 0 && (
           <section className="rail-agents" aria-label="最近会话">
             <button className="rail-agents-title" aria-expanded={open} aria-controls="recent-sessions"
               onClick={() => setRecent(open ? "closed" : "short")}>
               <ChevronRight size={13} className={`nav-chev${open ? " is-open" : ""}`} aria-hidden />
               <span>最近会话</span>
-              <span className="nav-group-hint">{live ? `${live} 个在跑` : "都闲着"}</span>
+              <span className="nav-group-hint">{live ? `${live} 个活跃` : items.length}</span>
             </button>
             <div id="recent-sessions" hidden={!open}>
               {open && <div className="rail-agents-list">

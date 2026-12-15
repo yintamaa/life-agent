@@ -1,5 +1,5 @@
 import { Contribute } from "./Knowledge";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Send, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Activity, ArrowUp, ArrowUpRight, Code2, MessageSquareText, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -313,6 +313,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [tab, setTab] = useState<"chat" | "wall">("chat");
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
+  const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => api.assistant().then((s) => {
@@ -399,10 +400,16 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
               <div className="assistant-empty">
                 <Hedgehog mood="happy" size={96} />
                 <h2>你说需求，小刺去办</h2>
-                <p>它会把事情拆成便签，派给各台机器上的 Agent，做完逐条验收；只有要你拍板的事才来找你。</p>
+                <p>小刺会拆分任务，分派给 Agent，再逐条验收。</p>
                 <div className="assistant-examples">
-                  {["把今天群里 @我 的需求整理成便签，能办的先办", "给 life-agent 的任务列表加分页，前后端一起改", "查一下昨晚的计量告警是怎么回事"].map((ex) => (
-                    <button key={ex} className="fact" onClick={() => setText(ex)}>{ex}</button>
+                  {[
+                    { icon: MessageSquareText, text: "把今天群里 @我 的需求整理成便签" },
+                    { icon: Code2, text: "给 Life Agent 的任务列表加上分页" },
+                    { icon: Activity, text: "查一下昨晚的计量告警是怎么回事" },
+                  ].map(({ icon: Icon, text: example }) => (
+                    <button key={example} onClick={() => { setText(example); draft.current?.focus(); }}>
+                      <Icon size={16}/><span>{example}</span><ArrowUpRight size={15}/>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -410,13 +417,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
           </div>
           <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
-            <textarea rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
+            <textarea ref={draft} rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
               placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : state?.busy ? "小刺在想事情，你说的会排在它想完之后" : "跟小刺说要办什么…"}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             {err && <span className="composer-err">{err}</span>}
             <button className="btn btn-primary" onClick={send} disabled={!text.trim() || sending} aria-label="发送">
-              {state?.busy ? <CornerDownLeft size={14} /> : <Send size={14} />}
+              {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
           </div>
         </section>
