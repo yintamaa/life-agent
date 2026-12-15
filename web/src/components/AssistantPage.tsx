@@ -1,3 +1,4 @@
+import { useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useAssistantModels } from "./AssistantModels";
@@ -310,9 +311,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [state, setState] = useState<AssistantState | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useSessionDraft("assistant");
   const [sending, setSending] = useState(false);
-  const [replyTo, setReplyTo] = useState("");
+  const [replyTo, setReplyTo] = useSessionDraft("assistant-reply");
   const models = useAssistantModels(state, sending);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall">("chat");

@@ -120,3 +120,33 @@
   .composer.assistant-composer { width: calc(100% - 24px); margin-bottom: 12px; padding: 8px 10px 8px 14px; }
   .memory-page .page-title-row .btn { padding-inline: 8px; gap: 4px; }
 }
+
+/* Standalone conversation. Keep the full-width header and a readable transcript. */
+.session-page { position: relative; container-type: inline-size; }
+.session-page .session-back { position: absolute; top: 18px; left: 16px; color: var(--text-2); }
+.session-page .task-head { padding: 12px 24px 12px 56px; min-height: 64px; }
+.session-page .thread-name { font-size: 16px; font-weight: 650; }
+.session-page .task-workdir { padding-left: 56px; }
+.session-page .task-detail { --gutter: max(24px, (100cqw - 920px) / 2); min-width: 0; }
+.session-page .task-body { padding: 24px var(--gutter); gap: 12px; }
+.session-page :is(.tl-text, .tl-steps, .tl-tool, .tl-thinking) { max-width: 100%; }
+.session-page .tl-text { line-height: 1.75; }
+.session-page .tl-user .bubble { background: #604431; color: white; padding: 10px 15px; border-radius: 15px 15px 4px 15px; }
+.session-page .task-detail > :is(.composer, .outside-foot, .run-bar, .takeover),
+.session-page .outside-controls > :is(.outside-actions, .native-composer, .outside-question, .outside-foot, .tl-error, .composer-hint) {
+  margin-inline: var(--gutter);
+}
+.session-page .composer {
+  border-radius: 16px; padding: 12px 14px; gap: 10px;
+  box-shadow: 0 4px 15px #50331808, 0 1px 3px #50331806;
+}
+.session-page .composer textarea { min-width: 0; font-size: 15px; line-height: 1.55; }
+.session-page .native-composer .btn-primary { border-radius: 9px; height: 32px; }
+.session-page .outside-actions { color: var(--muted); }
+@container (max-width: 600px) {
+  .session-page .task-detail { --gutter: 14px; }
+  .session-page .session-back { left: 8px; }
+  .session-page .task-head { padding-inline: 42px 12px; }
+  .session-page .task-workdir { padding-left: 14px; }
+  .session-page .composer textarea { font-size: 16px; }
+}
