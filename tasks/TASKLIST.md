@@ -60,3 +60,4 @@
 | TASK-053 | 飞书消息交互与 Persona 消息源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-053.md) | 离线收发、真实只读翻页、重启和协议校验通过，插件 PR #2009 待合入 |
 | TASK-054 | 小刺原生执行和并发调度 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-054.md) | 主预览已更新，真实 Codex 插话与隔离后台审批验证通过。agy 待账号验证 |
 | TASK-055 | Android 同步小刺新能力 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-055.md) | 新版预览已启用设备上报与提醒，签名 APK 模拟器及 USB 转发验证通过，实体机待接入 |
+| TASK-056 | 飞书 AI 分拣独立选模 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-056.md) | 主预览默认关闭，模型目录、保存与恢复、切换取消、模拟 CLI 及页面交互通过 |

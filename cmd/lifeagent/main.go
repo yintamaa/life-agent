@@ -246,13 +246,13 @@ func run(cfgPath string) error {
 		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, n.Info(ctx), cfg.Deliveries); err != nil {
 			return err
 		}
+		if cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
+			srv.RunInboxTriage(ctx, n, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
+		}
 		go n.WatchOutside(ctx)
 	}
 	go srv.Work.RunAutomation(ctx)
 	go srv.RunStudio(ctx)
-	if cfg.Node.Enabled && cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
-		srv.RunInboxTriage(ctx, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
-	}
 	defer func() {
 		stop()
 		for _, m := range srv.Controls {

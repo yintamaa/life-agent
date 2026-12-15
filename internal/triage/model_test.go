@@ -12,14 +12,18 @@ func TestBatchCLI(t *testing.T) {
 	err := os.WriteFile(path, []byte(`#!/bin/sh
 case "$*" in *private-text*) exit 1;; esac
 case "$*" in *--ephemeral*read-only*) ;; *) exit 2;; esac
-while [ "$1" != "--output-last-message" ]; do shift || exit 3; done
+while [ "$1" != "--output-last-message" ]; do
+  if [ "$1" = "--model" ]; then shift; model=$1; fi
+  shift || exit 3
+done
+test "$model" = "test-model" || exit 5
 grep -q 'private-text' || exit 4
 echo '[{"index":1,"tier":"fyi","reason":"仅需知悉"}]' > "$2"
 `), 0700)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := ClassifyBatch(context.Background(), path, "", []Input{{Index: 1, Lines: []Line{{Text: "private-text"}}}})
+	result, err := ClassifyBatch(context.Background(), path, "test-model", []Input{{Index: 1, Lines: []Line{{Text: "private-text"}}}})
 	if err != nil || result[1].Tier != "fyi" {
 		t.Fatal(result, err)
 	}
