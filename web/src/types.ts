@@ -1,6 +1,6 @@
 export type Platform = "extension" | "feishu" | "wechat" | "qq" | "discord" | "telegram" | "wecom" | "dingtalk" | "slack" | "imessage" | "mail" | "sms" | "notification";
 export type SourceState = "ok" | "syncing" | "connecting" | "error" | "disabled";
-export type View = "needs" | "all" | "unread" | "mention" | "p2p" | "group" | "alert";
+export type View = "needs" | "fyi" | "noise" | "all" | "unread" | "mention" | "p2p" | "group" | "alert";
 
 export interface Source {
   id: string;
@@ -32,6 +32,9 @@ export interface Conversation {
   unread: number;
   mentions: number;
   needs_attention: boolean;
+  tier?: "action" | "fyi" | "noise";
+  triage_mode?: string;
+  triage_reason?: string;
   is_alert: boolean;
   can_send: boolean;
 }

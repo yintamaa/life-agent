@@ -250,6 +250,9 @@ func run(cfgPath string) error {
 	}
 	go srv.Work.RunAutomation(ctx)
 	go srv.RunStudio(ctx)
+	if cfg.Node.Enabled && cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
+		srv.RunInboxTriage(ctx, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
+	}
 	defer func() {
 		stop()
 		for _, m := range srv.Controls {

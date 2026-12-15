@@ -1,8 +1,7 @@
 // Package triage decides, per incoming message, whether it needs the user's
 // attention and whether its conversation belongs in the alert lane.
 //
-// Rules are deliberately simple and deterministic for now; an LLM scorer can
-// later be layered on top of NeedsAttention without changing the store.
+// Rules run synchronously. Optional model review can refine an open item later.
 package triage
 
 import (
@@ -130,24 +129,34 @@ func (e *Engine) DetectMention(m *model.Message) {
 // MentionAll reports whether @所有人 should count as a mention.
 func (e *Engine) MentionAll() bool { return e.cfg.MentionAll }
 
-// NeedsAttention: does this (fresh, not-self) message put its conversation in 需要看?
-func (e *Engine) NeedsAttention(c model.Conversation, m model.Message) bool {
-	if m.IsSelf || anyMatch(e.mute, c.Title) {
-		return false
+// Decision classifies one open conversation. Explicit user rules win over the model.
+type Decision struct {
+	Tier   string
+	Mode   string
+	Reason string
+}
+
+func (e *Engine) Classify(c model.Conversation, m model.Message) Decision {
+	if anyMatch(e.mute, c.Title) {
+		return Decision{"noise", "mute", "会话已静音"}
 	}
 	for _, v := range e.cfg.VIP {
 		if v != "" && strings.Contains(m.SenderName, v) {
-			return true
+			return Decision{"action", "vip", "重要联系人"}
 		}
 	}
-	if m.MentionsMe {
-		return true
+	switch {
+	case m.MentionsMe:
+		return Decision{"action", "rule", "消息提到了你"}
+	case c.Kind == model.KindMail && e.cfg.MailNeedsAttention:
+		return Decision{"action", "rule", "新邮件"}
+	case m.IsBot:
+		return Decision{"noise", "rule", "自动消息"}
+	case c.Kind == model.KindP2P:
+		return Decision{"action", "rule", "真人私聊"}
+	case c.Kind == model.KindMail:
+		return Decision{"fyi", "rule", "普通邮件"}
+	default:
+		return Decision{"fyi", "rule", "群聊动态"}
 	}
-	switch c.Kind {
-	case model.KindP2P:
-		return !m.IsBot
-	case model.KindMail:
-		return e.cfg.MailNeedsAttention
-	}
-	return false
 }

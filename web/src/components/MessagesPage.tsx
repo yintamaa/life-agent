@@ -1,4 +1,5 @@
-import { AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
+import { InboxTriage } from "./InboxTriage";
+import { Info, BellOff, AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
@@ -12,6 +13,8 @@ import type { Conversation, Counts, Source, View } from "../types";
 
 const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean; tone?: string }> = [
   { view: "needs", label: "需要看", icon: Hand, count: true },
+  { view: "fyi", label: "知悉", icon: Info, count: true },
+  { view: "noise", label: "噪音", icon: BellOff, count: true },
   { view: "all", label: "全部", icon: MessagesSquare },
   { view: "unread", label: "未读", icon: CircleDot, count: true },
   { view: "mention", label: "@我", icon: AtSign, count: true },
@@ -22,6 +25,8 @@ const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean
 
 const EMPTY: Record<View, string> = {
   needs: "没有需要你处理的消息",
+  fyi: "暂无只需知悉的消息",
+  noise: "暂时没有噪音消息",
   all: "还没有同步到会话",
   unread: "全部已读",
   mention: "没有人 @ 你",
@@ -30,7 +35,7 @@ const EMPTY: Record<View, string> = {
   alert: "没有线上告警，岁月静好",
 };
 
-const VIEWS: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
+const VIEWS: View[] = ["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"];
 const params = new URLSearchParams(location.search);
 const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "all";
 const initialConv = params.get("c");
@@ -199,12 +204,12 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
 
   const done = (c: Conversation, seenAt?: string) => {
     api.done(c.id, seenAt).then(() => {
-      setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false } : cur));
-      if (view === "needs") setConvs((list) => list.filter((x) => x.id !== c.id));
+      setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false, tier: undefined, triage_mode: undefined, triage_reason: undefined } : cur));
+      if (["needs", "fyi", "noise"].includes(view)) setConvs((list) => list.filter((x) => x.id !== c.id));
       loadCounts(); loadSources();
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 409) {
-        setNotice("处理期间有新消息，已保留在「需要看」");
+        setNotice("处理期间有新消息，已保留会话");
         refreshAll.current();
       } else {
         setNotice(`操作失败：${(e as Error).message}`);
@@ -219,6 +224,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
           <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
+            <InboxTriage />
             <ChannelGuide sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
             <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
           </span>
