@@ -74,7 +74,7 @@ function RailGroup({ group, first, ...props }: ListProps & { group: SessionGroup
   const [collapsed, fold] = useState<boolean>();
   const folded = collapsed ?? (key === "history" || (!!detail && !live && !first));
   const [limit, setLimit] = useState(pageSize);
-  const active = index >= 0 ? props.selected : null;
+  const active = key !== "history" && index >= 0 ? props.selected : null;
   useEffect(() => {
     if (active) fold(false);
   }, [active]);
@@ -116,7 +116,7 @@ export function SessionRail({ search, ...props }: ListProps & { search: (filter:
   if (!entries.length) return null;
   return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
     <div className="session-tools">
-      <button title="搜索与整理会话" onClick={() => search("全部")}><Search size={14}/>查找会话</button>
+      <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
       <select className="session-view" aria-label="会话排列方式" value={view}
         title="自动按任务和项目分组，也可按目录或最近活动查看" onChange={e => setView(sessionView(e.target.value))}>
         <option value="auto">自动分组</option>
@@ -137,14 +137,12 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const [limit, setLimit] = useState(30);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [scope, setScope] = useState("");
+  const [scope, setScope] = useState<Pick<SessionGroup, "key" | "name">>();
   const { entries } = props.sessions;
-  const groups = useMemo(() => groupSessions(entries, "auto", true), [entries]);
-  const selectedGroup = groups.find(g => g.key === scope);
-  const matches = filterSessions(selectedGroup?.items ?? entries, filter, query);
-  useEffect(() => {
-    if (scope && !selectedGroup) setScope("");
-  }, [scope, selectedGroup]);
+  const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "auto", true), [entries, filter]);
+  const selectedGroup = groups.find(g => g.key === scope?.key);
+  // Keep an empty scope when changing filters instead of showing unrelated projects.
+  const matches = filterSessions(scope ? selectedGroup?.items ?? [] : entries, filter, query);
   const position = cursor ? matches.findIndex(a => a.id === cursor) : -1;
   const current = position < 0 || position >= limit ? 0 : position;
   function reset() {
@@ -156,9 +154,14 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   }, [current]);
   return <>
     <div className="modal-input">
-      {groups.length > 1 || selectedGroup ? <select className="session-view" aria-label="按分组查找" value={scope}
-        onChange={e => { setScope(e.target.value); reset(); input.current?.focus(); }}>
+      {groups.length > 1 || scope ? <select className="session-view" aria-label="按分组查找" value={scope?.key ?? ""}
+        onChange={e => {
+          const group = groups.find(g => g.key === e.target.value);
+          setScope(group && { key: group.key, name: group.name });
+          reset(); input.current?.focus();
+        }}>
         <option value="">所有分组</option>
+        {scope && !selectedGroup && <option value={scope.key}>{scope.name}</option>}
         {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
       </select> : <Search size={16} className="muted"/>}
       <input autoFocus ref={input} type="search" aria-label="查找会话" placeholder="搜索标题、项目或 Agent"

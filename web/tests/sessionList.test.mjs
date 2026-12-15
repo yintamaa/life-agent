@@ -16,7 +16,7 @@ test("prioritizes requests then active work, sorts timestamp offsets and keeps p
   ].sort(byPriority);
   const groups = groupSessions(entries, "recent");
   assert.deepEqual(groups.map(g => [g.key, ids(g.items)]), [
-    ["pins", ["e"]], ["recent", ["c", "b", "a", "f"]], ["history", ["d"]],
+    ["recent", ["c", "b", "a", "f"]], ["history", ["e", "d"]],
   ]);
   assert.deepEqual(ids(filterSessions(entries, "历史", "")), ["d", "e"]);
   assert.deepEqual(ids(filterSessions(entries, "置顶", "")), ["e"]);
@@ -27,8 +27,8 @@ test("prioritizes requests then active work, sorts timestamp offsets and keeps p
 test("groups by full directory and node, distinguishes repeated folder names", () => {
   const groups = groupSessions([
     entry("a", "working"), entry("b", "idle", {}, "/work/app/"),
-    entry("c", "idle", {}, "/work/app", "server"), entry("d", "stopped", {}, "/other/app"),
-    entry("e", "stopped", {}, "C:\\work\\other"),
+    entry("c", "idle", {}, "/work/app", "server"), entry("d", "idle", {}, "/other/app"),
+    entry("e", "idle", {}, "C:\\work\\other"),
   ], "folders");
   assert.deepEqual(groups.map(g => ids(g.items)), [["a", "b"], ["c"], ["d"], ["e"]]);
   assert.equal(new Set(groups.map(g => g.name)).size, 4);
@@ -38,7 +38,7 @@ test("groups by full directory and node, distinguishes repeated folder names", (
 test("aliases retain the original title and support multi-term matching across fields", () => {
   const entries = [entry("a", "working", { alias: "接口" }), entry("b", "stopped")];
   for (const query of ["接口 DEV", "  原名  thread-A ", "/work Claude 接口", "claude-code thread-a"]) {
-    assert.deepEqual(ids(filterSessions(entries, "全部", query)), ["a"]);
+    assert.deepEqual(ids(filterSessions(entries, "最近", query)), ["a"]);
   }
   assert.deepEqual(filterSessions(entries, "历史", "接口"), []);
 });
@@ -47,7 +47,7 @@ test("hiding never suppresses live work, failures or updates", () => {
   const prefs = { hiddenAt: "2026-01-01T00:00:00Z" };
   const quiet = entry("a", "idle", prefs);
   assert.deepEqual(groupSessions([quiet], "folders"), []);
-  assert.deepEqual(filterSessions([quiet], "全部", ""), []);
+  assert.deepEqual(filterSessions([quiet], "最近", ""), []);
   assert.deepEqual(filterSessions([quiet], "已隐藏", ""), [quiet]);
   for (const state of ["needs", "working", "failed", "queued", "review"]) {
     const item = entry("a", state, prefs);
@@ -63,14 +63,14 @@ test("defaults to automatic grouping, remembers explicit switches and leaves exa
   assert.equal(sessionView("folders"), "folders");
   const entries = [
     { ...entry("a", "working", {}, "/work/site/web"), projectRoot: "/work/site" },
-    { ...entry("b", "stopped", {}, "/branches/repair"), projectRoot: "/work/site" },
-    entry("c", "stopped", {}, "/work/site"),
-    entry("d", "stopped", {}, "/work/site", "server"),
-    entry("e", "stopped", {}, "/work/site/other"),
+    { ...entry("b", "idle", {}, "/branches/repair"), projectRoot: "/work/site" },
+    entry("c", "idle", {}, "/work/site"),
+    entry("d", "idle", {}, "/work/site", "server"),
+    entry("e", "idle", {}, "/work/site/other"),
   ];
   assert.deepEqual(groupSessions(entries).map(g => ids(g.items)), [["a", "b", "c"], ["d"], ["e"]]);
   assert.equal(groupSessions(entries, "folders").length, 5);
-  assert.deepEqual(ids(filterSessions(entries, "历史", "site repair")), ["b"]);
+  assert.deepEqual(ids(filterSessions(entries, "最近", "site repair")), ["b"]);
 });
 
 test("team membership takes precedence over worktree and node, pins and hidden sessions keep their search scope", () => {
@@ -88,4 +88,27 @@ test("team membership takes precedence over worktree and node, pins and hidden s
   const scoped = groupSessions(entries, "auto", true)[0].items;
   assert.deepEqual(ids(filterSessions(scoped, "置顶", "日历")), ["p"]);
   assert.deepEqual(ids(filterSessions(scoped, "已隐藏", "")), ["h"]);
+});
+
+test("only recent sessions contribute to rail groups, labels and default search", () => {
+  const entries = [
+    entry("current", "idle"),
+    entry("same-project", "stopped"),
+    entry("past-only", "stopped", {}, "/other/app"),
+    entry("star", "stopped", { pinned: true }, "/archive"),
+    entry("hidden", "stopped", { hiddenAt: "2026-01-01T00:00:00Z" }),
+  ];
+  for (const view of ["auto", "folders", "recent"]) {
+    const groups = groupSessions(entries, view);
+    assert.deepEqual(groups.map(g => [g.name, ids(g.items)]), [
+      [view === "recent" ? "最近会话" : "app", ["current"]],
+      ["历史会话", ["star", "same-project", "past-only"]],
+    ]);
+    assert.deepEqual(groupSessions(entries.slice(1), view).map(g => g.key), ["history"]);
+  }
+  assert.deepEqual(ids(filterSessions(entries, "最近", "")), ["current"]);
+  assert.deepEqual(filterSessions(entries, "最近", "past-only"), []);
+  assert.deepEqual(ids(filterSessions(entries, "历史", "past-only")), ["past-only"]);
+  assert.deepEqual(ids(filterSessions(entries, "置顶", "")), ["star"]);
+  assert.deepEqual(ids(filterSessions(entries, "已隐藏", "")), ["hidden"]);
 });
