@@ -15,8 +15,8 @@ test("prioritizes requests then active work, sorts timestamp offsets and keeps p
     entry("f", "idle", {}, "/work/app", "dev", "2026-01-01T07:00:00+08:00"),
   ].sort(byPriority);
   const groups = groupSessions(entries, "recent");
-  assert.deepEqual(groups.map(g => [g.key, ids(g.items)]), [
-    ["recent", ["c", "b", "a", "f"]], ["history", ["e", "d"]],
+  assert.deepEqual(groups.map(g => [g.name, ids(g.items)]), [
+    ["app", ["c", "b", "a", "f"]], ["历史会话", ["e", "d"]],
   ]);
   assert.deepEqual(ids(filterSessions(entries, "历史", "")), ["d", "e"]);
   assert.deepEqual(ids(filterSessions(entries, "置顶", "")), ["e"]);
@@ -58,7 +58,8 @@ test("hiding never suppresses live work, failures or updates", () => {
 });
 
 test("defaults to automatic grouping, remembers explicit switches and leaves exact directories available", () => {
-  assert.equal(sessionView(undefined), "auto");
+  assert.equal(sessionView(undefined), "recent");
+  assert.equal(sessionView("auto"), "recent");
   assert.equal(sessionView("recent"), "recent");
   assert.equal(sessionView("folders"), "folders");
   const entries = [
@@ -85,7 +86,7 @@ test("team membership takes precedence over worktree and node, pins and hidden s
   const groups = groupSessions(entries);
   assert.deepEqual(groups.map(g => ids(g.items)), [["p"], ["root", "sub"], ["unrelated"]]);
   assert.equal(groups[1].name, team.title);
-  const scoped = groupSessions(entries, "auto", true)[0].items;
+  const scoped = groupSessions(entries, "recent", true)[0].items;
   assert.deepEqual(ids(filterSessions(scoped, "置顶", "日历")), ["p"]);
   assert.deepEqual(ids(filterSessions(scoped, "已隐藏", "")), ["h"]);
 });
@@ -98,10 +99,10 @@ test("only recent sessions contribute to rail groups, labels and default search"
     entry("star", "stopped", { pinned: true }, "/archive"),
     entry("hidden", "stopped", { hiddenAt: "2026-01-01T00:00:00Z" }),
   ];
-  for (const view of ["auto", "folders", "recent"]) {
+  for (const view of ["folders", "recent"]) {
     const groups = groupSessions(entries, view);
     assert.deepEqual(groups.map(g => [g.name, ids(g.items)]), [
-      [view === "recent" ? "最近会话" : "app", ["current"]],
+      ["app", ["current"]],
       ["历史会话", ["star", "same-project", "past-only"]],
     ]);
     assert.deepEqual(groupSessions(entries.slice(1), view).map(g => g.key), ["history"]);
@@ -111,4 +112,23 @@ test("only recent sessions contribute to rail groups, labels and default search"
   assert.deepEqual(ids(filterSessions(entries, "历史", "past-only")), ["past-only"]);
   assert.deepEqual(ids(filterSessions(entries, "置顶", "")), ["star"]);
   assert.deepEqual(ids(filterSessions(entries, "已隐藏", "")), ["hidden"]);
+});
+
+test("recent activity groups by project and orders by newest member, excluding history and hidden rows", () => {
+  const entries = [
+    entry("a", "needs", {}, "/work/first"),
+    entry("b", "working", {}, "/work/second", "dev", "2026-01-02T00:00:00Z"),
+    { ...entry("c", "idle", {}, "/trees/fix", "dev", "2026-01-03T00:00:00Z"), projectRoot: "/work/first" },
+    entry("d", "idle", {}, "/work/third", "dev", "2026-01-04T00:00:00Z"),
+    entry("e", "stopped", {}, "/work/second", "dev", "2026-01-05T00:00:00Z"),
+    entry("f", "idle", {hiddenAt: "2026-01-06T00:00:00Z"}, "/work/second", "dev", "2026-01-06T00:00:00Z"),
+  ].sort(byPriority);
+  for (const saved of [undefined, "auto", "recent"]) {
+    const groups = groupSessions(entries, sessionView(saved));
+    assert.deepEqual(groups.map(g => [g.name, ids(g.items)]), [
+      ["third", ["d"]], ["first", ["a", "c"]], ["second", ["b"]], ["历史会话", ["e"]],
+    ]);
+  }
+  entries.find(a => a.id === "b").updatedAt = "2026-01-07T00:00:00Z";
+  assert.equal(groupSessions(entries)[0].name, "second");
 });
