@@ -64,3 +64,4 @@
 | TASK-057 | 主区会话和子任务预览 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-057.md) | 构建、Go 测试、DOM 回归、预览连接和主区会话只读验证 |
 | TASK-058 | 飞书通用日程消息 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-058.md) | 本机预览已更新，历史日程标题和时间已恢复，重复读取未增加消息及未读数 |
 | TASK-059 | 飞书低延迟收发、卡片和渠道核验 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-059.md) | 已更新本地预览，离线收发、真实历史只读、卡片和 Discord 模拟接口通过，插件 PR #2016 已合入 |
+| TASK-060 | Agent 会话整理和快速切换 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-060.md) | 已更新预览，目录分组、置顶、别名、隐藏恢复、快捷查找和原生会话只读验证通过 |

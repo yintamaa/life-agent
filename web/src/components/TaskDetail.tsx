@@ -326,7 +326,8 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   );
 }
 
-export function TaskDetail({ taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+  displayTitle?: string;
   taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
@@ -393,7 +394,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, onParent = onOp
     <section className="task-detail" aria-label={task.title}>
       <header className="thread-head task-head">
         <div className="thread-title">
-          <span className="thread-name">{task.title}</span>
+          <span className="thread-name">{displayTitle ?? task.title}</span>
           <span className="thread-meta task-meta">
             <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
             {task.agent && <span className="task-agent">{agentTitles[task.agent] ?? task.agent}</span>}

@@ -8,8 +8,9 @@ import { TaskDetail } from "./TaskDetail";
 import { PanelResize } from "./PanelResize";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ full, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
   full: boolean;
+  displayTitle?: string;
   refreshOutside: () => Promise<void>;
   taskId: string;
   onClose: () => void;
@@ -57,10 +58,10 @@ export function AgentPanel({ full, refreshOutside, taskId, onClose, onOpenFull, 
           </div>
         )}
         {ext ? (
-          <OutsideDetail key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
+          <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (
-          <TaskDetail taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
+          <TaskDetail displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
         )}
       </div>
     </>
