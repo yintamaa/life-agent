@@ -1,7 +1,7 @@
 import { TriageHint } from "./InboxTriage";
 import { Contribute } from "./Knowledge";
 import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
-import { FeishuReactions, useEmotions } from "./FeishuReactions";
+import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
 import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
@@ -10,6 +10,8 @@ import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
 import { clockTime, dayLabel, sameDay } from "../lib/time";
 import type { Conversation, Message, Source } from "../types";
+
+const byTime = (a: Message, b: Message) => Date.parse(a.sent_at) - Date.parse(b.sent_at);
 
 const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
@@ -33,7 +35,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const disconnected = source?.state === "disabled";
   const extension = conv.source.startsWith("extension:");
   const manual = !disconnected && !!source?.manual_send;
-  const [check, setCheck] = useState<{ fingerprint?: string; can_reply?: boolean; error?: string }>({});
+  const [check, setCheck] = useState<{ fingerprint?: string; can_reply?: boolean; can_react?: boolean; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setCheck({});
@@ -51,8 +53,14 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const blocked = disconnected ? "仅历史消息，重新连接来源后可加载媒体"
     : manual ? check.error : source?.can_login ? "请先扫码登录飞书" : source?.send_blocked;
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
-  const [{ msgs, more }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
-  const emotions = useEmotions(conv.id, msgs[msgs.length - 1]?.id, larkx && (source?.state === "ok" || source?.state === "syncing"));
+  const [{ msgs, more: localMore }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
+  const online = larkx && (source?.state === "ok" || source?.state === "syncing");
+  const emotions = useEmotions(conv.id, msgs[msgs.length - 1]?.id, online);
+  const [cursor, setCursor] = useState<number>();
+  const remote = online && cursor !== 0;
+  const more = localMore || remote;
+  const fetching = useRef(false);
+  const started = useRef(false);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -62,27 +70,69 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [refresh, setRefresh] = useState(0);
   const [pendingNew, setPendingNew] = useState(false);
   const pinned = useRef(true);
-  const anchor = useRef<{ first: string; offset: number }>();
+  const anchor = useRef<{ row: Element; top: number }>();
   const scrollToEnd = () => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
     pinned.current = true;
     setPendingNew(false);
   };
-  const earlier = async () => {
-    if (paging || !msgs.length) return;
+  const earlier = async (initial = false) => {
+    if (fetching.current || !more) return;
+    fetching.current = true;
+    started.current = true;
     setPaging(true); setPageError("");
-    const first = msgs[0].id;
+    const first = msgs[0]?.id;
     try {
-      const rows = await api.messages(conv.id, first);
-      if (rows.length) void emotions.load(first);
-      const el = scroller.current;
-      if (el) anchor.current = { first, offset: el.scrollHeight - el.scrollTop };
-      setHistory((prev) => prev.msgs[0]?.id === first
-        ? { msgs: [...rows, ...prev.msgs], more: rows.length === 50 }
-        : { ...prev, msgs: [...prev.msgs] });
+      const rows: Message[] = [];
+      let next = cursor;
+      if (remote) {
+        // The first native window fills gaps in a sparse local archive. On
+        // scroll also step past cached or deleted windows, with a hard cap.
+        const known = new Set(msgs.map(m => m.id));
+        try {
+          for (let i = 0; i < 3; i++) {
+            const page = await api.history(conv.id, next);
+            next = page.before;
+            rows.push(...page.messages);
+            if (initial || !next || page.messages.some(m => !known.has(m.id))) break;
+          }
+        } catch (e) {
+          if (e instanceof ApiError && [403, 501].includes(e.status)) next = 0;
+          else setPageError((e as Error).message);
+        }
+        setCursor(next);
+      }
+      let hasLocal = localMore;
+      if (!initial && first && (localMore || rows.length)) {
+        const cached = await api.messages(conv.id, first);
+        hasLocal = cached.length === 50;
+        rows.push(...cached);
+      }
+      if (rows.length) {
+        void emotions.load(initial ? undefined : first);
+        const el = scroller.current;
+        if (el && (!initial || !pinned.current)) {
+          const top = el.getBoundingClientRect().top;
+          const row = Array.from(el.querySelectorAll(".msg, .msg-system")).find(r => r.getBoundingClientRect().bottom > top);
+          if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+        }
+      }
+      setHistory(prev => {
+        const merged = new Map(rows.map(m => [m.id, m]));
+        for (const m of prev.msgs) merged.set(m.id, m);
+        return { msgs: [...merged.values()].sort(byTime), more: hasLocal };
+      });
     } catch (e) { setPageError((e as Error).message); }
-    finally { setPaging(false); }
+    finally { fetching.current = false; setPaging(false); }
+  };
+
+  useEffect(() => {
+    if (!loading && online && !err && !started.current) void earlier(true);
+  }, [loading, online, err]);
+
+  const nearTop = (el: HTMLDivElement) => {
+    if (el.scrollTop < 80 && !pageError && !paging && !loading && more) void earlier();
   };
 
   useEffect(() => {
@@ -93,12 +143,12 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         setErr("");
         setHistory((prev) => {
           const fresh = { msgs: rows, more: rows.length === 50 };
-          if (!prev.msgs.length || !fresh.more) return fresh;
+          if (!prev.msgs.length) return fresh;
           // Retain older pages unless a full page arrived while offline.
           const merged = new Map(prev.msgs.map((m) => [m.id, m]));
-          if (!rows.some((m) => merged.has(m.id))) return fresh;
+          if (fresh.more && !rows.some((m) => merged.has(m.id))) return fresh;
           for (const row of rows) merged.set(row.id, row);
-          const msgs = Array.from(merged.values()).sort((a, b) => Date.parse(a.sent_at) - Date.parse(b.sent_at));
+          const msgs = Array.from(merged.values()).sort(byTime);
           return { msgs, more: prev.more };
         });
       })
@@ -114,8 +164,8 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     const latest = msgs[msgs.length - 1]?.id ?? "";
     const mark = anchor.current;
     anchor.current = undefined;
-    if (mark && msgs.some((m) => m.id === mark.first)) {
-      el.scrollTop = el.scrollHeight - mark.offset;
+    if (mark && el.contains(mark.row)) {
+      el.scrollTop += mark.row.getBoundingClientRect().top - mark.top;
       pinned.current = false;
     } else if (pinned.current) {
       scrollToEnd();
@@ -163,18 +213,21 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
       </a>}
-      <div className="thread-body" ref={scroller} onScroll={(e) => {
+      <div className="thread-body" ref={scroller}
+        onWheel={e => { if (e.deltaY < 0) nearTop(e.currentTarget); }}
+        onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         if (pinned.current) setPendingNew(false);
+        if (!pinned.current) nearTop(el);
       }}>
-        {more && !!msgs.length && <div className="thread-history">
-          <button className="btn btn-ghost btn-sm" disabled={paging} onClick={earlier}>{paging ? "加载中…" : "加载更早消息"}</button>
+        {!loading && more && <div className="thread-history">
+          <button className="btn btn-ghost btn-sm" disabled={paging} onClick={() => earlier()}>{paging ? "正在加载历史消息…" : pageError ? "重试" : "加载更早消息"}</button>
           {pageError && <span className="composer-err" role="alert">{pageError}</span>}
         </div>}
         {loading && <div className="thread-empty">加载中…</div>}
         {!loading && err && <div className="thread-empty error">加载失败：{err}</div>}
-        {!loading && !err && msgs.length === 0 && <div className="thread-empty">暂无消息</div>}
+        {!loading && !err && !paging && msgs.length === 0 && <div className="thread-empty">暂无消息</div>}
         {msgs.map((original, i) => {
           const extra = emotions.values[original.id];
           const m = extra?.inline ? { ...original, text: inlineEmotions(original.text, extra.inline) } : original;
@@ -187,7 +240,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} reactions={prefs.reactions ? extra?.reactions : undefined} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
+              <MessageRow m={m} reactions={prefs.reactions ? extra : undefined}
+                onReact={online && prefs.reactions && manual && check.can_react && check.fingerprint
+                  ? (key, active) => emotions.react(m.id, key, active, check.fingerprint!) : undefined} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
                 video={!disconnected && !extension && conv.platform === "feishu" && m.type === "video"}
                 onReply={interactive && canReply && canSend && !sending ? () => setQuote(m) : undefined} showName={isGroup && !m.is_self && !grouped} compact={!!grouped} />
             </Fragment>
@@ -255,7 +310,7 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
   );
 }
 
-function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions }: { reactions?: Record<string, number>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact }: { reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   const replyLabel = prefs ? "回复到话题" : "引用回复";
@@ -274,7 +329,7 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
             {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
           </>}
         </div>
-        <FeishuReactions counts={reactions} />
+        <FeishuReactions value={reactions} onReact={onReact} />
       </div>
       {m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
       {onReply && <button className={prefs ? "im-reply im-reply-topic" : "icon-btn im-reply"} aria-label={replyLabel} title={replyLabel} onClick={onReply}>
@@ -368,6 +423,16 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
           if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
       />
+      {conv.source === "extension:larkx:larkx" && canSend && <EmojiPicker insert disabled={busy} onPick={symbol => {
+        const el = input.current;
+        if (!el) return;
+        const start = el.selectionStart;
+        const pos = start + symbol.length;
+        setText(text.slice(0, start) + symbol + text.slice(el.selectionEnd));
+        setSent(undefined);
+        el.focus();
+        requestAnimationFrame(() => el.setSelectionRange(pos, pos));
+      }} />}
       {err && <span className="composer-err">{err}</span>}
       {checking ? <span className="composer-hint">检查中</span> : draft ? (
         <button className="btn btn-ghost" disabled={!text.trim()} onClick={copy}><Copy size={14} />{copied ? "已复制" : "复制草稿"}</button>

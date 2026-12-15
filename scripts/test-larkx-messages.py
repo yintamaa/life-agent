@@ -47,13 +47,30 @@ def offline_plugin():
 
         def listen(self, on_message, on_link, stop):
             for chat, (kind, name) in CHATS.items():
-                on_message(_message("start" + chat, chat, kind, 1, "u_a", name + " · 仅本机回声测试"))
+                on_message(_message("start" + chat, chat, kind, 58, "u_a", name + " · 仅本机回声测试"))
             on_link("up")
             while not stop.is_set():
                 try:
                     on_message(self.pending.get(timeout=.1))
                 except queue.Empty:
                     continue
+
+        def history(self, chat, positions):
+            return [dict(_message("old"+chat+str(p), chat, CHATS[chat][0], p, "u_a", "历史记录 " + str(p)),
+                         at=time.time() - 7200 + p)
+                    for p in positions if 0 < p < 58]
+
+        def react(self, mid, key):
+            assert key not in self.owner_reacted.get(mid, [])
+            self.owner_reacted[mid] = [key]
+
+        def unreact(self, mid, key):
+            self.owner_reacted[mid].remove(key)
+
+        def reaction_counts(self, ids, mine=None):
+            if mine is not None:
+                mine.update(self.owner_reactions(ids))
+            return {mid: {key: 1 for key in self.owner_reacted.get(mid, [])} for mid in ids}
 
         def outbound_chat(self, chat):
             if chat == "6003":
@@ -243,6 +260,26 @@ def run(root, binary, port, preview, qr):
                 wait_for(lambda: len(api(routes[chat]+"/messages")) == 5)
                 other = api(routes[chat]+"/messages")[-1]["id"]
                 api(routes[chat]+"/send", dict(quoted, reply_to=other), "reply", 409)
+            assert dm["can_react"] and group["can_react"]
+            history = routes["6001"] + "/history"
+            api(history, {}, status=403, local=False)
+            page = api(history, {"before": 58})
+            assert len(page["messages"]) == 50 and page["before"] == 8
+            assert page["messages"][0]["text"] == "历史记录 8"
+            assert api(history, {"before": 8})["before"] == 0
+            assert api(routes["6001"] + "/messages?before_id=" + originals["6001"])[-1]["text"] == "历史记录 57"
+            mid = page["messages"][-1]["id"]
+            react = routes["6001"] + "/reaction"
+            action = dict(message_id=mid, key="OK", active=True, fingerprint=dm["fingerprint"])
+            api(react, action, "remote", 403, local=False)
+            api(react, dict(action, message_id=originals["6002"]), "foreign", 404)
+            api(react, dict(action, fingerprint=group["fingerprint"]), "wrong", 502)
+            api(react, action, status=400)
+            for _ in range(2):
+                api(react, action, "add", 204)
+            assert api(routes["6001"]+"/emotions")[mid] == {"mine": ["OK"], "reactions": {"OK": 1}}
+            api(react, dict(action, active=False), "remove", 204)
+            assert api(routes["6001"]+"/emotions")[mid] == {}
             for _ in range(2):
                 api(send, dict(reply, text="[unknown]"), "uncertain-reply", 504)
             api(base + "refresh", {}, status=204)
@@ -305,7 +342,7 @@ def run(root, binary, port, preview, qr):
             assert not list((root / "db/sessions").glob("*.enc"))
             assert (root / "fixture/dispatches").read_text().splitlines() == [
                 "6001", "6001:start6001", "6002", "6002:start6002", "6001:start6001"]
-        print("PASS offline QR: login, DM/group, topic replies, cross-chat isolation, unknown receipt, local checks, dedupe, reconnect, crash, offline retry, expiry, re-login, restart, logout")
+        print("PASS offline QR: login, DM/group, topic replies, history, reactions, cross-chat isolation, unknown receipt, local checks, dedupe, reconnect, crash, offline retry, expiry, re-login, restart, logout")
         return
     with hub():
         for chat in ("6001", "6002"):

@@ -242,13 +242,12 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 	}
 	var messages []model.Message
 	for _, m := range b.Messages {
-		if m.ID == "" || m.At.IsZero() || m.Text == "" && len(m.Media) == 0 {
+		msg, ok := archiveMessage(conv, m)
+		if !ok {
 			continue
 		}
-		msg := model.Message{ID: model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), ConversationID: conv.ID, Source: a.ID(),
-			SentAt: m.At, Type: model.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
-			IsBot: ch.Bot || m.SenderType == "bot" || m.SenderType == "agent", MentionsMe: m.Mentioned, AlreadyRead: initial || ch.Muted}
-		setContent(&msg, m)
+		msg.IsBot = msg.IsBot || ch.Bot
+		msg.AlreadyRead = initial || ch.Muted
 		if !initial && m.Mine && m.Type == "TEXT" && !a.started.IsZero() {
 			cfg, since, err := a.CommandDefaults().CommandsFor(ctx, sink, a.ID(), ch.ID)
 			if err != nil {
@@ -262,6 +261,17 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 		messages = append(messages, msg)
 	}
 	return sink.IngestMessages(ctx, messages)
+}
+
+func archiveMessage(conv model.Conversation, m ConnectorArchiveMessage) (model.Message, bool) {
+	if m.ID == "" || m.At.IsZero() || m.Text == "" && len(m.Media) == 0 {
+		return model.Message{}, false
+	}
+	msg := model.Message{ID: model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), ConversationID: conv.ID, Source: conv.Source,
+		SentAt: m.At, Type: model.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
+		IsBot: m.SenderType == "bot" || m.SenderType == "agent", MentionsMe: m.Mentioned}
+	setContent(&msg, m)
+	return msg, true
 }
 
 func setContent(msg *model.Message, m ConnectorArchiveMessage) {

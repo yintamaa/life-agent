@@ -50,6 +50,8 @@ func localManagement(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) registerConnections(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/connections", localManagement(s.connections))
 	mux.HandleFunc("POST /api/connections/{id}/{action}", localManagement(s.changeConnection))
+	mux.HandleFunc("POST /api/conversations/{id}/reaction", localManagement(s.reaction))
+	mux.HandleFunc("POST /api/conversations/{id}/history", localManagement(s.history))
 	mux.HandleFunc("POST /api/conversations/{id}/prepare-send", localManagement(s.prepareSend))
 	mux.HandleFunc("GET /api/conversations/{id}/commands", localManagement(s.commands))
 	mux.HandleFunc("POST /api/conversations/{id}/commands", localManagement(s.commands))
@@ -71,7 +73,7 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"fingerprint": fingerprint, "can_reply": ext.CanReplyManual(conv.NativeID)})
+	writeJSON(w, map[string]any{"fingerprint": fingerprint, "can_reply": ext.CanReplyManual(conv.NativeID), "can_react": ext.CanReact(r.Context(), conv.NativeID)})
 }
 
 func (s *Server) manualSend(id string, r *http.Request) bool {
