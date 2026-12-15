@@ -104,8 +104,11 @@ func (m *Manager) AssistantModels(ctx context.Context, target string) (Assistant
 
 var modelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/+\[\]-]{0,127}$`)
 
+// ValidModelID accepts an explicit model ID or an empty override for the default.
+func ValidModelID(id string) bool { return id == "" || modelID.MatchString(id) }
+
 func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Preset) error {
-	if c.Model != "" && !modelID.MatchString(c.Model) {
+	if !ValidModelID(c.Model) {
 		return errors.New("模型 ID 格式不正确")
 	}
 	if c.Effort == "" {

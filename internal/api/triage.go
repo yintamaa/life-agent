@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,19 +14,23 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/model"
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/internal/work"
 )
 
 type inboxModel struct {
-	mu       sync.Mutex
-	classify func(context.Context, []triage.Input) (map[int]triage.Result, error)
-	cancel   context.CancelFunc
-	wake     chan struct{}
+	mu           sync.Mutex
+	defaultModel string
+	local        *node.Node
+	classify     func(context.Context, string, []triage.Input) (map[int]triage.Result, error)
+	cancel       context.CancelFunc
+	wake         chan struct{}
 }
 
 // RunInboxTriage is restricted to the local node's configured Codex executable.
 // A single worker batches conversations; missing CLI or disabled setting is rules-only.
-func (s *Server) RunInboxTriage(ctx context.Context, path, model string) {
+func (s *Server) RunInboxTriage(ctx context.Context, local *node.Node, path, defaultModel string) {
 	if path == "" {
 		path = "codex"
 	}
@@ -44,7 +49,9 @@ func (s *Server) RunInboxTriage(ctx context.Context, path, model string) {
 	if err != nil {
 		return
 	}
-	s.inbox.classify = func(ctx context.Context, items []triage.Input) (map[int]triage.Result, error) {
+	s.inbox.local = local
+	s.inbox.defaultModel = defaultModel
+	s.inbox.classify = func(ctx context.Context, model string, items []triage.Input) (map[int]triage.Result, error) {
 		return triage.ClassifyBatch(ctx, path, model, items)
 	}
 	s.inbox.wake = make(chan struct{}, 1)
@@ -64,43 +71,87 @@ func (s *Server) RunInboxTriage(ctx context.Context, path, model string) {
 	}()
 }
 
+type triagePreferences struct {
+	Enabled bool   `json:"enabled"`
+	Model   string `json:"model"`
+}
+
+// Read old toggle-only settings without enabling the classifier on upgrade.
+func (s *Server) triagePreferences(ctx context.Context) (triagePreferences, error) {
+	value, err := s.Store.Cursor(ctx, "inbox", "ai")
+	var prefs triagePreferences
+	switch value {
+	case "", "no", "yes":
+		prefs.Enabled = value == "yes"
+	default:
+		if err == nil {
+			err = json.Unmarshal([]byte(value), &prefs)
+		}
+	}
+	return prefs, err
+}
+
+// Keep the native probe separate so settings, especially turning off, never wait
+// for the catalog. The classifier ignores CLI config.toml, including its default.
+func (s *Server) triageModels(w http.ResponseWriter, r *http.Request) {
+	var options []node.ModelOption
+	if s.inbox.local != nil {
+		options = s.inbox.local.Models(r.Context(), "codex").Models
+	}
+	writeJSON(w, node.ModelCatalog{Models: options, Default: s.inbox.defaultModel})
+}
+
 func (s *Server) triageSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	var form struct {
+		Enabled *bool   `json:"enabled"`
+		Model   *string `json:"model"`
+	}
+	if r.Method == "POST" {
+		if !studioBody(w, r, &form) {
+			return
+		}
+		if form.Enabled == nil && form.Model == nil {
+			writeErr(w, 400, "请选择分拣方式或模型")
+			return
+		}
+		if form.Model != nil {
+			*form.Model = strings.TrimSpace(*form.Model)
+			if !work.ValidModelID(*form.Model) {
+				writeErr(w, 400, "模型 ID 格式不正确")
+				return
+			}
+		}
+	}
 	s.inbox.mu.Lock()
 	defer s.inbox.mu.Unlock()
-	enabled, err := s.Store.Cursor(ctx, "inbox", "ai")
+	prefs, err := s.triagePreferences(ctx)
 	if err != nil {
 		writeErr(w, 500, "分拣设置读取失败")
 		return
 	}
 	available := s.inbox.classify != nil
-	if r.Method == "POST" {
-		var form struct {
-			Enabled *bool `json:"enabled"`
-		}
-		if !studioBody(w, r, &form) {
+	next := prefs
+	if form.Enabled != nil {
+		if *form.Enabled && !available {
+			writeErr(w, 400, "本机 Codex 不可用")
 			return
 		}
-		if form.Enabled == nil {
-			writeErr(w, 400, "请选择分拣方式")
-			return
-		}
-		enabled = "no"
-		if *form.Enabled {
-			if !available {
-				writeErr(w, 400, "本机 Codex 不可用")
-				return
-			}
-			enabled = "yes"
-		}
-		if err := s.Store.SetCursor(ctx, "inbox", "ai", enabled); err != nil {
+		next.Enabled = *form.Enabled
+	}
+	if form.Model != nil {
+		next.Model = *form.Model
+	}
+	if next != prefs {
+		raw, _ := json.Marshal(next)
+		if err := s.Store.SetCursor(ctx, "inbox", "ai", string(raw)); err != nil {
 			writeErr(w, 500, "分拣设置保存失败")
 			return
 		}
-		if enabled == "no" && s.inbox.cancel != nil {
+		if s.inbox.cancel != nil {
 			s.inbox.cancel()
 		}
-		if enabled == "yes" {
+		if next.Enabled {
 			select {
 			case s.inbox.wake <- struct{}{}:
 			default:
@@ -108,7 +159,7 @@ func (s *Server) triageSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]bool{"enabled": enabled == "yes", "available": available, "editable": directLocalRequest(r)})
+	writeJSON(w, map[string]any{"enabled": next.Enabled, "model": next.Model, "available": available, "editable": directLocalRequest(r)})
 }
 
 func (s *Server) triageOnce(ctx context.Context) {
@@ -118,12 +169,14 @@ func (s *Server) triageOnce(ctx context.Context) {
 		}
 	}
 	s.inbox.mu.Lock()
-	enabled, err := s.Store.Cursor(ctx, "inbox", "ai")
-	if err != nil || enabled != "yes" || s.inbox.classify == nil {
+	prefs, err := s.triagePreferences(ctx)
+	if err != nil || !prefs.Enabled || s.inbox.classify == nil {
 		s.inbox.mu.Unlock()
 		return
 	}
-	child, cancel := context.WithTimeout(ctx, 75*time.Second)
+	run, cancel := context.WithCancel(ctx)
+	child, timeout := context.WithTimeout(run, 75*time.Second)
+	defer timeout()
 	s.inbox.cancel = cancel
 	s.inbox.mu.Unlock()
 	defer func() {
@@ -144,13 +197,17 @@ func (s *Server) triageOnce(ctx context.Context) {
 	for i, b := range batch {
 		inputs[i] = b.Input
 	}
-	results, err := s.inbox.classify(child, inputs)
+	selected := prefs.Model
+	if selected == "" {
+		selected = s.inbox.defaultModel
+	}
+	results, err := s.inbox.classify(child, selected, inputs)
 	if err != nil {
 		results = nil
 	}
 	s.inbox.mu.Lock()
 	defer s.inbox.mu.Unlock()
-	if child.Err() == context.Canceled {
+	if run.Err() != nil {
 		return
 	}
 	if err := s.Store.FinishTriage(ctx, extension.LarkxSource, batch, results, time.Now()); err != nil {
