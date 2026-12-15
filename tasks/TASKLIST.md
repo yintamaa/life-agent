@@ -43,7 +43,7 @@
 | TASK-035 | 原生会话输入、队列、事件与 Claude 本人输入验证 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-035.md) | 已更新主预览。Codex 双线程、图片、技能、队列与增量通过。Claude 插件验证到本人输入记录，未验证模型回复 |
 | TASK-036 | 移除旧版飞书历史来源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-036.md) | 主预览仅保留 LarkAgentX，列表、搜索、统计、旧链接与重启登录验证通过 |
 | TASK-037 | 复用 Persona 原会话交互逻辑 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-037.md) | 已更新预览。共享查询、重连与取消、Codex 双线程和 Claude 精确中断通过 |
-| TASK-038 | 飞书消息回复 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-038.md) | 本机预览已支持手动话题回复，私聊和群聊离线验证通过。真实会话仅预检和取消 |
+| TASK-038 | 飞书消息回复 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-038.md) | 主预览手动发送和话题回复已取消二次确认。私聊、群聊模拟通过，真实会话仅预检和取消 |
 | TASK-039 | 小刺长期记忆、主动贡献知识与研发事件自动化 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-039.md) | 已更新主预览。隔离知识与事件测试、构建、全量测试和新增竞态测试通过 |
 | TASK-040 | 独立接入 Persona 的 agy 原生会话 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-040.md) | 本机预览已支持 ACP 恢复，真实隔离会话通过连接测试，模型回复受账号验证限制 |
 | TASK-041 | 默认使用 Codex 与消息本人指令开关 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-041.md) | 主预览已使用 Codex，消息指令改为按会话开关。配置、接口与模拟交互验证通过 |
