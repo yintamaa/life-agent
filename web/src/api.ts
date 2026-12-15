@@ -106,8 +106,9 @@ export const api = {
     }),
   prepareSend: (id: string) => postJSON<{fingerprint: string; can_reply: boolean; can_react: boolean; can_attach?: boolean; emoji_keys?: string[]}>(`/api/conversations/${enc(id)}/prepare-send`, {}, admin),
   send: (id: string, text: string, opKey: string, reply_to?: string, fingerprint?: string) =>
-    call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to, fingerprint },
-      { "Idempotency-Key": opKey, ...(fingerprint ? admin : {}) }), () => mock.send(id, text)),
+    fingerprint ? postJSON<{ message_id: string } | undefined>(`/api/conversations/${enc(id)}/send`, { text, reply_to, fingerprint, receipt: true },
+      { "Idempotency-Key": opKey, ...admin }) :
+      call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }), () => mock.send(id, text)),
   search: (q: string) => call(() => req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`), () => mock.search(q)),
 
   workflowInbox: () => call(() => req<Record<string, number>>("/api/workflow-inbox"), mock.workflowInbox),

@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -417,6 +418,7 @@ func (s *Server) done(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Receipt     bool   `json:"receipt"`
 		Fingerprint string `json:"fingerprint"`
 		ReplyTo     string `json:"reply_to"`
 		Text        string `json:"text"`
@@ -503,8 +505,9 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
+	var ref string
 	if manual {
-		err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, replyID, body.Text, key, body.Fingerprint)
+		ref, err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, replyID, body.Text, key, body.Fingerprint)
 	} else if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
 		err = keyed.SendOnce(ctx, conv.NativeID, replyID, body.Text, key)
 	} else {
@@ -527,7 +530,11 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, status, msg)
 		return
 	}
-	// The sent message shows up on the connector's next sync.
+	// Match the eventual archive row by ID, even for consecutive identical texts.
+	if body.Receipt && manual && conv.Source == extension.LarkxSource && ref != "" && len(ref) <= 512 {
+		writeJSON(w, map[string]string{"message_id": model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(ref)))})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

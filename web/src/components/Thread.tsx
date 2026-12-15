@@ -13,6 +13,8 @@ import { PLATFORM } from "../platform";
 import { clockTime, dayLabel, sameDay } from "../lib/time";
 import type { Conversation, Message, Source } from "../types";
 
+type Outgoing = { key: string; text: string; quote?: string; receipt?: string; error?: string };
+
 const byTime = (a: Message, b: Message) => Date.parse(a.sent_at) - Date.parse(b.sent_at);
 
 const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
@@ -32,6 +34,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [rulesOpen, setRulesOpen] = useState(false);
   const [quote, setQuote] = useState<Message>();
   const [sending, setSending] = useState(false);
+  const [outgoing, setOutgoing] = useState<Outgoing[]>([]);
   const prefs = useFeishuDisplay();
   const larkx = conv.source === "extension:larkx:larkx";
   const disconnected = source?.state === "disabled";
@@ -96,6 +99,32 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     setAway(false);
     setPendingNew(false);
   };
+  const showOutgoing = (item: Outgoing) => {
+    if (!item.error && !item.receipt) scrollToEnd();
+    setOutgoing(prev => [...prev.filter(x => x.key !== item.key && !x.error), item]);
+  };
+  const dismiss = (key: string) => setOutgoing(prev => prev.filter(x => x.key !== key));
+  useEffect(() => {
+    if (outgoing.some(x => x.receipt && msgs.some(m => m.id === x.receipt))) {
+      setOutgoing(prev => prev.filter(x => !x.receipt || !msgs.some(m => m.id === x.receipt)));
+    }
+  }, [msgs, outgoing]);
+  const mergePage = (rows: Message[], hasLocal: boolean, initial: boolean) => {
+    const el = scroller.current;
+    if (el && (!initial || !pinned.current)) {
+      const top = el.getBoundingClientRect().top;
+      const row = Array.from(el.querySelectorAll(".msg, .msg-system")).find(r => r.getBoundingClientRect().bottom > top);
+      if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+    }
+    setHistory(prev => {
+      const merged = new Map(prev.msgs.map(m => [m.id, m]));
+      for (const m of rows) {
+        if (!merged.has(m.id) || m.type === "card" || m.text.startsWith("[日程")) merged.set(m.id, m);
+      }
+      return { msgs: [...merged.values()].sort(byTime), more: hasLocal };
+    });
+  };
+
   const earlier = async (initial = false) => {
     if (fetching.current || !more) return;
     fetching.current = true;
@@ -103,45 +132,35 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     setPaging(true); setPageError("");
     const first = msgs[0]?.id;
     try {
-      const rows: Message[] = [];
-      let next = cursor;
+      let hasLocal = localMore;
+      let cached: Message[] = [];
+      if (!initial && first && localMore) {
+        cached = await api.messages(conv.id, first);
+        hasLocal = cached.length === 50;
+        mergePage(cached, hasLocal, false);
+      }
       if (remote) {
-        // The first native window fills gaps in a sparse local archive. On
-        // scroll also step past cached or deleted windows, with a hard cap.
         const known = new Set(msgs.map(m => m.id));
+        const rows: Message[] = [];
+        let next = cursor;
         try {
+          // The first page repairs gaps. Only skip overlapping windows if
+          // there was no local page to show in response to this scroll.
           for (let i = 0; i < 3; i++) {
             const page = await api.history(conv.id, next);
             next = page.before;
             rows.push(...page.messages);
-            if (initial || !next || page.messages.some(m => !known.has(m.id))) break;
+            if (initial || cached.length || !next || page.messages.some(m => !known.has(m.id))) break;
           }
         } catch (e) {
           if (e instanceof ApiError && [403, 501].includes(e.status)) next = 0;
           else setPageError((e as Error).message);
         }
         setCursor(next);
+        if (rows.length) mergePage(rows, hasLocal, initial);
+        if (!initial && rows.length && first) void emotions.load(first);
+        if (initial && rows.some(m => !known.has(m.id))) void emotions.load();
       }
-      let hasLocal = localMore;
-      if (!initial && first && (localMore || rows.length)) {
-        const cached = await api.messages(conv.id, first);
-        hasLocal = cached.length === 50;
-        rows.push(...cached);
-      }
-      if (rows.length) {
-        void emotions.load(initial ? undefined : first);
-        const el = scroller.current;
-        if (el && (!initial || !pinned.current)) {
-          const top = el.getBoundingClientRect().top;
-          const row = Array.from(el.querySelectorAll(".msg, .msg-system")).find(r => r.getBoundingClientRect().bottom > top);
-          if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
-        }
-      }
-      setHistory(prev => {
-        const merged = new Map(rows.map(m => [m.id, m]));
-        for (const m of prev.msgs) merged.set(m.id, m);
-        return { msgs: [...merged.values()].sort(byTime), more: hasLocal };
-      });
     } catch (e) { setPageError((e as Error).message); }
     finally { fetching.current = false; setPaging(false); }
   };
@@ -187,12 +206,12 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       el.scrollTop += mark.row.getBoundingClientRect().top - mark.top;
       pinned.current = false;
     } else if (pinned.current) {
-      scrollToEnd();
+      el.scrollTop = el.scrollHeight;
     } else if (latest !== lastID.current) {
       setPendingNew(true);
     }
     lastID.current = latest;
-  }, [msgs, prefs, emotions.values]);
+  }, [msgs, prefs, emotions.values, outgoing.length]);
 
   const byID = new Map(msgs.map((m) => [m.id, m]));
   const isGroup = conv.kind === "group";
@@ -270,6 +289,21 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
             </Fragment>
           );
         })}
+        {outgoing.map(item => {
+          if (item.receipt && byID.has(item.receipt)) return null;
+          return <div key={item.key} className="msg is-self chat-outgoing">
+            <div className="msg-col">
+              <div className="bubble">
+                {item.quote && <div className="thread-quote">{item.quote}</div>}
+                {item.text}
+              </div>
+              <small role="status" className={item.error ? "composer-err" : ""}>
+                {item.error || (item.receipt ? "已发送 · 同步中" : "发送中…")}
+                {(item.error || item.receipt) && <button onClick={() => dismiss(item.key)} aria-label="收起发送状态"><X size={12} /></button>}
+              </small>
+            </div>
+          </div>;
+        })}
       </div>
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
@@ -277,7 +311,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         {unreadID && <button onClick={() => jumpTo(unreadID)}>定位未读</button>}
         <button onClick={scrollToEnd}><ArrowDown size={14} />{pendingNew ? "查看新消息" : "回到底部"}</button>
       </div>}
-      <Composer conv={conv} jumpTo={jumpTo} emojiKeys={check.emoji_keys} canAttach={!!check.can_attach} canSend={canSend && (!quote || canReply)} blocked={blocked}
+      <Composer conv={conv} showOutgoing={showOutgoing} dismiss={dismiss} jumpTo={jumpTo} emojiKeys={check.emoji_keys} canAttach={!!check.can_attach} canSend={canSend && (!quote || canReply)} blocked={blocked}
         fingerprint={manual ? check.fingerprint : undefined} retry={manual ? () => setAttempt(n => n + 1) : undefined}
         quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
@@ -368,7 +402,8 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
   );
 }
 
-function Composer({ conv, jumpTo, emojiKeys, canAttach, canSend, blocked, fingerprint, retry, onSent, quote, clearQuote, busy, setBusy }: {
+function Composer({ conv, showOutgoing, dismiss, jumpTo, emojiKeys, canAttach, canSend, blocked, fingerprint, retry, onSent, quote, clearQuote, busy, setBusy }: {
+  showOutgoing: (item: Outgoing) => void; dismiss: (key: string) => void;
   jumpTo: (id: string) => void; emojiKeys?: string[]; canAttach: boolean;
   fingerprint?: string; retry?: () => void;
   conv: Conversation; canSend: boolean; blocked?: string; onSent: () => void; quote?: Message; clearQuote: () => void;
@@ -406,14 +441,31 @@ function Composer({ conv, jumpTo, emojiKeys, canAttach, canSend, blocked, finger
     setBusy(true); setErr("");
     const signature = JSON.stringify([quote?.id, t]);
     if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
-    try {
-      await api.send(conv.id, t, opKey.current.key, quote?.id, fingerprint);
-      clearQuote();
-      setSent(topic ? "topic" : "chat");
+    const item = { key: opKey.current.key, text: t, quote: summary };
+    const instant = !!fingerprint && conv.source === "extension:larkx:larkx";
+    if (instant) {
+      showOutgoing(item);
       setText("");
+      setSent(undefined);
+      input.current?.focus();
+    }
+    try {
+      const result = await api.send(conv.id, t, item.key, quote?.id, fingerprint);
+      if (instant) {
+        if (result?.message_id) showOutgoing({ ...item, receipt: result.message_id });
+        else dismiss(item.key);
+      }
+      clearQuote();
+      if (topic || !result?.message_id) setSent(topic ? "topic" : "chat");
+      if (!instant) setText("");
       opKey.current = null;
       onSent();
     } catch (e) {
+      if (instant) {
+        const unknown = !(e instanceof ApiError) || [409, 504].includes(e.status);
+        showOutgoing({ ...item, error: unknown ? "结果未确认，请先核对飞书" : "发送失败" });
+        setText(current => current || t);
+      }
       // Reuse the original key when delivery may already have happened.
       if (e instanceof ApiError && ![409, 504].includes(e.status)) {
         opKey.current = null;
@@ -445,11 +497,11 @@ function Composer({ conv, jumpTo, emojiKeys, canAttach, canSend, blocked, finger
       <textarea
         rows={1}
         value={text}
-        ref={input} disabled={(disabled && !draft) || busy}
+        ref={input} disabled={(disabled && !draft && !checking) || (busy && !fingerprint)}
         placeholder={checking ? "输入回复…" : draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
         onChange={(e) => { setText(e.target.value); setCopied(false); setSent(undefined); }}
         onKeyDown={(e) => {
-          if (quote && e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); clearQuote(); }
+          if (!busy && quote && e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); clearQuote(); }
           if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
       />

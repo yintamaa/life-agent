@@ -88,3 +88,36 @@ func TestCacheHistoryPreservesConversationAndMedia(t *testing.T) {
 		t.Fatal(stored, err)
 	}
 }
+
+func TestLarkCardHistoryUpgrade(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	c := conv("cards", model.KindGroup, "cards")
+	c.Source = "extension:larkx:larkx"
+	c.ID = c.Source + ":cards"
+	if err := s.UpsertConversation(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	m := msg("card", "cards", false, `[卡片] Report {"body":`, time.Now().Truncate(time.Millisecond))
+	m.ID, m.ConversationID, m.Source, m.Type = c.ID+":1", c.ID, c.Source, model.TypeCard
+	if err := s.IngestMessages(ctx, []model.Message{m}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ConversationDetail(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Text = "[卡片] Report\nDone"
+	other := m
+	other.Text = "[卡片] ignored"
+	if err := s.CacheHistory(ctx, []model.Message{m, other}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.ConversationDetail(ctx, c.ID)
+	if err != nil || after.LastPreview != m.Text || after.Unread != before.Unread {
+		t.Fatal(after, err)
+	}
+	rows, err := s.MessagePage(ctx, c.ID, time.Time{}, "", 50)
+	if err != nil || len(rows) != 1 || rows[0].Text != m.Text {
+		t.Fatal(rows, err)
+	}
+}

@@ -176,22 +176,23 @@ func (a *Archive) SendOnce(ctx context.Context, chat, reply, text, key string) e
 	if reply != "" || !a.CanSendTo(chat) {
 		return connector.ErrSendUnsupported
 	}
-	return a.deliver(ctx, chat, text, key, "", "")
+	_, err := a.deliver(ctx, chat, text, key, "", "")
+	return err
 }
 
-func (a *Archive) SendManual(ctx context.Context, chat, reply, text, key, fingerprint string) error {
+func (a *Archive) SendManual(ctx context.Context, chat, reply, text, key, fingerprint string) (string, error) {
 	if fingerprint == "" || !a.ManualSend() {
-		return connector.ErrSendUnsupported
+		return "", connector.ErrSendUnsupported
 	}
 	var thread string
 	if reply != "" {
 		if !a.CanReplyManual(chat) {
-			return connector.ErrSendUnsupported
+			return "", connector.ErrSendUnsupported
 		}
 		var err error
 		thread, err = replyThread(chat, reply)
 		if err != nil {
-			return err
+			return "", err
 		}
 		// inbox.reply has no option_key. Serialize with login/logout so that
 		// the account cannot change between the final check and dispatch.
@@ -201,19 +202,19 @@ func (a *Archive) SendManual(ctx context.Context, chat, reply, text, key, finger
 	return a.deliver(ctx, chat, text, key, fingerprint, thread)
 }
 
-func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string) error {
+func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string) (string, error) {
 	s := a.live.Load()
 	if s == nil || strings.TrimSpace(key) == "" {
-		return connector.ErrSendUnsupported
+		return "", connector.ErrSendUnsupported
 	}
 	if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) ||
 		(a.ID() == LarkxSource && utf8.RuneCountInString(text) > 4000) {
-		return errors.New("请检查消息内容和长度")
+		return "", errors.New("请检查消息内容和长度")
 	}
 	if state, err := s.status(ctx); err != nil || state != "ok" {
 		s.writable.Store(nil)
 		s.wake()
-		return errors.New("连接已失效，消息未发送")
+		return "", errors.New("连接已失效，消息未发送")
 	}
 	req := outboundRequest{Contribution: s.contribution, Channel: s.contribution, Target: chat, Text: text}
 	binding := a.pkg.bindings[chat]
@@ -221,19 +222,19 @@ func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thr
 	if err := s.invoke(ctx, "connector.outbound.prepare", req, &plan); err != nil {
 		s.writable.Store(nil)
 		s.wake()
-		return errors.New("插件未能完成发送检查，消息未发送")
+		return "", errors.New("插件未能完成发送检查，消息未发送")
 	}
 	if fingerprint != "" {
 		var current string
 		binding, current = plan.ownerOption(chat)
 		if current != fingerprint {
-			return errors.New("账号或会话权限已变化，消息未发送。请重新检查后再确认")
+			return "", errors.New("账号或会话权限已变化，消息未发送。请重新检查后再确认")
 		}
 	}
 	if !plan.allows(chat, binding) || a.live.Load() != s || ctx.Err() != nil {
 		s.writable.Store(nil)
 		s.wake()
-		return errors.New("未能确认发送账号、目标会话或消息内容，消息未发送")
+		return "", errors.New("未能确认发送账号、目标会话或消息内容，消息未发送")
 	}
 
 	sum := sha256.Sum256([]byte(a.ID() + "\x00" + chat + "\x00" + key))
@@ -246,9 +247,9 @@ func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thr
 		err := s.invoke(ctx, "connector.inbox.reply", params, &ack)
 		s.wake()
 		if err != nil || ack == nil || len(ack) != 0 {
-			return ErrDeliveryUnknown
+			return "", ErrDeliveryUnknown
 		}
-		return nil
+		return "", nil
 	}
 	var receipt struct {
 		Outcome    string `json:"outcome"`
@@ -260,13 +261,13 @@ func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thr
 		switch receipt.Outcome {
 		case "sent", "already_delivered":
 			if strings.TrimSpace(receipt.MessageRef) != "" {
-				return nil
+				return receipt.MessageRef, nil
 			}
 		case "refused", "unavailable":
-			return errors.New("扩展拒绝发送或当前不可用")
+			return "", errors.New("扩展拒绝发送或当前不可用")
 		}
 	}
-	return ErrDeliveryUnknown
+	return "", ErrDeliveryUnknown
 }
 
 var ErrDeliveryUnknown = errors.New("发送结果未确认，请先核对原会话，勿重复发送")

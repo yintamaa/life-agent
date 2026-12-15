@@ -309,18 +309,30 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			}
 		}
 		n, _ := res.RowsAffected()
+		if history && n == 0 && m.Source == "extension:larkx:larkx" && m.Type == model.TypeCard &&
+			strings.HasPrefix(m.Text, "[卡片] ") && !strings.Contains(m.Text, `{"`) {
+			// Older SDK previews had a JSON suffix truncated after 2,000 characters.
+			// Repair only this card's old representation, never an ordinary text.
+			var old string
+			err = tx.QueryRowContext(ctx, `SELECT text FROM messages WHERE source=? AND conversation_id=? AND id=? AND sent_at=?
+AND type='card' AND text LIKE '[卡片]%' AND instr(text, '{"')>0`, m.Source, m.ConversationID, m.ID, ms(m.SentAt)).Scan(&old)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			m.HistoryPlaceholder = old
+		}
 		if history && n == 0 && m.HistoryPlaceholder != "" {
 			// Only upgrade this exact placeholder. Never replay a historical
 			// event through unread, triage, command or workflow handling.
 			updated, err := tx.ExecContext(ctx, `UPDATE messages SET text=?
-WHERE source=? AND conversation_id=? AND id=? AND sent_at=? AND type='text' AND text=?`,
-				m.Text, m.Source, m.ConversationID, m.ID, ms(m.SentAt), m.HistoryPlaceholder)
+WHERE source=? AND conversation_id=? AND id=? AND sent_at=? AND type=? AND text=?`,
+				m.Text, m.Source, m.ConversationID, m.ID, ms(m.SentAt), m.Type, m.HistoryPlaceholder)
 			if err != nil {
 				return err
 			}
 			if changed, _ := updated.RowsAffected(); changed > 0 {
 				_, err = tx.ExecContext(ctx, `UPDATE conversations SET last_preview=substr(?,1,120), change_seq=?
-WHERE source=? AND id=? AND last_message_at=? AND last_preview=?`,
+WHERE source=? AND id=? AND last_message_at=? AND last_preview=substr(?,1,120)`,
 					m.Text, s.nextSeq(), m.Source, m.ConversationID, ms(m.SentAt), m.HistoryPlaceholder)
 				if err != nil {
 					return err

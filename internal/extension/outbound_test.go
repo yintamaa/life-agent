@@ -52,14 +52,14 @@ func TestManualSendRechecksIdentity(t *testing.T) {
 	if err != nil || token == "" || a.CanSendTo("c") {
 		t.Fatal("expected manual send only", err)
 	}
-	if a.SendManual(ctx, "c", "", "switch", "k", token) == nil {
+	if _, err := a.SendManual(ctx, "c", "", "switch", "k", token); err == nil {
 		t.Fatal("changed account")
 	}
-	if err := a.SendManual(ctx, "c", "", "text", "k2", token); err != nil {
-		t.Fatal(err)
+	if ref, err := a.SendManual(ctx, "c", "", "text", "k2", token); err != nil || ref != "m" {
+		t.Fatal(ref, err)
 	}
 	a.live.Store(nil)
-	if a.SendManual(ctx, "c", "", "text", "k3", token) == nil {
+	if _, err := a.SendManual(ctx, "c", "", "text", "k3", token); err == nil {
 		t.Fatal("signed out")
 	}
 }

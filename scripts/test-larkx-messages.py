@@ -257,9 +257,10 @@ def run(root, binary, port, preview, qr):
             api(routes["6003"] + "/send", data, "readonly", 502)
             assert not (root / "fixture/dispatches").exists()
             for chat, plan in (("6001", dm), ("6002", group)):
-                for _ in range(2):
-                    api(routes[chat]+"/send", dict(plan, text=data["text"]), "manual", 204)
+                receipt = api(routes[chat]+"/send", dict(plan, text=data["text"], receipt=True), "manual")
+                api(routes[chat]+"/send", dict(plan, text=data["text"]), "manual", 204)
                 wait_for(lambda: len(api(routes[chat]+"/messages")) == 3)
+                assert [m["id"] for m in api(routes[chat]+"/messages") if m.get("is_self")] == [receipt["message_id"]]
                 quoted = dict(plan, text=data["text"], reply_to=originals[chat])
                 api(routes[chat]+"/send", quoted, "manual", 409)
                 for _ in range(2):

@@ -192,7 +192,7 @@ func (c *Connector) backfill(ctx context.Context, r *discordgo.Ready) error {
 		if !c.allowedGuild(g.ID) {
 			continue
 		}
-		chans, err := c.sess.GuildChannels(g.ID)
+		chans, err := c.sess.GuildChannels(g.ID, discordgo.WithContext(ctx))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("guild %s: %w", g.ID, err))
 			continue
@@ -200,6 +200,14 @@ func (c *Connector) backfill(ctx context.Context, r *discordgo.Ready) error {
 		guildName := g.Name
 		if gg, err := c.sess.State.Guild(g.ID); err == nil && gg.Name != "" {
 			guildName = gg.Name
+		}
+		// The guild channels endpoint excludes threads. Fetch accessible
+		// active threads separately, even when the gateway cache is cold.
+		active, err := c.sess.GuildThreadsActive(g.ID, discordgo.WithContext(ctx))
+		if err == nil && active != nil {
+			chans = append(chans, active.Threads...)
+		} else if err != nil {
+			slog.Debug("discord active threads unavailable", "err", err)
 		}
 		byID := map[string]*discordgo.Channel{}
 		for _, ch := range chans {
@@ -212,6 +220,13 @@ func (c *Connector) backfill(ctx context.Context, r *discordgo.Ready) error {
 			if err := c.syncChannel(ctx, ch, guildName, byID[ch.ParentID]); err != nil {
 				// Missing permissions on some channels is normal; keep going.
 				slog.Debug("discord channel backfill", "channel", ch.Name, "err", err)
+			}
+		}
+	}
+	for _, ch := range r.PrivateChannels {
+		if ch != nil && (ch.Type == discordgo.ChannelTypeDM || ch.Type == discordgo.ChannelTypeGroupDM) {
+			if err := c.syncChannel(ctx, ch, "", nil); err != nil {
+				slog.Debug("discord direct message history unavailable", "err", err)
 			}
 		}
 	}
@@ -290,7 +305,7 @@ func (c *Connector) syncChannel(ctx context.Context, ch *discordgo.Channel, guil
 		after = snowflakeAt(time.Now().Add(-c.cfg.Backfill))
 	}
 	for page := 0; page < 50; page++ { // up to 5000 messages per channel per round
-		batch, err := c.sess.ChannelMessages(ch.ID, 100, "", after, "")
+		batch, err := c.sess.ChannelMessages(ch.ID, 100, "", after, "", discordgo.WithContext(ctx))
 		if err != nil {
 			return err
 		}
