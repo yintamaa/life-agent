@@ -57,9 +57,10 @@
 | TASK-050 | 参考 Persona 的消息三档分拣 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-050.md) | 主预览已更新。三档筛选、已读与处理、模型回退、竞态及全量测试通过，AI 默认关闭 |
 | TASK-051 | 飞书表情回应与上滑历史 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-051.md) | 预览已更新，真实飞书只读翻页、离线回应和话题回复验证通过。上游 PR #2006 |
 | TASK-052 | 小刺切换原生运行时 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-052.md) | 已更新主预览，Codex 与 Claude Code 切换、续聊及选模隔离通过 |
-| TASK-053 | 飞书消息交互与 Persona 消息源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-053.md) | 离线收发、真实只读翻页、重启和协议校验通过，插件 PR #2009 待合入 |
+| TASK-053 | 飞书消息交互与 Persona 消息源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-053.md) | 离线收发、真实只读翻页、重启和协议校验通过，插件 PR #2009 已合入 |
 | TASK-054 | 小刺原生执行和并发调度 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-054.md) | 主预览已更新，真实 Codex 插话与隔离后台审批验证通过。agy 待账号验证 |
 | TASK-055 | Android 同步小刺新能力 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-055.md) | 新版预览已启用设备上报与提醒，签名 APK 模拟器及 USB 转发验证通过，实体机待接入 |
 | TASK-056 | 飞书 AI 分拣独立选模 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-056.md) | 主预览默认关闭，模型目录、保存与恢复、切换取消、模拟 CLI 及页面交互通过 |
 | TASK-057 | 主区会话和子任务预览 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-057.md) | 构建、Go 测试、DOM 回归、预览连接和主区会话只读验证 |
 | TASK-058 | 飞书通用日程消息 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-058.md) | 本机预览已更新，历史日程标题和时间已恢复，重复读取未增加消息及未读数 |
+| TASK-059 | 飞书低延迟收发、卡片和渠道核验 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-059.md) | 已更新本地预览，离线收发、真实历史只读、卡片和 Discord 模拟接口通过，插件 PR #2016 已合入 |

@@ -1,4 +1,5 @@
-import { Fragment, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { cardLink, feishuCard } from "../lib/feishuCard";
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import type { Message } from "../types";
@@ -90,9 +91,42 @@ function linked(text: string, enable: boolean) {
 
 // Media keys stay out of the bubble and the conversation list.
 export function feishuPreview(text: string) {
+  if (text.startsWith("[卡片]")) {
+    const { title, body } = feishuCard(text);
+    return "[卡片] " + title + (body ? "\n" + body : "");
+  }
   return inlineEmotions(text).replace(/^\[图片\]\s*imageKey=.*/s, "[图片]")
     .replace(/^\[(?:表情包|贴纸|表情)\].*(?:[Kk]ey|[Ii]d)=.*/s, "[表情包]")
     .replace(/^(\[(?:语音|视频|文件)\].*?)[,， ]+\w*[Kk]ey=.*/s, "$1");
+}
+
+function cardLine(line: string, links: boolean) {
+  const result: ReactNode[] = [];
+  let at = 0;
+  for (const m of line.matchAll(/\*\*([^*]{1,500})\*\*|\[([^\]\n]{1,512})\]\(([^)\s]{1,8192})\)/g)) {
+    const pos = m.index!;
+    if (pos > at) result.push(<Fragment key={"t" + pos}>{linked(line.slice(at, pos), links)}</Fragment>);
+    const href = links && cardLink(m[3]);
+    result.push(m[1] ? <strong key={pos}>{m[1]}</strong> : href
+      ? <a key={pos} href={href} title={href} target="_blank" rel="noopener noreferrer">{m[2]}</a>
+      : m[2]);
+    at = pos + m[0].length;
+  }
+  result.push(linked(line.slice(at), links));
+  return result;
+}
+
+function MessageCard({ text, prefs }: { text: string; prefs: Preferences }) {
+  const card = useMemo(() => feishuCard(text), [text]);
+  const rows = card.body.split(/\n+/).filter(line => line.trim());
+  return <details className="im-card" data-tone={card.tone} open={prefs.cards}>
+    <summary>{card.title}</summary>
+    <div>
+      {rows.map((line, i) => line === "——" ? <hr key={i} /> : <p key={i}>{cardLine(line, prefs.links)}</p>)}
+      {card.incomplete && <small>历史卡片仅保留了部分内容</small>}
+      {!rows.length && !card.incomplete && <small>原消息未提供可预览的正文</small>}
+    </div>
+  </details>;
 }
 
 export function FeishuBody({ message: m, prefs, images, renderImage }: {
@@ -104,11 +138,7 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
     return <>{Array.from({ length: images }, (_, i) => renderImage(i, sticker ? prefs.stickers : prefs.images))}</>;
   }
   if (m.type === "card" || m.text.startsWith("[卡片]")) {
-    const text = m.text.replace(/^\[卡片\]\s*/, "");
-    if (!text) return <span className="im-unavailable">请在飞书查看原卡片</span>;
-    return <details className="im-card" open={prefs.cards}>
-      <summary>飞书卡片</summary><div>{linked(text, prefs.links)}</div>
-    </details>;
+    return <MessageCard text={m.text} prefs={prefs} />;
   }
   const text = feishuPreview(m.text).replace(/^\[富文本\]\s*/, "");
   if (!images) return <span className="bubble-text">{linked(text, prefs.links)}</span>;

@@ -23,7 +23,7 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
   return (
     <ul className="conv-list" role="listbox" aria-label="会话">
       {items.map((c) => {
-        const body = c.platform === "feishu" ? summarizeCard(feishuPreview(c.last_preview)) : c.last_preview;
+        const body = c.platform === "feishu" || c.source === "extension:larkx:larkx" ? summarizeCard(feishuPreview(c.last_preview)) : c.last_preview;
         const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${body}` : body;
         return (
           <li key={c.id}>

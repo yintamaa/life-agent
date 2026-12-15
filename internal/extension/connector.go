@@ -154,11 +154,15 @@ func (a *Archive) Run(ctx context.Context, sink connector.Sink, st *connector.St
 				return errors.New("扩展进程断开")
 			case <-time.After(wait):
 			case <-s.changed:
-				// Coalesce a burst of change events without polling in a tight loop.
+				// Larkx already coalesces rapid changes. Keep other connectors' polling cadence.
+				delay := time.Second
+				if a.ID() == LarkxSource {
+					delay = 40 * time.Millisecond
+				}
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
-				case <-time.After(time.Second):
+				case <-time.After(delay):
 				}
 			}
 		}

@@ -127,3 +127,23 @@ body .emoji-menu button { overflow: hidden; }
   .chat-strip:focus-within { opacity: 1; pointer-events: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .chat-strip { transition: none; } }
+
+.chat-outgoing small { display: flex; align-items: center; gap: 6px; color: var(--muted); margin-top: 4px; }
+.chat-outgoing small.composer-err { color: var(--err); }
+.chat-outgoing small button { color: inherit; display: inline-flex; padding: 3px; }
+
+.chat-line .bubble:has(.im-card) {
+  width: min(410px, 100%); background: var(--surface); border: 1px solid var(--border);
+  padding: 0; overflow: hidden;
+}
+.chat-line .im-card summary {
+  padding: 10px 14px; background: var(--surface-2); color: var(--text);
+  font-weight: 600; cursor: pointer; overflow-wrap: anywhere;
+}
+.im-card:is([data-tone=green], [data-tone=turquoise]) summary { background: color-mix(in srgb, #26ad72 13%, var(--surface)); }
+.im-card:is([data-tone=red], [data-tone=orange]) summary { background: color-mix(in srgb, #f05a45 14%, var(--surface)); }
+.im-card[data-tone=blue] summary { background: color-mix(in srgb, #3d75ed 13%, var(--surface)); }
+.chat-line .im-card[open] > div { padding: 10px 14px 12px; margin: 0; border: 0; line-height: 1.65; }
+.im-card p { margin: 0; overflow-wrap: anywhere; }
+.im-card p + p { margin-top: 5px; }
+.im-card small { color: var(--muted); }

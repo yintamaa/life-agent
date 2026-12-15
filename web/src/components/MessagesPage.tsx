@@ -171,7 +171,9 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   refreshAll.current = () => { loadSources(); loadCounts(); loadList(); setVersion((v) => v + 1); };
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refreshAll.current(), 500); });
+    const unsub = subscribe(() => {
+      if (!timer) timer = setTimeout(() => { timer = undefined; refreshAll.current(); }, 80);
+    });
     return () => { clearTimeout(timer); unsub(); };
   }, [mock]);
 
