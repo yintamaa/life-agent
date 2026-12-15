@@ -74,6 +74,9 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	}
 	args := []string{"-p", spec.Prompt, "--output-format", "stream-json", "--verbose",
 		"--permission-mode", mode, "--permission-prompts", "none"}
+	if spec.PublishInput != nil {
+		args = append([]string{"-p", "--input-format", "stream-json"}, args[2:]...)
+	}
 	if spec.ForkFrom != "" {
 		args = append(args, "--resume", spec.ForkFrom, "--fork-session")
 	} else if spec.SessionID == "" {
@@ -110,7 +113,7 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	cmd.Dir = spec.Workdir
 	cmd.Env = append(os.Environ(), spec.Env...)
 	var result *Event
-	err := runJSONL(ctx, cmd, func(line []byte) {
+	consume := func(line []byte) {
 		for _, ev := range parseClaude(line) {
 			ev.At = time.Now()
 			if ev.Type == EvResult {
@@ -120,7 +123,13 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 			}
 			emit(ev)
 		}
-	})
+	}
+	var err error
+	if spec.PublishInput != nil {
+		err = runInputs(ctx, cmd, spec, consume)
+	} else {
+		err = runJSONL(ctx, cmd, consume)
+	}
 	if result == nil {
 		result = &Event{Type: EvResult, At: time.Now()}
 	}

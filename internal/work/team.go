@@ -504,17 +504,13 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	if err != nil {
 		return err
 	}
-	readOnly := isMain(lead)
-	if readOnly && !l.Info(ctx).ReadOnlyTurns {
-		return errNoReadOnly(lead.Node) // before anything is marked queued
-	}
 	if evType != "" {
 		_, _ = m.store.AppendTaskEvent(ctx, lead.ID, evType, payload, time.Now())
 	}
 	if err := m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, taskTurn(lead, prompt, readOnly)); err != nil {
+	if err := l.RunTurn(ctx, taskTurn(lead, prompt, false)); err != nil {
 		_ = m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(lead.Status)})
 		return err
 	}

@@ -146,15 +146,17 @@ type Team struct {
 	Plan           *TeamPlan `json:"plan,omitempty"`
 
 	// Main session (Role == TeamMain) only.
-	Parked      *MainSession  `json:"parked,omitempty"`
-	Briefing    string        `json:"runtime_briefing,omitempty"` // held until the new runtime answers
-	Selection   ModelChoice   `json:"selection,omitzero"`         // active or last dispatched turn
-	InboxModels []ModelChoice `json:"inbox_models,omitempty"`     // one per waiting message
-	Generation  int           `json:"generation,omitempty"`       // 第几代小刺
-	Turns       int           `json:"turns,omitempty"`            // turns run so far (drives the handoff hint)
-	Inbox       []string      `json:"inbox,omitempty"`            // user messages waiting for the current turn to end
-	Signals     []string      `json:"signals,omitempty"`          // supervision lines not yet delivered
-	Retired     bool          `json:"retired,omitempty"`          // replaced by a newer generation
+	Questions   map[string]string      `json:"questions,omitempty"`
+	Parked      *MainSession           `json:"parked,omitempty"` // older hubs saved one inactive session
+	Sessions    map[string]MainSession `json:"sessions,omitempty"`
+	Briefing    string                 `json:"runtime_briefing,omitempty"` // held until the new runtime answers
+	Selection   ModelChoice            `json:"selection,omitzero"`         // active or last dispatched turn
+	InboxModels []ModelChoice          `json:"inbox_models,omitempty"`     // one per waiting message
+	Generation  int                    `json:"generation,omitempty"`       // 第几代小刺
+	Turns       int                    `json:"turns,omitempty"`            // turns run so far (drives the handoff hint)
+	Inbox       []string               `json:"inbox,omitempty"`            // user messages waiting for the current turn to end
+	Signals     []string               `json:"signals,omitempty"`          // supervision lines not yet delivered
+	Retired     bool                   `json:"retired,omitempty"`          // replaced by a newer generation
 	// Problems with its last action block, handed back on the next turn.
 	ActionErrors []string `json:"action_errors,omitempty"`
 	// Awaiting: a turn was started whose answer (action block) hasn't been
@@ -265,6 +267,24 @@ func (s *Store) UpdateTask(ctx context.Context, id string, p TaskPatch) error {
 		s.changed("tasks")
 	}
 	return err
+}
+
+// ResumeApprovedTurn must not resurrect a completed task if the native
+// runtime finished before the device that answered its approval returned.
+func (s *Store) ResumeApprovedTurn(ctx context.Context, id, activity string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	now := time.Now().UnixMilli()
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET status=?,activity=?,activity_at=?,updated_at=?,change_seq=?
+ WHERE id=? AND status=? AND NOT EXISTS (SELECT 1 FROM approvals WHERE task_id=? AND status='pending' AND expires_at>?)`, TaskRunning, activity, now, now, s.nextSeq(), id, TaskWaiting, id, now)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	s.changed("tasks")
+	return nil
 }
 
 type execer interface {

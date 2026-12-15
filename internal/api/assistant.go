@@ -51,6 +51,8 @@ type noteView struct {
 }
 
 type assistantState struct {
+	Ticket         string            `json:"ticket,omitempty"`
+	Approvals      []store.Approval  `json:"approvals,omitempty"`
 	Runtime        string            `json:"runtime"`
 	Runtimes       []string          `json:"runtimes"`
 	Choice         store.ModelChoice `json:"choice"`
@@ -79,6 +81,10 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	out.Runtime, out.Runtimes = s.Work.RuntimeOptions(ctx)
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
+		out.Ticket = s.Work.InputTicket(main)
+		if main.PendingApprovals > 0 {
+			out.Approvals, _ = s.Store.ListApprovals(ctx, main.ID, true)
+		}
 		out.Choice = work.NextChoice(main.Team)
 		out.Busy = main.Status == store.TaskRunning || main.Status == store.TaskQueued || main.Status == store.TaskWaiting || main.Team.Awaiting
 		out.Queued = len(main.Team.Inbox)
@@ -104,17 +110,12 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	var body struct {
-		SwitchFrom string             `json:"switch_from"`
-		Choice     *store.ModelChoice `json:"choice"`
-		Runtime    string             `json:"runtime"`
-		Text       string             `json:"text"`
-	}
+	var body work.AssistantInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json")
 		return
 	}
-	t, err := s.Work.AskWithRuntime(r.Context(), body.Text, body.Choice, body.Runtime, body.SwitchFrom)
+	t, err := s.Work.AssistantMessage(r.Context(), body)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

@@ -157,7 +157,7 @@ var readOnlyTools = map[string]bool{
 }
 
 // ReadOnlyHint is what a read-only agent hears when it tries to act.
-const ReadOnlyHint = "你是小刺：只派活和验收，不亲自执行或修改，也不能跑 shell 命令（看代码用 Read / Grep / Glob）。需要做的事写成便签（xiaoci 代码块里的 start）交给 Agent。"
+const ReadOnlyHint = "此任务只允许读取内容，请使用 Read / Grep / Glob，不能修改文件或运行 shell。"
 
 // DecideReadOnly allows the read-only tools and refuses everything else,
 // shell included (no approval prompt). Shell is out entirely: even "read"

@@ -84,7 +84,7 @@ type Session interface {
 - **Claude Code**：以无交互模式运行，输出为流式 JSON；审批通过 PreToolUse hook 回调 node，node 再转给 hub，推送到手机。实现前要对照官方文档，确认参数和 hook 协议。
 - **Codex**：以 `codex exec` 的 JSON 输出模式运行。
 - **工作区隔离**：每个任务一个 git worktree，参照你常用的 `wt-*` 目录习惯，避免并行任务互相踩踏。
-- **单机并发上限**：node 配置 `max_concurrent`（0 或不填表示不限），超出的轮次在 node 本地按到达顺序排队，hub 上显示为"排队中"，取消会把它移出队列且不再启动。限制放在 node 而不是 hub：资源和订阅速率都属于那台机器，手动任务、团队子任务和续聊走同一个入口，hub 不需要额外的队列和持久化。代价是排队状态只在 node 内存里，node 重启后丢失，和正在运行的轮次一样。
+- **后台并发上限**。小刺主会话另有一个专用名额。后台任务由 node 配置 `max_concurrent`（0 或不填表示不限），超出的轮次在 node 本地按到达顺序排队，hub 上显示为"排队中"，取消会把它移出队列且不再启动。限制放在 node 而不是 hub：资源和订阅速率都属于那台机器，手动任务、团队子任务和续聊走同一个入口，hub 不需要额外的队列和持久化。代价是排队状态只在 node 内存里，node 重启后丢失，和正在运行的轮次一样。
 - **skills**：直接复用 `~/project/skill-hub/skills/`。节点上的 CLI 本来就加载这些 skills，任务里只需要指明用哪个。
 
 ### 3.3 数据模型（hub）
@@ -134,7 +134,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 ### 3.6 小刺：常驻主会话
 
-团队模式是“一个任务一个主 Agent”，任务结束它就没了。小刺是一直在的那一个：你只跟它说需求，它把事情拆成**便签**派给各台机器上的 Agent，盯进度、逐条验收，只有要你拍板的事才找你。参考 [agent-dock](https://github.com/coding-ax/agent-dock) 的主会话小猫（`3ac4c61`，`apps/server/src/assistant/`），实现按我们的架构调整。代码在 `internal/work/assistant.go`、`internal/store/notes.go`、`internal/api/assistant.go`，界面是 `#/xiaoci`。
+团队模式是“一个任务一个主 Agent”，任务结束它就没了。小刺是一直在的那一个：你只跟它说需求，它可以直接做简单工作，也可以把耗时工作拆成**便签**派给各台机器上的 Agent，盯进度、逐条验收，只有要你拍板的事才找你。参考 [agent-dock](https://github.com/coding-ax/agent-dock) 的主会话小猫（`3ac4c61`，`apps/server/src/assistant/`），实现按我们的架构调整。代码在 `internal/work/assistant.go`、`internal/store/notes.go`、`internal/api/assistant.go`，界面是 `#/xiaoci`。
 
 ```
 你 ─► 小刺一轮 ─► ```xiaoci``` start ─► 便签任务（某台机器上的 Agent）
@@ -152,32 +152,33 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
   - `start`：派一张新便签；
   - `review`：带逐条 `checks` 的验收结论，`accepted` / `rework` / `needs_user` / `cancelled`；
   - `message`：给便签的 Agent 发话；
-  - `cancel`：取消便签。
+  - `cancel` 取消便签。
+  - `ask` 保存一个待用户答复的问题并结束本轮。对话页可随时选择「回复问题」，普通消息不会关闭问题。问题随主会话持久化，换代前先处理。
 
   不合法的动作不执行，问题带进下一轮让它改，最多连续 2 次。只认最后一个从行首开始的 xiaoci 块，块后面可以有文字：真实模型经常在动作块后面补一句话，“必须在回答末尾”的写法会把真动作丢掉（2026-12-04 实测）。不走工具调用的原因和团队模式一样：主会话每派一次活就调一次命令，会让你被审批淹没；Codex 的沙箱也不能联网回调 hub。
-- **只读，且不打扰你**：
-  - 发起小刺回合的所有入口（首轮、督办、普通续聊接口）都带 `TurnReq.ReadOnly`；
-  - 节点只放行固定的只读工具（Read、Grep、Glob 等，`node.DecideReadOnly`），shell 一律拒绝（`git`、`rg` 也有能调用外部程序的参数），不发审批，拒绝原因提示它“要执行就派便签”；
-  - Codex 用 `read-only` 沙箱；
-  - 节点在握手信息里声明 `read_only_turns`，旧版节点会忽略只读字段，hub 拒绝把小刺放到这样的节点上。
+- **原生执行和权限**。小刺可以在自己的工作目录内直接处理用户授权的工作。启用 `worktree` 时，每张便签在自己的分支执行。未启用时工作目录共享，并行写同一文件可能冲突。独立评审等显式只读任务仍由节点强制限制。
+  - 主会话每轮启动私有 Codex app-server，使用 `workspace-write` 和 `on-request`。命令和文件变更审批转成一次性卡片，不支持的请求不自动批准。普通 Codex 后台任务继续使用 `codex exec`。
+  - Claude Code 使用 stream-json 和现有 PreToolUse 权限策略。agy 保留 CLI 沙箱和本机权限设置。原生工具需要人批准时只挂起对应任务，用户可在对话页处理卡片，也可以直接派独立工作。
+  - 小刺主会话的模型提问与工具权限审批分开。回答问题不等于批准工具，审批按独立 ID 和有效期处理。后台任务结果由便签督办送达。
 
-  2026-12-04 真机发现 haiku 会跑无意义的 `echo` 并因此卡在审批上，之后才加了这条。
 - **验收的硬性规则**（hub 校验，不只靠提示词）：
   - 小刺判 `accepted` 必须给出和完成标准一条对一条的 `checks`，而且全部达标，否则退回让它改。对齐时先按原文匹配，原文对不上而条数一致时按顺序对齐。
   - 转给用户的便签被锁定，小刺不能再验收、发话或取消，只有用户能动。
   - 取消正在跑的便签，要等节点确认停止后才关闭。
 - **一轮的答案没处理完之前，小刺算忙**（`team.awaiting`）：防止用户恰好在一轮结束时发消息，新一轮抢先启动，上一轮的动作就丢了。
 - **消息不丢、动作不重放**：
-  - 送进一轮的消息和督办先移到 `inflight_inbox` / `inflight_signals`，这一轮真正答出来（有新的 `result` 事件且回到空闲）才清掉；没答出来（CLI 崩了、被中断）就退回排队，最多重试 2 次，之后丢弃并在时间线上写明；
+  - 送进一轮的消息和督办先移到 `inflight_inbox` / `inflight_signals`，这一轮真正答出来（有新的 `result` 事件且回到空闲）才清掉；未观测到工具调用或结果的启动失败最多重试 2 次。已出现工具调用、结果不确定、取消或 agy 运行失败时不自动重发，时间线保留错误；
   - 每次处理答案前先记下这条 `result` 事件的序号（`applied_result`），再执行动作。同一个答案被重复处理（重启恢复、并发触发）时直接跳过，动作最多执行一次。
 - **重启恢复**（每 30 秒检查一次）：
   - 便签任务已结束但便签状态没更新的，补做结束处理；
   - 进行中的便签超过 `stall_minutes` 没有事件的，先停掉任务、标为失败，再转给你；
-  - 小刺的回合运行中超过 `stall_minutes`、排队中超过 3 倍 `stall_minutes` 没有事件的，停掉并标为中断，消息按上一条退回排队；
+  - 小刺的回合运行中超过 `stall_minutes`、排队中超过 3 倍 `stall_minutes` 没有事件的，停掉并标为中断，按上述重试条件处理；
   - 已结束但答案没处理的回合，补做处理。
 - **督办**：便签任务一轮结束（完成、失败、被停、用户在待办里关掉）时，hub 把便签状态和一行督办存到小刺身上，10 秒内的变化合并成一轮交给它。小刺正在想事情时先存着，等这一轮结束再交。完成的便签把 Agent 的结果和完成标准一起交过去。
 - **每一轮都带“当前便签”快照**：重启、换代之后，小刺也不会按过时的状态行事。
-- **你说话时它在忙**：消息进排队（`team.inbox`），时间线上标“排队中”，它这一轮结束后和督办一起送达。
+- **忙碌时的输入**。回车进入主会话队列。对话页另有两个独立操作。
+  - 「追加到本轮」提交 `mode=steer`、主任务 ID 和当轮有效的 `ticket`。内置节点按活跃回合转发，Codex 使用 `turn/steer` 绑定原生 turn ID，Claude Code 写入当前进程的原生输入队列。提交不代表回复已经生成。无可用通道时隐藏，失败不自动改走别的路径。agy print 模式与远程节点使用逐轮排队。
+  - 「交给后台」提交 `mode=background`，以当前运行时和所选模型直接派发一张便签，不等待主会话空闲。独立任务只接收输入框里的指示和任务预设，不复制聊天记录。主会话等待工具审批时也可以派发。任务使用原有便签上限、工作区、回报和验收流程。
 - **什么时候找你**（推送 `assistant`）：
   - 小刺判 `needs_user`；
   - 打回超过 `assistant.max_rework` 次（默认 2）；
@@ -189,17 +190,17 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **先督办，后改状态**：便签一轮结束时先把督办存到小刺身上，再改便签状态。中间出错时，下一次检查看到便签仍是“进行中”会重做，不会出现状态变了、小刺却没收到的情况。
 - **换代**：小刺跑满 `assistant.handoff_turns`（默认 40）轮后，界面提示换代，必须你点。新一代收到交接说明（没关的便签、上一代最后对你说的话、没回复的消息和督办），先报个到，这一轮不派新活；旧一代标 `retired` 并关闭，便签改挂到新一代。比 agent-dock 简化的地方：只按轮数提示，没有按上下文占用、压缩次数算“年龄”，也没有交接仪式的逐步回滚。
 - **能看到正在执行的 Agent**（[TASK-005](../tasks/context/TASK-005.md)）：hub 把每个任务最近一步压成一句话存进 `tasks.activity`（`work/activity.go`：工具调用 → “改 work.go”“跑测试”“提交代码”，等审批时是“等你批准：…”，Agent 输出文字或这一轮结束就清空），`tasks.turn_at` 记这一轮开始的时间。同一句话没变时不写库。小刺的 `assistant_actions` 事件带上这次派出的便签 ID（`notes`），界面据此在对话里画实时卡片。界面见 [design-ui.md](design-ui.md) 第 2 节。
-- **配置**（`config.yaml` 的 `assistant:`）：`agent`（不填用 `team.lead`，再不填则在支持只读回合的节点中优先选可用的 Codex 预设，同类按配置顺序选择；页面上显示选中的预设和不可用原因）、`max_open`（默认 8）、`max_rework`、`stall_minutes`、`handoff_turns`。
+- **配置**（`config.yaml` 的 `assistant:`）：`agent`（不填用 `team.lead`，再不填优先选可用的 Codex 预设，同类按配置顺序选择；页面上显示选中的预设和不可用原因）、`max_open`（默认 8）、`max_rework`、`stall_minutes`、`handoff_turns`。
 
 #### 小刺的模型选择
 
 「今天」和「小刺」输入框共用运行时、模型与推理强度选择器。选择在发送消息时生效。切换不修改全局 CLI 配置，也不改变节点、工作区或子任务的 Agent 预设。
 
-- `GET /api/assistant` 提供当前 `runtime` 和可选的 `runtimes`。在当前节点与工作区内，只列出已启用、可用且支持只读回合的 Codex 和 Claude Code。agy 的外部会话接入不支持小刺要求的只读回合。
+- `GET /api/assistant` 提供当前 `runtime` 和可选的 `runtimes`。在当前节点与工作区内列出已启用且能检测到的 Codex、Claude Code 和 agy。检测到 CLI 不代表账号已有调用权限。
 - 第一句可以直接指定 `runtime`。有对话后切换需同时提交 `switch_from`（当前主任务 ID）。运行中、还有排队消息或会话已换代时拒绝切换。只改模型继续使用同一原生会话。
-- 同一代共用时间线与便签，两个运行时各自保存原生会话 ID、模型和推理强度。切回时恢复对应的原生会话。切换时随本轮上下文提供最近最多 6 条用户和答复事件（每条最多 1200 字，跳过错误、工具事件和答复中的动作块）以及当前便签快照。换代后沿用同一 Agent 的运行时与选模，重新建立原生会话。
-- `GET /api/assistant/models?runtime=…` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID，远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
-- `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取匹配当前运行时的预设、节点配置、原生 CLI 默认值。实际执行仍使用只读原生会话，Codex 传 `-m` 与 `-c model_reasoning_effort`，Claude Code 传 `--model` 与 `--effort`。
+- 同一代共用时间线与便签，各运行时分别保存原生会话 ID、模型和推理强度。切回时恢复对应的原生会话。切换时随本轮上下文提供最近最多 6 条用户和答复事件（每条最多 1200 字，跳过错误、工具事件和答复中的动作块）以及当前便签快照。换代后沿用同一 Agent 的运行时与选模，重新建立原生会话。
+- `GET /api/assistant/models?runtime=…` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID。agy 调用 `agy models`，出现账号验证要求时只展示提示，不传递验证链接。远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
+- `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取匹配当前运行时的预设、节点配置、原生 CLI 默认值。主会话 Codex 在 `turn/start` 传 `model` 与 `effort`，Claude Code 和 agy 传 `--model` 与 `--effort`。
 - 进行中的一轮保持原设置，排队消息逐条保存选择，只合并相邻且选择相同的消息。失败重试沿用原选择。前端用 `GET /api/assistant` 的 `choice` 显示下一条消息的设置，任务的 `model` 字段保存当前运行时匹配的预设默认值。
 
 真机验证（2026-12-04）：hub 自带节点，两个 Claude Code（haiku）预设，一个临时仓库。让小刺“在 README 末尾加一行并提交”：
@@ -236,7 +237,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 - **调用边界**：按 [Google 官方 FAQ](https://antigravity.google/docs/faq/) 和 [Headless 文档](https://antigravity.google/docs/cli/headless/)，单用户可通过官方支持的接口运行未修改的 CLI。认证由 agy 自行处理。不要提取凭据、绕过官方运行时、将其用作裸模型代理或向多人共享个人额度。
 - **发现和回看**：随节点的外部会话发现启用，遵循 `outside.disabled` 和 `outside.live_only`。目录依次取 `outside.agy_dir`、`ANTIGRAVITY_CLI_CONFIG_DIR`、`~/.gemini/antigravity-cli`。使用 agy 自己的持久化索引 `conversation_summaries.db`，从最近 1000 个顶层候选中发现同时有会话数据库和可读日志的记录，最多展示 200 个已停会话。读取 `cache/conversation_metadata.json` 补标题和过滤内部记录，检查 `presence/*.lock` 和 `conversations/<id>.db` 的打开进程。独立 ACP 进程可能只打开数据库。只展示 `brain/<id>/.system_generated/logs/transcript.jsonl` 中用户明确输入和可见回复，跳过系统消息、思考字段和附加元数据。运行状态根据日志推断。这些本地格式在 1.5.30 上核对过，可能随版本变化。
-- **执行**：内置节点在 `node.agy` 下设置 `enabled: true` 和可执行文件 `path`，独立节点使用顶层 `agy`。默认不执行。使用官方 `--print`、`--output-format stream-json`、`--sandbox`、`--disable-slash-commands`。沿用本机权限设置，无逐步审批转发，不使用跳过权限的参数，不支持小刺只读主会话。
+- **执行**：内置节点在 `node.agy` 下设置 `enabled: true` 和可执行文件 `path`，独立节点使用顶层 `agy`。默认不执行。使用官方 `--print`、`--output-format stream-json`、`--sandbox`、`--disable-slash-commands`。沿用本机权限设置，无逐步审批转发，不使用跳过权限的参数。支持小刺主会话，仍不接显式只读任务。
 - **连接在线终端**。开启 `outside.control` 后，在要使用的原目录运行 `lifeagent agy` 或 `./bin/lifeagent agy`，其他命令行参数原样传给 PATH 中的 agy。完成原终端的信任检查和首次对话后打开详情，可向原进程提交文字或请求中断。此路径由启动器显式配对，与历史恢复的目录列表独立。保留原权限，审批留在终端。断开网页不会终止终端。普通 `agy` 窗口、未配对进程和 Desktop 保持只读。不要同时用两个程序打开同一个 ID。
 - **原生 ACP 续聊**。在内置节点的 `node.outside` 或独立节点的 `outside` 下设置 `control: true` 和 `agy_acp_workspaces: [~/projects/example]`。默认列表为空。需要可用的 Node.js 22.13+ 和已登录的 agy，优先使用 `agy.path`。只允许一个本地工作目录且路径精确匹配的历史。打开详情时自动按原 ID 恢复，列表不启动进程。多个页面共享同一连接，断开会释放该进程。被其他程序占用时不启动第二个 ACP 进程。请先断开再从终端打开同一 ID。
 - **执行与审批**。复用 [Persona 的 ACP 客户端](../internal/node/agyacp) 调用 [官方 agy acp](https://antigravity.google/docs/cli/acp/)，启用沙箱。可发送文字、PNG、JPEG、轮中追加、取消、一次性权限请求、计划确认和原生选择题。计划确认要求展示完整计划，不能改变后续权限模式。只转发可识别的普通问题，遇到 URL、密码或不支持的表单会取消。CLI 自身权限设置仍然生效。审批只接受单次允许或拒绝，五分钟未处理时取消。不会开启常驻授权、接管外部终端、接入 Desktop 私有接口或自动重发。此设置独立于 `agy.enabled` 和普通任务工作区。

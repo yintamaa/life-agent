@@ -81,7 +81,7 @@ func TestMainModelQueueAndHandoff(t *testing.T) {
 		t.Fatalf("got %d specs", len(rt.specs))
 	}
 	for i, s := range rt.specs {
-		if !s.ReadOnly || s.Model != expected[i].Model || s.Effort != expected[i].Effort {
+		if s.ReadOnly || s.Model != expected[i].Model || s.Effort != expected[i].Effort {
 			t.Errorf("turn %d: %q %q", i, s.Model, s.Effort)
 		}
 	}
@@ -178,7 +178,7 @@ func TestMainRuntimeSwitch(t *testing.T) {
 	}
 	wait(3)
 	task, _ := m.Main(ctx)
-	if task.ID != main.ID || task.Runtime != "codex" || task.SessionID != "codex-id" || task.Model != "" || task.Team.Selection != first || task.Team.Briefing != "" || task.Team.Parked == nil || task.Team.Parked.Choice != second || task.Team.Parked.SessionID != "sess-"+main.ID {
+	if task.ID != main.ID || task.Runtime != "codex" || task.SessionID != "codex-id" || task.Model != "" || task.Team.Selection != first || task.Team.Briefing != "" || task.Team.Sessions["claude-code"].Choice != second || task.Team.Sessions["claude-code"].SessionID != "sess-"+main.ID {
 		t.Fatal("lost runtime state")
 	}
 	claude.mu.Lock()
@@ -186,12 +186,136 @@ func TestMainRuntimeSwitch(t *testing.T) {
 	codex.mu.Lock()
 	defer codex.mu.Unlock()
 	c := claude.specs[0]
-	if c.SessionID != "" || !c.ReadOnly || c.Model != "sonnet" || c.Effort != "high" || !strings.Contains(c.Prompt, "first question") || !strings.Contains(c.Prompt, "codex answer") || strings.Contains(c.Prompt, "codex answer\n```xiaoci") {
+	if c.SessionID != "" || c.ReadOnly || c.Model != "sonnet" || c.Effort != "high" || !strings.Contains(c.Prompt, "first question") || !strings.Contains(c.Prompt, "codex answer") || strings.Contains(c.Prompt, "codex answer\n```xiaoci") {
 		t.Fatal("incorrect Claude handoff", c.Prompt)
 	}
 	for i, sp := range codex.specs {
-		if !sp.ReadOnly || sp.Model != first.Model || sp.Effort != "" || (i == 0 && sp.SessionID != "") || (i == 1 && (sp.SessionID != "codex-id" || !strings.Contains(sp.Prompt, "claude answer"))) {
+		if sp.ReadOnly || sp.Model != first.Model || sp.Effort != "" || (i == 0 && sp.SessionID != "") || (i == 1 && (sp.SessionID != "codex-id" || !strings.Contains(sp.Prompt, "claude answer"))) {
 			t.Fatalf("wrong Codex turn %d", i)
 		}
 	}
+}
+
+func TestAssistantQuestionDoesNotBlock(t *testing.T) {
+	ctx := t.Context()
+	m, st, rt := assistantRig(t, func(s agent.Spec) string {
+		if strings.Contains(s.Prompt, "first-message") {
+			return "```xiaoci\n[{\"op\":\"ask\",\"text\":\"选哪个环境？\"}]\n```"
+		}
+		return "done"
+	})
+	main, err := m.Ask(ctx, "first-message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(turns int) store.Task {
+		var task store.Task
+		waitFor(t, "turn idle", func() bool {
+			task, _ = st.GetTask(ctx, main.ID)
+			return task.Team != nil && task.Team.Turns == turns && !mainBusy(task)
+		})
+		return task
+	}
+	// afterMainTurn commits the applied result before persisting actions.
+	// Observe the question itself, not just the turn counter.
+	var id string
+	waitFor(t, "persisted question", func() bool {
+		task, err := st.GetTask(ctx, main.ID)
+		if err != nil || task.Team == nil || mainBusy(task) || task.Team.Turns != 1 {
+			return false
+		}
+		for k := range task.Team.Questions {
+			id = k
+		}
+		return id != ""
+	})
+	if _, err = m.Ask(ctx, "unrelated"); err != nil {
+		t.Fatal(err)
+	}
+	if len(wait(2).Team.Questions) != 1 {
+		t.Fatal("unrelated message consumed pending question")
+	}
+	answer := AssistantInput{Text: "test", Question: id}
+	if _, err = m.AssistantMessage(ctx, answer); err != nil {
+		t.Fatal(err)
+	}
+	if len(wait(3).Team.Questions) != 0 || !strings.Contains(rt.prompts(main.ID)[2], "回复问题「选哪个环境？」：test") {
+		t.Fatal("answer not delivered")
+	}
+	if _, err = m.AssistantMessage(ctx, answer); err == nil {
+		t.Fatal("duplicate answer accepted")
+	}
+}
+
+type inputMain struct {
+	*scriptRT
+	input   chan string
+	release chan struct{}
+}
+
+func (r *inputMain) Run(ctx context.Context, sp agent.Spec, emit func(agent.Event)) error {
+	if sp.PublishInput == nil {
+		return r.scriptRT.Run(ctx, sp, emit)
+	}
+	if strings.Contains(sp.Prompt, "hold-test") {
+		sp.PublishInput(func(_ context.Context, text string) error { r.input <- text; return nil })
+		defer sp.PublishInput(nil)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.release:
+		}
+	}
+	return r.scriptRT.Run(ctx, sp, emit)
+}
+
+func TestAssistantConcurrentInput(t *testing.T) {
+	ctx := t.Context()
+	m, st, rt := assistantRig(t, func(agent.Spec) string { return "ok" })
+	r := &inputMain{rt, make(chan string, 1), make(chan struct{})}
+	defer func() {
+		select {
+		case <-r.release:
+		default:
+			close(r.release)
+		}
+	}()
+	l, _ := m.link("mac")
+	l.(LocalLink).N.RegisterRuntime(r)
+	main, err := m.Ask(ctx, "hold-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ticket string
+	waitFor(t, "native turn", func() bool { cur, _ := st.GetTask(ctx, main.ID); ticket = m.InputTicket(cur); return ticket != "" })
+	in := AssistantInput{Text: "change direction", Mode: "steer", MainID: main.ID, Runtime: main.Runtime, Ticket: "stale"}
+	if _, err = m.AssistantMessage(ctx, in); err == nil {
+		t.Fatal("stale turn accepted")
+	}
+	in.Ticket = ticket
+	if _, err = m.AssistantMessage(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if <-r.input != in.Text {
+		t.Fatal("wrong input")
+	}
+	bg := AssistantInput{Text: "independent", Mode: "background", MainID: main.ID, Runtime: main.Runtime, Choice: &store.ModelChoice{Model: "sonnet", Effort: "high"}}
+	if _, err = m.AssistantMessage(ctx, bg); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "background work", func() bool {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return len(rt.specs) > 0 && rt.specs[0].TaskID != main.ID && rt.specs[0].Model == "sonnet" && rt.specs[0].Effort == "high"
+	})
+	cur, _ := st.GetTask(ctx, main.ID)
+	if len(cur.Team.Inbox) != 0 || !mainBusy(cur) {
+		t.Fatal("background task waited for main")
+	}
+	close(r.release)
+	waitFor(t, "ticket invalidated", func() bool { return l.(LocalLink).N.InputTicket(main.ID) == "" })
+	if _, err = m.AssistantMessage(ctx, in); err == nil {
+		t.Fatal("ticket reused")
+	}
+	waitFor(t, "main idle", func() bool { cur, _ := st.GetTask(ctx, main.ID); return !mainBusy(cur) })
 }

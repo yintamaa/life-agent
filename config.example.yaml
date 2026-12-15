@@ -82,15 +82,15 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
   enabled: false
   name: mac-mini
   claude_code: { enabled: true, path: claude }   # 推荐原生安装（~/.local/bin/claude）；也可写绝对路径或 ~/ 开头的路径
-  codex: { enabled: true, path: codex }    # Codex 无交互模式不能逐步审批，靠 workspace-write 沙箱兜底
-  agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后可派活或继续原会话，使用本机 CLI 权限设置
+  codex: { enabled: true, path: codex }    # 小刺通过 app-server 审批，普通任务使用 exec 和 workspace-write 沙箱
+  agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后小刺可选，也可派活或继续原会话，使用本机 CLI 权限设置
   workspaces:                 # Agent 只能在这些目录里干活
     # 从空闲会话创建分支时，另配一个与原会话目录完全一致的工作区，两个会话共享文件
     # - { name: local-app, path: ~/project/life-agent, worktree: false }
     - name: life-agent
       path: ~/Project/life-agent
       worktree: true          # 每个任务一个 git worktree + 分支 life-agent/<任务ID>
-  max_concurrent: 2           # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
+  max_concurrent: 2           # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
   outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（默认只读，见 docs/design-agents.md 3.7）
     control: false             # 设为 true 后，可在网页逐个连接原会话。仅对可信 hub 开启
     disabled: false
@@ -177,7 +177,7 @@ team:                         # 团队模式：主 Agent 拆解任务，分派�
   max_subtasks: 6             # 每轮最多几个子任务
   max_rounds: 3               # 最多几轮（每轮结束后主 Agent 可以根据结果再派下一轮）
 
-assistant:                    # 小刺：常驻主会话，你说需求，它拆成便签派给上面的 Agent、逐条验收，有事才找你（见 docs/design-agents.md 3.6）
+assistant:                    # 小刺：常驻主会话，直接执行或拆成后台便签并逐条验收（见 docs/design-agents.md 3.6）
   # agent: life-agent-dev     # 小刺用哪个预设；不填用 team.lead，再不填优先用可用的 Codex 预设
   max_open: 8                 # 同时最多几张没关的便签
   max_rework: 2               # 同一张便签最多打回几次，再不达标转给你

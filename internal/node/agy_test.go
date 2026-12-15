@@ -8,6 +8,17 @@ import (
 	"testing"
 )
 
+func TestAgyWorkspaceAlias(t *testing.T) {
+	d := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(d, alias); err != nil {
+		t.Skip(err)
+	}
+	if !sameAgyWorkdir(d, alias) || sameAgyWorkdir(alias, t.TempDir()) || sameAgyWorkdir("", d) {
+		t.Fatal("incorrect workspace match")
+	}
+}
+
 func TestAgyHistory(t *testing.T) {
 	ctx := context.Background()
 	d := t.TempDir()

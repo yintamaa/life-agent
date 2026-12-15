@@ -127,7 +127,9 @@ export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
 export interface TeamState {
+  questions?: Record<string, string>;
   parked?: { runtime: string; choice: ModelChoice };
+  sessions?: Record<string, {runtime: string; choice: ModelChoice}>;
   name?: string;
   members?: string[];
   /** main = 小刺 (main session); note = a task running one of its notes */
@@ -149,6 +151,7 @@ export type TaskEventType =
   | "supervision" | "assistant_actions";
 
 export interface TaskEventPayload {
+  mode?: string;
   runtime?: string;
   text?: string;
   tool?: string;
@@ -262,6 +265,8 @@ export interface Note {
 export type ModelChoice = { model: string; effort: string };
 
 export interface AssistantState {
+  ticket?: string;
+  approvals?: Approval[];
   runtime?: string;
   runtimes?: string[];
   choice?: ModelChoice;

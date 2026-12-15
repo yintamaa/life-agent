@@ -49,7 +49,7 @@ type Config struct {
 	Agy        RuntimeConfig `yaml:"agy"`
 	Workspaces []Workspace   `yaml:"workspaces"`
 	Approval   Policy        `yaml:"approval"`
-	// MaxConcurrent caps how many turns run at once on this machine; the
+	// MaxConcurrent caps how many background turns run at once on this machine; the
 	// rest wait here in order (the hub shows them as queued). 0 = no limit.
 	MaxConcurrent int `yaml:"max_concurrent"`
 	// Outside: list the Claude Code / Codex sessions the user started here
@@ -111,7 +111,8 @@ type TurnReq struct {
 	Model       string `json:"model,omitempty"`
 	Effort      string `json:"effort,omitempty"`
 	SessionID   string `json:"session_id,omitempty"` // resume this native session
-	// ReadOnly: the agent may only read (小刺, the main session). Anything
+	Main        bool   `json:"main,omitempty"`       // set by the hub only for the foreground assistant
+	// ReadOnly: the agent may only read. Anything
 	// else is refused on the spot instead of asking the user.
 	ReadOnly bool `json:"read_only,omitempty"`
 }
@@ -148,16 +149,20 @@ type Node struct {
 	agyConnected map[string]bool
 	pending      map[string]chan hookResponse
 
-	slots chan struct{} // nil = unlimited; see Config.MaxConcurrent
+	foreground chan struct{}
+	slots      chan struct{} // nil = unlimited; see Config.MaxConcurrent
 
 	outside outsideScanner
 
-	models modelCache
-	infoMu sync.Mutex
-	info   *Info
+	models    modelCache
+	agyModels modelCache
+	infoMu    sync.Mutex
+	info      *Info
 }
 
 type session struct {
+	input    agent.LiveInput
+	token    string
 	agyID    string
 	workdir  string
 	cancel   context.CancelFunc
@@ -179,7 +184,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.MaxConcurrent < 0 {
 		return nil, fmt.Errorf("max_concurrent must be >= 0, got %d", cfg.MaxConcurrent)
 	}
-	n := &Node{cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
+	n := &Node{foreground: make(chan struct{}, 1), cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
 		sessions: map[string]*session{}, pending: map[string]chan hookResponse{}}
 	if cfg.MaxConcurrent > 0 {
 		n.slots = make(chan struct{}, cfg.MaxConcurrent)
@@ -430,6 +435,23 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 		HookCommand: n.hookCmd,
 	}
+	if req.Main && !req.ReadOnly {
+		n.mu.Lock()
+		current := n.sessions[req.TaskID]
+		n.mu.Unlock()
+		spec.PublishInput = func(fn agent.LiveInput) {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			current.input, current.token = fn, ""
+			if fn != nil {
+				current.token = newID()
+			}
+		}
+		spec.Approve = func(ctx context.Context, tool, input, reason string) bool {
+			decision, _ := n.askPermission(ctx, req.TaskID, tool, input, reason)
+			return decision == Allow
+		}
+	}
 	emit := func(ev agent.Event) {
 		if req.Runtime == "agy" && ev.Type == agent.EvSession {
 			n.mu.Lock()
@@ -445,7 +467,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	// Over the concurrency cap the turn waits for a slot; until then the hub
 	// keeps the task queued, and Cancel drops it from the line.
-	started := n.tryAcquire()
+	slots := n.slots
+	if req.Main {
+		slots = n.foreground
+	}
+	started := tryAcquire(slots)
 	if started {
 		emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 	}
@@ -453,13 +479,15 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		defer cancel()
 		defer release()
 		if !started {
-			if !n.acquire(runCtx) {
+			if !acquire(runCtx, slots) {
 				emit(agent.Event{Type: EvState, Text: StateCancelled})
 				return
 			}
 			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 		}
-		defer n.releaseSlot()
+		if slots != nil {
+			defer func() { <-slots }()
+		}
 		// The source may have resumed while the new task waited for a slot.
 		if !started && req.ForkFrom != "" {
 			if err := n.validateFork(runCtx, req, ws); err != nil {
@@ -486,12 +514,12 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	return nil
 }
 
-func (n *Node) tryAcquire() bool {
-	if n.slots == nil {
+func tryAcquire(slots chan struct{}) bool {
+	if slots == nil {
 		return true
 	}
 	select {
-	case n.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return true
 	default:
 		return false
@@ -499,18 +527,12 @@ func (n *Node) tryAcquire() bool {
 }
 
 // acquire waits for a slot; false if ctx ends first.
-func (n *Node) acquire(ctx context.Context) bool {
+func acquire(ctx context.Context, slots chan struct{}) bool {
 	select {
-	case n.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return true
 	case <-ctx.Done():
 		return false
-	}
-}
-
-func (n *Node) releaseSlot() {
-	if n.slots != nil {
-		<-n.slots
 	}
 }
 
@@ -576,6 +598,10 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 		reply(decision, reason)
 		return
 	}
+	reply(n.askPermission(r.Context(), req.TaskID, req.ToolName, agentInput(req.ToolName, req.ToolInput), reason))
+}
+
+func (n *Node) askPermission(ctx context.Context, taskID, tool, input, reason string) (string, string) {
 	id := newID()
 	ch := make(chan hookResponse, 1)
 	n.mu.Lock()
@@ -588,21 +614,21 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Answer a bit before the hook's own deadline so it never times out open.
 	wait := n.cfg.Approval.Timeout - 5*time.Second
-	ar := ApprovalReq{ID: id, TaskID: req.TaskID, Tool: req.ToolName,
-		Input: agentInput(req.ToolName, req.ToolInput), Reason: reason, ExpiresAt: time.Now().Add(wait)}
-	if err := n.hub.ApprovalRequest(r.Context(), ar); err != nil {
-		reply(Deny, "无法提交审批："+err.Error())
-		return
+	ar := ApprovalReq{ID: id, TaskID: taskID, Tool: tool,
+		Input: input, Reason: reason, ExpiresAt: time.Now().Add(wait)}
+	if err := n.hub.ApprovalRequest(ctx, ar); err != nil {
+		return Deny, "无法提交审批：" + err.Error()
 	}
 	select {
 	case resp := <-ch:
 		if resp.Reason == "" {
 			resp.Reason = map[string]string{Allow: "已在 life-agent 批准", Deny: "已在 life-agent 拒绝"}[resp.Decision]
 		}
-		reply(resp.Decision, resp.Reason)
+		return resp.Decision, resp.Reason
 	case <-time.After(wait):
-		reply(Deny, "等待审批超时，已拒绝")
-	case <-r.Context().Done():
+		return Deny, "等待审批超时，已拒绝"
+	case <-ctx.Done():
+		return Deny, "审批已取消"
 	}
 }
 

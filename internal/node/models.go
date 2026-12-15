@@ -19,9 +19,11 @@ type ModelOption struct {
 	DefaultEffort string   `json:"default_effort,omitempty"`
 }
 type ModelCatalog struct {
-	Models  []ModelOption `json:"models,omitempty"`
-	Default string        `json:"default,omitempty"`
-	Effort  string        `json:"effort,omitempty"`
+	VerificationRequired bool          `json:"verification_required,omitempty"`
+	Warning              string        `json:"warning,omitempty"`
+	Models               []ModelOption `json:"models,omitempty"`
+	Default              string        `json:"default,omitempty"`
+	Effort               string        `json:"effort,omitempty"`
 }
 type modelCache struct {
 	sync.Mutex
@@ -30,6 +32,9 @@ type modelCache struct {
 }
 
 func (n *Node) Models(ctx context.Context, runtime string) ModelCatalog {
+	if runtime == "agy" {
+		return n.agyCatalog(ctx)
+	}
 	if runtime == "claude-code" {
 		// CLI aliases, not an assertion about account entitlements.
 		return ModelCatalog{Default: n.cfg.Claude.Model, Models: []ModelOption{

@@ -37,3 +37,14 @@
   .assistant-models label { flex-shrink: 1; max-width: 53%; }
   .assistant-models label:last-of-type:not(:first-of-type) { max-width: 45%; }
 }
+.assistant-dispatch, .assistant-question {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px; flex:0 0 100%; font-size:12px; color:var(--text-2);
+}
+.assistant-dispatch button, .assistant-exit-reply {
+  color:var(--accent); background:var(--accent-soft); font:inherit; padding:5px 9px; border:0; border-radius:7px; cursor:pointer;
+}
+.assistant-dispatch button:disabled { opacity:.6; cursor:default; }
+.assistant-decisions { max-height:32vh; overflow:auto; padding:4px 12px; }
+.assistant-question { padding:8px; background:var(--surface-2); border-radius:8px; margin-block:4px; }
+.assistant-question span { flex:1 1 180px; overflow-wrap:anywhere; color:var(--text); font-size:14px; }
+.assistant-question button[aria-pressed=true] { color:var(--accent); }
