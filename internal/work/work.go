@@ -258,6 +258,7 @@ type CreateReq struct {
 	round  int
 	note   *store.Note // set when 小刺 starts a note (parent is the main session)
 	// main session (小刺): its own prompt and generation instead of buildPrompt.
+	mainChoice store.ModelChoice
 	mainGen    int
 	mainPrompt string
 	mainInbox  []string // the user's first words, in flight until the first turn answers
@@ -421,7 +422,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
-		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Awaiting: true, InFlightInbox: req.mainInbox}
+		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Selection: req.mainChoice, Awaiting: true, InFlightInbox: req.mainInbox}
 	case req.Team:
 		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
 		if req.roster != nil {
@@ -431,8 +432,13 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if err := m.store.CreateTask(ctx, t); err != nil {
 		return t, err
 	}
-	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": req.Instruction}, time.Now())
-	turn := node.TurnReq{DeliveryDir: req.deliveryDir, TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, ForkFrom: source.SessionID, Model: t.Model, ReadOnly: readOnly}
+	event := map[string]string{"text": req.Instruction}
+	if req.mainGen > 0 {
+		event["model"], event["effort"] = req.mainChoice.Model, req.mainChoice.Effort
+	}
+	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
+	turn := taskTurn(t, prompt, readOnly)
+	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
 	}
@@ -441,6 +447,17 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	return m.store.GetTask(ctx, t.ID)
+}
+
+// Task.Model holds the original preset, so clearing the main session's
+// per-turn override also works after a reload or a failed dispatch.
+func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
+	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}
+	if isMain(t) {
+		turn.Model = orName(t.Team.Selection.Model, t.Model)
+		turn.Effort = t.Team.Selection.Effort
+	}
+	return turn
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -627,7 +644,7 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	if err := m.store.UpdateTask(ctx, t.ID, queued); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}); err != nil {
+	if err := l.RunTurn(ctx, taskTurn(t, prompt, readOnly)); err != nil {
 		_ = m.store.UpdateTask(context.WithoutCancel(ctx), t.ID, rollback)
 		return err
 	}

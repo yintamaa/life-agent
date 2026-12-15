@@ -1,6 +1,6 @@
 import { mock } from "./mock";
 import type {
-  AgentPreset, Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
+  AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
@@ -165,7 +165,7 @@ export const api = {
   // ---- 小刺 (main session) ----
   assistant: () => call(() => req<AssistantState>("/api/assistant"), mock.assistant),
   /** Talk to 小刺; queued while it is busy. */
-  ask: (text: string) => call(() => postJSON<Task>("/api/assistant/messages", { text }), () => mock.ask(text)),
+  ask: (text: string, choice?: ModelChoice, runtime?: string) => call(() => postJSON<Task>("/api/assistant/messages", { text, choice, runtime }), () => mock.ask(text)),
   handoff: () => call(() => postJSON<Task>("/api/assistant/handoff", {}), mock.handoff),
   noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>
     call(() => post(`/api/assistant/notes/${enc(id)}`, { action, text }), () => mock.noteAction(id, action, text)),

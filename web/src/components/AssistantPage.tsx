@@ -1,3 +1,4 @@
+import { useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Activity, ArrowUp, ArrowUpRight, Code2, MessageSquareText, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -206,7 +207,7 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble">{p.text}{p.queued && <span className="chat-queued">排队中</span>}</div>
+                <div className="chat-bubble">{p.text}{(p.model || p.effort) && <span className="chat-queued">{[p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">排队中</span>}</div>
               </div>
             );
           case "result": {
@@ -309,6 +310,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [disabled, setDisabled] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const models = useAssistantModels(state?.choice, sending);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall">("chat");
   const mainRef = useRef<string>("");
@@ -349,9 +351,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
 
   const send = () => {
     const t = text.trim();
-    if (!t || sending) return;
+    if (!t || sending || models.incomplete) return;
     setSending(true); setErr("");
-    api.ask(t).then(() => { setText(""); load(); }).catch((e) => setErr((e as Error).message)).finally(() => setSending(false));
+    models.send(t).then(() => { setText(""); return load(); }).catch((e) => setErr((e as Error).message)).finally(() => setSending(false));
   };
   const handoff = () => {
     if (!confirm("让新的一代小刺接手？没关的便签会原样交给它，旧的对话归档。")) return;
@@ -422,9 +424,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={send} disabled={!text.trim() || sending} aria-label="发送">
+            <button className="btn btn-primary" onClick={send} disabled={!text.trim() || sending || models.incomplete} aria-label="发送">
               {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
+            {models.picker}
           </div>
         </section>
         <aside className="assistant-wall" aria-label="便签墙">

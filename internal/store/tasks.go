@@ -115,6 +115,13 @@ const (
 	PhaseStopped        = "stopped"
 )
 
+// ModelChoice applies to one main-session turn. Zero values follow the
+// preset and native CLI defaults. No effect on a delegated task.
+type ModelChoice struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
 	// A lead reply was committed before its plan or summary was applied.
@@ -132,11 +139,13 @@ type Team struct {
 	Plan           *TeamPlan `json:"plan,omitempty"`
 
 	// Main session (Role == TeamMain) only.
-	Generation int      `json:"generation,omitempty"` // 第几代小刺
-	Turns      int      `json:"turns,omitempty"`      // turns run so far (drives the handoff hint)
-	Inbox      []string `json:"inbox,omitempty"`      // user messages waiting for the current turn to end
-	Signals    []string `json:"signals,omitempty"`    // supervision lines not yet delivered
-	Retired    bool     `json:"retired,omitempty"`    // replaced by a newer generation
+	Selection   ModelChoice   `json:"selection,omitzero"`     // active or last dispatched turn
+	InboxModels []ModelChoice `json:"inbox_models,omitempty"` // one per waiting message
+	Generation  int           `json:"generation,omitempty"`   // 第几代小刺
+	Turns       int           `json:"turns,omitempty"`        // turns run so far (drives the handoff hint)
+	Inbox       []string      `json:"inbox,omitempty"`        // user messages waiting for the current turn to end
+	Signals     []string      `json:"signals,omitempty"`      // supervision lines not yet delivered
+	Retired     bool          `json:"retired,omitempty"`      // replaced by a newer generation
 	// Problems with its last action block, handed back on the next turn.
 	ActionErrors []string `json:"action_errors,omitempty"`
 	// Awaiting: a turn was started whose answer (action block) hasn't been

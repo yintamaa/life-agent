@@ -1,0 +1,109 @@
+package work
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+
+	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/store"
+)
+
+type AssistantModels struct {
+	node.ModelCatalog
+	Runtime   string `json:"runtime"`
+	CanEffort bool   `json:"can_effort"`
+}
+
+// A live generation remains on its original node even after config edits.
+func (m *Manager) assistantPreset(ctx context.Context) (Preset, error) {
+	if t, ok := m.Main(ctx); ok && !t.Team.Retired {
+		return Preset{Name: t.Agent, Node: t.Node, Runtime: t.Runtime, Workspace: t.Workspace, Model: t.Model}, nil
+	}
+	name, err := m.AssistantAgent(ctx)
+	if err != nil {
+		return Preset{}, err
+	}
+	p, ok := m.preset(name)
+	if !ok {
+		return Preset{}, errors.New("小刺的 Agent 预设不存在")
+	}
+	return p, nil
+}
+
+func (m *Manager) AssistantModels(ctx context.Context) (AssistantModels, error) {
+	p, err := m.assistantPreset(ctx)
+	if err != nil {
+		return AssistantModels{}, err
+	}
+	l, err := m.link(p.Node)
+	if err != nil {
+		return AssistantModels{}, err
+	}
+	out := AssistantModels{Runtime: p.Runtime, CanEffort: l.Info(ctx).Effort}
+	if local, ok := l.(LocalLink); ok {
+		out.ModelCatalog = local.N.Models(ctx, p.Runtime)
+	}
+	if p.Model != "" {
+		out.Default = p.Model
+	}
+	for _, a := range m.Presets {
+		if a.Runtime != p.Runtime || a.Node != p.Node || a.Model == "" {
+			continue
+		}
+		if !slices.ContainsFunc(out.Models, func(opt node.ModelOption) bool { return opt.ID == a.Model }) {
+			out.Models = append(out.Models, node.ModelOption{ID: a.Model, Name: a.Model})
+		}
+	}
+	return out, nil
+}
+
+var modelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/+\[\]-]{0,127}$`)
+
+func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, runtime string) error {
+	if c.Model != "" && !modelID.MatchString(c.Model) {
+		return errors.New("模型 ID 格式不正确")
+	}
+	p, err := m.assistantPreset(ctx)
+	if err != nil {
+		return err
+	}
+	if runtime != "" && p.Runtime != runtime {
+		return errors.New("小刺的运行时已变化，请刷新模型列表")
+	}
+	if c.Effort == "" {
+		return nil
+	}
+	allowed := []string{"low", "medium", "high", "xhigh", "max"}
+	if p.Runtime == "codex" {
+		allowed = append(allowed, "none", "minimal", "ultra", "persistent")
+	}
+	if !slices.Contains(allowed, c.Effort) {
+		return errors.New("不支持此推理强度")
+	}
+	l, err := m.link(p.Node)
+	if err != nil {
+		return err
+	}
+	if local, ok := l.(LocalLink); ok && p.Runtime == "codex" && !local.N.SupportsCodexEffort(orName(c.Model, p.Model), c.Effort) {
+		return errors.New("所选模型不支持此推理强度，请重新选择")
+	}
+	if !l.Info(ctx).Effort {
+		return errors.New("请升级小刺所在节点以支持选择推理强度")
+	}
+	return nil
+}
+
+// Keep the queue compatible with persisted generations from before the picker.
+func normalizeModels(tm *store.Team) {
+	if len(tm.InboxModels) != len(tm.Inbox) {
+		tm.InboxModels = slices.Repeat([]store.ModelChoice{tm.Selection}, len(tm.Inbox))
+	}
+}
+func NextChoice(tm *store.Team) store.ModelChoice {
+	if n := len(tm.InboxModels); n > 0 {
+		return tm.InboxModels[n-1]
+	}
+	return tm.Selection
+}

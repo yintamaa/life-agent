@@ -164,6 +164,8 @@ export interface TaskEventPayload {
   // approval_decided
   status?: "allowed" | "denied";
   by?: string;
+  model?: string;
+  effort?: string;
   // user (小刺 inbox): sent while 小刺 was busy
   queued?: boolean;
   // supervision
@@ -255,7 +257,10 @@ export interface Note {
   turn_at?: string;
 }
 
+export type ModelChoice = { model: string; effort: string };
+
 export interface AssistantState {
+  choice?: ModelChoice;
   main: Task | null;
   busy: boolean;
   queued: number;

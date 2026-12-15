@@ -79,6 +79,7 @@ type Info struct {
 	MaxConcurrent int             `json:"max_concurrent,omitempty"`
 	// ForkTurns ensures an older node never silently starts an empty session.
 	ForkTurns bool `json:"fork_turns,omitempty"`
+	Effort    bool `json:"effort,omitempty"`
 	// ReadOnlyTurns: this node enforces TurnReq.ReadOnly. Older nodes ignore
 	// the field, so the hub must not run a read-only agent (小刺) on them.
 	ReadOnlyTurns bool `json:"read_only_turns,omitempty"`
@@ -108,6 +109,7 @@ type TurnReq struct {
 	Workspace   string `json:"workspace"`
 	Prompt      string `json:"prompt"`
 	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
 	SessionID   string `json:"session_id,omitempty"` // resume this native session
 	// ReadOnly: the agent may only read (小刺, the main session). Anything
 	// else is refused on the spot instead of asking the user.
@@ -150,6 +152,7 @@ type Node struct {
 
 	outside outsideScanner
 
+	models modelCache
 	infoMu sync.Mutex
 	info   *Info
 }
@@ -270,7 +273,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true}
+	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true, Effort: true}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)
@@ -422,7 +425,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		}
 	}
 	spec := agent.Spec{
-		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, ReadOnly: req.ReadOnly,
+		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, Effort: req.Effort, ReadOnly: req.ReadOnly,
 		Env: []string{EnvHookSock + "=" + n.sock, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 		HookCommand: n.hookCmd,

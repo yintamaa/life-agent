@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -251,6 +252,12 @@ func (m *Manager) SuggestHandoff(t store.Task) bool {
 // Ask sends the user's message to 小刺, starting the first generation if needed.
 // While 小刺 is busy the message waits and goes with its next turn.
 func (m *Manager) Ask(ctx context.Context, text string) (store.Task, error) {
+	return m.AskWithModel(ctx, text, nil, "")
+}
+
+// A nil choice inherits the most recently requested settings. An explicit
+// empty choice restores the configured defaults.
+func (m *Manager) AskWithModel(ctx context.Context, text string, choice *store.ModelChoice, runtime string) (store.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return store.Task{}, errors.New("说点什么吧")
@@ -259,15 +266,26 @@ func (m *Manager) Ask(ctx context.Context, text string) (store.Task, error) {
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	main, ok := m.Main(ctx)
+	var selected store.ModelChoice
+	if choice != nil {
+		if err := m.validateChoice(ctx, *choice, runtime); err != nil {
+			return store.Task{}, err
+		}
+		selected = *choice
+	} else if ok && !main.Team.Retired {
+		selected = NextChoice(main.Team)
+	}
 	if !ok || main.Team.Retired {
 		gen := 1
 		if ok {
 			gen = main.Team.Generation + 1
 		}
-		return m.startMain(ctx, gen, text, "")
+		return m.startMain(ctx, gen, text, "", selected)
 	}
 	tm := *main.Team
-	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main)}, time.Now())
+	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main), "model": selected.Model, "effort": selected.Effort}, time.Now())
+	normalizeModels(&tm)
+	tm.InboxModels = append(tm.InboxModels, selected)
 	tm.Inbox = append(tm.Inbox, text)
 	if err := m.setTeam(ctx, main.ID, tm); err != nil {
 		return main, err
@@ -281,7 +299,7 @@ func (m *Manager) Ask(ctx context.Context, text string) (store.Task, error) {
 	return m.store.GetTask(ctx, main.ID)
 }
 
-func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string) (store.Task, error) {
+func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string, choice store.ModelChoice) (store.Task, error) {
 	agentName, err := m.AssistantAgent(ctx)
 	if err != nil {
 		return store.Task{}, err
@@ -298,7 +316,7 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string)
 	} else {
 		instruction = fmt.Sprintf("接手第 %d 代小刺的工作", gen-1)
 	}
-	t, err := m.create(ctx, CreateReq{Agent: agentName, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainPrompt: prompt, mainInbox: inbox})
+	t, err := m.create(ctx, CreateReq{Agent: agentName, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainChoice: choice, mainPrompt: prompt, mainInbox: inbox})
 	if err != nil {
 		return t, err // the pointer stays on the generation that works
 	}
@@ -316,14 +334,26 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 	if len(tm.Inbox) == 0 && len(tm.Signals) == 0 && len(tm.ActionErrors) == 0 {
 		return nil
 	}
-	prompt := m.turnPrompt(ctx, &tm, tm.Inbox)
+	normalizeModels(&tm)
 	sent := tm
-	tm.InFlightInbox, tm.InFlightSignals = tm.Inbox, tm.Signals
-	tm.Inbox, tm.Signals, tm.ActionErrors = nil, nil, nil
+	// Batch only consecutive messages with identical choices. The active
+	// turn and any retries must not pick up the next message's settings.
+	n := 0
+	if len(tm.Inbox) > 0 {
+		tm.Selection = tm.InboxModels[0]
+		for n < len(tm.Inbox) && tm.InboxModels[n] == tm.Selection {
+			n++
+		}
+	}
+	prompt := m.turnPrompt(ctx, &tm, tm.Inbox[:n])
+	tm.InFlightInbox, tm.InFlightSignals = tm.Inbox[:n], tm.Signals
+	tm.Inbox, tm.InboxModels = tm.Inbox[n:], tm.InboxModels[n:]
+	tm.Signals, tm.ActionErrors = nil, nil
 	tm.Awaiting = true
 	if err := m.setTeam(ctx, main.ID, tm); err != nil {
 		return err
 	}
+	main.Team = &tm
 	if err := m.leadTurn(ctx, main, prompt, "", nil); err != nil {
 		// Keep everything for the next attempt (node back online, next tick).
 		_ = m.setTeam(ctx, main.ID, sent)
@@ -362,6 +392,8 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		// No answer: the turn failed or never reached the node. Its messages
 		// weren't answered, so they go back to the front of the queue.
 		tm.TurnRetries++
+		normalizeModels(&tm)
+		tm.InboxModels = append(slices.Repeat([]store.ModelChoice{tm.Selection}, len(tm.InFlightInbox)), tm.InboxModels...)
 		tm.Inbox = append(append([]string{}, tm.InFlightInbox...), tm.Inbox...)
 		tm.Signals = append(append([]string{}, tm.InFlightSignals...), tm.Signals...)
 	default:
@@ -1030,11 +1062,15 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 		b.WriteString("\n还没处理的督办：\n" + strings.Join(tm.Signals, "\n") + "\n")
 	}
 	b.WriteString("\n先用两三句话向用户报个到：你接手了什么、接下来先做什么。这一轮不要派新活。\n")
-	next, err := m.startMain(ctx, tm.Generation+1, "", b.String())
+	choice := NextChoice(&tm)
+	if name, _ := m.AssistantAgent(ctx); name != old.Agent {
+		choice = store.ModelChoice{}
+	}
+	next, err := m.startMain(ctx, tm.Generation+1, "", b.String(), choice)
 	if err != nil {
 		return next, err
 	}
-	tm.Retired, tm.Inbox, tm.Signals = true, nil, nil
+	tm.Retired, tm.Inbox, tm.InboxModels, tm.Signals = true, nil, nil, nil
 	_ = m.setTeam(ctx, old.ID, tm)
 	_ = m.store.UpdateTask(ctx, old.ID, store.TaskPatch{Status: ptr(store.TaskDone)})
 	if notes, err := m.store.OpenNotes(ctx); err == nil {

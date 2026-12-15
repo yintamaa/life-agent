@@ -44,6 +44,9 @@ func (c *Codex) args(spec Spec) []string {
 	if spec.Model != "" {
 		a = append(a, "-m", spec.Model)
 	}
+	if spec.Effort != "" {
+		a = append(a, "-c", fmt.Sprintf("model_reasoning_effort=%q", spec.Effort))
+	}
 	if spec.ForkFrom != "" {
 		a = append(a, "fork", spec.ForkFrom, "--")
 	} else if spec.SessionID != "" {
