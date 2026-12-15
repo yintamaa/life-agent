@@ -294,6 +294,7 @@ export interface NativeView {
   skills?: NativeSkill[];
 }
 export interface OutsideSession {
+  project_root?: string;
   resume_original?: boolean;
   control?: {
     channel: "peer" | "app-server" | "agy-acp" | "agy-terminal";

@@ -1,7 +1,7 @@
-import { Check, ChevronRight, Clock3, Ellipsis, Eye, EyeOff, Folder, Pencil, Pin, PinOff, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
-import { canHide, filters, filterSessions, groupSessions, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
+import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { AgentRow } from "./AgentRow";
 import type { Sessions } from "./useSessions";
@@ -66,12 +66,13 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
 
 const pageSize = 8;
 
-function RailGroup({ group, ...props }: ListProps & { group: SessionGroup }) {
+function RailGroup({ group, first, ...props }: ListProps & { group: SessionGroup; first: boolean }) {
   const { items, key, name, detail } = group;
   const live = items.filter(a => isLiveAgent(a.state)).length;
   const needs = items.filter(a => a.state === "needs").length;
   const index = items.findIndex(a => a.id === props.selected);
-  const [folded, fold] = useState(key === "history" || (!!detail && !live));
+  const [collapsed, fold] = useState<boolean>();
+  const folded = collapsed ?? (key === "history" || (!!detail && !live && !first));
   const [limit, setLimit] = useState(pageSize);
   const active = index >= 0 ? props.selected : null;
   useEffect(() => {
@@ -80,13 +81,13 @@ function RailGroup({ group, ...props }: ListProps & { group: SessionGroup }) {
   const visible = items.slice(0, limit);
   // Opening an older result must not mount hundreds of rows to reach it.
   if (index >= limit) visible.push(items[index]);
-  const Icon = key === "pins" ? Pin : detail ? Folder : null;
+  const Icon = key === "pins" ? Pin : key.startsWith("team:") ? ListTree : detail ? Folder : null;
   return <section className={key === "history" ? "session-history" : ""}>
     <button className="rail-agents-title" aria-expanded={!folded} title={detail} onClick={() => {
       fold(!folded); setLimit(pageSize);
     }}>
       <ChevronRight size={13} className={"nav-chev" + (folded ? "" : " is-open")} aria-hidden />
-      {Icon && <Icon size={13}/>}<span className={"session-label" + (detail ? " directory" : "")}><bdi>{name}</bdi></span>
+      {Icon && <Icon size={13}/>}<span className={"session-label" + (Icon === Folder ? " directory" : "")}><bdi>{name}</bdi></span>
       <span className={"nav-group-hint" + (needs ? " waiting" : "")}>
         {needs ? needs + " 等你" : live ? live + " 活跃" : items.length}
       </span>
@@ -103,24 +104,28 @@ function RailGroup({ group, ...props }: ListProps & { group: SessionGroup }) {
 }
 
 export function SessionRail({ search, ...props }: ListProps & { search: (filter: SessionFilter) => void }) {
-  const { folders, setFolders, entries, temporary } = props.sessions;
-  const groups = groupSessions(entries, folders);
+  const { view, setView, entries, temporary } = props.sessions;
+  const groups = useMemo(() => groupSessions(entries, view), [entries, view]);
   const rail = useRef<HTMLElement>(null);
   const selectedGroup = groups.find(g => g.items.some(a => a.id === props.selected))?.key;
   useEffect(() => {
     if (!selectedGroup) return;
     const id = requestAnimationFrame(() => rail.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(id);
-  }, [props.selected, selectedGroup]);
+  }, [props.selected, selectedGroup, view]);
   if (!entries.length) return null;
   return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("全部")}><Search size={14}/>查找会话</button>
-      <button title="按最近活动" aria-pressed={!folders} onClick={() => setFolders(false)}><Clock3 size={14}/></button>
-      <button title="按工作目录" aria-pressed={folders} onClick={() => setFolders(true)}><Folder size={14}/></button>
+      <select className="session-view" aria-label="会话排列方式" value={view}
+        title="自动按任务和项目分组，也可按目录或最近活动查看" onChange={e => setView(sessionView(e.target.value))}>
+        <option value="auto">自动分组</option>
+        <option value="folders">工作目录</option>
+        <option value="recent">最近活动</option>
+      </select>
     </div>
     {temporary && <small>偏好仅在本标签页生效</small>}
-    {groups.map(group => <RailGroup key={group.key} group={group} {...props} />)}
+    {groups.map((group, i) => <RailGroup key={view + group.key} first={i === 0} group={group} {...props} />)}
     {entries.some(a => a.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}
   </section>;
 }
@@ -132,7 +137,14 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const [limit, setLimit] = useState(30);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const matches = filterSessions(props.sessions.entries, filter, query);
+  const [scope, setScope] = useState("");
+  const { entries } = props.sessions;
+  const groups = useMemo(() => groupSessions(entries, "auto", true), [entries]);
+  const selectedGroup = groups.find(g => g.key === scope);
+  const matches = filterSessions(selectedGroup?.items ?? entries, filter, query);
+  useEffect(() => {
+    if (scope && !selectedGroup) setScope("");
+  }, [scope, selectedGroup]);
   const position = cursor ? matches.findIndex(a => a.id === cursor) : -1;
   const current = position < 0 || position >= limit ? 0 : position;
   function reset() {
@@ -144,8 +156,12 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   }, [current]);
   return <>
     <div className="modal-input">
-      <Search size={16} className="muted"/>
-      <input autoFocus ref={input} type="search" aria-label="查找会话" placeholder="搜索标题、目录、机器或 Agent"
+      {groups.length > 1 || selectedGroup ? <select className="session-view" aria-label="按分组查找" value={scope}
+        onChange={e => { setScope(e.target.value); reset(); input.current?.focus(); }}>
+        <option value="">所有分组</option>
+        {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
+      </select> : <Search size={16} className="muted"/>}
+      <input autoFocus ref={input} type="search" aria-label="查找会话" placeholder="搜索标题、项目或 Agent"
         value={query} onChange={e => { setQuery(e.target.value); reset(); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;

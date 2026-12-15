@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import type { OutsideSession, Task } from "../types";
+import type { NodeStatus, OutsideSession, Task } from "../types";
 import { isAgentTask } from "../lib/agents";
-import { byPriority, organize, type Preference } from "../lib/sessionList";
+import { byPriority, organize, sessionView, type Preference, type SessionView } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { outsideItem, taskItem } from "./AgentRow";
 
 const key = "lifeagent.sessions.v1";
 interface Settings {
-  folders: boolean;
+  view: SessionView;
   prefs: Record<string, Preference>;
 }
 
@@ -24,11 +24,11 @@ function readSettings(): Settings {
         hiddenAt: typeof p.hiddenAt === "string" ? p.hiddenAt : undefined,
       };
     }
-    return { folders: data.folders === true, prefs };
-  } catch { return { folders: false, prefs: {} }; }
+    return { view: sessionView(data.view), prefs };
+  } catch { return { view: "auto", prefs: {} }; }
 }
 
-export function useSessions(tasks: Task[], outside: OutsideSession[] | null, titles: Record<string, string>) {
+export function useSessions(tasks: Task[], outside: OutsideSession[] | null, titles: Record<string, string>, nodes: NodeStatus[]) {
   const [settings, setSettings] = useState(readSettings);
   const [temporary, setTemporary] = useState(false);
   useEffect(() => {
@@ -43,24 +43,35 @@ export function useSessions(tasks: Task[], outside: OutsideSession[] | null, tit
     try { localStorage.setItem(key, JSON.stringify(next)); setTemporary(false); }
     catch { setTemporary(true); }
   }
-  const { prefs, folders } = settings;
-  const entries = useMemo(() => [
-    ...tasks.filter(isAgentTask).map(t => {
+  const { prefs, view } = settings;
+  const entries = useMemo(() => {
+    const agents = tasks.filter(isAgentTask);
+    const parents = new Map(agents.map(t => [t.id, t]));
+    const children = new Set(agents.map(t => t.parent_id).filter(Boolean));
+    const internal = agents.map(t => {
       const a = taskItem(t, titles);
       a.meta = [RUNTIME_LABEL[t.runtime] ?? t.runtime, t.workspace, a.meta].filter(Boolean).join(" · ");
-      return organize(a, t.node, t.workdir || t.workspace, t.runtime, t.session_id, prefs[a.id]);
-    }),
-    ...(outside ?? []).map(o => {
+      const entry = organize(a, t.node, t.workdir || t.workspace, t.runtime, t.session_id, prefs[a.id]);
+      const ws = nodes.find(n => n.name === t.node)?.info?.workspaces?.find(w => w.name === t.workspace);
+      entry.projectRoot = ws?.path || t.workspace;
+      const parent = t.parent_id ? parents.get(t.parent_id) : children.has(t.id) ? t : undefined;
+      if (parent) entry.team = { id: parent.id, title: prefs[parent.id]?.alias || parent.title };
+      return entry;
+    });
+    const external = (outside ?? []).map(o => {
       const a = outsideItem(o);
-      return organize(a, o.node, o.cwd, o.runtime, o.session_id, prefs[a.id]);
-    }),
-  ].sort(byPriority), [tasks, outside, titles, prefs]);
+      const entry = organize(a, o.node, o.cwd, o.runtime, o.session_id, prefs[a.id]);
+      entry.projectRoot = o.project_root;
+      return entry;
+    });
+    return [...internal, ...external].sort(byPriority);
+  }, [tasks, outside, titles, prefs, nodes]);
   function update(id: string, patch: Preference) {
     const next = { ...prefs, [id]: { ...prefs[id], ...patch } };
     if (!Object.values(next[id]).some(Boolean)) delete next[id];
-    save({ folders, prefs: next });
+    save({ view, prefs: next });
   }
-  return { entries, folders, temporary, update, alias: (id: string) => prefs[id]?.alias, setFolders: (value: boolean) => save({ prefs, folders: value }) };
+  return { entries, view, temporary, update, alias: (id: string) => prefs[id]?.alias, setView: (view: SessionView) => save({ prefs, view }) };
 }
 
 export type Sessions = ReturnType<typeof useSessions>;

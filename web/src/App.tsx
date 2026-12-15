@@ -15,7 +15,7 @@ import { TasksPage } from "./components/TasksPage";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { SessionFilter } from "./lib/sessionList";
-import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
+import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
 
 /** "#/todo?f=approvals&t=<id>" → { route: "todo", params } */
 const parseHash = () => {
@@ -35,7 +35,8 @@ export default function App() {
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template; instruction?: string } | null>(null);
-  const [agentReady, setAgentReady] = useState(false);
+  const [nodes, setNodes] = useState<NodeStatus[]>([]);
+  const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const session = hash.route === "session" ? hash.params.get("id") : null;
   const preview = hash.params.get("agent");
@@ -65,9 +66,7 @@ export default function App() {
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
     const load = () => api.counts().then(setCounts).catch(() => {});
-    const loadNodes = () => api.nodes()
-      .then((ns) => setAgentReady(ns.some((n) => n.online && (n.info?.workspaces.length ?? 0) > 0)))
-      .catch(() => setAgentReady(false));
+    const loadNodes = () => api.nodes().then(setNodes).catch(() => setNodes([]));
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
@@ -142,7 +141,7 @@ export default function App() {
   const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
-  const sessions = useSessions(ts, outside, agentTitles);
+  const sessions = useSessions(ts, outside, agentTitles, nodes);
   const mood = readMood({
     approvals,
     notes: notesNeeds,
