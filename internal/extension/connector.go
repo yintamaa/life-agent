@@ -271,6 +271,9 @@ func archiveMessage(conv model.Conversation, m ConnectorArchiveMessage) (model.M
 		SentAt: m.At, Type: model.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
 		IsBot: m.SenderType == "bot" || m.SenderType == "agent", MentionsMe: m.Mentioned}
 	setContent(&msg, m)
+	if conv.Source == LarkxSource && m.Type == "GENERAL_CALENDAR" && m.Text != "" && !strings.HasPrefix(m.Text, "[GENERAL_CALENDAR") {
+		msg.HistoryPlaceholder = "[GENERAL_CALENDAR类型消息]"
+	}
 	return msg, true
 }
 
