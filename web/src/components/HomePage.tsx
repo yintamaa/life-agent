@@ -6,34 +6,35 @@ import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
-import { isLead, RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
+import { isLead } from "../lib/task";
 import { feishuPreview } from "./FeishuContent";
 import { summarizeCard } from "../lib/preview";
 import { Avatar } from "./Avatar";
-import { AgentRow, SessionHistory, outsideItem, taskItem } from "./AgentRow";
+import { AgentRow } from "./AgentRow";
+import type { Sessions } from "./useSessions";
+import type { SessionFilter } from "../lib/sessionList";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { AssistantState, Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
+import type { AssistantState, Approval, Conversation, Counts, Note, Source, Task } from "../types";
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, agentTitles = {}, onNavigate, tasks, tasksState, onRefreshTasks, outside = [] }: {
+export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
   tasks: Task[];
   tasksState: "loading" | "ok" | "off" | "error";
-  /** sessions you run yourself; the busy ones are listed with the agents */
-  outside?: OutsideSession[];
+  sessions: Sessions;
+  onSessions: (filter: SessionFilter) => void;
   onRefreshTasks: () => void;
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
   onOpenTask: (id: string) => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
-  agentTitles?: Record<string, string>;
   onNavigate: (route: string) => void;
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -100,16 +101,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const workFailed = failedFeeds.work || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
-  const working = tasks.filter((t) => (t.status === "running" || t.status === "queued" || t.status === "waiting_approval") && t.team?.role !== "main");
-  const busyOutside = outside.filter((o) => o.state === "working" || o.state === "needs");
-  const idleOutside = outside.filter((o) => o.state === "idle");
+  const working = sessions.entries.filter(a => a.state === "working" || a.state === "needs" || a.state === "queued");
+  const idleOutside = sessions.entries.filter(a => !a.hidden && a.state === "idle");
+  const past = sessions.entries.filter(a => !a.hidden && a.state === "stopped").length;
   // On a phone the rail is hidden: your idle sessions unfold here.
   const [showIdle, setShowIdle] = useState(false);
   const errors = sources.filter((s) => s.state === "error");
   const now = new Date();
   const hour = now.getHours();
   const date = now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
-  const running = working.length + busyOutside.filter(o => o.state === "working").length;
+  const running = working.filter(a => a.state !== "needs").length;
   const read = readMood({
     approvals: approvals.length || (counts?.approvals ?? 0),
     plans: planReady.length,
@@ -248,25 +249,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
           <aside className="home-col home-side">
             <section aria-labelledby="h-work">
               <div className="desk-section">
-                <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length + busyOutside.length}</span></h2>
+                <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
                 <button onClick={() => onNavigate("todo")}>待办 <ArrowUpRight size={14}/></button>
               </div>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
-                : workFailed && working.length === 0 && busyOutside.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 && busyOutside.length === 0 && idleOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
+                : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
+                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
                 : (
                   <ul className="work-list">
-                    {working.map((t) => {
-                      const a = taskItem(t, agentTitles);
-                      if (isLead(t) && t.team?.phase) a.fallback = TEAM_PHASE[t.team.phase].label;
-                      a.meta = [a.meta, RUNTIME_LABEL[t.runtime] ?? t.runtime].filter(Boolean).join(" · ");
-                      return <li key={t.id}><AgentRow a={a} onOpen={onPeek} /></li>;
-                    })}
-                    {busyOutside.map((o) => {
-                      const a = outsideItem(o);
-                      return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
-                    })}
-                    {working.length === 0 && busyOutside.length === 0 && <li className="home-empty">Agent 们都闲着</li>}
+                    {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
+                    {working.length === 0 && <li className="home-empty">Agent 们都闲着</li>}
                     {idleOutside.length > 0 && (
                       <li>
                         <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
@@ -274,13 +266,10 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                         </button>
                       </li>
                     )}
-                    {showIdle && idleOutside.map((o) => {
-                      const a = outsideItem(o);
-                      return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
-                    })}
+                    {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
                   </ul>
                 )}
-              <SessionHistory outside={outside} onOpen={onPeek} />
+              {past > 0 && <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>}
             </section>
 
             <section aria-labelledby="h-src">

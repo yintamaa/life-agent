@@ -910,12 +910,6 @@ dialog.feishu-dialog { width: min(364px, calc(100vw - 28px)); max-height: 88dvh;
   .composer textarea { min-width: 0; }
 }
 
-.session-history input {
-  width: 100%; min-width: 0; padding: 7px 10px; margin-bottom: 4px;
-  background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
-  border-radius: 7px; font-size: 13px;
-}
-
 /* Combine selected channels, keep the conversation view independent. */
 .inbox-sources { display: flex; gap: 6px; overflow-x: auto; padding: 12px 0 2px; scrollbar-width: thin; }
 .inbox-sources button {

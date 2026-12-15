@@ -13,7 +13,8 @@ import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { TasksPage } from "./components/TasksPage";
 import { readMood } from "./hedgehog/mood";
-import { isAgentTask } from "./lib/agents";
+import { useSessions } from "./components/useSessions";
+import type { SessionFilter } from "./lib/sessionList";
 import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
 
 /** "#/todo?f=approvals&t=<id>" → { route: "todo", params } */
@@ -29,7 +30,7 @@ const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
 export default function App() {
   const [hash, setHash] = useState(parseHash);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
@@ -84,7 +85,10 @@ export default function App() {
     const onHash = () => setHash(parseHash());
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearch(o => o ? null : parseHash().route === "messages" ? "消息" : "全部");
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
@@ -138,6 +142,7 @@ export default function App() {
   const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
+  const sessions = useSessions(ts, outside, agentTitles);
   const mood = readMood({
     approvals,
     notes: notesNeeds,
@@ -162,16 +167,17 @@ export default function App() {
 
   const route = session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
+  const showSearch = () => setSearch(route === "messages" ? "消息" : "全部");
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
-      <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
-        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek ?? session} onPeek={openRow}
+      <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
+        sessions={sessions} onSessions={setSearch} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} outside={outside ?? []}
-            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} agentTitles={agentTitles} onNavigate={navigate} />
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
+            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} onNavigate={navigate} />
         ) : route === "xiaoci" ? (
           <AssistantPage onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
@@ -193,7 +199,7 @@ export default function App() {
       </main>}
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
-        <AgentPanel key={id} full={id === session} taskId={id} refreshOutside={refreshOutside}
+        <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
       ))}
       <nav className="tabbar" aria-label="主导航">
@@ -207,16 +213,16 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className="tabbar-item" onClick={() => setSearchOpen(true)}>
+        <button className="tabbar-item" onClick={showSearch}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>搜索</span>
         </button>
       </nav>
-      <SearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onPick={(h) => { setSearchOpen(false); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
-      />
+      {search && <SearchModal mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+        onOpen={id => { setSearch(null); openRow(id); }}
+        onClose={() => setSearch(null)}
+        onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
+      />}
       {handoff && (
         <HandoffModal initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}

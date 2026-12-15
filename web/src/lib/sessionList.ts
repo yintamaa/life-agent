@@ -1,0 +1,94 @@
+import type { AgentItem } from "../components/AgentRow";
+
+export interface SessionEntry extends AgentItem {
+  node: string;
+  path: string;
+  runtime: string;
+  sessionId: string;
+  original: string;
+  pinned: boolean;
+  hidden: boolean;
+}
+
+export interface Preference {
+  alias?: string;
+  pinned?: boolean;
+  hiddenAt?: string;
+}
+
+export function organize(item: AgentItem, node: string, path: string, runtime: string, sessionId: string, pref?: Preference): SessionEntry {
+  return {
+    ...item, node, path, runtime, sessionId, original: item.title,
+    title: pref?.alias || item.title, pinned: !!pref?.pinned,
+    // A later update or a running turn always resurfaces the session.
+    hidden: !!pref?.hiddenAt && pref.hiddenAt === item.updatedAt && canHide(item),
+  };
+}
+
+export function canHide(a: AgentItem) {
+  return !!a.updatedAt && ["idle", "stopped", "done"].includes(a.state);
+}
+
+const rank: Record<string, number> = { needs: 0, working: 1, queued: 2, idle: 4, stopped: 5 };
+export function byPriority(a: SessionEntry, b: SessionEntry) {
+  return (rank[a.state] ?? 3) - (rank[b.state] ?? 3)
+    || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0)
+    || a.id.localeCompare(b.id);
+}
+
+export const filters = ["全部", "等你", "进行中", "历史", "置顶", "已隐藏"] as const;
+export type SessionFilter = typeof filters[number];
+
+export function filterSessions(entries: SessionEntry[], filter: SessionFilter, query: string) {
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return entries.filter(a => {
+    if (a.hidden !== (filter === "已隐藏")) return false;
+    if (filter === "置顶" && !a.pinned) return false;
+    if (filter === "历史" && a.state !== "stopped") return false;
+    if (filter === "等你" && a.state !== "needs") return false;
+    if (filter === "进行中" && a.state !== "working" && a.state !== "queued") return false;
+    if (!words.length) return true;
+    const text = [a.title, a.original, a.node, a.path, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
+    return words.every(word => text.includes(word));
+  });
+}
+
+export interface SessionGroup {
+  key: string;
+  name: string;
+  detail?: string;
+  items: SessionEntry[];
+}
+
+// Input is already priority-sorted. A group inherits its first row's priority.
+export function groupSessions(entries: SessionEntry[], folders: boolean) {
+  const groups = new Map<string, SessionGroup>();
+  for (const item of entries) {
+    if (item.hidden) continue;
+    let key = "recent", name = "最近会话", detail;
+    if (item.pinned) { key = "pins"; name = "置顶"; }
+    else if (folders) {
+      const path = item.path.replace(/[\\/]+$/, "") || item.path;
+      key = JSON.stringify([item.node, path]);
+      name = path.split(/[\\/]/).pop() || path || "无工作目录";
+      detail = [item.node, path].filter(Boolean).join(" · ");
+    } else if (item.state === "stopped") { key = "history"; name = "历史会话"; }
+    if (!groups.has(key)) groups.set(key, { key, name, detail, items: [] });
+    groups.get(key)!.items.push(item);
+  }
+  const pins = groups.get("pins");
+  groups.delete("pins");
+  const result = [...groups.values()];
+  if (folders) {
+    const names = new Set<string>(), duplicates = new Set<string>();
+    for (const g of result) {
+      if (names.has(g.name)) duplicates.add(g.name);
+      names.add(g.name);
+    }
+    for (const g of result) {
+      if (duplicates.has(g.name)) g.name = g.detail || g.name;
+    }
+  }
+  if (pins) result.unshift(pins);
+  return result;
+}

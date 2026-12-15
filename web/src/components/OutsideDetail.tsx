@@ -35,8 +35,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /**
  * Live view of a session started elsewhere. A takeover forks its history.
  */
-export function OutsideDetail({ refreshOutside, node, id, session, listed, version, onOpen }: {
+export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, version, onOpen }: {
   onOpen: (id: string) => void;
+  displayTitle?: string;
   refreshOutside: () => Promise<void>;
   node: string;
   id: string;
@@ -140,7 +141,7 @@ export function OutsideDetail({ refreshOutside, node, id, session, listed, versi
     <section className="task-detail" aria-label={o?.title ?? "外部会话"}>
       <header className="thread-head task-head">
         <div className="thread-title">
-          <span className="thread-name">{item?.title ?? id}</span>
+          <span className="thread-name">{displayTitle ?? item?.title ?? id}</span>
           <span className="thread-meta task-meta">
             <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? "已结束" : AGENT_STATE[st].label}</span>
             {o && <span className="task-chip">{RUNTIME_LABEL[o.runtime] ?? o.runtime}</span>}
