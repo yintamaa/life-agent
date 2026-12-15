@@ -47,7 +47,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   /** The jump is one-shot: clear it so a later visit to 消息 doesn't reopen it. */
   onJumped?: () => void;
   agentReady?: boolean;
-  onHandoff?: (c: Conversation) => void;
+  onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
   const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<string[]>([]);

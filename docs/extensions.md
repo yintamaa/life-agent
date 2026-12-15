@@ -80,9 +80,17 @@ LarkAgentX 升级时通过独立游标 `archive.content.v1` 分页检查插件�
 
 显式设置 `outbound_bindings: {}` 可保持只读。需要限定会话时，为已获授权的连接器配置 `outbound_bindings`，键为已存在的原生会话 ID，值为服务方批准的 `option_key`。要求插件将这个选项绑定到本人账号、目标会话和会话类型。没有获批的选项、账号未登录或插件未声明 `outbound_send` 时不要配置。宿主配置无法授予平台权限。
 
-显式绑定的会话在同步后通过只读的 `connector.outbound.prepare` 核对配置，页面只对通过核对的会话启用发送。用户提交消息时，宿主重新检查在线状态和本次正文的发送选项。拒绝目标重定向、重复选项、身份变化和不可用的选项。显式绑定只支持普通文字。两种模式都未接入附件外发。
+显式绑定的会话在同步后通过只读的 `connector.outbound.prepare` 核对配置，页面只对通过核对的会话启用发送。用户提交消息时，宿主重新检查在线状态和本次正文的发送选项。拒绝目标重定向、重复选项、身份变化和不可用的选项。显式绑定只支持普通文字。
 
 请求需要 `Idempotency-Key`。宿主把会话和请求键绑定到正文和原消息。普通发送使用稳定的 `request_key`，仅接受带消息引用的 `sent` 或 `already_delivered` 回执。话题回复使用稳定的 `client_id`，LarkAgentX 成功时返回空对象。消息记录随归档同步显示。结果不明时保留请求键，先核对原会话，不自动重发。重启后保留归档游标、消息和请求结果。账号授权的有效期另见上面的页面管理说明。
+
+## 两个宿主如何共用飞书插件
+
+[LarkAgentX 0.4.33 提案](https://github.com/nwverse/persona-extensions/pull/2009) 在原有连接器上增加了 Persona 的 `contributes.messaging`。插件负责会话、历史、图片、表情、回复与附件，界面和交互由两个宿主各自实现。使用该版本的 Persona 可在设置里开启「消息」，选择飞书源。插件复用同一宿主中的连接器登录，每个账号需要独立数据目录。Persona 接口支持主聊天内引用，未提供远端未读数、已读回执和话题内独立回复列表。
+
+life-agent 继续用现有连接器处理扫码、同步、历史、话题回复和表情回应，通过插件的消息接口读取可选表情、发送附件。悬停消息或在触屏上点省略号可选快捷回应、回复、复制和更多操作。可用的 Agent 会提供起草与总结入口，确认后才创建任务。点击输入框上方的回复摘要可定位原消息。未读分隔依据进入会话时的本地记录。大图浏览支持缩放、下载和左右切换，未展开的图片不加入浏览列表。
+
+附件仅在本机手动发送通过预检、插件提供附件能力并且当前没有引用回复时可选。单张图片最多 10 MiB，单个文件最多 30 MiB。选取后核对目标、文件名和大小，确认才单独发送，保留输入框文字。宿主提交前复查账号指纹与目标，插件按客户端请求标识去重。回执不明时先在飞书核对。旧插件继续支持原有能力，隐藏附件入口。
 
 ## 宿主分工和兼容范围
 
@@ -94,7 +102,8 @@ LarkAgentX 升级时通过独立游标 `archive.content.v1` 分页检查插件�
 | `connectors` v2 子集 | 只激活一个连接器。支持 `connector.status`、`connector.changed`、`connector.archive.changes` 与图片 `connector.archive.media`。只接受当前连接器来源。 |
 | 连接器工具 | 本地命令行支持 `connector.tools.list` 和 `connector.tools.call`。只有工具的插件可单独调用，无需配置成消息渠道。 |
 | 授权和写入 | `granted` 为空。按配置支持设备授权、退出和当前连接器的会话存取。拒绝其他反向调用。通过 `connector.outbound.prepare` 预检，仅对已确认的目标调用 `connector.outbound.send` 或本机手动话题回复 `connector.inbox.reply`，不开放通用写操作。 |
-| 其他扩展点 | 暂未启用 `assistant`、`channel`、`messaging`、`ui`，不支持远程 socket、HTTP 或自定义运行环境。 |
+| `messaging` 子集 | 仅为声明同名消息源的 LarkAgentX 提供私有 Unix socket，限定表情目录与附件接口，不开放通用 HTTP 转发。 |
+| 其他扩展点 | 暂未启用 `assistant`、`channel`、`ui`，不支持远程 socket 或自定义运行环境。 |
 
 [原版 larkx](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/persona-extension.json) 同时声明了 `connectors`、`assistant` 和 `channel`。消息归档、助手提示与会话指令属于不同接口。支持归档不意味着已接通飞书本人账号或 `/agent` 回复。已有的 [Messaging v1 服务适配器](feishu-personal.md) 是另一条独立接入路径。
 

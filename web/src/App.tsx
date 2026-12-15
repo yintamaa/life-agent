@@ -33,7 +33,7 @@ export default function App() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template } | null>(null);
+  const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   // The agent whose live session is open in the side panel, on any page.
@@ -159,7 +159,7 @@ export default function App() {
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
-            agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
+            agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
         ) : route === "memory" ? (
           <MemoryPage />
         ) : route === "dev" ? (
@@ -199,7 +199,7 @@ export default function App() {
         onPick={(h) => { setSearchOpen(false); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />
       {handoff && (
-        <HandoffModal conv={handoff.conv} template={handoff.template}
+        <HandoffModal initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => { setHandoff(null); navigate(`todo?t=${encodeURIComponent(t.id)}`); }} />
       )}

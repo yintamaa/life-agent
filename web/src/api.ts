@@ -100,7 +100,11 @@ export const api = {
   react: (id: string, message_id: string, key: string, active: boolean, fingerprint: string) =>
     postJSON<void>(`/api/conversations/${enc(id)}/reaction`, { message_id, key, active, fingerprint },
       { ...admin, "Idempotency-Key": newOpKey() }),
-  prepareSend: (id: string) => postJSON<{fingerprint: string; can_reply: boolean; can_react: boolean}>(`/api/conversations/${enc(id)}/prepare-send`, {}, admin),
+  sendAttachment: (id: string, file: File, kind: "image" | "file", fingerprint: string, op: string) =>
+    req<void>(`/api/conversations/${enc(id)}/attachment?kind=${kind}&name=${enc(file.name)}`, {
+      method: "POST", body: file, headers: { ...admin, "X-Lifeagent-Fingerprint": fingerprint, "Idempotency-Key": op },
+    }),
+  prepareSend: (id: string) => postJSON<{fingerprint: string; can_reply: boolean; can_react: boolean; can_attach?: boolean; emoji_keys?: string[]}>(`/api/conversations/${enc(id)}/prepare-send`, {}, admin),
   send: (id: string, text: string, opKey: string, reply_to?: string, fingerprint?: string) =>
     call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to, fingerprint },
       { "Idempotency-Key": opKey, ...(fingerprint ? admin : {}) }), () => mock.send(id, text)),

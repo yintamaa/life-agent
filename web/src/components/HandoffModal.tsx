@@ -13,7 +13,8 @@ const CUSTOM = "\u0000custom";
  * goes along as context). Without: a standalone "新建任务" from 待办.
  * Pick a named agent preset (one tap on a phone) or 自定义 node/workspace/runtime.
  */
-export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
+export function HandoffModal({ initialInstruction, conv, onClose, onCreated, template, onRun }: {
+  initialInstruction?: string;
   template?: Template;
   onRun: (id: string) => void;
   conv?: Conversation;
@@ -27,7 +28,7 @@ export function HandoffModal({ conv, onClose, onCreated, template, onRun }: {
   const [nodes, setNodes] = useState<NodeStatus[] | null>(null);
   const [presets, setPresets] = useState<AgentPreset[] | null>(null);
   const [loadErr, setLoadErr] = useState("");
-  const [instruction, setInstruction] = useState("");
+  const [instruction, setInstruction] = useState(initialInstruction ?? "");
   const [choice, setChoice] = useState(""); // preset name or CUSTOM
   const [target, setTarget] = useState(""); // "node\u0000workspace"
   const [runtime, setRuntime] = useState<RuntimeName>("codex");

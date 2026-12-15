@@ -21,8 +21,9 @@ CHATS = {"6001": ("dm", "离线测试联系人"), "6002": ("group", "离线测�
 
 
 def offline_plugin():
-    def deny_network(event, _):
-        if event.startswith("socket."):
+    def deny_network(event, args):
+        if event.startswith("socket.") and not ((event=="socket.__new__" and args[1]==socket.AF_UNIX) or
+                (args and getattr(args[0], "family", None)==socket.AF_UNIX)):
             raise RuntimeError("Offline fixture must not use the network")
 
     sys.addaudithook(deny_network)
@@ -84,6 +85,12 @@ def offline_plugin():
         def user_name(self, user, chat):
             return "离线测试联系人"
 
+        def send_media(self, chat, uploaded, root):
+            assert chat=="6001" and uploaded["name"]=="hello.txt"
+            assert not Path("sent-media").exists()
+            Path("sent-media").touch()
+            return "media-test"
+
         def send(self, chat, text, root, mentions=(), **kwargs):
             assert chat in CHATS and not mentions
             assert root is None or root == "start" + chat
@@ -111,7 +118,7 @@ def stage(root, upstream, port, qr):
     manifest = json.loads((upstream / "persona-extension.json").read_text())
     assert manifest["id"] == "larkx"
     manifest["contributes"]["connectors"][0]["name"] = "飞书 · 离线测试"
-    manifest["runtime"] = {"command": "echo", "args": ["--fixture"]}
+    manifest["runtime"].update(command="echo", args=["--fixture"])
     if qr:
         manifest["runtime"]["args"].append("--qr")
         manifest["contributes"]["connectors"][0]["name"] = "离线扫码演示（模拟确认）"
@@ -261,6 +268,15 @@ def run(root, binary, port, preview, qr):
                 other = api(routes[chat]+"/messages")[-1]["id"]
                 api(routes[chat]+"/send", dict(quoted, reply_to=other), "reply", 409)
             assert dm["can_react"] and group["can_react"]
+            assert dm["can_attach"] and "THUMBSUP" in dm["emoji_keys"], dm
+            attach = routes["6001"] + "/attachment?kind=file&name=hello.txt"
+            headers = {"X-Lifeagent-Admin": "1", "Idempotency-Key": "offline-attachment",
+                       "X-Lifeagent-Fingerprint": dm["fingerprint"]}
+            for _ in range(2):
+                with opener.open(Request(url+"/api/"+attach, b"fixture", headers)) as response:
+                    assert response.status == 204
+            api(attach, {}, status=403, local=False)
+            api(attach, {}, status=400)
             history = routes["6001"] + "/history"
             api(history, {}, status=403, local=False)
             page = api(history, {"before": 58})
