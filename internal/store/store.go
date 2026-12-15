@@ -125,6 +125,9 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	s := &Store{db: db, tri: tri}
+	if err := s.migrateTriage(); err != nil {
+		return nil, fmt.Errorf("migrate triage: %w", err)
+	}
 	if err := s.migrateTasks(); err != nil {
 		return nil, fmt.Errorf("migrate tasks: %w", err)
 	}
@@ -299,9 +302,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			continue // duplicate
 		}
 		var c model.Conversation
-		var lastAt, lastRead int64
-		err = tx.QueryRowContext(ctx, `SELECT id, source, platform, native_id, kind, title, last_message_at, last_read_at FROM conversations WHERE id = ?`, m.ConversationID).
-			Scan(&c.ID, &c.Source, &c.Platform, &c.NativeID, &c.Kind, &c.Title, &lastAt, &lastRead)
+		var lastAt, lastRead, start, due int64
+		var d triage.Decision
+		err = tx.QueryRowContext(ctx, `SELECT id, source, platform, native_id, kind, title, last_message_at, last_read_at, triage_tier, triage_mode, triage_reason, triage_start, triage_due FROM conversations WHERE id = ?`, m.ConversationID).
+			Scan(&c.ID, &c.Source, &c.Platform, &c.NativeID, &c.Kind, &c.Title, &lastAt, &lastRead, &d.Tier, &d.Mode, &d.Reason, &start, &due)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("message %s references unknown conversation %s (connector must upsert it first)", m.ID, m.ConversationID)
 		} else if err != nil {
@@ -324,12 +328,26 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		incUnread := b2i(fresh && !m.IsSelf)
 		incMention := b2i(fresh && !m.IsSelf && m.MentionsMe)
 		isNewest := sent >= lastAt
-		// needs: -1 keep, 0 clear (you replied), 1 set
-		needs := -1
 		if isNewest && m.IsSelf {
-			needs = 0
-		} else if fresh && s.tri.NeedsAttention(c, m) {
-			needs = 1
+			d, start, due = triage.Decision{}, 0, 0
+		} else if fresh && !m.IsSelf {
+			next := s.tri.Classify(c, m)
+			if d.Tier != "action" && (d.Mode == "ai" || lastRead >= start || next.Tier == "action") {
+				start = sent
+			}
+			// An ordinary follow-up must not bury an unanswered request or VIP.
+			if d.Tier != "action" || next.Mode == "mute" || next.Mode == "vip" || (d.Mode != "vip" && next.Tier == "action") {
+				d = next
+			} else if d.Mode != "vip" {
+				d = triage.Decision{Tier: "action", Mode: "rule", Reason: "之前的请求仍待处理"}
+			}
+			if start == 0 || sent < start {
+				start = sent
+			}
+			due = 0
+			if d.Mode == "rule" && m.Source == c.Source && m.Type != model.TypeSystem && !m.SentAt.After(now) {
+				due = ms(now)
+			}
 		}
 		preview := m.Text
 		if m.Subject != "" {
@@ -346,7 +364,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 UPDATE conversations SET
   unread = unread + ?,
   mentions = mentions + ?,
-  needs_attention = CASE ? WHEN -1 THEN needs_attention ELSE ? END,
+  needs_attention = ?, triage_tier = ?, triage_mode = ?, triage_reason = ?, triage_start = ?, triage_due = ?,
   alert_hits = alert_hits + ?,
   msg_count = msg_count + 1,
   last_message_at = CASE WHEN ? THEN ? ELSE last_message_at END,
@@ -354,7 +372,7 @@ UPDATE conversations SET
   last_sender = CASE WHEN ? THEN ? ELSE last_sender END,
   change_seq = ?
 WHERE id = ?`,
-			incUnread, incMention, needs, needs, b2i(s.tri.MessageIsAlert(m)),
+			incUnread, incMention, b2i(d.Tier == "action"), d.Tier, d.Mode, d.Reason, start, due, b2i(s.tri.MessageIsAlert(m)),
 			isNewest, sent, isNewest, preview, isNewest, sender, s.nextSeq(), c.ID)
 		if err != nil {
 			return err
@@ -436,6 +454,9 @@ type ConversationRow struct {
 	Unread         int       `json:"unread"`
 	Mentions       int       `json:"mentions"`
 	NeedsAttention bool      `json:"needs_attention"`
+	Tier           string    `json:"tier,omitempty"`
+	TriageMode     string    `json:"triage_mode,omitempty"`
+	TriageReason   string    `json:"triage_reason,omitempty"`
 	IsAlert        bool      `json:"is_alert"`
 	CanSend        bool      `json:"can_send"`
 }
@@ -448,6 +469,8 @@ const isAlert = "(title_alert = 1 OR (alert_hits >= 3 AND alert_hits * 2 >= msg_
 // Views map tab name -> WHERE clause. Alerts are excluded everywhere except
 // their own lane.
 var Views = map[string]string{
+	"fyi":     "triage_tier='fyi' AND NOT " + isAlert,
+	"noise":   "triage_tier='noise' AND NOT " + isAlert,
 	"needs":   "needs_attention = 1 AND NOT " + isAlert,
 	"all":     "NOT " + isAlert,
 	"unread":  "unread > 0 AND NOT " + isAlert,
@@ -466,7 +489,7 @@ func (s *Store) ListConversations(ctx context.Context, view, source string, befo
 	return s.Inbox(ctx, view, sources, before, "", limit)
 }
 
-const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, ` + isAlert + ` FROM inbox_conversations `
+const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, triage_tier, triage_mode, triage_reason, ` + isAlert + ` FROM inbox_conversations `
 
 func (s *Store) ConversationDetail(ctx context.Context, id string) (ConversationRow, error) {
 	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE id=?", id)
@@ -528,8 +551,11 @@ func scanConvRows(rows *sql.Rows) ([]ConversationRow, error) {
 		var r ConversationRow
 		var last int64
 		var needs, alert int
-		if err := rows.Scan(&r.ID, &r.Source, &r.Platform, &r.NativeID, &r.Kind, &r.Title, &r.Avatar, &last, &r.LastPreview, &r.LastSender, &r.Unread, &r.Mentions, &needs, &alert); err != nil {
+		if err := rows.Scan(&r.ID, &r.Source, &r.Platform, &r.NativeID, &r.Kind, &r.Title, &r.Avatar, &last, &r.LastPreview, &r.LastSender, &r.Unread, &r.Mentions, &needs, &r.Tier, &r.TriageMode, &r.TriageReason, &alert); err != nil {
 			return nil, err
+		}
+		if alert == 1 {
+			r.Tier, r.TriageMode, r.TriageReason = "", "", ""
 		}
 		r.LastMessageAt, r.NeedsAttention, r.IsAlert = fromMS(last), needs == 1, alert == 1
 		out = append(out, r)
@@ -731,7 +757,7 @@ func (s *Store) MarkDone(ctx context.Context, id string, seenAt time.Time) error
 	}
 	stale := !seenAt.IsZero() && remaining > 0
 	if !stale {
-		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET needs_attention = 0 WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET needs_attention = 0, triage_tier='', triage_mode='', triage_reason='', triage_start=0, triage_due=0 WHERE id = ?`, id); err != nil {
 			return err
 		}
 	}
@@ -760,9 +786,7 @@ func (s *Store) Changes(ctx context.Context, since int64, limit int) (rows []Con
 	if since > cur { // hub DB was reset/replaced
 		return nil, cur, true, nil
 	}
-	r, err := s.db.QueryContext(ctx, `
-SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, `+isAlert+`
-FROM inbox_conversations WHERE change_seq > ? AND change_seq <= ? ORDER BY change_seq ASC LIMIT ?`, since, cur, limit+1)
+	r, err := s.db.QueryContext(ctx, conversationColumns+`WHERE change_seq > ? AND change_seq <= ? ORDER BY change_seq ASC LIMIT ?`, since, cur, limit+1)
 	if err != nil {
 		return nil, cur, false, err
 	}

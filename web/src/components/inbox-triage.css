@@ -1,0 +1,8 @@
+dialog.inbox-triage { width: min(460px, calc(100vw - 32px)); max-height: 85dvh; overflow-y: auto; padding: 0; color: var(--text); font-size: 13px; line-height: 1.65; }
+dialog.inbox-triage::backdrop { background: rgba(30,24,18,.32); }
+.inbox-triage .handoff-body { gap: 8px; padding: 16px; }
+.inbox-triage .handoff-body > strong { border-top: 1px solid var(--border); padding-top: 12px; }
+.inbox-triage input { vertical-align: middle; accent-color: var(--accent); }
+.triage-hint { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 12px; padding: 6px 18px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.triage-hint strong { flex: none; color: var(--text-2); }
+.triage-hint.action strong { color: var(--accent); }

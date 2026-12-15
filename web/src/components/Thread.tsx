@@ -1,3 +1,4 @@
+import { TriageHint } from "./InboxTriage";
 import { Contribute } from "./Knowledge";
 import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { FeishuReactions, useEmotions } from "./FeishuReactions";
@@ -150,14 +151,15 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
               <Bot size={14} /> <span className="btn-label">交给 Agent</span>
             </button>
           )}
-          {conv.needs_attention && (
-            <button className="btn btn-ghost" onClick={() => onDone(conv, msgs.length ? msgs[msgs.length - 1].sent_at : conv.last_message_at)} title="从“需要看”中移除">
+          {(conv.needs_attention || conv.tier) && (
+            <button className="btn btn-ghost" onClick={() => onDone(conv, msgs.length ? msgs[msgs.length - 1].sent_at : conv.last_message_at)} title="从分拣列表移除">
               <Check size={14} /> 标记已处理
             </button>
           )}
         </div>
       </header>
 
+      <TriageHint conv={conv} />
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
       </a>}

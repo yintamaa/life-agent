@@ -16,7 +16,7 @@ const seeds: Seed[] = [
   {
     source: "feishu", platform: "feishu", kind: "group", title: "存储产品周会", avatar: "",
     last_message_at: ago(2), last_preview: "@你 周四评审前能把计量方案的风险项补一下吗", last_sender: "孟子楠",
-    unread: 3, mentions: 1, needs_attention: true, is_alert: false,
+    tier: "action", triage_reason: "消息提到了你", unread: 3, mentions: 1, needs_attention: true, is_alert: false,
     msgs: [
       ["田树刚", false, "本周议程已更新到文档，大家会前看一下", 95],
       ["我", true, "收到，我这边 AK 轮转的进度会前同步", 80],
@@ -47,7 +47,7 @@ const seeds: Seed[] = [
   {
     source: "feishu", platform: "feishu", kind: "group", title: "严肃 Agent 交流群", avatar: "",
     last_message_at: ago(60 * 30), last_preview: "有人试过把 MCP server 挂到家里的 Mac mini 上吗", last_sender: "Rui",
-    unread: 9, mentions: 0, needs_attention: false, is_alert: false,
+    tier: "fyi", triage_reason: "群聊动态", unread: 9, mentions: 0, needs_attention: false, is_alert: false,
     msgs: [["Rui", false, "有人试过把 MCP server 挂到家里的 Mac mini 上吗", 60 * 30]],
   },
 ];
@@ -72,6 +72,7 @@ function match(c: Conversation, v: View): boolean {
   if (c.is_alert) return false;
   switch (v) {
     case "needs": return c.needs_attention;
+    case "fyi": case "noise": return c.tier === v;
     case "unread": return c.unread > 0;
     case "mention": return c.mentions > 0;
     case "p2p": return c.kind === "p2p";
@@ -453,11 +454,11 @@ export const mock = {
   },
   sources: (): Source[] => mockSources.map((s) => ({
     ...s, can_send: convs.some((c) => c.source === s.id && c.can_send),
-    counts: Object.fromEntries((["needs", "all", "unread", "mention", "p2p", "group", "alert"] as View[])
+    counts: Object.fromEntries((["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"] as View[])
       .map((v) => [v, convs.filter((c) => c.source === s.id && match(c, v)).length])) as Counts,
   })),
   counts: (): Counts => {
-    const views: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
+    const views: View[] = ["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"];
     const c = Object.fromEntries(views.map((v) => [v, convs.filter((c) => match(c, v)).length])) as Counts;
     c.workflow_waiting = runsM.filter(awaitingReview).length;
     c.tasks_active = tasksM.filter((t) => t.status !== "done" && t.status !== "cancelled").length;
@@ -483,13 +484,13 @@ export const mock = {
     return rows.slice(Math.max(0, end - 50), end);
   },
   read: (id: string) => { const c = convs.find((x) => x.id === id); if (c) { c.unread = 0; c.mentions = 0; } },
-  done: (id: string) => { const c = convs.find((x) => x.id === id); if (c) c.needs_attention = false; },
+  done: (id: string) => { const c = convs.find((x) => x.id === id); if (c) { c.needs_attention = false; c.tier = undefined; } },
   send: (id: string, text: string) => {
     const c = convs.find((x) => x.id === id);
     if (!c) return;
     const m: Message = { id: `${id}:m${Date.now()}`, conversation_id: id, sender_id: "me", sender_name: "我", is_self: true, type: "text", text, subject: "", sent_at: new Date().toISOString(), mentions_me: false };
     (messages[id] ??= []).push(m);
-    c.last_message_at = m.sent_at; c.last_preview = text; c.last_sender = "我"; c.needs_attention = false;
+    c.last_message_at = m.sent_at; c.last_preview = text; c.last_sender = "我"; c.needs_attention = false; c.tier = undefined;
   },
   search: (q: string): SearchHit[] => {
     const out: SearchHit[] = [];
