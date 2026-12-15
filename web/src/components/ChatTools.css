@@ -1,43 +1,60 @@
-/* Keep action controls out of the message flow, including on narrow panes. */
+/* The action rail takes only the free space beside the actual bubble. */
 .thread { container: chat / inline-size; }
-.chat-message .msg-col { position: relative; min-width: 0; }
-.chat-message .chat-touch { display: none; }
+.chat-message .msg-col { flex: 1; min-width: 0; max-width: 100%; }
+.chat-line { display: flex; width: 100%; }
+.chat-line > .bubble { min-width: 0; max-width: min(72%, 640px, 100% - 128px); }
+.chat-side { flex: 1; min-width: 0; container: rail / inline-size; }
+.chat-dock { display: flex; align-items: center; position: sticky; top: 4px; height: 34px; }
+.chat-message.is-self :is(.chat-line, .chat-dock, .chat-strip) { flex-direction: row-reverse; }
+.chat-message .chat-touch { display: none; margin-inline: 4px; }
+.chat-strip {
+  display: flex; align-items: center; padding-inline: 6px; width: max-content; flex: none;
+  opacity: 0; pointer-events: none; transition: opacity 100ms;
+}
 .chat-tools {
-  position: absolute; z-index: 4; inset-inline-start: 0; bottom: calc(100% - 3px);
-  display: flex; align-items: center; gap: 1px; padding: 3px; width: max-content;
-  background: var(--surface); color: var(--text-2); box-shadow: var(--shadow-pop);
-  border: 1px solid var(--border); border-radius: 10px;
-  opacity: 0; pointer-events: none; transition: opacity 110ms;
+  position: relative; display: flex; align-items: center; gap: 1px; padding: 2px;
+  background: var(--surface); color: var(--text-2);
+  box-shadow: 0 2px 6px rgb(0 0 0 / .07); border: 1px solid var(--border); border-radius: 9px;
 }
 .chat-tools:empty { display: none; }
-.chat-message.is-self .chat-tools { inset-inline: auto 0; }
-.chat-message.tools-below .chat-tools { top: calc(100% - 3px); bottom: auto; }
-.chat-message:is(:hover, :focus-within) .chat-tools, .chat-tools:has([open], [aria-expanded=true]) {
+.chat-side:has([open], [aria-expanded=true]) { position: relative; z-index: 6; }
+@media (hover: hover) and (pointer: fine) {
+  @container rail (min-width: 128px) {
+    .thread-body:not(:has(.chat-tools :is([open], [aria-expanded=true]))) .bubble:hover + .chat-side .chat-strip,
+    .chat-strip:hover {
+      opacity: 1; pointer-events: auto;
+    }
+  }
+}
+.chat-strip:has(:focus-visible, .chat-tools:focus, [open], [aria-expanded=true]) {
   opacity: 1; pointer-events: auto;
 }
 .chat-tools > button, .chat-tools summary {
-  display: inline-grid; place-items: center; color: inherit; border-radius: 6px;
-  width: 29px; height: 29px; padding: 0; cursor: pointer; vertical-align: middle;
+  display: inline-grid; place-items: center; color: inherit; border-radius: 5px;
+  width: 27px; height: 28px; padding: 0; cursor: pointer; vertical-align: middle;
 }
 .chat-tools summary { list-style: none; }
 .chat-tools summary::-webkit-details-marker { display: none; }
 .chat-tools > button:hover, .chat-tools summary:hover, .chat-more > button:hover { background: var(--hover); }
 .chat-tools > .quick-react { font-size: 16px; }
 .chat-tools > .quick-react[aria-pressed=true] { background: var(--accent-soft); }
-.chat-tools > .emoji-trigger { margin-right: 4px; color: var(--muted); }
-.chat-tools:has([open]) { z-index: 6; }
+.chat-tools > .emoji-trigger { color: var(--text-2); }
+.chat-tools > .emoji-trigger:hover { color: var(--accent); }
 .chat-more {
   position: absolute; right: 0; top: 100%; width: 150px; padding: 5px;
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-pop);
   border-radius: 10px;
 }
-.chat-message:not(.is-self) .chat-more { left: max(0px, 100% - 150px); right: auto; }
-.chat-message:not(.more-below) .chat-more { bottom: 100%; top: auto; }
+.chat-message.is-self .chat-more { left: 0; right: auto; }
+.chat-dock:not(.open-down) .chat-more { bottom: 100%; top: auto; }
 .chat-more > button {
   width: 100%; display: flex; align-items: center; justify-content: flex-start;
   height: 34px; border-radius: 6px; gap: 9px; padding: 0 10px; font-size: 13px;
 }
-.chat-message .msg-time { flex-shrink: 0; }
+.chat-message .msg-time { opacity: 1; padding: 0 7px; white-space: nowrap; }
+@container rail (max-width: 294px) { .chat-strip .msg-time { display: none; } }
+@container rail (max-width: 242px) { .chat-tools .quick-react:nth-child(n+3) { display: none; } }
+@container rail (max-width: 186px) { .chat-tools .quick-react { display: none; } }
 body .emoji-menu {
   grid-template-columns: repeat(6, 38px); max-height: min(168px, 70dvh);
   overflow-y: auto; overscroll-behavior: contain;
@@ -92,17 +109,21 @@ body .emoji-menu button { overflow: hidden; }
 .im-photo .chat-gallery :is(button, a):hover { background: var(--hover); }
 .chat-gallery button:disabled { opacity: .35; }
 @container chat (max-width: 420px) {
-  .chat-tools > button, .chat-tools summary { width: 27px; }
-  .chat-message .msg-time { display: none; }
-  .chat-message .msg-col { max-width: calc(100% - 44px); }
+  .chat-line > .bubble { max-width: min(85%, 100% - 38px); }
   .chat-composer.composer { margin-inline: 10px; }
 }
-@container chat (max-width: 295px) {
-  .chat-tools .quick-react:nth-child(n+3) { display: none; }
+/* On a very narrow rail use an explicit trigger. Keep the popover inside the pane. */
+@container rail (max-width: 127px) {
+  .chat-message .chat-touch { display: grid; }
+  .chat-side .chat-strip { position: absolute; right: 0; bottom: 100%; padding: 0 0 2px; }
+  .chat-message.is-self .chat-strip { right: auto; left: 0; }
+  .chat-dock.open-down .chat-strip { top: 100%; bottom: auto; padding: 2px 0 0; }
+  .chat-side .chat-strip:focus-within { opacity: 1; pointer-events: auto; }
+  .chat-side .chat-dock:focus-within { z-index: 5; }
 }
 @media (hover: none), (pointer: coarse) {
-  .chat-message .chat-touch { display: inline-flex; flex-shrink: 0; }
-  .chat-message:not(:focus-within) .chat-tools:not(:has([open], [aria-expanded=true])) { opacity: 0; pointer-events: none; }
-  .chat-tools > button, .chat-tools summary { height: 36px; }
+  .chat-message .chat-touch { display: grid; position: absolute; }
+  .chat-dock:has(.chat-strip:focus-within, [open], [aria-expanded=true]) > .chat-touch { visibility: hidden; }
+  .chat-strip:focus-within { opacity: 1; pointer-events: auto; }
 }
-@media (prefers-reduced-motion: reduce) { .chat-tools { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-strip { transition: none; } }

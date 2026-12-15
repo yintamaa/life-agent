@@ -6,7 +6,7 @@ import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./F
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
-import { ArrowDown, Ellipsis, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
+import { ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
@@ -335,45 +335,35 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
   );
 }
 
-function placeChatTools(row: HTMLElement) {
-  const body = row.closest(".thread-body");
-  if (!body) return;
-  const spaceAbove = row.getBoundingClientRect().top - body.getBoundingClientRect().top;
-  row.classList.toggle("tools-below", spaceAbove < 44);
-  row.classList.toggle("more-below", spaceAbove < 165);
-}
-
 function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact, onAgent, emojiKeys }: { onAgent?: (text: string) => void; emojiKeys?: string[]; reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
-  const replyLabel = prefs ? "回复到话题" : "引用回复";
+  const bubble = (
+    <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>
+      {thread && <div className="thread-quote">线程回复 · {thread}</div>}
+      {m.subject && <div className="bubble-subject">{m.subject}</div>}
+      {!video && !images && Icon && <Icon size={14} className="bubble-icon" />}
+      {video && <VideoPreview m={m} />}
+      {prefs ? <FeishuBody message={m} images={images} prefs={prefs}
+        renderImage={(i, enabled) => <Preview key={i + "-" + enabled} m={m} index={i} enabled={enabled} />} /> : <>
+        {!video && (!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
+        {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
+      </>}
+    </div>
+  );
   return (
-    <div data-mid={m.id} onMouseEnter={prefs ? e => placeChatTools(e.currentTarget) : undefined}
-      onFocus={prefs ? e => placeChatTools(e.currentTarget) : undefined} className={`msg${prefs ? " chat-message" : ""}${m.is_self ? " is-self" : ""}${compact ? " is-compact" : ""}`}>
+    <div data-mid={m.id} className={`msg${prefs ? " chat-message" : ""}${m.is_self ? " is-self" : ""}${compact ? " is-compact" : ""}`}>
       <div className="msg-col">
         {showName && <div className="msg-name">{m.sender_name}</div>}
-        <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>
-          {thread && <div className="thread-quote">线程回复 · {thread}</div>}
-          {m.subject && <div className="bubble-subject">{m.subject}</div>}
-          {!video && !images && Icon && <Icon size={14} className="bubble-icon" />}
-          {video && <VideoPreview m={m} />}
-          {prefs ? <FeishuBody message={m} images={images} prefs={prefs}
-            renderImage={(i, enabled) => <Preview key={i + "-" + enabled} m={m} index={i} enabled={enabled} />} /> : <>
-            {!video && (!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
-            {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
-          </>}
-        </div>
-        {prefs && <FeishuReactions message={m} value={reactions} keys={emojiKeys} onReact={onReact} onReply={onReply} onAgent={onAgent} />}
+        {prefs ? <FeishuReactions message={m} value={reactions} keys={emojiKeys} onReact={onReact} onReply={onReply} onAgent={onAgent}>
+          {bubble}
+        </FeishuReactions> : bubble}
       </div>
-      {prefs && (onReact || onReply || m.text || onAgent) && <button className="chat-touch icon-btn" aria-label="显示消息操作"
-        onClick={e => {
-          e.currentTarget.closest(".msg")?.querySelector<HTMLElement>(".chat-tools button:not(:disabled), .chat-tools summary")?.focus({ preventScroll: true });
-        }}><Ellipsis size={18} /></button>}
       {!prefs && m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
-      {!prefs && onReply && <button className="icon-btn im-reply" aria-label={replyLabel} title={replyLabel} onClick={onReply}>
+      {!prefs && onReply && <button className="icon-btn im-reply" aria-label="引用回复" title="引用回复" onClick={onReply}>
         <Reply size={15} />
       </button>}
-      <time className="msg-time" dateTime={m.sent_at}>{clockTime(m.sent_at)}</time>
+      {!prefs && <time className="msg-time" dateTime={m.sent_at}>{clockTime(m.sent_at)}</time>}
     </div>
   );
 }
