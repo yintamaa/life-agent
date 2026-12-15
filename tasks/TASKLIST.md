@@ -62,3 +62,4 @@
 | TASK-055 | Android 同步小刺新能力 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-055.md) | 新版预览已启用设备上报与提醒，签名 APK 模拟器及 USB 转发验证通过，实体机待接入 |
 | TASK-056 | 飞书 AI 分拣独立选模 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-056.md) | 主预览默认关闭，模型目录、保存与恢复、切换取消、模拟 CLI 及页面交互通过 |
 | TASK-057 | 主区会话和子任务预览 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-057.md) | 构建、Go 测试、DOM 回归、预览连接和主区会话只读验证 |
+| TASK-058 | 飞书通用日程消息 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-058.md) | 本机预览已更新，历史日程标题和时间已恢复，重复读取未增加消息及未读数 |

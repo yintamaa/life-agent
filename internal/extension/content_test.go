@@ -54,3 +54,46 @@ func TestContentRepair(t *testing.T) {
 		t.Fatal("unread count changed", err)
 	}
 }
+
+func TestCalendarHistoryRepairsOnlyTypedPlaceholder(t *testing.T) {
+	ctx, db := t.Context(), database(t)
+	a := &Archive{pkg: &Package{Report: Report{ID: "larkx", Connector: ConnectorItem{ID: "larkx"}}}}
+	now := time.Now().Add(-time.Second)
+	const old = "[GENERAL_CALENDAR类型消息]"
+	batch := ConnectorChatBatch{Chat: &ConnectorArchiveChat{ID: "room"}, Messages: []ConnectorArchiveMessage{
+		{ID: "text", Type: "TEXT", Text: old, At: now.Add(-time.Second)},
+		{ID: "card", Type: "GENERAL_CALENDAR", Text: old, At: now},
+	}}
+	if err := a.ingest(ctx, db, batch, false); err != nil {
+		t.Fatal(err)
+	}
+	before, err := db.Inbox(ctx, "all", nil, time.Time{}, "", 10)
+	if err != nil || len(before) != 1 || before[0].LastPreview != old {
+		t.Fatal(before, err)
+	}
+	conv := before[0].Conversation
+	const summary = "[日程] Team sync"
+	for _, text := range []string{summary, "different"} {
+		for _, wire := range batch.Messages {
+			wire.Text = text
+			m, ok := archiveMessage(conv, wire)
+			if !ok {
+				t.Fatal("invalid message")
+			}
+			if err := db.CacheHistory(ctx, []model.Message{m}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	after, err := db.Inbox(ctx, "all", nil, time.Time{}, "", 10)
+	if err != nil || len(after) != 1 || after[0].LastPreview != summary || before[0].Unread != after[0].Unread {
+		t.Fatal(after, err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID, time.Time{}, 10)
+	if err != nil || len(rows) != 2 || rows[0].Text != old || rows[1].Text != summary {
+		t.Fatal(rows, err)
+	}
+	if hits, err := db.Search(ctx, "Team sync", 10); err != nil || len(hits) != 1 {
+		t.Fatal(hits, err)
+	}
+}

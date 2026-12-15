@@ -308,7 +308,27 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				return err
 			}
 		}
-		if n, _ := res.RowsAffected(); history || n == 0 {
+		n, _ := res.RowsAffected()
+		if history && n == 0 && m.HistoryPlaceholder != "" {
+			// Only upgrade this exact placeholder. Never replay a historical
+			// event through unread, triage, command or workflow handling.
+			updated, err := tx.ExecContext(ctx, `UPDATE messages SET text=?
+WHERE source=? AND conversation_id=? AND id=? AND sent_at=? AND type='text' AND text=?`,
+				m.Text, m.Source, m.ConversationID, m.ID, ms(m.SentAt), m.HistoryPlaceholder)
+			if err != nil {
+				return err
+			}
+			if changed, _ := updated.RowsAffected(); changed > 0 {
+				_, err = tx.ExecContext(ctx, `UPDATE conversations SET last_preview=substr(?,1,120), change_seq=?
+WHERE source=? AND id=? AND last_message_at=? AND last_preview=?`,
+					m.Text, s.nextSeq(), m.Source, m.ConversationID, ms(m.SentAt), m.HistoryPlaceholder)
+				if err != nil {
+					return err
+				}
+				sources[m.Source] = true
+			}
+		}
+		if history || n == 0 {
 			continue // historical or duplicate
 		}
 		var c model.Conversation

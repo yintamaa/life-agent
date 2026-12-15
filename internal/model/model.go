@@ -66,7 +66,8 @@ type OwnerCommand struct {
 // Message is one message inside a conversation.
 // ID is globally unique: "<source>:<native message id>".
 type Message struct {
-	Command *OwnerCommand `json:"-"`
+	Command            *OwnerCommand `json:"-"`
+	HistoryPlaceholder string        `json:"-"` // exact old text a typed connector history row may replace
 
 	ImageCount     int       `json:"image_count,omitempty"`
 	ImageKeys      []string  `json:"-"` // private provider references, never exposed to clients
