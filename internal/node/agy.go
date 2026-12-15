@@ -175,12 +175,29 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 
 // A resumed agy writes to the original conversation. Recheck the native
 // workspace and presence immediately before starting, including queued turns.
+// macOS reports /private/var for processes started under /var. Only
+// accept aliases when both paths identify the very same directory.
+func sameAgyWorkdir(recorded, dir string) bool {
+	if recorded == "" || !filepath.IsAbs(dir) {
+		return false
+	}
+	if recorded == filepath.Clean(dir) {
+		return true
+	}
+	a, err := os.Stat(recorded)
+	if err != nil || !a.IsDir() {
+		return false
+	}
+	b, err := os.Stat(dir)
+	return err == nil && os.SameFile(a, b)
+}
+
 func (s *outsideScanner) validateAgyResume(ctx context.Context, id, workdir string) error {
 	if !agent.ValidAgyID(id) || !fileExists(filepath.Join(s.agyDir, "conversations", id+".db")) {
 		return errors.New("找不到 agy 原会话")
 	}
 	m, ok := agyMetadata(ctx, s.agyDir)[id]
-	if !ok || m.Cwd == "" || m.Cwd != filepath.Clean(workdir) {
+	if !ok || !sameAgyWorkdir(m.Cwd, workdir) {
 		return errors.New("agy 原会话工作目录不匹配")
 	}
 	return s.checkAgyWriter(ctx, id, 0)

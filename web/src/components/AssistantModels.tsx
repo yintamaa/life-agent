@@ -6,7 +6,7 @@ import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
 
 type Catalog = {
-  runtime: string; default?: string; effort?: string; can_effort: boolean;
+  runtime: string; verification_required?: boolean; warning?: string; default?: string; effort?: string; can_effort: boolean;
   models?: { id: string; name: string; efforts?: string[]; default_effort?: string }[];
 };
 const defaults: ModelChoice = { model: "", effort: "" };
@@ -21,7 +21,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const [target, pick] = useState("");
   const runtime = target || active;
   const switching = !!state?.main && runtime !== active;
-  const parked = state?.main?.team?.parked;
+  const parked = state?.main?.team?.sessions?.[runtime ?? ""] ?? state?.main?.team?.parked;
   const saved = runtime === active ? state?.choice : parked?.runtime === runtime ? parked?.choice : undefined;
   const locked = !!state?.busy || !!state?.queued;
   const [loaded, setCatalog] = useState<Catalog>();
@@ -50,10 +50,10 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const models = catalog?.models ?? [];
   const current = models.find(m => m.id === (choice.model || catalog?.default));
   const manual = typing || (!!choice.model && !current && !!catalog);
-  const efforts = current?.efforts ?? ["low", "medium", "high", "xhigh", "max"];
+  const efforts = current?.efforts ?? [...(runtime === "agy" ? ["none"] : []), "low", "medium", "high", "xhigh", "max"];
   const effort = catalog?.effort || current?.default_effort;
   const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
-  const incomplete = available === false || (manual && !choice.model.trim()) || (switching && locked);
+  const incomplete = (runtime === "agy" && ((!catalog && !failed) || !!catalog?.verification_required)) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
     {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>
       <select aria-label="小刺运行时" value={runtime} disabled={busy || locked || !state?.runtimes?.length}
@@ -85,14 +85,14 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
           {efforts.map(v => <option key={v} value={v}>{levels[v] ? levels[v] + " · " : ""}{v}</option>)}
         </select><ChevronDown size={12}/>
       </label>}
-      {!models.length && <small>未取得目录，可输入模型 ID</small>}
+      {catalog.warning ? <small role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> : !models.length && <small>未取得目录，可输入模型 ID</small>}
     </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>
       : <small>{choice.model || "跟随默认模型"}</small>}
     {switching && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" :
       "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和便签。切回可继续原会话。"}</small>}
   </div>;
-  return { picker, incomplete, available, send: (text: string) =>
-    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined).then(task => {
+  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string) =>
+    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, ticket: mode === "steer" ? state?.ticket : undefined, question }).then(task => {
       pick("");
       setDraft(undefined);
       setTyping(false);

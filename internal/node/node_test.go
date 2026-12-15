@@ -326,3 +326,39 @@ func (f hubFunc) SessionEvent(_ context.Context, task string, ev agent.Event) er
 	return nil
 }
 func (f hubFunc) ApprovalRequest(context.Context, ApprovalReq) error { return nil }
+
+// Both pools enforce their own limit. A full pool must not borrow the
+// other pool's slot or prevent that pool from executing.
+func TestForegroundAndWorkerCapacity(t *testing.T) {
+	dir := t.TempDir()
+	n, err := New(Config{Name: "test", DataDir: dir, Workspaces: []Workspace{{Name: "ws", Path: dir}}, MaxConcurrent: 1}, hubFunc(func(string, agent.Event) {}), "/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &blockRuntime{release: map[string]chan struct{}{}}
+	ids := []string{"worker1", "worker2", "main1", "main2"}
+	for _, id := range ids {
+		rt.release[id] = make(chan struct{})
+	}
+	n.RegisterRuntime(rt)
+	ctx := t.Context()
+	for i, id := range ids {
+		if err := n.RunTurn(ctx, TurnReq{TaskID: id, Runtime: "block", Workspace: "ws", Main: i >= 2}); err != nil {
+			t.Fatal(err)
+		}
+		defer n.Cancel(id)
+	}
+	waitFor(t, "worker and foreground turn", func() bool { return len(rt.startedTasks()) >= 2 })
+	for _, id := range rt.startedTasks() {
+		if id != "main1" && id != "worker1" {
+			t.Fatal("extra turn", id)
+		}
+	}
+	close(rt.release["main1"])
+	waitFor(t, "second foreground", func() bool { return len(rt.startedTasks()) == 3 })
+	if rt.startedTasks()[2] != "main2" {
+		t.Fatal("worker pool used foreground slot")
+	}
+	close(rt.release["worker1"])
+	waitFor(t, "second worker", func() bool { return len(rt.startedTasks()) == 4 })
+}

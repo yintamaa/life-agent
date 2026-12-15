@@ -46,11 +46,11 @@ func (m *Manager) withRuntime(p Preset, target string) Preset {
 }
 
 func assistantRuntimes(info node.Info, workspace string) []string {
-	if !info.ReadOnlyTurns || !hasWorkspace(info, workspace) {
+	if !hasWorkspace(info, workspace) {
 		return nil
 	}
 	var names []string
-	for _, runtime := range []string{"codex", "claude-code"} {
+	for _, runtime := range []string{"codex", "claude-code", "agy"} {
 		if hasRuntime(info, runtime) {
 			names = append(names, runtime)
 		}
@@ -82,7 +82,7 @@ func (m *Manager) AssistantModels(ctx context.Context, target string) (Assistant
 	info := l.Info(ctx)
 	p = m.withRuntime(p, target)
 	if !slices.Contains(assistantRuntimes(info, p.Workspace), p.Runtime) {
-		return AssistantModels{}, errors.New("此运行时不可用或不支持只读主会话")
+		return AssistantModels{}, errors.New("此运行时在当前工作区不可用")
 	}
 	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort}
 	if local, ok := l.(LocalLink); ok {
@@ -114,6 +114,9 @@ func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Pre
 	allowed := []string{"low", "medium", "high", "xhigh", "max"}
 	if p.Runtime == "codex" {
 		allowed = append(allowed, "none", "minimal", "ultra", "persistent")
+	}
+	if p.Runtime == "agy" {
+		allowed = append(allowed, "none")
 	}
 	if !slices.Contains(allowed, c.Effort) {
 		return errors.New("不支持此推理强度")

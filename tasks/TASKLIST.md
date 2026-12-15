@@ -58,3 +58,4 @@
 | TASK-051 | 飞书表情回应与上滑历史 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-051.md) | 预览已更新，真实飞书只读翻页、离线回应和话题回复验证通过。上游 PR #2006 |
 | TASK-052 | 小刺切换原生运行时 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-052.md) | 已更新主预览，Codex 与 Claude Code 切换、续聊及选模隔离通过 |
 | TASK-053 | 飞书消息交互与 Persona 消息源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-053.md) | 离线收发、真实只读翻页、重启和协议校验通过，插件 PR #2009 待合入 |
+| TASK-054 | 小刺原生执行和并发调度 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-054.md) | 主预览已更新，真实 Codex 插话与隔离后台审批验证通过。agy 待账号验证 |

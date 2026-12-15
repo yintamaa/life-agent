@@ -45,15 +45,22 @@ type Event struct {
 	At      time.Time `json:"at"`
 }
 
+// LiveInput is offered by a running native turn. A successful submit means
+// the CLI accepted the input, not that it finished answering it.
+type LiveInput func(context.Context, string) error
+
 // Spec describes one turn.
 type Spec struct {
-	TaskID    string
-	Workdir   string
-	Prompt    string
-	ForkFrom  string // only the first turn of a takeover
-	SessionID string // native session/thread id to resume; empty = new session
-	Model     string
-	Effort    string
+	// PublishInput is set only for the managed assistant, never for review tasks.
+	PublishInput func(LiveInput)
+	Approve      func(context.Context, string, string, string) bool
+	TaskID       string
+	Workdir      string
+	Prompt       string
+	ForkFrom     string // only the first turn of a takeover
+	SessionID    string // native session/thread id to resume; empty = new session
+	Model        string
+	Effort       string
 	// Env is appended to the CLI's environment (e.g. hook socket for approvals).
 	Env []string
 	// HookCommand is the command Claude Code runs for PreToolUse approval.

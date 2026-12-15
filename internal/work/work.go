@@ -259,6 +259,7 @@ type CreateReq struct {
 	note   *store.Note // set when 小刺 starts a note (parent is the main session)
 	// main session (小刺): its own prompt and generation instead of buildPrompt.
 	mainChoice store.ModelChoice
+	directNote bool
 	mainGen    int
 	mainPrompt string
 	mainInbox  []string // the user's first words, in flight until the first turn answers
@@ -346,8 +347,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		if !ok {
 			return store.Task{}, fmt.Errorf("没有名为 %s 的 Agent", req.Agent)
 		}
-		if req.mainGen > 0 {
+		if req.mainGen > 0 || req.directNote {
 			p = m.withRuntime(p, req.Runtime)
+		}
+		if req.directNote {
+			req.Model = req.mainChoice.Model
 		}
 		req.Node, req.Workspace, req.Runtime = p.Node, p.Workspace, p.Runtime
 		if req.Model == "" {
@@ -382,9 +386,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			return store.Task{}, errors.New("请将原会话目录配置为该节点的工作区（worktree: false）")
 		}
 	}
-	readOnly := req.mainGen > 0 || req.readOnly
+	readOnly := req.readOnly
 	if readOnly && req.Runtime == "agy" {
-		return store.Task{}, errors.New("agy 不支持小刺只读主会话")
+		return store.Task{}, errors.New("agy 不支持只读任务")
 	}
 	if readOnly && !info.ReadOnlyTurns {
 		return store.Task{}, errNoReadOnly(req.Node)
@@ -421,7 +425,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	switch {
 	case req.parent != nil && req.note != nil:
-		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote}
+		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote, Selection: req.mainChoice}
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
@@ -457,6 +461,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
 	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}
 	if isMain(t) {
+		turn.Main = true
+	}
+	if isMain(t) || t.Team != nil && t.Team.Role == store.TeamNote {
 		turn.Model = orName(t.Team.Selection.Model, t.Model)
 		turn.Effort = t.Team.Selection.Effort
 	}
@@ -465,11 +472,11 @@ func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
 
 func ptr[T any](v T) *T { return &v }
 
-// isMain: the task is 小刺, whose every turn is read-only.
+// isMain: the task is the foreground assistant.
 func isMain(t store.Task) bool { return t.Team != nil && t.Team.Role == store.TeamMain }
 
 func errNoReadOnly(node string) error {
-	return fmt.Errorf("节点 %s 的 lifeagent 版本太旧，不支持只读回合，不能运行小刺；先升级这台机器上的 lifeagent", node)
+	return fmt.Errorf("节点 %s 的 lifeagent 版本太旧，不支持只读回合；先升级这台机器上的 lifeagent", node)
 }
 
 func hasRuntime(info node.Info, name string) bool {
@@ -628,7 +635,7 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	if err != nil {
 		return err
 	}
-	readOnly := isMain(t) || restricted
+	readOnly := restricted
 	if restricted && t.Runtime == "agy" {
 		return errNoReadOnly(t.Node)
 	}
@@ -722,13 +729,13 @@ func (m *Manager) Decide(ctx context.Context, approvalID string, allow bool, by 
 	}
 	verdict := map[bool]string{true: "allowed", false: "denied"}[allow]
 	_, _ = m.store.AppendTaskEvent(ctx, a.TaskID, "approval_decided", map[string]string{"id": approvalID, "status": verdict, "by": by}, time.Now())
-	if t.Status == store.TaskWaiting {
+	if t.Status == store.TaskWaiting && t.PendingApprovals == 0 {
 		act := ""
 		if allow {
 			act = Activity(a.Tool, a.Input)
 		}
 		m.activity.Delete(t.ID)
-		if m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskRunning), Activity: &act}) == nil {
+		if m.store.ResumeApprovedTurn(ctx, t.ID, act) == nil {
 			m.activity.Store(t.ID, act)
 		}
 	}

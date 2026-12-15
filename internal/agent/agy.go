@@ -34,6 +34,9 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
 	}
+	if s.Effort != "" {
+		args = append(args, "--effort", s.Effort)
+	}
 	if s.SessionID != "" {
 		if !ValidAgyID(s.SessionID) {
 			return errors.New("无效的 agy 会话 ID")
@@ -87,6 +90,10 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 			status, answer = v.Result.Status, v.Result.Response
 		}
 	})
+	if (err != nil && (strings.Contains(strings.ToLower(err.Error()), "verify your account") || strings.Contains(err.Error(), "accounts.google.com"))) || strings.Contains(answer, "Verification Required") {
+		err = errors.New("agy 需要 Google 账号验证，请在本机运行 agy login")
+		answer = err.Error()
+	}
 	if err == nil {
 		switch {
 		case invalid || id == "":

@@ -23,13 +23,13 @@ echo '{"event":"result","result":{"conversation_id":"` + id + `","status":"SUCCE
 	}
 	for _, sid := range []string{"", id} {
 		var got []Event
-		err := a.Run(context.Background(), Spec{Workdir: d, SessionID: sid, Prompt: "--dangerously-skip-permissions"}, func(e Event) { got = append(got, e) })
+		err := a.Run(context.Background(), Spec{Workdir: d, SessionID: sid, Effort: "medium", Model: "fixture", Prompt: "--dangerously-skip-permissions"}, func(e Event) { got = append(got, e) })
 		if err != nil || len(got) != 3 || got[0].SessionID != id || got[1].Text != "ok" || got[2].Type != EvResult || got[2].IsError {
 			t.Fatal(got, err)
 		}
 		b, _ := os.ReadFile(filepath.Join(d, "args"))
 		args := string(b)
-		if !strings.Contains(args, "--sandbox\n--disable-slash-commands\n") || !strings.HasSuffix(args, "--print=--dangerously-skip-permissions\n") || strings.Contains(args, "--conversation\n"+id) != (sid != "") {
+		if !strings.Contains(args, "--model\nfixture\n--effort\nmedium\n") || !strings.Contains(args, "--sandbox\n--disable-slash-commands\n") || !strings.HasSuffix(args, "--print=--dangerously-skip-permissions\n") || strings.Contains(args, "--conversation\n"+id) != (sid != "") {
 			t.Fatal(args)
 		}
 	}
