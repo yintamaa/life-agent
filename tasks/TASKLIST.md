@@ -26,3 +26,4 @@
 | TASK-018 | 跨 IM 和 Agent 联合长时验证 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 179 条消息各执行一次，11 次强制重启、102 轮远程故障与全量回归通过 |
 | TASK-019 | 精简消息渠道和导航，修复最近会话折叠 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-019.md) | 构建、DOM 边界用例与 Chrome 预览页验证通过 |
 | TASK-020 | 飞书实时收发与图片、视频预览 | in_progress | P1 | agent | 2026-12-14 | [context](context/TASK-020.md) | 真实同步、图片、视频播放和模拟收发通过，待本人发送授权 |
+| TASK-021 | 网页中文显示为问号 | in_progress | P1 | agent | 2026-12-15 | [context](context/TASK-021.md) | 内嵌网页已更新，资源与接口验证通过，待用户确认显示效果 |
