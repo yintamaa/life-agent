@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { postJSON, req } from "../api";
 import { Md } from "../lib/md";
+import { Hedgehog } from "../hedgehog/Hedgehog";
 import { LibraryView } from "./LibraryView";
 import "./studio.css";
 
@@ -65,6 +66,7 @@ export function Contribute({ text = "", source = "", compact = false, project = 
 
 export function MemoryPage() {
   const [state, select] = useState(location.hash.includes("tab=library") ? "library" : "active");
+  const [reviewing, setReviewing] = useState(false);
   const [attach, show] = useState(false);
   const [q, search] = useState("");
   const [data, set] = useState<Library>();
@@ -89,23 +91,30 @@ export function MemoryPage() {
   async function act(action: string, value: Partial<Entry>) {
     try {
       const result = await postJSON<Review>("/api/knowledge/" + action, value, admin);
+      if (action === "review" || action === "distill") setReviewing(false);
       if (action === "review") { select("pending"); search(""); say("复盘完成，新增 " + result.added + " 条建议"); }
       else if (action === "distill") { say("已启动独立复盘任务"); select("pending"); search(""); }
       else say("已更新");
       refresh();
     } catch (e) { fail((e as Error).message); }
   }
-  return <div className="page studio">
+  return <div className="page studio memory-page">
     <header className="page-head">
-      <div className="page-title-row"><h1>长期记忆</h1><div className="studio-meta"><button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>挂链接</button><Contribute onSaved={() => { select("active"); search(""); refresh(); }}/></div></div>
+      <div className="page-title-row"><h1>长期记忆</h1><div className="studio-meta">
+        {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>复盘</button>}
+        <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>挂链接</button>
+        <Contribute onSaved={() => { select("active"); search(""); refresh(); }}/>
+      </div></div>
       <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); set(undefined); say(""); }}>{label}</button>)}</div>
     </header>
-    {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="studio-grid">
+    {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
         <label className="studio-find"><Search size={16}/><input aria-label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={e => search(e.target.value)}/></label>
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
-        {data && !data.items.length && <div className="studio-empty"><BookOpen size={28}/><h2>{q ? "没有匹配的知识" : state === "active" ? "让小刺记住第一件事" : state === "pending" ? "没有待审核的建议" : "暂无归档"}</h2>
-          <p>{q ? "换个关键词，或切换分类查看。" : state === "active" ? "写下你的偏好、项目决策或排查经验。也可以从消息和小刺的回复里保存。" : state === "pending" ? "复盘建议经你确认后，才会进入小刺的记忆。" : "归档内容不会再自动引用。"}</p></div>}
+        {data && !data.items.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? "没有匹配的知识" : state === "active" ? "让小刺记住第一件事" : state === "pending" ? "没有待审核的建议" : "暂无归档"}</h2>
+          <p>{q ? "换个关键词，或切换分类查看。" : state === "active" ? "写下偏好、项目决策或排查经验，也可以挂上飞书文档或 Codebase 仓库链接。" : state === "pending" ? "复盘建议经你确认后，才会进入小刺的记忆。" : "归档内容不会再自动引用。"}</p>
+          {state === "active" && !q && <button className="btn btn-ghost" onClick={() => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" })}>写下我的偏好</button>}
+        </div>}
         {data?.items.map(k => <article className="studio-card" key={k.id}>
           <div className="studio-meta"><span>{k.kind}</span>{k.project && <b>#{k.project}</b>}<small>{stamp(k.updated!)}</small></div>
           <h2>{k.title}</h2>
@@ -117,24 +126,29 @@ export function MemoryPage() {
         </article>)}
         {data?.items.length === 150 && <small>仅显示最近 150 条，请搜索更早内容。</small>}
       </section>
-      <aside><div className="studio-card">
-        <h2><Clock3 size={16}/> 每日复盘</h2>
-        <p>每天 04:00 后整理小刺对话里的偏好、已验收便签和重复任务。只生成建议，不调用模型。</p>
-        {data?.last.at ? <p>上次复盘 · {stamp(data.last.at)}<br/>当天新增 {data.last.added} 条，未关闭便签 {data.last.pending} 张</p> : null}
-        <button className="btn btn-ghost" onClick={() => act("review", {})}>立即复盘</button>
-        <label className="studio-check"><input type="checkbox" checked={!!data?.handoff} onChange={e => act("handoff", { state: e.target.checked ? "yes" : "no" })}/>达换代轮数后，夜间空闲时自动交接</label>
-        <small>交接会启动新会话并使用模型额度。</small>
-      </div>
-      <div className="studio-card">
-        <h2>模型深度复盘</h2>
-        <p>由小刺的预设另开只读任务，提炼最近 7 天新增的主对话和已验收结果，使用模型额度。仅写入待审核。</p>
-        <button className="btn btn-ghost" disabled={data?.digest?.state === "running"} onClick={() => act("distill", {})}>深度复盘一次</button>
-        <label className="studio-check"><input type="checkbox" checked={!!data?.auto} onChange={e => act("digest", { state: e.target.checked ? "yes" : "no" })}/>每日复盘时自动运行</label>
-        {data?.digest?.id && <a href={"#/todo?t=" + data.digest.id}><small>{data.digest.state === "running" ? "复盘中" : data.digest.state === "done" ? "已生成 " + data.digest.added + " 条建议" : data.digest.state === "invalid" ? "结果格式不符" : "复盘失败"} · 查看任务</small></a>}
-      </div>
-      <div className="studio-hint">已确认的全局知识会按相关性、类别和时间选取。限定项目的内容仅在给小刺的消息中单独写出 #项目名 时选取。</div>
-      </aside>
     </div></div>}
+    {reviewing && <StudioDialog title="复盘与设置" close={() => setReviewing(false)}>
+      <div className="studio review-panel">
+        {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
+        <aside><div className="studio-card">
+          <h2><Clock3 size={16}/> 每日复盘</h2>
+          <p>每天 04:00 后整理小刺对话里的偏好、已验收便签和重复任务。只生成建议，不调用模型。</p>
+          {data?.last.at ? <p>上次复盘 · {stamp(data.last.at)}<br/>当天新增 {data.last.added} 条，未关闭便签 {data.last.pending} 张</p> : null}
+          <button className="btn btn-ghost" onClick={() => act("review", {})}>立即复盘</button>
+          <label className="studio-check"><input type="checkbox" checked={!!data?.handoff} onChange={e => act("handoff", { state: e.target.checked ? "yes" : "no" })}/>达换代轮数后，夜间空闲时自动交接</label>
+          <small>交接会启动新会话并使用模型额度。</small>
+        </div>
+        <div className="studio-card">
+          <h2>模型深度复盘</h2>
+          <p>由小刺的预设另开只读任务，提炼最近 7 天新增的主对话和已验收结果，使用模型额度。仅写入待审核。</p>
+          <button className="btn btn-ghost" disabled={data?.digest?.state === "running"} onClick={() => act("distill", {})}>深度复盘一次</button>
+          <label className="studio-check"><input type="checkbox" checked={!!data?.auto} onChange={e => act("digest", { state: e.target.checked ? "yes" : "no" })}/>每日复盘时自动运行</label>
+          {data?.digest?.id && <a href={"#/todo?t=" + data.digest.id}><small>{data.digest.state === "running" ? "复盘中" : data.digest.state === "done" ? "已生成 " + data.digest.added + " 条建议" : data.digest.state === "invalid" ? "结果格式不符" : "复盘失败"} · 查看任务</small></a>}
+        </div>
+        <div className="studio-hint">已确认的全局知识会按相关性、类别和时间选取。限定项目的内容仅在给小刺的消息中单独写出 #项目名 时选取。</div>
+        </aside>
+      </div>
+    </StudioDialog>}
     {edit && <Editor entry={edit} close={ok => { open(undefined); if (ok) { say("已保存到已确认记忆"); refresh(); } }}/>}
   </div>;
 }

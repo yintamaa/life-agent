@@ -52,7 +52,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
     activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
     fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ") : o.last_text || undefined,
-    meta: [RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean).join(" · "),
+    meta: [...new Set([RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean))].join(" · "),
     turnAt: live ? o.turn_at : undefined, inTurn: live && !!o.turn_at, updatedAt: o.updated_at,
   };
 }
@@ -68,7 +68,7 @@ export function AgentRow({ a, onOpen, selected, compact }: { a: AgentItem; onOpe
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
   return (
     <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`}
-      onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
+      title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
         <span className="agent-row-title">{a.title}</span>

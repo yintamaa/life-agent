@@ -51,3 +51,4 @@
 | TASK-043 | 原会话自动接入、重连与能力声明 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-043.md) | 预览已更新。Claude 自动加载、agy 终端配对、断线重连与 ACP 提问验证通过，真实模型回复待验证 |
 | TASK-044 | 飞书单篇与目录、Codebase 仓库前缀 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-044.md) | 已更新主预览。Codebase 示例实测、飞书目录模拟、迁移与隔离交互通过 |
 | TASK-045 | Meego 需求交付工作流 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-045.md) | 主预览已更新，隔离交付与恢复通过。真实业务发布需配置受保护仓库 |
+| TASK-047 | 小刺工作台视觉改版 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-047.md) | 前端构建、Go 全量、交互测试与 Chrome 实测 |
