@@ -53,4 +53,5 @@
 | TASK-045 | Meego 需求交付工作流 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-045.md) | 主预览已更新，隔离交付与恢复通过。真实业务发布需配置受保护仓库 |
 | TASK-047 | 小刺工作台视觉改版 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-047.md) | 前端构建、Go 全量、交互测试与 Chrome 实测 |
 | TASK-048 | LarkAgentX 飞书内置表情与回应 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-048.md) | 主预览已更新，消息正文与回应计数验证通过。上游 PR #2003 待合入 |
+| TASK-049 | 小刺对话模型和推理强度选择 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-049.md) | 主预览已更新，原生 Codex 参数、队列、换代和页面联动通过 |
 | TASK-050 | 参考 Persona 的消息三档分拣 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-050.md) | 主预览已更新。三档筛选、已读与处理、模型回退、竞态及全量测试通过，AI 默认关闭 |

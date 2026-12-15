@@ -23,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 )
 
@@ -515,7 +514,7 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	if err := m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: lead.ID, Runtime: lead.Runtime, Workspace: lead.Workspace, Prompt: prompt, Model: lead.Model, SessionID: lead.SessionID, ReadOnly: readOnly}); err != nil {
+	if err := l.RunTurn(ctx, taskTurn(lead, prompt, readOnly)); err != nil {
 		_ = m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(lead.Status)})
 		return err
 	}

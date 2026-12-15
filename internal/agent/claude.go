@@ -86,6 +86,9 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if spec.Effort != "" {
+		args = append(args, "--effort", spec.Effort)
+	}
 	if spec.HookCommand != "" {
 		settings, err := c.hookSettings(spec.HookCommand)
 		if err != nil {

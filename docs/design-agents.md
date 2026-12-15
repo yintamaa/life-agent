@@ -191,6 +191,14 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **能看到正在执行的 Agent**（[TASK-005](../tasks/context/TASK-005.md)）：hub 把每个任务最近一步压成一句话存进 `tasks.activity`（`work/activity.go`：工具调用 → “改 work.go”“跑测试”“提交代码”，等审批时是“等你批准：…”，Agent 输出文字或这一轮结束就清空），`tasks.turn_at` 记这一轮开始的时间。同一句话没变时不写库。小刺的 `assistant_actions` 事件带上这次派出的便签 ID（`notes`），界面据此在对话里画实时卡片。界面见 [design-ui.md](design-ui.md) 第 2 节。
 - **配置**（`config.yaml` 的 `assistant:`）：`agent`（不填用 `team.lead`，再不填则在支持只读回合的节点中优先选可用的 Codex 预设，同类按配置顺序选择；页面上显示选中的预设和不可用原因）、`max_open`（默认 8）、`max_rework`、`stall_minutes`、`handoff_turns`。
 
+#### 小刺的模型选择
+
+「今天」和「小刺」输入框共用模型与推理强度选择器。发送时提交选择，主会话记住最近一次发出的设置。同一运行时下切模型会继续当前会话，无需换代。换代保留同一 Agent 的选择，切换 Agent 时恢复默认。子任务按各自预设执行。选择器不改变主会话所属节点、工作区、运行时或 CLI 全局配置。
+
+- `GET /api/assistant/models` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID，远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
+- `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取主任务初始预设、节点配置、原生 CLI 默认值。实际执行仍使用只读原生会话，Codex 传 `-m` 与 `-c model_reasoning_effort`，Claude Code 传 `--model` 与 `--effort`。
+- 进行中的一轮保持原设置，排队消息逐条保存选择，只合并相邻且选择相同的消息。失败重试沿用原选择。前端用 `GET /api/assistant` 的 `choice` 显示下一条消息的设置，任务的 `model` 字段保留初始预设值。
+
 真机验证（2026-12-04）：hub 自带节点，两个 Claude Code（haiku）预设，一个临时仓库。让小刺“在 README 末尾加一行并提交”：
 - 小刺一轮就派出便签，写了 5 条可检查的完成标准；
 - Agent 做完（中间批准了 3 条命令），便签进入待验收，10 秒后督办送达；

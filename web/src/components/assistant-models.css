@@ -1,0 +1,38 @@
+.home-ask:has(.assistant-models), .composer.assistant-composer:has(.assistant-models) {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.assistant-models {
+  display: flex;
+  align-items: center;
+  flex: 0 0 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.assistant-models .model-runtime { color: var(--muted); }
+.assistant-models label { position: relative; display: flex; max-width: 100%; min-width: 0; }
+.assistant-models select, .assistant-models button {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  padding: 4px 21px 4px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.assistant-models label svg { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.assistant-models select:hover, .assistant-models button:hover { color: var(--text); background: var(--surface-2); }
+.assistant-models select:focus-visible { outline: 2px solid var(--focus); }
+.assistant-models input.custom-model { font: inherit; color: var(--text); background: var(--surface-2); border: 0; border-radius: 6px; padding: 4px 8px; height: 26px; flex: 0 1 170px; min-width: 0; }
+@media (max-width: 560px) {
+  .assistant-models { gap: 3px; }
+  .assistant-models .model-runtime { display: none; }
+  .assistant-models label { flex-shrink: 1; max-width: 53%; }
+  .assistant-models label:last-of-type:not(:first-of-type) { max-width: 45%; }
+}

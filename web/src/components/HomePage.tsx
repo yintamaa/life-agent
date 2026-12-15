@@ -1,3 +1,4 @@
+import { useAssistantModels } from "./AssistantModels";
 import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
@@ -12,7 +13,7 @@ import { Avatar } from "./Avatar";
 import { AgentRow, SessionHistory, outsideItem, taskItem } from "./AgentRow";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
+import type { ModelChoice, Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
@@ -39,6 +40,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
+  const [choice, setChoice] = useState<ModelChoice>();
+  const models = useAssistantModels(choice, asking);
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -54,7 +57,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
-      api.assistant().then((s) => setNotes(s.notes.filter((n) => n.state === "needs_user"))).catch(() => setNotes([])),
+      api.assistant().then((s) => { setChoice(s.choice); setNotes(s.notes.filter((n) => n.state === "needs_user")); }).catch(() => setNotes([])),
     ]).then((rs) => {
       // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
       const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
@@ -148,13 +151,14 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
         <form className="home-ask" onSubmit={(e) => {
           e.preventDefault();
           const t = ask.trim();
-          if (!t || asking) return;
+          if (!t || asking || models.incomplete) return;
           setAsking(true);
-          api.ask(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
+          models.send(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
         }}>
           <Sparkles size={19} className="ask-spark" aria-hidden />
           <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
-          <button className="btn btn-primary" disabled={!ask.trim() || asking} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
+          <button className="btn btn-primary" disabled={!ask.trim() || asking || models.incomplete} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
+          {models.picker}
         </form>
 
         {note && <div className="notice home-note" role="status">{note}</div>}

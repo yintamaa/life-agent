@@ -53,6 +53,7 @@ type Spec struct {
 	ForkFrom  string // only the first turn of a takeover
 	SessionID string // native session/thread id to resume; empty = new session
 	Model     string
+	Effort    string
 	// Env is appended to the CLI's environment (e.g. hook socket for approvals).
 	Env []string
 	// HookCommand is the command Claude Code runs for PreToolUse approval.
