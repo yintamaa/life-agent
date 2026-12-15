@@ -61,3 +61,4 @@
 | TASK-054 | 小刺原生执行和并发调度 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-054.md) | 主预览已更新，真实 Codex 插话与隔离后台审批验证通过。agy 待账号验证 |
 | TASK-055 | Android 同步小刺新能力 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-055.md) | 新版预览已启用设备上报与提醒，签名 APK 模拟器及 USB 转发验证通过，实体机待接入 |
 | TASK-056 | 飞书 AI 分拣独立选模 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-056.md) | 主预览默认关闭，模型目录、保存与恢复、切换取消、模拟 CLI 及页面交互通过 |
+| TASK-057 | 主区会话和子任务预览 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-057.md) | 构建、Go 测试、DOM 回归、预览连接和主区会话只读验证 |

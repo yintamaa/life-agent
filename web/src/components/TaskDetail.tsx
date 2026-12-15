@@ -1,3 +1,4 @@
+import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
@@ -325,14 +326,14 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   );
 }
 
-export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {} }: {
-  taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; agentTitles?: Record<string, string>;
+export function TaskDetail({ taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+  taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [err, setErr] = useState("");
-  const [input, setInput] = useState("");
+  const [input, setInput] = useSessionDraft("task:" + taskId);
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
@@ -345,7 +346,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
   useEffect(() => {
     current.current = taskId;
     lastSeq.current = 0;
-    setTask(null); setEvents([]); setApprovals([]); setErr(""); setInput(""); setActionErr("");
+    setTask(null); setEvents([]); setApprovals([]); setErr(""); setActionErr("");
     stick.current = true;
   }, [taskId]);
 
@@ -412,7 +413,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
         </div>
       </header>
       {task.parent_id && task.team?.role !== "note" && (
-        <button className="task-parent" onClick={() => onOpen(task.parent_id!)}>
+        <button className="task-parent" onClick={() => onParent(task.parent_id!)}>
           <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
         </button>
       )}

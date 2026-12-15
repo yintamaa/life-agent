@@ -1,5 +1,7 @@
+import { useSessionDraft } from "../lib/useSessionDraft";
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
+import { outsideKey } from "../lib/agents";
 import { supports } from "../lib/outsideControl";
 import { api, newOpKey } from "../api";
 import "./OutsideControl.css";
@@ -16,7 +18,7 @@ function readImage(file: File): Promise<string> {
 
 export function OutsideControl({ session: o, queued, opened, refreshOutside }: { opened: { current: boolean }; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
   const c = o.control!;
-  const [input, setInput] = useState("");
+  const [input, setInput] = useSessionDraft(outsideKey(o));
   const file = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<{ url: string; size: number }[]>([]);
   const [reading, setReading] = useState(false);

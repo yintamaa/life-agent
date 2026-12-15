@@ -36,8 +36,9 @@ export default function App() {
   const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [agentReady, setAgentReady] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
-  // The agent whose live session is open in the side panel, on any page.
-  const [peek, setPeek] = useState<string | null>(() => parseHash().params.get("agent"));
+  const session = hash.route === "session" ? hash.params.get("id") : null;
+  const preview = hash.params.get("agent");
+  const peek = preview && preview !== session ? preview : null;
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
@@ -80,17 +81,7 @@ export default function App() {
   }, [loadWork, refreshOutside]);
 
   useEffect(() => {
-    // Links like #/xiaoci?agent=<task id> open the live panel; dropping the
-    // parameter (back button) closes it.
-    let had = parseHash().params.has("agent");
-    const onHash = () => {
-      const h = parseHash();
-      setHash(h);
-      const a = h.params.get("agent");
-      if (a) setPeek(a);
-      else if (had) setPeek(null);
-      had = !!a;
-    };
+    const onHash = () => setHash(parseHash());
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
@@ -102,16 +93,43 @@ export default function App() {
   const navigate = (k: string) => {
     location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
   };
-  // Closing also drops ?agent= from the URL, so a reload doesn't reopen the panel.
-  const closePeek = useCallback(() => {
-    setPeek(null);
-    const h = parseHash();
-    if (h.params.has("agent")) {
-      h.params.delete("agent");
-      const q = h.params.toString();
-      history.replaceState(null, "", `#/${h.route}${q ? `?${q}` : ""}`);
+  // Push a distinct entry for each selection, including previews. Only go back
+  // from a page we pushed ourselves; pasted deep links must stay in the app.
+  const visit = (target: string) => {
+    if (target === location.hash) return;
+    history.pushState({ sessionFrom: location.hash }, "", target);
+    setHash(parseHash());
+  };
+  const openFull = (id: string) => visit(`#/session?id=${encodeURIComponent(id)}`);
+  const closeDetail = useCallback(() => {
+    const from = history.state?.sessionFrom;
+    const { route, params } = parseHash();
+    const panel = params.has("agent");
+    params.delete("agent");
+    if (typeof from === "string" && (!panel || !new URLSearchParams(from.split("?")[1]).has("agent"))) {
+      history.back();
+      return;
     }
+    const base = panel ? `#/${route}${params.size ? "?" + params : ""}` : "#/today";
+    history.replaceState(null, "", base);
+    setHash(parseHash());
   }, []);
+  const openPreview = (id: string) => {
+    if (id === session) {
+      if (peek) closeDetail();
+      return;
+    }
+    const { route, params } = parseHash();
+    params.set("agent", id);
+    visit(`#/${route}?${params}`);
+  };
+  // Rows in the rail and on Today mix independent sessions and delegated work.
+  const openRow = (id: string) => {
+    if (id === peek) return closeDetail();
+    const task = taskFeed.tasks.find(t => t.id === id);
+    if (task?.parent_id || task?.team?.role === "note" || task?.team?.role === "sub") openPreview(id);
+    else openFull(id);
+  };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const todoBadge = approvals || (counts?.tasks_active ?? 0);
@@ -142,20 +160,20 @@ export default function App() {
     { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
   ];
 
-  const route = tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
+  const route = session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
-        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={(id) => id === peek ? closePeek() : setPeek(id)}
+        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
-      <main className="main">
+      {!session && <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} outside={outside ?? []}
-            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={setPeek} agentTitles={agentTitles} onNavigate={navigate} />
+            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} agentTitles={agentTitles} onNavigate={navigate} />
         ) : route === "xiaoci" ? (
-          <AssistantPage onPeek={setPeek} peek={peek}
+          <AssistantPage onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
@@ -163,20 +181,21 @@ export default function App() {
         ) : route === "memory" ? (
           <MemoryPage />
         ) : route === "dev" ? (
-          <DeveloperPage onPeek={setPeek} />
+          <DeveloperPage onPeek={openPreview} />
         ) : route === "agents" ? (
-          <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={setPeek} section={hash.params.get("tab")} runID={hash.params.get("run")}
+          <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={openPreview} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
         ) : (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
             initialTask={hash.params.get("t") ?? undefined} />
         )}
-      </main>
-      {peek && (
-        <AgentPanel refreshOutside={refreshOutside} taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles} outside={outside}
-          onOpenFull={(id) => { closePeek(); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
-      )}
+      </main>}
+      {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
+      {[session, peek].map(id => id && (
+        <AgentPanel key={id} full={id === session} taskId={id} refreshOutside={refreshOutside}
+          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
+      ))}
       <nav className="tabbar" aria-label="主导航">
         {tabs.map(({ key, label, icon: Icon, badge, alert }) => (
           <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}
