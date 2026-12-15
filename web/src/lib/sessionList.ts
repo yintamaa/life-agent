@@ -38,13 +38,14 @@ export function byPriority(a: SessionEntry, b: SessionEntry) {
     || a.id.localeCompare(b.id);
 }
 
-export const filters = ["全部", "等你", "进行中", "历史", "置顶", "已隐藏"] as const;
+export const filters = ["最近", "等你", "进行中", "历史", "置顶", "已隐藏"] as const;
 export type SessionFilter = typeof filters[number];
 
 export function filterSessions(entries: SessionEntry[], filter: SessionFilter, query: string) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return entries.filter(a => {
     if (a.hidden !== (filter === "已隐藏")) return false;
+    if (filter === "最近" && a.state === "stopped") return false;
     if (filter === "置顶" && !a.pinned) return false;
     if (filter === "历史" && a.state !== "stopped") return false;
     if (filter === "等你" && a.state !== "needs") return false;
@@ -72,8 +73,15 @@ export interface SessionGroup {
 // Input is already priority-sorted. A group inherits its first row's priority.
 export function groupSessions(entries: SessionEntry[], view: SessionView = "auto", forPicker = false) {
   const groups = new Map<string, SessionGroup>();
+  const history: SessionGroup = { key: "history", name: "历史会话", items: [] };
   for (const item of entries) {
     if (!forPicker && item.hidden) continue;
+    // Partition before assigning pins or project names. Even a historical
+    // namesake must not disambiguate a current project or alter its count.
+    if (!forPicker && item.state === "stopped") {
+      history.items.push(item);
+      continue;
+    }
     let key = "recent", name = "最近会话", detail;
     if (!forPicker && item.pinned) { key = "pins"; name = "置顶"; }
     else if (view === "auto" && item.team) {
@@ -86,7 +94,7 @@ export function groupSessions(entries: SessionEntry[], view: SessionView = "auto
       key = JSON.stringify([item.node, path]);
       name = path.split(/[\\/]/).pop() || path || "无工作目录";
       detail = [item.node, path].filter(Boolean).join(" · ") || name;
-    } else if (item.state === "stopped") { key = "history"; name = "历史会话"; }
+    }
     if (!groups.has(key)) groups.set(key, { key, name, detail, items: [] });
     groups.get(key)!.items.push(item);
   }
@@ -104,5 +112,9 @@ export function groupSessions(entries: SessionEntry[], view: SessionView = "auto
     }
   }
   if (pins) result.unshift(pins);
+  if (history.items.length) {
+    history.items.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+    result.push(history);
+  }
   return result;
 }

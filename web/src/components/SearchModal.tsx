@@ -32,7 +32,7 @@ export function SearchModal({ mode, setMode, onClose, onPick, sessions, selected
     }}
     onCancel={onClose} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="session-tabs">
-      <button aria-pressed={mode !== "消息"} onClick={() => setMode("全部")}>会话</button>
+      <button aria-pressed={mode !== "消息"} onClick={() => setMode("最近")}>会话</button>
       <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>消息</button>
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>

@@ -86,7 +86,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setSearch(o => o ? null : parseHash().route === "messages" ? "消息" : "全部");
+        setSearch(o => o ? null : parseHash().route === "messages" ? "消息" : "最近");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -166,7 +166,7 @@ export default function App() {
 
   const route = session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
-  const showSearch = () => setSearch(route === "messages" ? "消息" : "全部");
+  const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
