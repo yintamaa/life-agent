@@ -122,6 +122,13 @@ type ModelChoice struct {
 	Effort string `json:"effort"`
 }
 
+// MainSession remembers a parked native session. IDs are runtime-specific.
+type MainSession struct {
+	Runtime   string      `json:"runtime"`
+	SessionID string      `json:"session_id"`
+	Choice    ModelChoice `json:"choice"`
+}
+
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
 	// A lead reply was committed before its plan or summary was applied.
@@ -139,13 +146,15 @@ type Team struct {
 	Plan           *TeamPlan `json:"plan,omitempty"`
 
 	// Main session (Role == TeamMain) only.
-	Selection   ModelChoice   `json:"selection,omitzero"`     // active or last dispatched turn
-	InboxModels []ModelChoice `json:"inbox_models,omitempty"` // one per waiting message
-	Generation  int           `json:"generation,omitempty"`   // 第几代小刺
-	Turns       int           `json:"turns,omitempty"`        // turns run so far (drives the handoff hint)
-	Inbox       []string      `json:"inbox,omitempty"`        // user messages waiting for the current turn to end
-	Signals     []string      `json:"signals,omitempty"`      // supervision lines not yet delivered
-	Retired     bool          `json:"retired,omitempty"`      // replaced by a newer generation
+	Parked      *MainSession  `json:"parked,omitempty"`
+	Briefing    string        `json:"runtime_briefing,omitempty"` // held until the new runtime answers
+	Selection   ModelChoice   `json:"selection,omitzero"`         // active or last dispatched turn
+	InboxModels []ModelChoice `json:"inbox_models,omitempty"`     // one per waiting message
+	Generation  int           `json:"generation,omitempty"`       // 第几代小刺
+	Turns       int           `json:"turns,omitempty"`            // turns run so far (drives the handoff hint)
+	Inbox       []string      `json:"inbox,omitempty"`            // user messages waiting for the current turn to end
+	Signals     []string      `json:"signals,omitempty"`          // supervision lines not yet delivered
+	Retired     bool          `json:"retired,omitempty"`          // replaced by a newer generation
 	// Problems with its last action block, handed back on the next turn.
 	ActionErrors []string `json:"action_errors,omitempty"`
 	// Awaiting: a turn was started whose answer (action block) hasn't been
@@ -235,6 +244,7 @@ func teamJSON(t *Team) (string, error) {
 
 // TaskPatch updates selected fields; nil means unchanged.
 type TaskPatch struct {
+	Runtime, Model                            *string
 	ConversationID                            *string
 	Status, SessionID, Workdir, Result, Error *string
 	CostUSD                                   *float64
@@ -270,6 +280,12 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	}
 	if p.ConversationID != nil {
 		add("conversation_id", *p.ConversationID)
+	}
+	if p.Runtime != nil {
+		add("runtime", *p.Runtime)
+	}
+	if p.Model != nil {
+		add("model", *p.Model)
 	}
 	if p.SessionID != nil {
 		add("session_id", *p.SessionID)
@@ -619,6 +635,28 @@ func (s *Store) UnsettledLeads(ctx context.Context) ([]Task, error) {
 			return nil, err
 		}
 		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// RecentDialogue excludes tool inputs, raw CLI events and errors.
+func (s *Store) RecentDialogue(ctx context.Context, id string) ([]TaskEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT type,payload FROM (
+ SELECT seq,type,payload FROM task_events WHERE task_id=? AND type IN ('user','result')
+ ORDER BY seq DESC LIMIT 6) ORDER BY seq`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskEvent
+	for rows.Next() {
+		var e TaskEvent
+		var raw string
+		if err := rows.Scan(&e.Type, &raw); err != nil {
+			return nil, err
+		}
+		e.Payload = json.RawMessage(raw)
+		out = append(out, e)
 	}
 	return out, rows.Err()
 }

@@ -32,7 +32,45 @@ func (m *Manager) assistantPreset(ctx context.Context) (Preset, error) {
 	return p, nil
 }
 
-func (m *Manager) AssistantModels(ctx context.Context) (AssistantModels, error) {
+// Keep the node, workspace and identity fixed. Model defaults cannot be
+// transferred across providers, even when the preset has the same name.
+func (m *Manager) withRuntime(p Preset, target string) Preset {
+	if target == "" || target == p.Runtime {
+		return p
+	}
+	p.Runtime, p.Model = target, ""
+	if base, ok := m.preset(p.Name); ok && base.Node == p.Node && base.Workspace == p.Workspace && base.Runtime == target {
+		p.Model = base.Model
+	}
+	return p
+}
+
+func assistantRuntimes(info node.Info, workspace string) []string {
+	if !info.ReadOnlyTurns || !hasWorkspace(info, workspace) {
+		return nil
+	}
+	var names []string
+	for _, runtime := range []string{"codex", "claude-code"} {
+		if hasRuntime(info, runtime) {
+			names = append(names, runtime)
+		}
+	}
+	return names
+}
+
+func (m *Manager) RuntimeOptions(ctx context.Context) (string, []string) {
+	p, err := m.assistantPreset(ctx)
+	if err != nil {
+		return "", nil
+	}
+	l, err := m.link(p.Node)
+	if err != nil {
+		return p.Runtime, nil
+	}
+	return p.Runtime, assistantRuntimes(l.Info(ctx), p.Workspace)
+}
+
+func (m *Manager) AssistantModels(ctx context.Context, target string) (AssistantModels, error) {
 	p, err := m.assistantPreset(ctx)
 	if err != nil {
 		return AssistantModels{}, err
@@ -41,7 +79,12 @@ func (m *Manager) AssistantModels(ctx context.Context) (AssistantModels, error) 
 	if err != nil {
 		return AssistantModels{}, err
 	}
-	out := AssistantModels{Runtime: p.Runtime, CanEffort: l.Info(ctx).Effort}
+	info := l.Info(ctx)
+	p = m.withRuntime(p, target)
+	if !slices.Contains(assistantRuntimes(info, p.Workspace), p.Runtime) {
+		return AssistantModels{}, errors.New("此运行时不可用或不支持只读主会话")
+	}
+	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort}
 	if local, ok := l.(LocalLink); ok {
 		out.ModelCatalog = local.N.Models(ctx, p.Runtime)
 	}
@@ -61,16 +104,9 @@ func (m *Manager) AssistantModels(ctx context.Context) (AssistantModels, error) 
 
 var modelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/+\[\]-]{0,127}$`)
 
-func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, runtime string) error {
+func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Preset) error {
 	if c.Model != "" && !modelID.MatchString(c.Model) {
 		return errors.New("模型 ID 格式不正确")
-	}
-	p, err := m.assistantPreset(ctx)
-	if err != nil {
-		return err
-	}
-	if runtime != "" && p.Runtime != runtime {
-		return errors.New("小刺的运行时已变化，请刷新模型列表")
 	}
 	if c.Effort == "" {
 		return nil

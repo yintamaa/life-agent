@@ -193,11 +193,14 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 #### 小刺的模型选择
 
-「今天」和「小刺」输入框共用模型与推理强度选择器。发送时提交选择，主会话记住最近一次发出的设置。同一运行时下切模型会继续当前会话，无需换代。换代保留同一 Agent 的选择，切换 Agent 时恢复默认。子任务按各自预设执行。选择器不改变主会话所属节点、工作区、运行时或 CLI 全局配置。
+「今天」和「小刺」输入框共用运行时、模型与推理强度选择器。选择在发送消息时生效。切换不修改全局 CLI 配置，也不改变节点、工作区或子任务的 Agent 预设。
 
-- `GET /api/assistant/models` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID，远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
-- `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取主任务初始预设、节点配置、原生 CLI 默认值。实际执行仍使用只读原生会话，Codex 传 `-m` 与 `-c model_reasoning_effort`，Claude Code 传 `--model` 与 `--effort`。
-- 进行中的一轮保持原设置，排队消息逐条保存选择，只合并相邻且选择相同的消息。失败重试沿用原选择。前端用 `GET /api/assistant` 的 `choice` 显示下一条消息的设置，任务的 `model` 字段保留初始预设值。
+- `GET /api/assistant` 提供当前 `runtime` 和可选的 `runtimes`。在当前节点与工作区内，只列出已启用、可用且支持只读回合的 Codex 和 Claude Code。agy 的外部会话接入不支持小刺要求的只读回合。
+- 第一句可以直接指定 `runtime`。有对话后切换需同时提交 `switch_from`（当前主任务 ID）。运行中、还有排队消息或会话已换代时拒绝切换。只改模型继续使用同一原生会话。
+- 同一代共用时间线与便签，两个运行时各自保存原生会话 ID、模型和推理强度。切回时恢复对应的原生会话。切换时随本轮上下文提供最近最多 6 条用户和答复事件（每条最多 1200 字，跳过错误、工具事件和答复中的动作块）以及当前便签快照。换代后沿用同一 Agent 的运行时与选模，重新建立原生会话。
+- `GET /api/assistant/models?runtime=…` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID，远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
+- `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取匹配当前运行时的预设、节点配置、原生 CLI 默认值。实际执行仍使用只读原生会话，Codex 传 `-m` 与 `-c model_reasoning_effort`，Claude Code 传 `--model` 与 `--effort`。
+- 进行中的一轮保持原设置，排队消息逐条保存选择，只合并相邻且选择相同的消息。失败重试沿用原选择。前端用 `GET /api/assistant` 的 `choice` 显示下一条消息的设置，任务的 `model` 字段保存当前运行时匹配的预设默认值。
 
 真机验证（2026-12-04）：hub 自带节点，两个 Claude Code（haiku）预设，一个临时仓库。让小刺“在 README 末尾加一行并提交”：
 - 小刺一轮就派出便签，写了 5 条可检查的完成标准；

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { api, isMock, req } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
-import type { ModelChoice } from "../types";
+import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
 
 type Catalog = {
@@ -16,20 +16,35 @@ const levels: Record<string, string> = {
   xhigh: "很高", max: "最高", ultra: "超高", persistent: "持续",
 };
 
-export function useAssistantModels(saved: ModelChoice | undefined, busy: boolean) {
-  const [catalog, setCatalog] = useState<Catalog>();
+export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean) {
+  const active = state?.main?.runtime || state?.runtime;
+  const [target, pick] = useState("");
+  const runtime = target || active;
+  const switching = !!state?.main && runtime !== active;
+  const parked = state?.main?.team?.parked;
+  const saved = runtime === active ? state?.choice : parked?.runtime === runtime ? parked?.choice : undefined;
+  const locked = !!state?.busy || !!state?.queued;
+  const [loaded, setCatalog] = useState<Catalog>();
+  const catalog = loaded?.runtime === runtime ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
   const [draft, setDraft] = useState<ModelChoice>();
   const [typing, setTyping] = useState(false);
   useEffect(() => {
-    if (isMock()) return;
+    if (isMock() || !runtime) return;
     const controller = new AbortController();
     setFailed(false);
-    req<Catalog>("/api/assistant/models", { signal: controller.signal })
+    req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
       .then(setCatalog).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, runtime]);
+
+  // A different tab can change the active runtime while this page is open.
+  useEffect(() => {
+    setDraft(undefined);
+    setTyping(false);
+    pick("");
+  }, [active, state?.main?.id]);
 
   const choice = draft ?? saved ?? defaults;
   const models = catalog?.models ?? [];
@@ -37,10 +52,17 @@ export function useAssistantModels(saved: ModelChoice | undefined, busy: boolean
   const manual = typing || (!!choice.model && !current && !!catalog);
   const efforts = current?.efforts ?? ["low", "medium", "high", "xhigh", "max"];
   const effort = catalog?.effort || current?.default_effort;
-  const incomplete = manual && !choice.model.trim();
+  const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
+  const incomplete = available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
+    {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>
+      <select aria-label="小刺运行时" value={runtime} disabled={busy || locked || !state?.runtimes?.length}
+        onChange={e => { pick(e.target.value); setDraft(undefined); setTyping(false); }}>
+        {!state?.runtimes?.includes(runtime) && <option value={runtime} disabled>{RUNTIME_LABEL[runtime] ?? runtime} · 不可用</option>}
+        {state?.runtimes?.map(id => <option key={id} value={id}>{RUNTIME_LABEL[id] ?? id}</option>)}
+      </select><ChevronDown size={12}/>
+    </label>}
     {catalog ? <>
-      <span className="model-runtime">{RUNTIME_LABEL[catalog.runtime] ?? catalog.runtime}</span>
       <label title="选择小刺下一条消息的模型">
         <select aria-label="小刺模型" disabled={busy} value={manual ? custom : choice.model}
           onChange={e => {
@@ -66,9 +88,12 @@ export function useAssistantModels(saved: ModelChoice | undefined, busy: boolean
       {!models.length && <small>未取得目录，可输入模型 ID</small>}
     </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>
       : <small>{choice.model || "跟随默认模型"}</small>}
+    {switching && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" :
+      "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和便签。切回可继续原会话。"}</small>}
   </div>;
-  return { picker, incomplete, send: (text: string) =>
-    api.ask(text, draft ?? saved, catalog?.runtime).then(task => {
+  return { picker, incomplete, available, send: (text: string) =>
+    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined).then(task => {
+      pick("");
       setDraft(undefined);
       setTyping(false);
       return task;

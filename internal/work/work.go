@@ -346,6 +346,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		if !ok {
 			return store.Task{}, fmt.Errorf("没有名为 %s 的 Agent", req.Agent)
 		}
+		if req.mainGen > 0 {
+			p = m.withRuntime(p, req.Runtime)
+		}
 		req.Node, req.Workspace, req.Runtime = p.Node, p.Workspace, p.Runtime
 		if req.Model == "" {
 			req.Model = p.Model
@@ -434,7 +437,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	event := map[string]string{"text": req.Instruction}
 	if req.mainGen > 0 {
-		event["model"], event["effort"] = req.mainChoice.Model, req.mainChoice.Effort
+		event["runtime"], event["model"], event["effort"] = req.Runtime, req.mainChoice.Model, req.mainChoice.Effort
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	turn := taskTurn(t, prompt, readOnly)

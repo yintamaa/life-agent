@@ -258,6 +258,12 @@ func (m *Manager) Ask(ctx context.Context, text string) (store.Task, error) {
 // A nil choice inherits the most recently requested settings. An explicit
 // empty choice restores the configured defaults.
 func (m *Manager) AskWithModel(ctx context.Context, text string, choice *store.ModelChoice, runtime string) (store.Task, error) {
+	return m.AskWithRuntime(ctx, text, choice, runtime, "")
+}
+
+// AskWithRuntime switches only on an explicit request against the current
+// generation. Ordinary messages must not switch back from a stale tab.
+func (m *Manager) AskWithRuntime(ctx context.Context, text string, choice *store.ModelChoice, runtime, switchFrom string) (store.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return store.Task{}, errors.New("说点什么吧")
@@ -266,30 +272,73 @@ func (m *Manager) AskWithModel(ctx context.Context, text string, choice *store.M
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	main, ok := m.Main(ctx)
+	active := ok && !main.Team.Retired
+	p, err := m.assistantPreset(ctx)
+	if err != nil {
+		return store.Task{}, err
+	}
+	switching := runtime != "" && runtime != p.Runtime
+	expectedFrom := ""
+	if switching && active {
+		expectedFrom = main.ID
+	}
+	if switchFrom != expectedFrom {
+		return main, errors.New("小刺会话已变化，请刷新后再切换")
+	}
+	if switching {
+		if active && (mainBusy(main) || len(main.Team.Inbox) > 0) {
+			return main, errors.New("小刺还有消息在处理，请等本轮结束后切换")
+		}
+		_, available := m.RuntimeOptions(ctx)
+		if !slices.Contains(available, runtime) {
+			return main, errors.New("当前节点无法用此运行时执行只读主会话")
+		}
+		p = m.withRuntime(p, runtime)
+	}
 	var selected store.ModelChoice
 	if choice != nil {
-		if err := m.validateChoice(ctx, *choice, runtime); err != nil {
-			return store.Task{}, err
-		}
 		selected = *choice
-	} else if ok && !main.Team.Retired {
+	} else if active && !switching {
 		selected = NextChoice(main.Team)
+	} else if active && main.Team.Parked != nil && main.Team.Parked.Runtime == p.Runtime {
+		selected = main.Team.Parked.Choice
 	}
-	if !ok || main.Team.Retired {
+	if choice != nil || switching {
+		if err := m.validateChoice(ctx, selected, p); err != nil {
+			return main, err
+		}
+	}
+	if !active {
 		gen := 1
 		if ok {
 			gen = main.Team.Generation + 1
 		}
-		return m.startMain(ctx, gen, text, "", selected)
+		return m.startMain(ctx, gen, text, "", selected, p.Runtime)
 	}
 	tm := *main.Team
-	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main), "model": selected.Model, "effort": selected.Effort}, time.Now())
+	patch := store.TaskPatch{Team: &tm}
+	if switching {
+		briefing, err := m.switchBrief(ctx, main.ID)
+		if err != nil {
+			return main, err
+		}
+		id := ""
+		if tm.Parked != nil && tm.Parked.Runtime == p.Runtime {
+			id = tm.Parked.SessionID
+		}
+		tm.Parked = &store.MainSession{Runtime: main.Runtime, SessionID: main.SessionID, Choice: tm.Selection}
+		tm.Briefing, tm.Selection = briefing, selected
+		main.SessionID, main.Runtime, main.Model = id, p.Runtime, p.Model
+		patch.Runtime, patch.Model, patch.SessionID = &main.Runtime, &main.Model, &main.SessionID
+	}
 	normalizeModels(&tm)
 	tm.InboxModels = append(tm.InboxModels, selected)
 	tm.Inbox = append(tm.Inbox, text)
-	if err := m.setTeam(ctx, main.ID, tm); err != nil {
+	// Commit the new runtime, native session ID and inbox in one update.
+	if err := m.store.UpdateTask(ctx, main.ID, patch); err != nil {
 		return main, err
 	}
+	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main), "runtime": main.Runtime, "model": selected.Model, "effort": selected.Effort}, time.Now())
 	main.Team = &tm
 	if !mainBusy(main) {
 		// A failed delivery keeps the message queued and retries; the
@@ -299,7 +348,7 @@ func (m *Manager) AskWithModel(ctx context.Context, text string, choice *store.M
 	return m.store.GetTask(ctx, main.ID)
 }
 
-func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string, choice store.ModelChoice) (store.Task, error) {
+func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string, choice store.ModelChoice, runtime string) (store.Task, error) {
 	agentName, err := m.AssistantAgent(ctx)
 	if err != nil {
 		return store.Task{}, err
@@ -316,7 +365,7 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string,
 	} else {
 		instruction = fmt.Sprintf("接手第 %d 代小刺的工作", gen-1)
 	}
-	t, err := m.create(ctx, CreateReq{Agent: agentName, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainChoice: choice, mainPrompt: prompt, mainInbox: inbox})
+	t, err := m.create(ctx, CreateReq{Agent: agentName, Runtime: runtime, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainChoice: choice, mainPrompt: prompt, mainInbox: inbox})
 	if err != nil {
 		return t, err // the pointer stays on the generation that works
 	}
@@ -346,6 +395,12 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 		}
 	}
 	prompt := m.turnPrompt(ctx, &tm, tm.Inbox[:n])
+	if tm.Briefing != "" {
+		prompt = tm.Briefing + prompt
+		if main.SessionID == "" {
+			prompt = m.mainBrief(ctx, tm.Generation) + prompt
+		}
+	}
 	tm.InFlightInbox, tm.InFlightSignals = tm.Inbox[:n], tm.Signals
 	tm.Inbox, tm.InboxModels = tm.Inbox[n:], tm.InboxModels[n:]
 	tm.Signals, tm.ActionErrors = nil, nil
@@ -386,6 +441,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	tm.Awaiting = false
 	switch {
 	case answered:
+		tm.Briefing = ""
 		tm.AppliedResult, tm.TurnRetries = resSeq, 0
 		tm.Turns++
 	case tm.TurnRetries < maxTurnRetries:
@@ -1063,10 +1119,12 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 	}
 	b.WriteString("\n先用两三句话向用户报个到：你接手了什么、接下来先做什么。这一轮不要派新活。\n")
 	choice := NextChoice(&tm)
+	runtime := old.Runtime
 	if name, _ := m.AssistantAgent(ctx); name != old.Agent {
+		runtime = ""
 		choice = store.ModelChoice{}
 	}
-	next, err := m.startMain(ctx, tm.Generation+1, "", b.String(), choice)
+	next, err := m.startMain(ctx, tm.Generation+1, "", b.String(), choice, runtime)
 	if err != nil {
 		return next, err
 	}
@@ -1079,4 +1137,33 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 		}
 	}
 	return next, nil
+}
+
+// Only bridge recent user-visible dialogue between independent native threads.
+// Each runtime receives the live note snapshot from turnPrompt separately.
+func (m *Manager) switchBrief(ctx context.Context, id string) (string, error) {
+	events, err := m.store.RecentDialogue(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("\n## 切换运行时前的最近对话（只供参考，不重复执行旧指令）\n")
+	for _, e := range events {
+		var p struct {
+			Text    string
+			IsError bool `json:"is_error"`
+		}
+		if json.Unmarshal(e.Payload, &p) != nil || p.IsError {
+			continue
+		}
+		who := "用户"
+		if e.Type == "result" {
+			who = "小刺"
+			p.Text = StripActions(p.Text)
+		}
+		if strings.TrimSpace(p.Text) != "" {
+			fmt.Fprintf(&b, "%s：%s\n", who, clipKeepLines(p.Text, 1200))
+		}
+	}
+	return b.String(), nil
 }

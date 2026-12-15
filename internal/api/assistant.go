@@ -12,8 +12,8 @@ import (
 // 小刺 (main session) endpoints:
 //
 //	GET  /api/assistant               main session, notes, readiness
-//	GET  /api/assistant/models        current runtime, model catalog and defaults
-//	POST /api/assistant/messages      {text, choice?, runtime?}: talk to 小刺 (queued while it is busy)
+//	GET  /api/assistant/models?runtime=...   model catalog and defaults
+//	POST /api/assistant/messages      {text, choice?, runtime?, switch_from?}: talk to 小刺 (queued while it is busy)
 //	POST /api/assistant/handoff       start the next generation
 //	POST /api/assistant/notes/{id}    {action: accept|cancel|resume, text?}: the user acts on a note
 //
@@ -26,7 +26,7 @@ func (s *Server) registerAssistant(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		out, err := s.Work.AssistantModels(r.Context())
+		out, err := s.Work.AssistantModels(r.Context(), r.URL.Query().Get("runtime"))
 		if err != nil {
 			writeErr(w, 503, err.Error())
 			return
@@ -51,6 +51,8 @@ type noteView struct {
 }
 
 type assistantState struct {
+	Runtime        string            `json:"runtime"`
+	Runtimes       []string          `json:"runtimes"`
 	Choice         store.ModelChoice `json:"choice"`
 	Main           *store.Task       `json:"main"`
 	Busy           bool              `json:"busy"`
@@ -74,6 +76,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		titles[a.Name] = a.Title
 	}
 	out.Agent, out.AgentReady, out.AgentReason = s.Work.AssistantReady(ctx)
+	out.Runtime, out.Runtimes = s.Work.RuntimeOptions(ctx)
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
 		out.Choice = work.NextChoice(main.Team)
@@ -102,15 +105,16 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Choice  *store.ModelChoice `json:"choice"`
-		Runtime string             `json:"runtime"`
-		Text    string             `json:"text"`
+		SwitchFrom string             `json:"switch_from"`
+		Choice     *store.ModelChoice `json:"choice"`
+		Runtime    string             `json:"runtime"`
+		Text       string             `json:"text"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json")
 		return
 	}
-	t, err := s.Work.AskWithModel(r.Context(), body.Text, body.Choice, body.Runtime)
+	t, err := s.Work.AskWithRuntime(r.Context(), body.Text, body.Choice, body.Runtime, body.SwitchFrom)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
