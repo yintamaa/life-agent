@@ -12,7 +12,8 @@
   color: var(--text-2);
   font-size: 12px;
 }
-.assistant-models .model-runtime { color: var(--muted); }
+.assistant-models .runtime-choice { color: var(--accent); background: var(--accent-soft); border-radius: 6px; }
+.assistant-models .runtime-hint { flex-basis: 100%; font-size: 12px; line-height: 1.5; }
 .assistant-models label { position: relative; display: flex; max-width: 100%; min-width: 0; }
 .assistant-models select, .assistant-models button {
   appearance: none;
@@ -32,7 +33,7 @@
 .assistant-models input.custom-model { font: inherit; color: var(--text); background: var(--surface-2); border: 0; border-radius: 6px; padding: 4px 8px; height: 26px; flex: 0 1 170px; min-width: 0; }
 @media (max-width: 560px) {
   .assistant-models { gap: 3px; }
-  .assistant-models .model-runtime { display: none; }
+  .assistant-models .runtime-choice { max-width: 42%; }
   .assistant-models label { flex-shrink: 1; max-width: 53%; }
   .assistant-models label:last-of-type:not(:first-of-type) { max-width: 45%; }
 }

@@ -1,3 +1,4 @@
+import { RUNTIME_LABEL } from "../lib/task";
 import { useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Activity, ArrowUp, ArrowUpRight, Code2, MessageSquareText, ShieldAlert, X } from "lucide-react";
@@ -207,7 +208,7 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble">{p.text}{(p.model || p.effort) && <span className="chat-queued">{[p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">排队中</span>}</div>
+                <div className="chat-bubble">{p.text}{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">排队中</span>}</div>
               </div>
             );
           case "result": {
@@ -310,7 +311,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [disabled, setDisabled] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const models = useAssistantModels(state?.choice, sending);
+  const models = useAssistantModels(state, sending);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall">("chat");
   const mainRef = useRef<string>("");
@@ -364,7 +365,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const m = mood(state);
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
-  const ready = state?.agent_ready ?? false;
+  const ready = models.available ?? false;
 
   return (
     <div className="page assistant">

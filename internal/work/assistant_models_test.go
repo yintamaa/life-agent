@@ -109,3 +109,89 @@ func TestMainModelValidation(t *testing.T) {
 		t.Fatal("legacy queue changed")
 	}
 }
+
+type codexMain struct{ *scriptRT }
+
+func (*codexMain) Name() string { return "codex" }
+func (r *codexMain) Run(ctx context.Context, sp agent.Spec, emit func(agent.Event)) error {
+	return r.scriptRT.Run(ctx, sp, func(ev agent.Event) {
+		if ev.Type == agent.EvSession {
+			ev.SessionID = "codex-id"
+		}
+		emit(ev)
+	})
+}
+
+func TestMainRuntimeSwitch(t *testing.T) {
+	ctx := t.Context()
+	m, st, claude := assistantRig(t, func(agent.Spec) string { return "claude answer" })
+	m.Presets[0].Model = "opus"
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	codex := &codexMain{&scriptRT{reply: func(agent.Spec) string {
+		<-release
+		return "codex answer\n```xiaoci\n[]\n```"
+	}}}
+	l, _ := m.link("mac")
+	l.(LocalLink).N.RegisterRuntime(codex)
+	if active, options := m.RuntimeOptions(ctx); active != "claude-code" || strings.Join(options, ",") != "codex,claude-code" {
+		t.Fatalf("unexpected options %q %v", active, options)
+	}
+	if _, err := m.AskWithRuntime(ctx, "oops", nil, "agy", ""); err == nil {
+		t.Fatal("unsupported runtime accepted")
+	}
+	first := store.ModelChoice{Model: "test-gpt"}
+	main, err := m.AskWithRuntime(ctx, "first question", &first, "codex", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(n int) {
+		waitFor(t, "idle", func() bool {
+			task, err := st.GetTask(ctx, main.ID)
+			return err == nil && !mainBusy(task) && task.Team.Turns == n
+		})
+	}
+	promptsOf(t, codex.scriptRT, main.ID, 1)
+	if _, err := m.AskWithRuntime(ctx, "busy", nil, "claude-code", main.ID); err == nil {
+		t.Fatal("switched during turn")
+	}
+	close(release)
+	wait(1)
+	for _, from := range []string{"", "old"} {
+		if _, err := m.AskWithRuntime(ctx, "stale", nil, "claude-code", from); err == nil {
+			t.Fatal("stale switch accepted")
+		}
+	}
+	second := store.ModelChoice{Model: "sonnet", Effort: "high"}
+	if _, err = m.AskWithRuntime(ctx, "second question", &second, "claude-code", main.ID); err != nil {
+		t.Fatal(err)
+	}
+	wait(2)
+	if _, err = m.AskWithRuntime(ctx, "third question", nil, "codex", main.ID); err != nil {
+		t.Fatal(err)
+	}
+	wait(3)
+	task, _ := m.Main(ctx)
+	if task.ID != main.ID || task.Runtime != "codex" || task.SessionID != "codex-id" || task.Model != "" || task.Team.Selection != first || task.Team.Briefing != "" || task.Team.Parked == nil || task.Team.Parked.Choice != second || task.Team.Parked.SessionID != "sess-"+main.ID {
+		t.Fatal("lost runtime state")
+	}
+	claude.mu.Lock()
+	defer claude.mu.Unlock()
+	codex.mu.Lock()
+	defer codex.mu.Unlock()
+	c := claude.specs[0]
+	if c.SessionID != "" || !c.ReadOnly || c.Model != "sonnet" || c.Effort != "high" || !strings.Contains(c.Prompt, "first question") || !strings.Contains(c.Prompt, "codex answer") || strings.Contains(c.Prompt, "codex answer\n```xiaoci") {
+		t.Fatal("incorrect Claude handoff", c.Prompt)
+	}
+	for i, sp := range codex.specs {
+		if !sp.ReadOnly || sp.Model != first.Model || sp.Effort != "" || (i == 0 && sp.SessionID != "") || (i == 1 && (sp.SessionID != "codex-id" || !strings.Contains(sp.Prompt, "claude answer"))) {
+			t.Fatalf("wrong Codex turn %d", i)
+		}
+	}
+}

@@ -13,7 +13,7 @@ import { Avatar } from "./Avatar";
 import { AgentRow, SessionHistory, outsideItem, taskItem } from "./AgentRow";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { ModelChoice, Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
+import type { AssistantState, Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
@@ -40,8 +40,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
-  const [choice, setChoice] = useState<ModelChoice>();
-  const models = useAssistantModels(choice, asking);
+  const [assistant, setAssistant] = useState<AssistantState>();
+  const models = useAssistantModels(assistant, asking);
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -57,7 +57,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
-      api.assistant().then((s) => { setChoice(s.choice); setNotes(s.notes.filter((n) => n.state === "needs_user")); }).catch(() => setNotes([])),
+      api.assistant().then((s) => { setAssistant(s); setNotes(s.notes.filter((n) => n.state === "needs_user")); }).catch(() => setNotes([])),
     ]).then((rs) => {
       // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
       const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
