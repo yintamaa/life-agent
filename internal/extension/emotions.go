@@ -15,6 +15,7 @@ import (
 // MessageEmotions contains display metadata only. Never expose reacting accounts.
 type MessageEmotions struct {
 	Inline    []string       `json:"inline,omitempty"`
+	Mine      []string       `json:"mine,omitempty"`
 	Reactions map[string]int `json:"reactions,omitempty"`
 }
 
@@ -57,7 +58,7 @@ func (a *Archive) Emotions(ctx context.Context, conv model.Conversation, page []
 		!slices.ContainsFunc(tools.Tools, func(t ConnectorTool) bool { return t.Name == name }) {
 		return out
 	}
-	args, _ := json.Marshal(map[string]any{"chat": conv.NativeID, "message_ids": ids})
+	args, _ := json.Marshal(map[string]any{"chat": conv.NativeID, "message_ids": ids, "include_mine": a.ManualSend()})
 	req := ConnectorCallParams{Contribution: s.contribution, Name: name, Args: args}
 	var result ConnectorCallResult
 	var values map[string]MessageEmotions
@@ -87,6 +88,7 @@ func filterEmotions(known map[string]model.Message, values map[string]MessageEmo
 				delete(item.Reactions, k)
 			}
 		}
+		item.Mine = slices.DeleteFunc(item.Mine, func(k string) bool { return item.Reactions[k] <= 0 })
 		if len(item.Inline) > 0 || len(item.Reactions) > 0 {
 			out[row.ID] = item
 		}

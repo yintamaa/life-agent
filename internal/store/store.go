@@ -271,6 +271,16 @@ func (s *Store) RepairContent(ctx context.Context, source string, rows []model.M
 // IngestMessages stores messages idempotently and updates conversation
 // aggregates (last message, unread, mentions, needs-attention, alert).
 func (s *Store) IngestMessages(ctx context.Context, msgs []model.Message) error {
+	return s.storeMessages(ctx, msgs, false)
+}
+
+// CacheHistory makes earlier messages addressable for media, replies and
+// search without touching conversation state, commands or workflow rules.
+func (s *Store) CacheHistory(ctx context.Context, msgs []model.Message) error {
+	return s.storeMessages(ctx, msgs, true)
+}
+
+func (s *Store) storeMessages(ctx context.Context, msgs []model.Message, history bool) error {
 	if len(msgs) == 0 {
 		return nil
 	}
@@ -298,8 +308,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				return err
 			}
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			continue // duplicate
+		if n, _ := res.RowsAffected(); history || n == 0 {
+			continue // historical or duplicate
 		}
 		var c model.Conversation
 		var lastAt, lastRead, start, due int64

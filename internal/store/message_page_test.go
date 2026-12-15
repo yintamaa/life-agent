@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -51,5 +52,39 @@ func TestHistoryPagesWithSameMillisecond(t *testing.T) {
 	}
 	if rows, err := s.ListMessages(ctx, "x:room", stamp, 50); err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestCacheHistoryPreservesConversationAndMedia(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	if err := s.UpsertConversation(ctx, conv("room", model.KindGroup, "room")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Millisecond)
+	if err := s.IngestMessages(ctx, []model.Message{msg("latest", "room", false, "new", now)}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.GetConversation(ctx, "x:room")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := msg("old", "room", false, "@me", now.Add(-time.Second))
+	old.ImageCount = 1
+	old.ImageKeys = []string{"image"}
+	old.Command = &model.OwnerCommand{}
+	if err := s.CacheHistory(ctx, []model.Message{old, old}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.GetConversation(ctx, "x:room")
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal(err, after)
+	}
+	rows, err := s.MessagePage(ctx, before.ID, time.Time{}, "x:latest", 50)
+	if err != nil || len(rows) != 1 || rows[0].ID != old.ID {
+		t.Fatal(rows, err)
+	}
+	stored, err := s.MessageTarget(ctx, before, old.ID)
+	if err != nil || len(stored.ImageKeys) != 1 || stored.ImageKeys[0] != "image" {
+		t.Fatal(stored, err)
 	}
 }
