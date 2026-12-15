@@ -1,17 +1,19 @@
 import { Fragment, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
+import { inlineEmotions } from "../lib/feishuEmoji";
 import type { Message } from "../types";
 
 const options = [
   ["images", "图片", ImageIcon],
   ["inline", "富文本配图", PanelsTopLeft],
   ["stickers", "表情包", Smile],
+  ["reactions", "消息下方的表情回应", Smile],
   ["cards", "展开卡片正文", FileText],
   ["links", "可点击链接", Link2],
 ] as const;
 type Key = typeof options[number][0];
 type Preferences = Record<Key, boolean>;
-const defaults: Preferences = { images: true, inline: true, stickers: true, cards: true, links: true };
+const defaults: Preferences = { images: true, inline: true, stickers: true, reactions: true, cards: true, links: true };
 const storageKey = "life-agent.feishu.display.v1";
 function read(): Preferences {
   const result = { ...defaults };
@@ -88,7 +90,7 @@ function linked(text: string, enable: boolean) {
 
 // Media keys stay out of the bubble and the conversation list.
 export function feishuPreview(text: string) {
-  return text.replace(/^\[图片\]\s*imageKey=.*/s, "[图片]")
+  return inlineEmotions(text).replace(/^\[图片\]\s*imageKey=.*/s, "[图片]")
     .replace(/^\[(?:表情包|贴纸|表情)\].*(?:[Kk]ey|[Ii]d)=.*/s, "[表情包]")
     .replace(/^(\[(?:语音|视频|文件)\].*?)[,， ]+\w*[Kk]ey=.*/s, "$1");
 }

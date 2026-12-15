@@ -139,6 +139,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, c)
 	})
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.messages)
+	mux.HandleFunc("GET /api/conversations/{id}/emotions", s.emotions)
 	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/images/{index}", s.image)
 	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/video", s.video)
 	mux.HandleFunc("POST /api/conversations/{id}/read", s.read)
@@ -334,6 +335,28 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		rows = []store.ConversationRow{}
 	}
 	writeJSON(w, map[string]any{"seq": cur, "reset": reset, "conversations": rows})
+}
+
+// Keep optional remote lookups off the chat history loading path.
+func (s *Server) emotions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	conv, err := s.Store.ConversationDetail(ctx, r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	ext, ok := s.Connectors[conv.Source].(*extension.Archive)
+	if !ok || conv.Source != extension.LarkxSource {
+		writeJSON(w, struct{}{})
+		return
+	}
+	rows, err := s.Store.MessagePage(ctx, conv.ID, time.Time{}, r.URL.Query().Get("before_id"), 50)
+	if err != nil {
+		writeErr(w, 500, "无法读取消息")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, ext.Emotions(ctx, conv.Conversation, rows))
 }
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
