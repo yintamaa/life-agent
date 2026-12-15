@@ -317,10 +317,6 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
   const submit = async () => {
     const t = text.trim();
     if (!t || busy || disabled) return;
-    if (conv.platform === "feishu" || conv.source.startsWith("extension:")) {
-      const destination = topic ? `回复到「${conv.title}」的以下话题？\n${summary}` : `发送至「${conv.title}」？`;
-      if (!confirm(`确认以本人身份${destination}\n\n${t}`)) return;
-    }
     setBusy(true); setErr("");
     const signature = JSON.stringify([quote?.id, t]);
     if (opKey.current?.text !== signature) opKey.current = { key: newOpKey(), text: signature };
