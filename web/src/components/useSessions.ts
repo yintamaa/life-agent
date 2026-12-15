@@ -25,7 +25,7 @@ function readSettings(): Settings {
       };
     }
     return { view: sessionView(data.view), prefs };
-  } catch { return { view: "auto", prefs: {} }; }
+  } catch { return { view: "recent", prefs: {} }; }
 }
 
 export function useSessions(tasks: Task[], outside: OutsideSession[] | null, titles: Record<string, string>, nodes: NodeStatus[]) {

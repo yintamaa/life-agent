@@ -65,4 +65,4 @@
 | TASK-058 | 飞书通用日程消息 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-058.md) | 本机预览已更新，历史日程标题和时间已恢复，重复读取未增加消息及未读数 |
 | TASK-059 | 飞书低延迟收发、卡片和渠道核验 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-059.md) | 已更新本地预览，离线收发、真实历史只读、卡片和 Discord 模拟接口通过，插件 PR #2016 已合入 |
 | TASK-060 | Agent 会话整理和快速切换 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-060.md) | 已更新预览，目录分组、置顶、别名、隐藏恢复、快捷查找和原生会话只读验证通过 |
-| TASK-061 | 会话默认自动分组 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-061.md) | 默认只按最近活动分组，历史独立折叠，查找按范围筛选，预览和回归通过 |
+| TASK-061 | 会话默认自动分组 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-061.md) | 最近活动默认按任务和项目分组，按组内最新时间排序，查找同步分组，历史独立折叠 |

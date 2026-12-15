@@ -118,10 +118,9 @@ export function SessionRail({ search, ...props }: ListProps & { search: (filter:
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
       <select className="session-view" aria-label="会话排列方式" value={view}
-        title="自动按任务和项目分组，也可按目录或最近活动查看" onChange={e => setView(sessionView(e.target.value))}>
-        <option value="auto">自动分组</option>
-        <option value="folders">工作目录</option>
+        title="最近活动按任务和项目自动分组，最近更新的组排在前面" onChange={e => setView(sessionView(e.target.value))}>
         <option value="recent">最近活动</option>
+        <option value="folders">工作目录</option>
       </select>
     </div>
     {temporary && <small>偏好仅在本标签页生效</small>}
@@ -139,10 +138,17 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const list = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<Pick<SessionGroup, "key" | "name">>();
   const { entries } = props.sessions;
-  const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "auto", true), [entries, filter]);
+  const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "recent", true), [entries, filter]);
   const selectedGroup = groups.find(g => g.key === scope?.key);
   // Keep an empty scope when changing filters instead of showing unrelated projects.
-  const matches = filterSessions(scope ? selectedGroup?.items ?? [] : entries, filter, query);
+  const headings = new Map<string, string>();
+  const matches = filter === "最近" && !scope
+    ? groups.flatMap(group => {
+        const rows = filterSessions(group.items, filter, query);
+        if (rows.length) headings.set(rows[0].id, group.name);
+        return rows;
+      })
+    : filterSessions(scope ? selectedGroup?.items ?? [] : entries, filter, query);
   const position = cursor ? matches.findIndex(a => a.id === cursor) : -1;
   const current = position < 0 || position >= limit ? 0 : position;
   function reset() {
@@ -186,6 +192,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
     {props.sessions.temporary && <small>偏好仅在本标签页生效</small>}
     <div className="modal-results session-results" ref={list}>
       {matches.slice(0, limit).map((item, i) => <div key={item.id} className={current === i ? "is-cursor" : ""}>
+        {headings.has(item.id) && <h3 className="session-result-group">{headings.get(item.id)}</h3>}
         <SessionRow {...props} item={item} />
       </div>)}
       {!matches.length && <div className="modal-hint">{query ? "没有匹配的会话" : "暂无相关会话"}</div>}

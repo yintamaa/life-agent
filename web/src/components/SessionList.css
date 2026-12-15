@@ -60,6 +60,10 @@
 .session-filters { padding: 8px 12px 3px; flex-wrap: wrap; }
 .session-filters span { margin-left: auto; font-size: 12px; color: var(--muted); }
 .session-results { overscroll-behavior: contain; max-height: 54dvh; }
+.session-result-group {
+  margin: 0; padding: 7px 10px 3px; font-size: 12px; font-weight: 600;
+  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .session-results .agent-row { padding-right: 42px; grid-template-columns: 16px minmax(0,1fr) auto; }
 .session-results .agent-row-chev { display: none; }
 .session-search:has(.modal-input input:focus) .is-cursor .agent-row { background: var(--surface-2); box-shadow: inset 2px 0 var(--accent); }
