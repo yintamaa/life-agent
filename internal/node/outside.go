@@ -66,7 +66,8 @@ type OutsideSession struct {
 	PID            int      `json:"pid,omitempty"`
 	Title          string   `json:"title"`
 	Cwd            string   `json:"cwd"`
-	Where          string   `json:"where"` // 终端 / VS Code / 桌面 App / 后台
+	ProjectRoot    string   `json:"project_root,omitempty"` // display grouping only, never used to run commands
+	Where          string   `json:"where"`                  // 终端 / VS Code / 桌面 App / 后台
 	State          string   `json:"state"`
 	Control        *Control `json:"control,omitempty"`
 	peer           string
@@ -141,6 +142,7 @@ func (n *Node) WatchOutside(ctx context.Context) {
 	defer t.Stop()
 	for {
 		list := n.outside.scan(ctx)
+		setSessionProjects(list)
 		n.outside.rejoin(ctx, list)
 		b, _ := json.Marshal(list)
 		if r, ok := n.hub.(outsideReporter); ok && (!bytes.Equal(b, last) || time.Since(sent) > outsideHeartbeat) {

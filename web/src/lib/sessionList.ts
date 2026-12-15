@@ -3,6 +3,8 @@ import type { AgentItem } from "../components/AgentRow";
 export interface SessionEntry extends AgentItem {
   node: string;
   path: string;
+  projectRoot?: string;
+  team?: { id: string; title: string };
   runtime: string;
   sessionId: string;
   original: string;
@@ -48,9 +50,16 @@ export function filterSessions(entries: SessionEntry[], filter: SessionFilter, q
     if (filter === "等你" && a.state !== "needs") return false;
     if (filter === "进行中" && a.state !== "working" && a.state !== "queued") return false;
     if (!words.length) return true;
-    const text = [a.title, a.original, a.node, a.path, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
+    const text = [a.title, a.original, a.node, a.path, a.projectRoot, a.team?.title, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
     return words.every(word => text.includes(word));
   });
+}
+
+export type SessionView = "auto" | "folders" | "recent";
+
+export function sessionView(value: unknown): SessionView {
+  // In v1 even an unrelated edit stored the old default folders:false.
+  return value === "recent" || value === "folders" ? value : "auto";
 }
 
 export interface SessionGroup {
@@ -61,17 +70,22 @@ export interface SessionGroup {
 }
 
 // Input is already priority-sorted. A group inherits its first row's priority.
-export function groupSessions(entries: SessionEntry[], folders: boolean) {
+export function groupSessions(entries: SessionEntry[], view: SessionView = "auto", forPicker = false) {
   const groups = new Map<string, SessionGroup>();
   for (const item of entries) {
-    if (item.hidden) continue;
+    if (!forPicker && item.hidden) continue;
     let key = "recent", name = "最近会话", detail;
-    if (item.pinned) { key = "pins"; name = "置顶"; }
-    else if (folders) {
-      const path = item.path.replace(/[\\/]+$/, "") || item.path;
+    if (!forPicker && item.pinned) { key = "pins"; name = "置顶"; }
+    else if (view === "auto" && item.team) {
+      key = "team:" + item.team.id;
+      name = item.team.title;
+      detail = "团队任务 · " + name;
+    } else if (view !== "recent") {
+      const root = (view === "auto" && item.projectRoot) || item.path;
+      const path = root.replace(/[\\/]+$/, "") || root;
       key = JSON.stringify([item.node, path]);
       name = path.split(/[\\/]/).pop() || path || "无工作目录";
-      detail = [item.node, path].filter(Boolean).join(" · ");
+      detail = [item.node, path].filter(Boolean).join(" · ") || name;
     } else if (item.state === "stopped") { key = "history"; name = "历史会话"; }
     if (!groups.has(key)) groups.set(key, { key, name, detail, items: [] });
     groups.get(key)!.items.push(item);
@@ -79,7 +93,7 @@ export function groupSessions(entries: SessionEntry[], folders: boolean) {
   const pins = groups.get("pins");
   groups.delete("pins");
   const result = [...groups.values()];
-  if (folders) {
+  if (view !== "recent") {
     const names = new Set<string>(), duplicates = new Set<string>();
     for (const g of result) {
       if (names.has(g.name)) duplicates.add(g.name);

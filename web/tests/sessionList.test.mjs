@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byPriority, canHide, filterSessions, groupSessions, organize } from "../src/lib/sessionList.ts";
+import { byPriority, canHide, filterSessions, groupSessions, organize, sessionView } from "../src/lib/sessionList.ts";
 
 function entry(id, state, prefs, path = "/work/app", node = "dev", updatedAt = "2026-01-01T00:00:00Z") {
   return organize({ id, state, title: "原名 " + id, updatedAt, meta: "Claude Code" },
@@ -14,7 +14,7 @@ test("prioritizes requests then active work, sorts timestamp offsets and keeps p
     entry("d", "stopped"), entry("e", "stopped", { pinned: true }),
     entry("f", "idle", {}, "/work/app", "dev", "2026-01-01T07:00:00+08:00"),
   ].sort(byPriority);
-  const groups = groupSessions(entries, false);
+  const groups = groupSessions(entries, "recent");
   assert.deepEqual(groups.map(g => [g.key, ids(g.items)]), [
     ["pins", ["e"]], ["recent", ["c", "b", "a", "f"]], ["history", ["d"]],
   ]);
@@ -29,7 +29,7 @@ test("groups by full directory and node, distinguishes repeated folder names", (
     entry("a", "working"), entry("b", "idle", {}, "/work/app/"),
     entry("c", "idle", {}, "/work/app", "server"), entry("d", "stopped", {}, "/other/app"),
     entry("e", "stopped", {}, "C:\\work\\other"),
-  ], true);
+  ], "folders");
   assert.deepEqual(groups.map(g => ids(g.items)), [["a", "b"], ["c"], ["d"], ["e"]]);
   assert.equal(new Set(groups.map(g => g.name)).size, 4);
   assert.equal(groups[3].name, "other");
@@ -46,7 +46,7 @@ test("aliases retain the original title and support multi-term matching across f
 test("hiding never suppresses live work, failures or updates", () => {
   const prefs = { hiddenAt: "2026-01-01T00:00:00Z" };
   const quiet = entry("a", "idle", prefs);
-  assert.deepEqual(groupSessions([quiet], true), []);
+  assert.deepEqual(groupSessions([quiet], "folders"), []);
   assert.deepEqual(filterSessions([quiet], "全部", ""), []);
   assert.deepEqual(filterSessions([quiet], "已隐藏", ""), [quiet]);
   for (const state of ["needs", "working", "failed", "queued", "review"]) {
@@ -55,4 +55,37 @@ test("hiding never suppresses live work, failures or updates", () => {
     assert.equal(item.hidden, false);
   }
   assert.equal(entry("a", "idle", prefs, "", "", "2026-01-02T00:00:00Z").hidden, false);
+});
+
+test("defaults to automatic grouping, remembers explicit switches and leaves exact directories available", () => {
+  assert.equal(sessionView(undefined), "auto");
+  assert.equal(sessionView("recent"), "recent");
+  assert.equal(sessionView("folders"), "folders");
+  const entries = [
+    { ...entry("a", "working", {}, "/work/site/web"), projectRoot: "/work/site" },
+    { ...entry("b", "stopped", {}, "/branches/repair"), projectRoot: "/work/site" },
+    entry("c", "stopped", {}, "/work/site"),
+    entry("d", "stopped", {}, "/work/site", "server"),
+    entry("e", "stopped", {}, "/work/site/other"),
+  ];
+  assert.deepEqual(groupSessions(entries).map(g => ids(g.items)), [["a", "b", "c"], ["d"], ["e"]]);
+  assert.equal(groupSessions(entries, "folders").length, 5);
+  assert.deepEqual(ids(filterSessions(entries, "历史", "site repair")), ["b"]);
+});
+
+test("team membership takes precedence over worktree and node, pins and hidden sessions keep their search scope", () => {
+  const team = { id: "root", title: "更新日历" };
+  const entries = [
+    { ...entry("root", "working"), team },
+    { ...entry("sub", "needs", {}, "/other", "remote"), team },
+    { ...entry("p", "idle", { pinned: true }), team },
+    { ...entry("h", "idle", { hiddenAt: "2026-01-01T00:00:00Z" }), team },
+    entry("unrelated", "idle"),
+  ];
+  const groups = groupSessions(entries);
+  assert.deepEqual(groups.map(g => ids(g.items)), [["p"], ["root", "sub"], ["unrelated"]]);
+  assert.equal(groups[1].name, team.title);
+  const scoped = groupSessions(entries, "auto", true)[0].items;
+  assert.deepEqual(ids(filterSessions(scoped, "置顶", "日历")), ["p"]);
+  assert.deepEqual(ids(filterSessions(scoped, "已隐藏", "")), ["h"]);
 });

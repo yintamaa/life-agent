@@ -7,11 +7,17 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   font-size: 12px; white-space: nowrap; color: var(--text-2); border-radius: 6px; padding: 6px 7px;
 }
+.session-view {
+  max-width: 42%; color: var(--text-2); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 12px;
+  padding: 4px 2px; text-overflow: ellipsis; cursor: pointer;
+}
+.session-tools .session-view { max-width: none; background: var(--surface); }
 .session-tools button:first-child { flex: 1; justify-content: flex-start; font-weight: 600; gap: 8px; }
 :is(.session-tools, .session-tabs, .session-filters, .session-controls) button:hover, .session-actions:hover {
   background: var(--hover); color: var(--text);
 }
-:is(.session-tools, .session-tabs, .session-filters) button[aria-pressed=true] {
+:is(.session-tabs, .session-filters) button[aria-pressed=true] {
   color: var(--accent); background: var(--active); font-weight: 600;
 }
 .rail-agents .rail-agents-title { top: 36px; padding-inline: 7px; margin-top: 3px; }
