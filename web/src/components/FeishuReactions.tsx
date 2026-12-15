@@ -1,6 +1,7 @@
-import { Check, Copy, Ellipsis, Plus, Reply, Smile, Sparkles, TextQuote } from "lucide-react";
+import { Check, Copy, Ellipsis, Reply, Smile, SmilePlus, Sparkles, TextQuote } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { clockTime } from "../lib/time";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Contribute } from "./Knowledge";
 import { feishuPreview } from "./FeishuContent";
 import type { Message } from "../types";
@@ -109,7 +110,7 @@ export function EmojiPicker({ insert, onPick, mine, disabled, keys }: {
           left: Math.max(8, Math.min(r.left - 88, window.innerWidth - 252)),
           top: Math.max(8, Math.min(r.top > 180 ? r.top - 174 : r.bottom + 6, window.innerHeight - 176)),
         });
-      }}>{insert ? <Smile size={18} /> : <Plus size={16} />}</button>
+      }}>{insert ? <Smile size={18} /> : <SmilePlus size={16} />}</button>
     {pos && createPortal(<div className="emoji-menu" ref={menu} role="group" aria-label={label} style={pos}>
       {options.map(key => {
         const name = labels.get(key) || key;
@@ -124,7 +125,16 @@ export function EmojiPicker({ insert, onPick, mine, disabled, keys }: {
   </>;
 }
 
-export function FeishuReactions({ message, value, keys, onReact, onReply, onAgent }: {
+function positionMenu(dock: HTMLElement) {
+  const body = dock.closest(".thread-body");
+  if (!body) return;
+  const bounds = body.getBoundingClientRect();
+  const rect = dock.getBoundingClientRect();
+  dock.classList.toggle("open-down", rect.top - bounds.top < bounds.bottom - rect.bottom);
+}
+
+export function FeishuReactions({ children, message, value, keys, onReact, onReply, onAgent }: {
+  children: ReactNode;
   message: Message; keys?: string[]; onReply?: () => void; onAgent?: (prompt: string) => void;
   value?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>;
 }) {
@@ -154,28 +164,42 @@ export function FeishuReactions({ message, value, keys, onReact, onReply, onAgen
   };
   const quick = keys?.length ? keys.slice(0, 4) : ["THUMBSUP", "OK", "DONE", "HEART"];
   return <>
-    <div className="chat-tools" role="group" aria-label="消息操作">
-      {onReact && <>
-        {quick.map(key => <button type="button" className="quick-react" key={key} aria-pressed={mine.includes(key)}
-          title={(mine.includes(key) ? "取消回应 · " : "回应 · ") + (labels.get(key) || key)}
-          disabled={busy} onClick={() => toggle(key)}>{emotionSymbol(key)}</button>)}
-        <EmojiPicker onPick={toggle} mine={mine} keys={keys} disabled={busy} />
-      </>}
-      {onReply && <button className="im-reply im-reply-topic" aria-label="回复到话题" title="回复到话题" onClick={onReply}><Reply size={16} /></button>}
-      {text && <button type="button" aria-label={copied ? "已复制" : "复制消息"} title={copied ? "已复制" : "复制消息"} onClick={copy}>
-        {copied ? <Check size={16} /> : <Copy size={15} />}</button>}
-      {(text || onAgent) && <details ref={menu} onBlur={e => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false;
-      }} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
-        <summary aria-label="更多操作" title="更多操作"><Ellipsis size={17} /></summary>
-        <div className="chat-more" onClick={() => { if (menu.current) menu.current.open = false; }}>
-          {text && <Contribute text={text} source={("消息 · " + message.sender_name + " · " + message.id).slice(0, 300)} />}
-          {onAgent && <>
-            {text && <button onClick={() => onAgent("结合会话上下文，为下面这条消息拟一条简短回复。只给出草稿，不发送。\n\n" + text.slice(0, 2000))}><Sparkles size={15} />起草回复</button>}
-            <button onClick={() => onAgent("总结这段会话的主要结论和待办事项，标明尚未确认的问题。")}><TextQuote size={15} />总结会话</button>
-          </>}
+    <div className="chat-line">
+      {children}
+      <div className="chat-side">
+        <div className="chat-dock" onFocus={e => positionMenu(e.currentTarget)} onMouseEnter={e => positionMenu(e.currentTarget)}>
+          {(onReact || onReply || text || onAgent) && <button className="chat-touch icon-btn" aria-label="显示消息操作"
+            onClick={e => e.currentTarget.parentElement?.querySelector<HTMLElement>(".chat-tools")?.focus({ preventScroll: true })}>
+            <Ellipsis size={18} />
+          </button>}
+          <div className="chat-strip">
+            <div className="chat-tools" tabIndex={-1} role="group" aria-label="消息操作">
+              {onReact && <>
+                {quick.map(key => <button type="button" className="quick-react" key={key} aria-pressed={mine.includes(key)}
+                  title={(mine.includes(key) ? "取消回应 · " : "回应 · ") + (labels.get(key) || key)}
+                  disabled={busy} onClick={() => toggle(key)}>{emotionSymbol(key)}</button>)}
+                <EmojiPicker onPick={toggle} mine={mine} keys={keys} disabled={busy} />
+              </>}
+              {onReply && <button className="im-reply im-reply-topic" aria-label="回复到话题" title="回复到话题" onClick={onReply}><Reply size={16} /></button>}
+              {text && <button type="button" aria-label={copied ? "已复制" : "复制消息"} title={copied ? "已复制" : "复制消息"} onClick={copy}>
+                {copied ? <Check size={16} /> : <Copy size={15} />}</button>}
+              {(text || onAgent) && <details ref={menu} onBlur={e => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false;
+              }} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
+                <summary aria-label="更多操作" title="更多操作"><Ellipsis size={17} /></summary>
+                <div className="chat-more" onClick={() => { if (menu.current) menu.current.open = false; }}>
+                  {text && <Contribute text={text} source={("消息 · " + message.sender_name + " · " + message.id).slice(0, 300)} />}
+                  {onAgent && <>
+                    {text && <button onClick={() => onAgent("结合会话上下文，为下面这条消息拟一条简短回复。只给出草稿，不发送。\n\n" + text.slice(0, 2000))}><Sparkles size={15} />起草回复</button>}
+                    <button onClick={() => onAgent("总结这段会话的主要结论和待办事项，标明尚未确认的问题。")}><TextQuote size={15} />总结会话</button>
+                  </>}
+                </div>
+              </details>}
+            </div>
+            <time className="msg-time" dateTime={message.sent_at}>{clockTime(message.sent_at)}</time>
+          </div>
         </div>
-      </details>}
+      </div>
     </div>
     {!!entries.length && <div className="feishu-reactions" aria-label="表情回应" aria-busy={busy}>
     {entries.map(([key, n]) => {
