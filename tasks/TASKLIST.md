@@ -57,3 +57,4 @@
 | TASK-050 | 参考 Persona 的消息三档分拣 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-050.md) | 主预览已更新。三档筛选、已读与处理、模型回退、竞态及全量测试通过，AI 默认关闭 |
 | TASK-051 | 飞书表情回应与上滑历史 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-051.md) | 预览已更新，真实飞书只读翻页、离线回应和话题回复验证通过。上游 PR #2006 |
 | TASK-052 | 小刺切换原生运行时 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-052.md) | 已更新主预览，Codex 与 Claude Code 切换、续聊及选模隔离通过 |
+| TASK-053 | 飞书消息交互与 Persona 消息源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-053.md) | 离线收发、真实只读翻页、重启和协议校验通过，插件 PR #2009 待合入 |

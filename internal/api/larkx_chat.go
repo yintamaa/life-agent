@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/model"
@@ -85,4 +87,47 @@ func (s *Server) reaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) sendAttachment(w http.ResponseWriter, r *http.Request) {
+	conv, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	ext, ok := s.Connectors[conv.Source].(*extension.Archive)
+	if !ok || !s.manualSend(conv.Source, r) || !ext.CanAttach() {
+		writeErr(w, 403, "当前会话无法发送附件")
+		return
+	}
+	name, kind := r.URL.Query().Get("name"), r.URL.Query().Get("kind")
+	op, fp := r.Header.Get("Idempotency-Key"), r.Header.Get("X-Lifeagent-Fingerprint")
+	if len(name) > 255 || strings.TrimSpace(name) == "" || name == "." || name == ".." || !utf8.ValidString(name) || strings.ContainsAny(name, "/\\\r\n\x00") || op == "" || len(op) > 256 || fp == "" || (kind != "image" && kind != "file") {
+		writeErr(w, 400, "请检查附件名称、类型和发送账号")
+		return
+	}
+	limit := int64(30 << 20)
+	if kind == "image" {
+		limit = 10 << 20
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil || len(data) == 0 {
+		writeErr(w, 413, "文件为空或超过大小限制")
+		return
+	}
+	if kind == "image" {
+		switch http.DetectContentType(data) {
+		case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp":
+		default:
+			writeErr(w, 400, "请使用 PNG、JPEG、GIF、WebP 或 BMP 图片")
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
+	defer cancel()
+	if err := ext.SendAttachment(ctx, conv.NativeID, kind, name, op, fp, data); err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	w.WriteHeader(204)
 }

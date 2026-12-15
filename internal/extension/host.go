@@ -64,6 +64,7 @@ type Report struct {
 }
 
 type Package struct {
+	messaging    []string
 	bindings     map[string]string
 	manualSend   bool
 	fields       []Setting
@@ -102,6 +103,17 @@ func Inspect(cfg Config) (*Package, error) {
 	pkg := &Package{Report: Report{ID: m.ID, Version: m.Version, RequiresPersona: m.Engines.Persona}, dir: dir, runtime: m.Runtime, settings: map[string]any{}}
 	pkg.Supported = []string{}
 	pkg.Permissions = m.Permissions
+	// Only the LarkAgentX connector has a typed messaging adapter. Do
+	// not enable arbitrary HTTP plugins or proxy paths chosen by a client.
+	if m.ID == "larkx" && m.Runtime.HTTP {
+		var sources []struct {
+			ID           string
+			Capabilities []string
+		}
+		if json.Unmarshal(m.Contributes["messaging"], &sources) == nil && len(sources) == 1 && sources[0].ID == "larkx" {
+			pkg.messaging = sources[0].Capabilities
+		}
+	}
 	_, execErr := pkg.executable()
 	pkg.Executable = execErr == nil
 	for name := range m.Contributes {
@@ -184,8 +196,8 @@ func Inspect(cfg Config) (*Package, error) {
 
 func (p *Package) executable() (string, error) {
 	r := p.runtime
-	if r.Mode != "" && r.Mode != "process" || r.HTTP || len(r.Env) > 0 || r.RPC != "" && r.RPC != "stdio" {
-		return "", errors.New("仅支持本地标准输入输出进程，不支持自定义运行环境或 HTTP")
+	if r.Mode != "" && r.Mode != "process" || (r.HTTP && len(p.messaging) == 0) || len(r.Env) > 0 || r.RPC != "" && r.RPC != "stdio" {
+		return "", errors.New("仅支持本地标准输入输出进程，不支持自定义运行环境或未适配的 HTTP 接口")
 	}
 	var name string
 	if json.Unmarshal(r.Command, &name) != nil {
@@ -224,6 +236,7 @@ type process struct {
 	exit         chan struct{}
 	changed      chan struct{}
 	contribution string
+	socket       string
 	writable     atomic.Pointer[outboundAccess]
 }
 
@@ -280,6 +293,21 @@ func (p *Package) open(ctx context.Context, cmd *exec.Cmd, data string, load fun
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	var socket string
+	if len(p.messaging) > 0 && p.Connector.ID == "larkx" && runtime.GOOS != "windows" {
+		dir, err := os.MkdirTemp("", "la-")
+		if err != nil {
+			return nil, err
+		}
+		socket = filepath.Join(dir, "m")
+		cmd.Env = append(cmd.Env, "PERSONA_EXTENSION_SOCKET="+socket)
+	}
+	started := false
+	defer func() {
+		if !started && socket != "" {
+			cleanupMessaging(socket)
+		}
+	}()
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -293,7 +321,8 @@ func (p *Package) open(ctx context.Context, cmd *exec.Cmd, data string, load fun
 		writer.Close()
 		return nil, err
 	}
-	s := &process{peer: newPeer(in), cmd: cmd, stdin: in, changed: make(chan struct{}, 1), exit: make(chan struct{}), contribution: p.Connector.ID}
+	started = true
+	s := &process{socket: socket, peer: newPeer(in), cmd: cmd, stdin: in, changed: make(chan struct{}, 1), exit: make(chan struct{}), contribution: p.Connector.ID}
 	s.onRequest = func(_ context.Context, method string, params json.RawMessage) (any, error) {
 		var scope ConnectorParams
 		if json.Unmarshal(params, &scope) == nil && scope.Contribution == s.contribution {
@@ -322,6 +351,9 @@ func (p *Package) open(ctx context.Context, cmd *exec.Cmd, data string, load fun
 	}()
 	go func() {
 		_ = cmd.Wait()
+		if socket != "" {
+			cleanupMessaging(socket)
+		}
 		_ = writer.Close()
 		close(s.exit)
 	}()

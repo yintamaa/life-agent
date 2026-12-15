@@ -1,10 +1,12 @@
+import { Gallery, AttachmentPicker } from "./ChatMedia";
+import "./ChatTools.css";
 import { TriageHint } from "./InboxTriage";
 import { Contribute } from "./Knowledge";
 import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
-import { Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
+import { ArrowDown, Ellipsis, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
@@ -25,7 +27,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   onDone: (c: Conversation, seenAt?: string) => void;
   onSent: () => void;
   agentReady?: boolean;
-  onHandoff?: (c: Conversation) => void;
+  onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [quote, setQuote] = useState<Message>();
@@ -35,7 +37,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const disconnected = source?.state === "disabled";
   const extension = conv.source.startsWith("extension:");
   const manual = !disconnected && !!source?.manual_send;
-  const [check, setCheck] = useState<{ fingerprint?: string; can_reply?: boolean; can_react?: boolean; error?: string }>({});
+  const [check, setCheck] = useState<{ fingerprint?: string; can_reply?: boolean; can_react?: boolean; can_attach?: boolean; emoji_keys?: string[]; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setCheck({});
@@ -69,12 +71,29 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [pageError, setPageError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [pendingNew, setPendingNew] = useState(false);
+  const [away, setAway] = useState(false);
+  const [entry] = useState(() => ({ count: conv.unread, at: Date.parse(conv.last_message_at) }));
+  const [unreadID, setUnreadID] = useState("");
   const pinned = useRef(true);
+  const jumpTo = (id: string) => {
+    const row = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-mid]") ?? []).find(el => el.dataset.mid === id);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      row.querySelector(".bubble")?.animate?.([{ backgroundColor: "var(--accent-soft)", boxShadow: "0 0 0 2px var(--accent)" }, {}], 1200);
+    }
+  };
+  useEffect(() => {
+    if (!entry.count || unreadID || !msgs.length) return;
+    const before = msgs.filter(m => !m.is_self && m.type !== "system" && Date.parse(m.sent_at) <= entry.at);
+    if (before.length >= entry.count) setUnreadID(before[before.length - entry.count].id);
+  }, [msgs, entry, unreadID]);
   const anchor = useRef<{ row: Element; top: number }>();
   const scrollToEnd = () => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
     pinned.current = true;
+    setAway(false);
     setPendingNew(false);
   };
   const earlier = async (initial = false) => {
@@ -218,6 +237,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        setAway(!pinned.current);
         if (pinned.current) setPendingNew(false);
         if (!pinned.current) nearTop(el);
       }}>
@@ -240,7 +260,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           return (
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
-              <MessageRow m={m} reactions={prefs.reactions ? extra : undefined}
+              {unreadID === m.id && <div className="chat-unread" role="separator">以下是未读消息</div>}
+              <MessageRow m={m} emojiKeys={check.emoji_keys}
+                onAgent={agentReady && onHandoff ? instruction => onHandoff(conv, instruction) : undefined} reactions={prefs.reactions ? extra : undefined}
                 onReact={online && prefs.reactions && manual && check.can_react && check.fingerprint
                   ? (key, active) => emotions.react(m.id, key, active, check.fingerprint!) : undefined} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
                 video={!disconnected && !extension && conv.platform === "feishu" && m.type === "video"}
@@ -251,8 +273,11 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       </div>
 
       {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
-      {pendingNew && <button className="btn btn-ghost btn-sm" onClick={scrollToEnd}>查看新消息 ↓</button>}
-      <Composer conv={conv} canSend={canSend && (!quote || canReply)} blocked={blocked}
+      {(away || pendingNew) && <div className="chat-return">
+        {unreadID && <button onClick={() => jumpTo(unreadID)}>定位未读</button>}
+        <button onClick={scrollToEnd}><ArrowDown size={14} />{pendingNew ? "查看新消息" : "回到底部"}</button>
+      </div>}
+      <Composer conv={conv} jumpTo={jumpTo} emojiKeys={check.emoji_keys} canAttach={!!check.can_attach} canSend={canSend && (!quote || canReply)} blocked={blocked}
         fingerprint={manual ? check.fingerprint : undefined} retry={manual ? () => setAttempt(n => n + 1) : undefined}
         quote={quote} clearQuote={() => setQuote(undefined)} busy={sending} setBusy={setSending} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
@@ -287,11 +312,10 @@ function VideoPreview({ m }: { m: Message }) {
 
 function Preview({ m, index, enabled = true }: { m: Message; index: number; enabled?: boolean }) {
   const [revealed, setRevealed] = useState(false);
-  const [large, setLarge] = useState(false);
+  const [gallery, open] = useState<{ urls: string[]; start: number }>();
   const sticker = m.type === "sticker";
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
   const url = `${mediaPath(m)}/images/${index}?v=${attempt}`;
   if (!enabled && !revealed) return <button className="im-reveal" onClick={() => setRevealed(true)}>
     <ImageIcon size={14} />{sticker ? "查看表情包" : "查看图片"}
@@ -299,23 +323,33 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
   if (failed) return <button className="im-reveal" onClick={() => { retry(attempt + 1); setFailed(false); }}>{sticker ? "表情包" : "图片"}加载失败 · 重试</button>;
   return (
     <div className={sticker ? "im-photo is-sticker" : "im-photo"}>
-      <button type="button" aria-label="查看大图" onClick={() => { setLarge(true); dialog.current?.showModal(); }}>
+      <button type="button" aria-label="查看大图" onClick={e => {
+        const images = e.currentTarget.closest(".thread-body")?.querySelectorAll<HTMLImageElement>(".im-photo > button > img");
+        const urls = Array.from(images ?? [], img => img.getAttribute("src") || "").filter(Boolean);
+        open({ urls: urls.length ? urls : [url], start: Math.max(0, urls.indexOf(url)) });
+      }}>
         <img loading="lazy" src={url} alt={sticker ? "表情包" : "消息图片"} onError={() => setFailed(true)} />
       </button>
-      <dialog ref={dialog} onClose={() => setLarge(false)} onClick={() => dialog.current?.close()} aria-label="查看大图">
-        <button className="icon-btn" aria-label="关闭大图"><X size={20} /></button>
-        {large && <img src={url} alt="消息大图" />}
-      </dialog>
+      {gallery && <Gallery {...gallery} close={() => open(undefined)} />}
     </div>
   );
 }
 
-function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact }: { reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function placeChatTools(row: HTMLElement) {
+  const body = row.closest(".thread-body");
+  if (!body) return;
+  const spaceAbove = row.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  row.classList.toggle("tools-below", spaceAbove < 44);
+  row.classList.toggle("more-below", spaceAbove < 165);
+}
+
+function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact, onAgent, emojiKeys }: { onAgent?: (text: string) => void; emojiKeys?: string[]; reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   const replyLabel = prefs ? "回复到话题" : "引用回复";
   return (
-    <div className={`msg${m.is_self ? " is-self" : ""}${compact ? " is-compact" : ""}`}>
+    <div data-mid={m.id} onMouseEnter={prefs ? e => placeChatTools(e.currentTarget) : undefined}
+      onFocus={prefs ? e => placeChatTools(e.currentTarget) : undefined} className={`msg${prefs ? " chat-message" : ""}${m.is_self ? " is-self" : ""}${compact ? " is-compact" : ""}`}>
       <div className="msg-col">
         {showName && <div className="msg-name">{m.sender_name}</div>}
         <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>
@@ -329,18 +363,23 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
             {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
           </>}
         </div>
-        <FeishuReactions value={reactions} onReact={onReact} />
+        {prefs && <FeishuReactions message={m} value={reactions} keys={emojiKeys} onReact={onReact} onReply={onReply} onAgent={onAgent} />}
       </div>
-      {m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
-      {onReply && <button className={prefs ? "im-reply im-reply-topic" : "icon-btn im-reply"} aria-label={replyLabel} title={replyLabel} onClick={onReply}>
-        <Reply size={15} />{prefs && "回复"}
+      {prefs && (onReact || onReply || m.text || onAgent) && <button className="chat-touch icon-btn" aria-label="显示消息操作"
+        onClick={e => {
+          e.currentTarget.closest(".msg")?.querySelector<HTMLElement>(".chat-tools button:not(:disabled), .chat-tools summary")?.focus({ preventScroll: true });
+        }}><Ellipsis size={18} /></button>}
+      {!prefs && m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
+      {!prefs && onReply && <button className="icon-btn im-reply" aria-label={replyLabel} title={replyLabel} onClick={onReply}>
+        <Reply size={15} />
       </button>}
       <time className="msg-time" dateTime={m.sent_at}>{clockTime(m.sent_at)}</time>
     </div>
   );
 }
 
-function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, clearQuote, busy, setBusy }: {
+function Composer({ conv, jumpTo, emojiKeys, canAttach, canSend, blocked, fingerprint, retry, onSent, quote, clearQuote, busy, setBusy }: {
+  jumpTo: (id: string) => void; emojiKeys?: string[]; canAttach: boolean;
   fingerprint?: string; retry?: () => void;
   conv: Conversation; canSend: boolean; blocked?: string; onSent: () => void; quote?: Message; clearQuote: () => void;
   busy: boolean; setBusy: (busy: boolean) => void;
@@ -402,7 +441,8 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
   return (
     <>
     {quote && <div className="im-quote">
-      <Reply size={14} /><span>{topic ? "回复到话题" : "回复"} · {summary}</span>
+      <Reply size={14} /><button className="quote-target" title="定位原消息" onClick={() => jumpTo(quote.id)}>
+        {topic ? "回复到话题" : "回复"} · {summary}</button>
       <button className="icon-btn" aria-label="取消引用" disabled={busy} onClick={clearQuote}><X size={14} /></button>
     </div>}
     {sent && <div role="status" className="im-quote"><Check size={14} />{sent === "topic" ? "已回复到话题" : "已发送，消息记录随同步更新"}</div>}
@@ -411,7 +451,7 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
         <>需启用 {conv.platform}.send 并连接渠道</>}
       {retry && !checking && <button className="btn btn-ghost btn-sm" onClick={retry}>重新检查</button>}
     </div>}
-    <div className={`composer${disabled && !draft ? " is-disabled" : ""}`} title={disabled && !checking ? blocked || "此会话当前只读" : undefined}>
+    <div className={`composer${fingerprint ? " chat-composer" : ""}${disabled && !draft ? " is-disabled" : ""}`} title={disabled && !checking ? blocked || "此会话当前只读" : undefined}>
       <textarea
         rows={1}
         value={text}
@@ -423,7 +463,7 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
           if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         }}
       />
-      {conv.source === "extension:larkx:larkx" && canSend && <EmojiPicker insert disabled={busy} onPick={symbol => {
+      {conv.source === "extension:larkx:larkx" && canSend && <EmojiPicker insert keys={emojiKeys} disabled={busy} onPick={symbol => {
         const el = input.current;
         if (!el) return;
         const start = el.selectionStart;
@@ -433,6 +473,8 @@ function Composer({ conv, canSend, blocked, fingerprint, retry, onSent, quote, c
         el.focus();
         requestAnimationFrame(() => el.setSelectionRange(pos, pos));
       }} />}
+      {canAttach && canSend && fingerprint && !quote && <AttachmentPicker key={fingerprint} id={conv.id} title={conv.title}
+        fingerprint={fingerprint} busy={busy} setBusy={setBusy} onSent={() => { setSent("chat"); onSent(); }} />}
       {err && <span className="composer-err">{err}</span>}
       {checking ? <span className="composer-hint">检查中</span> : draft ? (
         <button className="btn btn-ghost" disabled={!text.trim()} onClick={copy}><Copy size={14} />{copied ? "已复制" : "复制草稿"}</button>
