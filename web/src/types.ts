@@ -226,6 +226,7 @@ export interface Approval {
 }
 
 export interface CreateTaskReq {
+  personal_id?: string;
   team_id?: string;
   resident_id?: string;
   outside_id?: string;

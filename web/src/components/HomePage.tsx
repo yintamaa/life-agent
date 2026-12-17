@@ -1,3 +1,4 @@
+import { DueToday } from "./PersonalPage";
 import { AppearancePicker } from "../packages/appearance";
 import { useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
@@ -164,6 +165,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : priorities.length ? `今天有 ${priorities.length} 件事建议先处理` : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
           </div>
         </section>
+        {!isMock() && <DueToday open={() => onNavigate("personal")} />}
         <InboxPriorities home sources={sources} onBrief={setBrief} onDelegate={delegate}
           sourceStatus={!loaded ? "正在检查飞书连接…" : failedFeeds.sources ? "飞书连接状态未知" : undefined}
           onChat={id => {
@@ -301,7 +303,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             <section aria-labelledby="h-work">
               <div className="desk-section">
                 <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
-                <button onClick={() => onNavigate("todo")}>待办 <ArrowUpRight size={14}/></button>
+                <button onClick={() => onNavigate("todo")}>任务 <ArrowUpRight size={14}/></button>
               </div>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
                 : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>

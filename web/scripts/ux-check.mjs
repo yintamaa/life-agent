@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { createServer } from "vite";
 
-export async function capture(out, checkStorage = true) {
+export async function capture(out, checkStorage = true, source = resolve("web")) {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
   await mkdir(out, { recursive: true });
   const server = await createServer({
-    root: resolve("web"), configFile: false, envFile: false,
+    root: source, configFile: false, envFile: false,
     esbuild: { jsx: "automatic" }, define: { "import.meta.env.VITE_MOCK": '"1"' },
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
   });
@@ -112,9 +112,26 @@ export async function capture(out, checkStorage = true) {
           await page.reload();
           await page.waitForFunction(() => document.documentElement.dataset.palette === "berry");
         }
+        // Populate the mock in memory. Never send setup requests to a hub.
+        await page.evaluate(async () => {
+          const { mock } = await import("/src/mock.ts");
+          const presets = mock.agents();
+          presets.push({ ...presets[0], name: "ux-agy", title: "交互设计", runtime: "agy" });
+          mock.saveTemplate({ name: "UX 设计师", kind: "resident", agent: presets[0].name, notes: "复核桌面与手机的关键操作，记录改动前后的差异。" });
+          mock.saveTemplate({ name: "UX 体验团队", kind: "team", agent: presets[0].name, members: ["ux-agy"] });
+        });
         await page.goto(origin + "/#/agents?tab=resident");
         await page.locator(".agent-library .library-hint").waitFor();
+        await page.getByRole("heading", { name: "UX 设计师" }).waitFor();
         await shot("agents");
+        await page.getByRole("tab", { name: "团队", exact: true }).click();
+        await button("交给团队").waitFor();
+        await shot("team");
+        await activate("交给团队");
+        await page.locator(".handoff textarea").fill("评审这次派活流程，检查移动端键盘和取消后的焦点。");
+        await shot("handoff");
+        await page.keyboard.press("Escape");
+        await page.locator(".handoff").waitFor({ state: "detached" });
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) failures.push(width + " 页面横向溢出");
       } catch (err) {
         failures.push(width + " " + err.message.slice(0, 250));

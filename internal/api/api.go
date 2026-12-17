@@ -130,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sources", s.sources)
 	mux.HandleFunc("GET /api/counts", s.counts)
 	mux.HandleFunc("GET /api/triage", s.triageSettings)
+	mux.HandleFunc("GET /api/personal-todos", s.personalTodos)
+	mux.HandleFunc("POST /api/personal-todos", s.personalTodos)
 	mux.HandleFunc("GET /api/priorities", s.priorities)
 	mux.HandleFunc("POST /api/priorities", s.priorities)
 	mux.HandleFunc("GET /api/triage/models", localManagement(s.triageModels))

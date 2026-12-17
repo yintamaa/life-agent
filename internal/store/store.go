@@ -21,6 +21,15 @@ import (
 )
 
 const schema = `
+CREATE TABLE IF NOT EXISTS personal_todos (
+ id TEXT PRIMARY KEY, title TEXT NOT NULL, due TEXT NOT NULL, done INTEGER NOT NULL,
+ conversation TEXT NOT NULL, source TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS personal_links (
+ todo_id TEXT NOT NULL, task_id TEXT PRIMARY KEY
+);
+CREATE INDEX IF NOT EXISTS personal_by_todo ON personal_links(todo_id);
+
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY,
   source TEXT NOT NULL,

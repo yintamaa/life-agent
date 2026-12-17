@@ -1,3 +1,4 @@
+import { collect } from "./PersonalPage";
 import { Gallery, AttachmentPicker } from "./ChatMedia";
 import "./ChatTools.css";
 import { TriageHint } from "./InboxTriage";
@@ -6,7 +7,7 @@ import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./F
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
-import { ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
+import { ListPlus, ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
@@ -299,7 +300,8 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
               {unreadID === m.id && <div className="chat-unread" role="separator">以下是未读消息</div>}
-              <MessageRow m={m} emojiKeys={check.emoji_keys}
+              <MessageRow m={m} onCollect={() => void collect("message:" + m.id, m.subject || m.text, conv.id, conv.title)
+                .then(onNotice).catch(e => onNotice("加入待办失败 · " + e.message))} emojiKeys={check.emoji_keys}
                 onAgent={agentReady && onHandoff ? instruction => onHandoff(conv, instruction) : undefined} reactions={prefs.reactions ? extra : undefined}
                 onReact={online && prefs.reactions && manual && check.can_react && check.fingerprint
                   ? (key, active) => emotions.react(m.id, key, active, check.fingerprint!) : undefined} prefs={larkx ? prefs : undefined} thread={thread ? (parent ? `${parent.sender_name} · ${parent.text}` : "原消息不在当前记录中") : undefined} images={interactive && !disconnected && (!larkx || source?.state === "ok" || source?.state === "syncing") ? imageCount(m, extension ? "extension" : conv.platform) : 0}
@@ -388,7 +390,7 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
   );
 }
 
-function MessageRow({ m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact, onAgent, emojiKeys }: { onAgent?: (text: string) => void; emojiKeys?: string[]; reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
+function MessageRow({ onCollect, m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact, onAgent, emojiKeys }: { onCollect: () => void; onAgent?: (text: string) => void; emojiKeys?: string[]; reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
   if (m.type === "system") return <div className="msg-system">{m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   const bubble = (
@@ -408,10 +410,11 @@ function MessageRow({ m, thread, showName, compact, images, video, onReply, pref
     <div data-mid={m.id} className={`msg${prefs ? " chat-message" : ""}${m.is_self ? " is-self" : ""}${compact ? " is-compact" : ""}`}>
       <div className="msg-col">
         {showName && <div className="msg-name">{m.sender_name}</div>}
-        {prefs ? <FeishuReactions message={m} value={reactions} keys={emojiKeys} onReact={onReact} onReply={onReply} onAgent={onAgent}>
+        {prefs ? <FeishuReactions onCollect={onCollect} message={m} value={reactions} keys={emojiKeys} onReact={onReact} onReply={onReply} onAgent={onAgent}>
           {bubble}
         </FeishuReactions> : bubble}
       </div>
+      {!prefs && <button className="icon-btn im-reply" aria-label="加入待办" title="加入待办" onClick={onCollect}><ListPlus size={15}/></button>}
       {!prefs && m.text && <Contribute text={m.text} source={("消息 · " + (m.sender_name || "") + " · " + m.id).slice(0, 300)} compact />}
       {!prefs && onReply && <button className="icon-btn im-reply" aria-label="引用回复" title="引用回复" onClick={onReply}>
         <Reply size={15} />

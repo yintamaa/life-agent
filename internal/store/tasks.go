@@ -225,6 +225,11 @@ func (s *Store) migrateTasks() error {
 
 // CreateTask inserts a task.
 func (s *Store) CreateTask(ctx context.Context, t Task) error {
+	return s.CreateLinkedTask(ctx, t, "")
+}
+
+// CreateLinkedTask records the association before dispatch, without changing completion.
+func (s *Store) CreateLinkedTask(ctx context.Context, t Task, personalID string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	now := time.Now().UnixMilli()
@@ -232,9 +237,29 @@ func (s *Store) CreateTask(ctx context.Context, t Task) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO tasks (id, title, agent, instruction, status, node, workspace, runtime, model, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
+	exec := s.db.ExecContext
+	var tx *sql.Tx
+	if personalID != "" {
+		tx, err = s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		result, err := tx.ExecContext(ctx, `INSERT INTO personal_links SELECT id,? FROM personal_todos WHERE id=? AND done=0`, t.ID, personalID)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return fmt.Errorf("待办不存在或已完成")
+		}
+		exec = tx.ExecContext
+	}
+	_, err = exec(ctx, `INSERT INTO tasks (id, title, agent, instruction, status, node, workspace, runtime, model, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
+	if err == nil && tx != nil {
+		err = tx.Commit()
+	}
 	if err == nil {
 		s.changed("tasks")
 	}

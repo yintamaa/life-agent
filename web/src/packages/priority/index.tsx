@@ -10,6 +10,7 @@ export type Item = {
 export type Brief = { items: Item[]; ai: boolean };
 export type Action = { id: string; revision: number; state: State };
 type Props = {
+  onCollect?: (item: Item) => Promise<string>;
   initial?: Brief;
   compact: boolean; version: number; sync: string;
   load: () => Promise<Brief>; change: (action: Action) => Promise<void>;
@@ -22,7 +23,7 @@ function time(at: number) {
   return new Date(at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function PriorityBrief({ compact, home, version, sync, load, change, onExpand, onChat, initial, settings, onDelegate, onBrief }: Props) {
+export function PriorityBrief({ onCollect, compact, home, version, sync, load, change, onExpand, onChat, initial, settings, onDelegate, onBrief }: Props) {
   const [brief, setBrief] = useState<Brief | undefined>(initial);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -100,6 +101,12 @@ export function PriorityBrief({ compact, home, version, sync, load, change, onEx
         <button onClick={() => onChat(item.conversation)}>打开会话</button>
       </details>
       <footer>{!home && <span title={item.chat}>{item.chat}</span>}
+        {group !== "done" && onCollect && <button disabled={busy} onClick={async () => {
+          setBusy(true); setError(""); setNotice(""); setUndo(undefined);
+          try { setNotice(await onCollect(item)); }
+          catch (e) { setError((e as Error).message); }
+          finally { setBusy(false); }
+        }}>加入待办</button>}
         {group === "open" && onDelegate && <button disabled={busy} onClick={() => onDelegate(item)}>交给小刺</button>}
         {(group === "open" ? ["later", "waiting", "done"] as const : ["open"] as const).map(state =>
           <button key={state} disabled={busy} onClick={() => void act({ id: item.id, revision: item.revision, state }, item.state)}>

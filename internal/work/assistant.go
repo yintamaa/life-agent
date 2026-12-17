@@ -958,7 +958,7 @@ func (m *Manager) afterNoteTurn(ctx context.Context, t store.Task) {
 	case store.TaskCanceled:
 		line = fmt.Sprintf("- `%s`「%s」被停止了（可能是用户手动停的），已转给用户，不要自动重启。", n.ID, n.Title)
 	case store.TaskDone:
-		line = fmt.Sprintf("- `%s`「%s」用户已在待办里直接关闭，视为通过，不用再验收。", n.ID, n.Title)
+		line = fmt.Sprintf("- `%s`「%s」用户已在「任务」页直接关闭，视为通过，不用再验收。", n.ID, n.Title)
 	default:
 		return
 	}
