@@ -36,6 +36,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   const [data, setData] = useState<{ templates: Template[]; presets: AgentPreset[]; runs: WorkflowRun[]; rules: MessageRule[] }>();
   const [edit, setEdit] = useState<{ kind: TemplateKind; initial?: Template }>();
   const [pendingOnly, setPendingOnly] = useState(false);
+  const [resetting, setResetting] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -165,11 +166,13 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
               </>}
               {t.kind === "resident" && t.task_id && <button className="btn btn-ghost" disabled={busy || (!!task && isLive(task.status))}
                 onClick={() => {
-                  if (confirm(`重置「${t.name}」的会话？会保留旧任务和长期说明，解除来源绑定，下次派活新开会话并重新统计费用。${t.interval_minutes ? "定时执行会暂停。" : ""}`))
-                    act(() => api.resetResident(t.id, t.task_id!));
-                }}>重置会话</button>}
+                  if (confirm(`重置「${t.name}」的会话？会保留旧任务和长期说明，解除来源绑定，下次派活新开会话并重新统计费用。${t.interval_minutes ? "定时执行会暂停。" : ""}`)) {
+                    setResetting(t.id);
+                    void act(() => api.resetResident(t.id, t.task_id!)).finally(() => setResetting(undefined));
+                  }
+                }}>{resetting === t.id ? "重置中…" : "重置会话"}</button>}
               {t.task_id && <button className="btn btn-ghost" onClick={() => onPeek(t.task_id!)}>查看会话</button>}
-              <button className="btn btn-primary" disabled={!!task && isLive(task.status)} onClick={() => onLaunch(t)}><Play size={13} />
+              <button className="btn btn-primary" disabled={resetting === t.id || (!!task && isLive(task.status))} onClick={() => onLaunch(t)}><Play size={13} />
                 {t.kind === "workflow" ? "运行工作流" : t.kind === "team" ? "交给团队" : task ? "继续派活" : "派活"}
               </button>
             </div>

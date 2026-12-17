@@ -6,6 +6,10 @@ import "./styles.css";
 import "./workbench.css";
 import "./components/SessionList.css";
 
+import { initAppearance } from "./packages/appearance";
+
+initAppearance();
+
 // Service worker = Web Push only (approvals / task results on any device).
 if ("serviceWorker" in navigator && !isMock()) {
   navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch((e) => console.warn("[life-agent] SW", e));

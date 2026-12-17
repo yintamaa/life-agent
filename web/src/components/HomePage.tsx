@@ -1,3 +1,4 @@
+import { AppearancePicker } from "../packages/appearance";
 import { useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import type { Brief, Item } from "../packages/priority";
@@ -157,6 +158,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
           <div className="home-stage-text">
             <div className="home-greet">
               <strong>{greeting(hour)}</strong><span>{date}</span>
+              <AppearancePicker />
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
             </div>
             <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : priorities.length ? `今天有 ${priorities.length} 件事建议先处理` : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
