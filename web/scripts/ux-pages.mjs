@@ -21,12 +21,16 @@ export async function auditPages(page, origin, out, width, failures) {
       const label = e => (e.getAttribute("aria-label") || e.innerText || e.title || e.placeholder || "").trim().slice(0, 45);
       return {
         controls: controls.length,
+        compact: controls.filter(e => e.matches("button, a, summary, select") && !e.disabled &&
+          Math.min(e.offsetWidth, e.offsetHeight) < (innerWidth < 761 ? 40 : 34))
+          .map(e => ({ name: label(e), class: e.className, size: Math.min(e.offsetWidth, e.offsetHeight) })),
         unnamed: controls.filter(e => !label(e) && !e.labels?.length && !e.querySelector("title")).length,
         small: controls.filter(e => Math.min(e.offsetWidth, e.offsetHeight) < 24).map(label).slice(0, 10),
         overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth, el.scrollWidth - el.clientWidth),
         alerts: [...el.querySelectorAll("[role=alert]")].map(label),
       };
     });
+    if (summary.alerts.length && name !== "knowledge-error") failures.push(width + " " + name + " 出现异常提示");
     if (summary.overflow > 2) failures.push(width + " " + name + " 横向溢出 " + summary.overflow);
     report.push({ name, ...summary });
     if (screenshot) await page.screenshot({ path: resolve(out, width + "-" + name + ".png"), animations: "disabled" });
@@ -250,5 +254,33 @@ export async function auditPages(page, origin, out, width, failures) {
     if (await page.evaluate(() => window.sends.map(s => s.action).join() !== "owner,owner,attach,detach"))
       throw Error("主动断开后重连或重复发送");
   }, "native");
+  const codex = await page.evaluate(async () => {
+    const { mock } = await import("/src/mock.ts");
+    const { api } = await import("/src/api.ts");
+    const source = mock.outside()[0];
+    const o = { ...source, runtime: "codex", state: "idle", title: "模拟代码会话",
+      id: "codex:mock-session", control: { channel: "app-server", lease: "sample" } };
+    mock.outside().push(o);
+    window.postKeys = [];
+    api.outsideNative = async () => ({ revision: 1 });
+    api.outsideControl = async (_, __, body, key) => {
+      window.postKeys.push({ key, action: body.action });
+      if (window.postKeys.length === 1) throw Error("回执丢失");
+    };
+    window.dispatchEvent(new Event("online"));
+    return "x:" + encodeURIComponent(o.node) + ":" + o.id;
+  });
+  await visit("session?id=" + encodeURIComponent(codex), ".native-composer [aria-label=添加图片]", async () => {
+    const input = page.getByLabel("发给原会话");
+    await input.fill("确认单次发送");
+    await input.press("Enter");
+    await record("lost-receipt", ".outside-controls .tl-error");
+    if (await input.inputValue() !== "确认单次发送" || await page.evaluate(() => window.postKeys.length !== 1))
+      throw Error("回执丢失后重发或丢稿");
+    await input.press("Enter");
+    await page.waitForFunction(() => window.postKeys.length === 2);
+    if (!await page.evaluate(() => window.postKeys.every(p => p.action === "send" && p.key === window.postKeys[0].key)))
+      throw Error("原文重试改变了请求编号或发送动作");
+  }, "codex");
   await writeFile(resolve(out, width + "-inventory.json"), JSON.stringify(report, null, 2));
 }

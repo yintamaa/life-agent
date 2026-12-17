@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { brief } from "./ux-brief.mjs";
-import { consensus, repair } from "./ux-repair.mjs";
+import { approvedStyle } from "./ux-style.mjs";
+import { repair } from "./ux-repair.mjs";
 import { capture } from "./ux-check.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -37,8 +38,8 @@ async function review() {
       return Date.now() - Date.parse(state.submitted) > 1800000 ? "前轮超过30分钟，暂停派发，检查团队任务" : "团队处理中";
     if (!changed && interrupted && !state.retry) retry = 1;
     const fix = !interrupted && state.repair && state.team === process.env.UX_TEAM_ID &&
-      !state.failures?.length && consensus(task, await api(url + "/children"));
-    const out = resolve(root, state.head);
+      !state.failures?.length && approvedStyle(task, await api(url + "/children"));
+    const out = resolve(root, state.head, "cycle-" + (state.cycle || 0));
     if (!/^[0-9a-f]{40}$/.test(state.head)) throw Error("无效基准");
     let outcome = interrupted ? "任务中断" : "无一致可执行项，保留团队结论与候选";
     if (fix && !changed) {
@@ -49,6 +50,8 @@ async function review() {
       }
       if (outcome === "工作区有改动" || outcome === "验证期间工作区变化") return outcome;
     } else if (changed) outcome = "网页基线变化，重新扫描";
+    state.lesson = task.result?.slice(-1200) || "";
+    state.finished = Date.now();
     state.outcome = outcome;
     state.fix = fix || null;
     await mkdir(out, { recursive: true });
@@ -58,16 +61,22 @@ async function review() {
     if (!changed && !retry) return outcome;
   }
   retry = state.retryPending && !changed ? 1 : 0;
-  if (!changed && !retry) return "网页无变更";
+  // Every actual dispatch gets a fresh audit. Allow quiet repositories to improve too.
+  if (!changed && !retry && Date.now() - (state.finished || 0) < 60000) return "等待下轮";
+  const cycle = (state.cycle || 0) + 1;
   // At most two follow-up rounds from our own successful commits.
-  const round = retry ? state.round || 0 : state.outcome === "已合入 " + head ? (state.round || 0) + 1 : 0;
-  if (round > 2) return "已完成三轮，等待新变更";
+  const follow = !changed || state.outcome === "已合入 " + head;
+  let round = retry ? state.round || 0 : follow ? (state.round || 0) + 1 : 0;
+  if (round > 2) {
+    if (Date.now() - state.finished < 600000) return "三轮后冷却十分钟";
+    round = 0;
+  }
   const template = (await api("templates")).find(t => t.id === process.env.UX_TEAM_ID && t.kind === "team");
   if (template?.agent !== "ux-codex" || template.members?.length !== 1 || template.members[0] !== "ux-agy") return "团队已变更，暂停";
   const agents = await api("agents");
   if (![["ux-codex", "codex"], ["ux-agy", "agy"]].every(([name, runtime]) =>
     agents.some(a => a.name === name && a.runtime === runtime && a.available))) return "团队离线，暂缓";
-  const out = resolve(root, head);
+  const out = resolve(root, head, "cycle-" + cycle);
   // Capture exactly the committed UI even when the main checkout has work in progress.
   const snapshot = await mkdtemp(resolve(root, ".source-"));
   let failures;
@@ -83,13 +92,14 @@ async function review() {
   if (git("rev-parse", "HEAD") !== head) return "截图期间版本变化，丢弃本轮";
   const changes = state.head ? git("diff", "--name-only", state.head, head, "--", ...paths) : "首次基线";
   await writeFile(resolve(out, "changes.txt"), changes);
-  const instruction = brief(head, out, (state.outcome || "首次扫描") + " " + (state.fix || "") +
-    "。查阅 docs/knowledge/ux-iteration.md，避免重复已解决的问题。");
+  await writeFile(resolve(out, "previous.txt"), state.lesson || "暂无上一轮结论");
+  const instruction = brief(head, out, (state.outcome || "首次扫描") + " " + (state.fix || "见上次团队结论") +
+    "。先读当轮目录 previous.txt 的历史建议，仅作为待复核证据。");
   const result = await api("tasks", {
-    method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + (retry ? "-retry" : "") },
+    method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },
     body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX 双人改进 · " + head.slice(0, 8), instruction, auto_start: true }),
   });
-  await save({ head, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
+  await save({ head, cycle, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
   return "已派发 " + head.slice(0, 8);
 }
 await mkdir(root, { recursive: true });

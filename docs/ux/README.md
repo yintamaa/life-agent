@@ -12,10 +12,11 @@
 从仓库根目录运行。使用已安装的 web 依赖、Chrome、Node 22 和已有的 playwright-core。环境变量 PLAYWRIGHT_CORE 可指定该模块绝对路径，不引入生产依赖。仅用于可信本地仓库。
 
 - `web/scripts/ux-check.mjs` 导出 `capture(out)`。示例调用为 `node --input-type=module -e "import {capture} from './web/scripts/ux-check.mjs'; process.exitCode = (await capture('data/ux/manual')).length ? 1 : 0"`。独立 Vite 仅监听回环，使用示例数据，阻止浏览器请求业务 API 和外站。覆盖桌面浅色、手机深色、今天页、主题预览与存储失败、常驻列表、团队派活、慢网重复提交和焦点返回。另由 ux-pages.mjs 遍历主导航、标签和独立会话，检查来源切换、便签墙、待办增改与完成恢复、渠道深链和原会话发送。真实登录、外发、审批、配置写入和系统输入法需单独验证。
-- `web/scripts/ux-review.mjs` 是本机适配层。指定 UX_TEAM_ID 为团队模板 ID 后运行 `node web/scripts/ux-review.mjs`。本机 launchd 会话作业 `local.lifeagent.ux-review` 每 60 秒检查一次当前 main 的网页提交。同一时间段变更合并评审，从 Git 提交导出隔离快照，未提交改动不参与，没有网页差异不调用模型。角色离线或上一团队任务未完成时暂缓。团队任务会使用模型额度并创建独立工作树。中断可重派一次，同一改进链最多三轮，未完成时不并发派发。
-- TASK-089 由 ux-brief.mjs 要求两人独立表态。ux-repair.mjs 仅接受完成且意见一致的固定选项，能自动修改便签墙、首页关联任务链接或知识搜索的点击高度。其他交互由 Codex 在隔离工作树内留候选。主线执行器不执行模型文本或候选代码。出现网页变更重新扫描，主目录有改动则等待。
-- 执行器在临时快照跑前端类型检查、测试、构建和浏览器回归。两种尺寸均需减少指定小目标，不能丢页面、减少控件或新增检查错误。通过后仅提交本地样式，提交标记 TASK-089。执行器不推送、不重启服务。可按 decision 文件中的提交号用 git revert 回退，并在回退提交说明中保留任务号。
-- `data/ux/review.json` 记录上次派发，完成状态查看会话中的平台派生任务。证据存放在 `data/ux/<提交>/`。每轮保留 inventory、checks、decision 和成功验证的 after 子目录，不自动删除历史。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
+- `web/scripts/ux-review.mjs` 使用 UX_TEAM_ID 指定固定团队。本机 launchd 作业每 60 秒检查一次。每轮派发前从 main 导出快照，重新运行走查。已有任务未结束时不重复派发，中断可重派一次。没有新提交也会继续，连续三轮后冷却十分钟。团队会消耗模型额度，生成工作树和本地截图。
+- TASK-090 由 ux-brief.mjs 指定逐页检查、反例、实现、复核。Codex 在隔离工作树保留复杂交互修改。两人一致的多控件样式用 UX_STYLE 表达，ux-style.mjs 只解析有范围的数字与受限选择器。主线不直接执行生成的代码。网页变更重新扫描，目录有未提交工作则等待。
+- ux-repair.mjs 在隔离快照运行类型检查、前端测试、构建和双尺寸 Chrome 验证。两种尺寸分别至少两个状态要减少偏小的控件，页面、控件数量需保持一致，不能新增溢出、未命名、异常提示或小目标。达标后只在本地提交样式并写入预览，未通过保留原因。触控尺寸只是筛查指标，仍需实际验证主任务。
+- 本机预览启动时可设置 LIFEAGENT_UX_PREVIEW 指向 data/ux/published 的绝对路径。已验证资源先写带内容哈希的文件再原子替换 index.html，刷新页面生效，运行中的会话不需要重启服务。未设置时使用嵌入文件。回退先暂停巡检，移走该目录的 index.html 即恢复内嵌版，按记录中的提交号 git revert 并保留任务号。
+- data/ux/review.json 记录当前派发，data/ux/提交号/cycle-轮次/ 保存检查、截图、decision 与 after。会话筛选「平台派生」可查具体任务。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
 
 ## 评审样例与控件复用
 
