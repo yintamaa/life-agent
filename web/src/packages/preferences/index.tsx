@@ -50,4 +50,4 @@ export function PreferenceFields({ pages, value, onChange }: {
       feedback === "saved" ? "已保存到当前浏览器" : "更改会自动保存在当前浏览器"}</small>
   </div>;
 }
-export { SettingsBrowser } from "./SettingsBrowser";
+export { ConfigForm, changes, type Snapshot, type Change } from "./ConfigForm";

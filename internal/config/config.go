@@ -74,6 +74,10 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeConfig(b, path)
+}
+
+func decodeConfig(b []byte, path string) (*Config, error) {
 	var c Config
 	c.Node.Outside.Control = true // YAML may explicitly opt out of live session control.
 	if err := yaml.Unmarshal(b, &c); err != nil {

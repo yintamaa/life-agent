@@ -75,12 +75,20 @@ func (m *Manager) AssistantModels(ctx context.Context, target string) (Assistant
 	if err != nil {
 		return AssistantModels{}, err
 	}
+	return m.modelCatalog(ctx, m.withRuntime(p, target))
+}
+
+// SessionModels uses the selected node and workspace, independent of the main session.
+func (m *Manager) SessionModels(ctx context.Context, nodeName, workspace, runtime string) (AssistantModels, error) {
+	return m.modelCatalog(ctx, Preset{Node: nodeName, Workspace: workspace, Runtime: runtime})
+}
+
+func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, error) {
 	l, err := m.link(p.Node)
 	if err != nil {
 		return AssistantModels{}, err
 	}
 	info := l.Info(ctx)
-	p = m.withRuntime(p, target)
 	if !slices.Contains(assistantRuntimes(info, p.Workspace), p.Runtime) {
 		return AssistantModels{}, errors.New("此运行时在当前工作区不可用")
 	}

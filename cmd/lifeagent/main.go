@@ -181,6 +181,7 @@ func run(cfgPath string) error {
 	byID := map[string]connector.Connector{}
 	stats := map[string]*connector.Status{}
 	srv := api.NewServer(st, byID, stats, web.Dist())
+	srv.EditSettings = config.Editor(cfgPath, cfg, st.SetTriage)
 	srv.GitHubToken = githubToken
 	srv.Auth = api.NewAuthenticator(cfg.Auth)
 	srv.Device = dev

@@ -193,7 +193,8 @@ const mockNodes: NodeStatus[] = [
 ];
 
 const mockAgents: AgentPreset[] = [
-  { name: "life-agent-dev", title: "life-agent 开发", node: "mac-mini", workspace: "life-agent", runtime: "codex", available: true,
+  { name: "xiaoci", title: "小刺", node: "mac-mini", workspace: "life-agent", runtime: "codex", available: true },
+  { name: "workspace-helper", title: "项目助手", node: "mac-mini", workspace: "life-agent", runtime: "codex", available: true,
     instructions: "保持实现精简，完成后跑 make test。" },
   { name: "tos-dev", title: "TOS 开发", node: "work-laptop", workspace: "tos-increment", runtime: "claude-code", available: false,
     reason: "节点 work-laptop 不在线" },
@@ -274,7 +275,7 @@ const refreshPending = () => tasksM.forEach((t) => { t.pending_approvals = liveA
 const MAIN = "t261204-xiaoci";
 let mainId = MAIN;
 const mainTask = (gen: number, id: string, minutes: number): Task => ({
-  id, title: `小刺 · 第 ${gen} 代`, agent: "life-agent-dev", instruction: "今天帮我盯三件事", status: "idle",
+  id, title: `小刺 · 第 ${gen} 代`, agent: "xiaoci", instruction: "今天帮我盯三件事", status: "idle",
   node: "mac-mini", workspace: "life-agent", runtime: "claude-code", model: "", conversation_id: "", session_id: `sess-${id}`,
   workdir: "", result: "", error: "", cost_usd: 0.86, created_at: ago(minutes), updated_at: ago(21), pending_approvals: 0,
   team: { role: "main", generation: gen, turns: gen === 1 ? 12 : 1 },
@@ -288,25 +289,25 @@ const notesM: Note[] = [
   { ...noteBase, id: "n1204-a1", task_id: "t261119-a1b2c3", title: "排查计量异动告警", agent: "tos-dev", agent_title: "TOS 开发", node: "work-laptop",
     instruction: "排查火山 TOS 计量异动告警的原因", done_when: ["定位到延迟的根因并给出证据", "给出处理建议，标明是否需要发布"],
     state: "running", task_status: "waiting_approval", pending_approvals: 1, created_at: ago(69), updated_at: ago(1) },
-  { ...noteBase, id: "n1204-b2", task_id: "t261119-d4e5f6", title: "补计量方案的风险项", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+  { ...noteBase, id: "n1204-b2", task_id: "t261119-d4e5f6", title: "补计量方案的风险项", agent: "workspace-helper", agent_title: "项目助手", node: "mac-mini",
     instruction: "把周会提到的风险项补进计量方案", done_when: ["文档列出风险项并各有缓解方案", "起草给群里的回复"],
     state: "closed", outcome: "accepted", checks: [
       { criterion: "文档列出风险项并各有缓解方案", met: true, evidence: "docs/billing-risk.md 第 3 节，4 类风险" },
       { criterion: "起草给群里的回复", met: true, evidence: "结果里的 reply 代码块" }],
     task_status: "done", pending_approvals: 0, created_at: ago(69), updated_at: ago(21), closed_at: ago(21) },
-  { ...noteBase, id: "n1204-c3", task_id: "t261118-9f8e7d", title: "补 eat 技能评测集", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+  { ...noteBase, id: "n1204-c3", task_id: "t261118-9f8e7d", title: "补 eat 技能评测集", agent: "workspace-helper", agent_title: "项目助手", node: "mac-mini",
     instruction: "给 skill-hub 的 eat 技能补 5 条评测用例", done_when: ["新增 5 条评测用例", "评测脚本跑通"],
     state: "needs_user", round: 1, reason: "Codex 的沙箱不让联网，拉不到线上样本。要换成 Claude Code 跑，还是给 Codex 放开网络？",
     task_status: "failed", pending_approvals: 0, created_at: ago(69), updated_at: ago(21) },
-  { ...noteBase, id: "n1203-d4", task_id: "", title: "整理周会纪要", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+  { ...noteBase, id: "n1203-d4", task_id: "", title: "整理周会纪要", agent: "workspace-helper", agent_title: "项目助手", node: "mac-mini",
     instruction: "把周会录音转写整理成纪要", done_when: ["纪要按议题分节", "列出待办和负责人"],
     state: "closed", outcome: "accepted", task_status: "", pending_approvals: 0, created_at: ago(60 * 26), updated_at: ago(60 * 25), closed_at: ago(60 * 25) },
 ];
 {
   const m = MAIN;
   pushEv(m, "user", { text: "今天帮我盯三件事：计量告警查一下原因；周会要的风险项补到方案里；skill-hub 的 eat 评测集补 5 条用例。" }, 70);
-  pushEv(m, "result", { text: "好，拆成三张便签：告警交给 TOS 开发（要在工作电脑上跑 kubectl，可能会找你批准），风险项和评测集交给 life-agent 开发。做完我逐条验收，有需要你定的再找你。\n```xiaoci\n[]\n```" }, 69);
-  pushEv(m, "assistant_actions", { applied: ["派出便签「排查计量异动告警」（n1204-a1）给 tos-dev", "派出便签「补计量方案的风险项」（n1204-b2）给 life-agent-dev", "派出便签「补 eat 技能评测集」（n1204-c3）给 life-agent-dev"], errors: [], notes: ["n1204-a1", "n1204-b2", "n1204-c3"] }, 69);
+  pushEv(m, "result", { text: "好，拆成三张便签：告警交给 TOS 开发（要在工作电脑上跑 kubectl，可能会找你批准），风险项和评测集交给 项目助手。做完我逐条验收，有需要你定的再找你。\n```xiaoci\n[]\n```" }, 69);
+  pushEv(m, "assistant_actions", { applied: ["派出便签「排查计量异动告警」（n1204-a1）给 tos-dev", "派出便签「补计量方案的风险项」（n1204-b2）给 workspace-helper", "派出便签「补 eat 技能评测集」（n1204-c3）给 workspace-helper"], errors: [], notes: ["n1204-a1", "n1204-b2", "n1204-c3"] }, 69);
   pushEv(m, "supervision", { lines: ["- `n1204-b2`「补计量方案的风险项」做完一轮，待你验收。", "- `n1204-c3`「补 eat 技能评测集」失败了：codex 退出：sandbox denied network access。"] }, 22);
   pushEv(m, "result", { text: "风险项那张验收通过：四类风险和缓解方案都在 docs/billing-risk.md，给群里的回复也起草好了，你在任务里点发送就行。\n\n评测集那张失败了：Codex 的沙箱不让联网，拉不到线上样本。这个得你定：换成 Claude Code 跑，还是给 Codex 放开网络？" }, 21);
   pushEv(m, "assistant_actions", { applied: ["小刺验收通过「补计量方案的风险项」", "「补 eat 技能评测集」转给用户：要换运行时还是放开网络"], errors: [] }, 21);
@@ -332,22 +333,22 @@ const LIVE_STEPS: Record<string, Array<[string, string, string]>> = {
   ],
 };
 tasksM.push(
-  liveTask("t261204-e7a1", "任务列表加分页", "life-agent-dev", "mac-mini", "life-agent", "claude-code", 3.2),
-  liveTask("t261204-f8b2", "查 Android 推送断线重连", "life-agent-dev", "mac-mini", "life-agent", "codex", 1.1),
+  liveTask("t261204-e7a1", "任务列表加分页", "workspace-helper", "mac-mini", "life-agent", "claude-code", 3.2),
+  liveTask("t261204-f8b2", "查 Android 推送断线重连", "workspace-helper", "mac-mini", "life-agent", "codex", 1.1),
 );
 notesM.unshift(
-  { ...noteBase, id: "n1204-e5", task_id: "t261204-e7a1", title: "任务列表加分页", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+  { ...noteBase, id: "n1204-e5", task_id: "t261204-e7a1", title: "任务列表加分页", agent: "workspace-helper", agent_title: "项目助手", node: "mac-mini",
     instruction: "待办列表加分页，前后端一起改", done_when: ["接口支持 cursor 分页并有测试", "页面滚到底自动加载下一页", "go test 与前端构建通过"],
     state: "running", task_status: "running", pending_approvals: 0, created_at: ago(3.5), updated_at: ago(0.1) },
-  { ...noteBase, id: "n1204-f6", task_id: "t261204-f8b2", title: "查 Android 推送断线重连", agent: "life-agent-dev", agent_title: "life-agent 开发", node: "mac-mini",
+  { ...noteBase, id: "n1204-f6", task_id: "t261204-f8b2", title: "查 Android 推送断线重连", agent: "workspace-helper", agent_title: "项目助手", node: "mac-mini",
     instruction: "排查 Android 端长连接断开后不重连的问题", done_when: ["复现并说明断线原因", "修复后重连有单测覆盖"],
     state: "running", task_status: "running", pending_approvals: 0, created_at: ago(1.5), updated_at: ago(0.1) },
 );
 {
   const m = MAIN;
   pushEv(m, "user", { text: "再帮我做两件：待办列表加个分页；Android 推送断线后不重连，查一下。" }, 3.6);
-  pushEv(m, "result", { text: "好，两张便签都交给 life-agent 开发：分页那张前后端一起改，断线那张先复现再修。做完我逐条验收。\n```xiaoci\n[]\n```" }, 3.5);
-  pushEv(m, "assistant_actions", { applied: ["派出便签「任务列表加分页」（n1204-e5）给 life-agent-dev", "派出便签「查 Android 推送断线重连」（n1204-f6）给 life-agent-dev"], errors: [], notes: ["n1204-e5", "n1204-f6"] }, 3.5);
+  pushEv(m, "result", { text: "好，两张便签都交给 项目助手：分页那张前后端一起改，断线那张先复现再修。做完我逐条验收。\n```xiaoci\n[]\n```" }, 3.5);
+  pushEv(m, "assistant_actions", { applied: ["派出便签「任务列表加分页」（n1204-e5）给 workspace-helper", "派出便签「查 Android 推送断线重连」（n1204-f6）给 workspace-helper"], errors: [], notes: ["n1204-e5", "n1204-f6"] }, 3.5);
   for (const [id, steps] of Object.entries(LIVE_STEPS)) {
     const t = findTask(id)!;
     pushEv(id, "user", { text: t.instruction }, 3.2);
@@ -549,7 +550,7 @@ export const mock = {
     const main = findTask(mainId) ?? null;
     return {
       main, busy: main?.status === "running" || main?.status === "queued", queued: 0,
-      suggest_handoff: (main?.team?.turns ?? 0) >= 40, agent: "life-agent-dev", agent_ready: true,
+      suggest_handoff: (main?.team?.turns ?? 0) >= 40, agent: "xiaoci", agent_ready: true,
       notes: notesM.map((n) => {
         const t = findTask(n.task_id);
         return t ? { ...n, activity: t.activity, activity_at: t.activity_at, turn_at: t.turn_at } : n;

@@ -21,6 +21,19 @@ import (
 // GET /api/tasks/{main.id}/events.
 func (s *Server) registerAssistant(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/assistant", s.assistantState)
+	mux.HandleFunc("GET /api/session/models", func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		q := r.URL.Query()
+		out, err := s.Work.SessionModels(r.Context(), q.Get("node"), q.Get("workspace"), q.Get("runtime"))
+		if err != nil {
+			writeErr(w, 503, err.Error())
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("GET /api/assistant/models", func(w http.ResponseWriter, r *http.Request) {
 		if !s.workOK(w) {
 			return

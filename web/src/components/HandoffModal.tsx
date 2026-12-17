@@ -1,8 +1,9 @@
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog } from "../packages/controls";
 import { Bot, Plus, Users, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, newOpKey } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
+import { api, ApiError, isMock, newOpKey, req } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -39,7 +40,8 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     ? JSON.stringify([template.id, template.agent, template.members]) : "";
   const draft = teamDrafts.get(draftKey);
   const [instruction, setInstruction] = useState(initialInstruction || draft?.text || "");
-  const [choice, setChoice] = useState(""); // preset name or CUSTOM
+  const [choice, setChoice] = useState(newSession ? CUSTOM : ""); // preset name or CUSTOM
+  const [model, setModel] = useState("");
   const [target, setTarget] = useState(""); // "node\u0000workspace"
   const [runtime, setRuntime] = useState<RuntimeName>("codex");
   const [ctxN, setCtxN] = useState(30);
@@ -64,7 +66,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     if (!newSession && (!template || template.kind === "workflow")) {
       api.templates().then((items) => setSaved(personalID ? items.filter(item => item.kind === "team") : template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
     }
-    api.agents().then(setPresets).catch(() => setPresets([]));
+    if (!newSession) api.agents().then(setPresets).catch(() => setPresets([]));
   }, [template, personalID, newSession]);
 
   // Default: first available preset, otherwise custom.
@@ -77,6 +79,11 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     n.info!.workspaces.map((w) => ({ key: `${n.name}\u0000${w.name}`, node: n, ws: w }))), [nodes]);
   useEffect(() => { if (!target && options.length) setTarget(options[0].key); }, [options, target]);
   const chosen = options.find((o) => o.key === target);
+  const loadModels = useCallback((signal: AbortSignal) => {
+    if (isMock() || !chosen) return Promise.resolve<ModelCatalog>({});
+    const query = new URLSearchParams({ node: chosen.node.name, workspace: chosen.ws.name, runtime });
+    return req<ModelCatalog>("/api/session/models?" + query, { signal });
+  }, [chosen, runtime]);
   const runtimes = (chosen?.node.info?.runtimes ?? []).filter((r) => !r.error);
   useEffect(() => {
     if (runtimes.length && !runtimes.some((r) => r.name === runtime)) setRuntime(runtimes[0].name);
@@ -91,7 +98,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const preset = presets?.find((p) => p.name === choice);
   const effRuntime = custom ? runtime : preset?.runtime;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
-  const ready = selected ? !wrongSource : custom ? !!chosen : !!preset?.available;
+  const ready = selected ? !wrongSource : custom ? !!chosen && runtimes.some(r => r.name === runtime) : !!preset?.available;
 
   // Background preset/node loading can change hidden controls during a retry.
   // Only the submitted payload identifies the operation.
@@ -119,7 +126,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
       const body = selected
         ? { ...base, ...(selected.kind === "team" ? { team_id: selected.id } : { resident_id: selected.id }) }
         : custom
-        ? { ...base, node: chosen!.node.name, workspace: chosen!.ws.name, runtime }
+        ? { ...base, node: chosen!.node.name, workspace: chosen!.ws.name, runtime, ...(model ? { model } : {}) }
         : { ...base, agent: preset!.name };
       const t = await api.createTask(body, keyFor(body));
       teamDrafts.delete(draftKey);
@@ -211,18 +218,21 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
               {!selected && custom && (
                 <>
                   <label>
-                    <span>在哪干</span>
-                    <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={noNode}>
+                    <span>节点 / 工作区</span>
+                    <select value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={noNode}>
                       {noNode && <option>没有在线节点</option>}
                       {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
                     </select>
                   </label>
                   <label>
-                    <span>用谁</span>
-                    <select value={runtime} onChange={(e) => setRuntime(e.target.value as RuntimeName)} disabled={!runtimes.length}>
+                    <span>运行工具</span>
+                    <select value={runtime} onChange={(e) => { setModel(""); setRuntime(e.target.value as RuntimeName); }} disabled={!runtimes.length}>
+                      {!runtimes.length && <option>暂无可用工具</option>}
                       {runtimes.map((r) => <option key={r.name} value={r.name}>{RUNTIME_LABEL[r.name] ?? r.name}</option>)}
                     </select>
                   </label>
+                  {newSession && chosen && runtimes.some(r => r.name === runtime) &&
+                    <ModelPicker key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
                 </>
               )}
               {conv && (
@@ -246,7 +256,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         <div className="handoff-foot">
           <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? "放弃草稿" : "取消"}</button>
           <button className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim()) || busy} onClick={submit}
-            title={!ready ? (custom ? "没有在线节点" : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
+            title={!ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
             {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
           </button>
         </div>

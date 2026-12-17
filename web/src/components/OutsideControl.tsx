@@ -102,8 +102,6 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
   const send = async (action: string) => {
     const cancelRetry = action === "detach" && !!c.reconnect;
     if (busy || (!cancelRetry && action !== "attach" && (!c.lease || pending))) return;
-    if (action === "abort" && !confirm("中断 Claude 当前轮次？")) return;
-    if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会要求它停止当前工作，可能不会立即生效。" : o.runtime === "agy" ? "中断 agy 当前轮次？" : "中断 Codex 当前轮次？")) return;
     const message = action === "queue" || action === "send" || action === "owner";
     if (message && !canSend) return;
     const transition = action === "attach" || action === "detach";
