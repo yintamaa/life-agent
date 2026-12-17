@@ -13,6 +13,7 @@ export async function auditPages(page, origin, out, width, failures) {
   const record = async (name, selector, screenshot = true) => {
     const root = page.locator(selector).first();
     await root.waitFor({ state: "visible", timeout: 3500 });
+    if (name === "today") await page.locator(".home-headline").filter({ hasNotText: "正在看一圈" }).waitFor();
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const summary = await root.evaluate(el => {
       el = el.closest("dialog, main") || el;
@@ -64,8 +65,45 @@ export async function auditPages(page, origin, out, width, failures) {
   });
   await visit("xiaoci", ".assistant", async () => {
     if (width < 761) await tabs("assistant");
+    const toggle = main.locator("button.wall-title");
+    const edge = async target => {
+      const position = { x: 3, y: 3 };
+      if (width < 761) await target.tap({ position });
+      else await target.click({ position });
+    };
+    const expanded = await toggle.getAttribute("aria-expanded");
+    await edge(toggle);
+    await main.locator('button.wall-title[aria-expanded=' + (expanded !== "true") + ']').waitFor();
+    const size = await toggle.boundingBox();
+    const position = { x: size.width - 3, y: size.height / 2 };
+    if (width < 761) await toggle.tap({ position });
+    else await toggle.click({ position });
+    await main.locator('button.wall-title[aria-expanded=' + expanded + ']').waitFor();
+    await toggle.press("Shift+Tab");
+    await toggle.focus();
+    if (!await toggle.evaluate(e => e.matches(":focus-visible") && getComputedStyle(e).outlineStyle !== "none"))
+      throw Error("已完成缺少键盘焦点");
+    await edge(main.locator(".role-board a"));
+    await page.waitForURL("**/#/agents?tab=resident");
   });
-  await visit("personal", ".pt-list");
+  await visit("personal", ".pt-list", async () => {
+    const list = main.locator(".pt-list");
+    await list.getByLabel("新待办").fill("模拟待办");
+    await list.getByLabel("新待办").press("Enter");
+    await list.getByText("编辑", { exact: true }).click();
+    await list.getByLabel("编辑标题").fill("修改后");
+    await list.getByLabel("编辑标题").press("Enter");
+    const item = list.getByRole("checkbox", { name: "修改后" });
+    await item.click();
+    await item.waitFor({ state: "detached" });
+    await list.getByRole("button", { name: /已完成/ }).click();
+    await item.waitFor();
+    if (!await item.isChecked()) throw Error("待办完成状态丢失");
+    await item.click();
+    await item.waitFor({ state: "detached" });
+    await list.getByRole("button", { name: /待处理/ }).click();
+    await item.waitFor();
+  });
   await visit("messages", ".inbox-sources", () => tabs("messages"));
   await visit("messages?channels=1", "dialog[open], .modal-scrim", null, "channels");
   await page.keyboard.press("Escape");
@@ -75,8 +113,13 @@ export async function auditPages(page, origin, out, width, failures) {
   await visit("memory", ".memory-page", () => tabs("memory"));
   await visit("dev", ".studio", () => tabs("dev"));
   await visit("settings", ".pref-browser, .settings-page");
-  for (const id of ["general", "assistant", "messages", "notifications"]) {
-    await visit("settings?section=" + id, ".pref-browser, .settings-page", null, "settings-" + id);
+  if (await main.locator(".pref-browser").count()) {
+    for (const id of ["general", "assistant", "messages", "notifications"]) {
+      await visit("settings?section=" + id, ".pref-browser[data-detail=true] .pref-detail", null, "settings-" + id);
+    }
+  } else if (await main.locator(".settings-page summary").count()) {
+    await main.locator(".settings-page summary").first().click();
+    await record("settings-browser", ".settings-page details[open]");
   }
   await visit("session?id=t261119-d4e5f6", ".session-page .composer", null, "session");
   const outside = await page.evaluate(async () => {

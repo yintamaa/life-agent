@@ -20,13 +20,19 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
     await server.listen();
     const origin = new URL(server.resolvedUrls.local[0]).origin;
     browser = await chromium.launch({ channel: "chrome", headless: true });
-    for (const [width, height, colorScheme] of [[1366, 900, "light"], [390, 844, "dark"]]) {
+    await Promise.all([[1366, 900, "light"], [390, 844, "dark"]].map(async ([width, height, colorScheme]) => {
       const page = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
       page.setDefaultTimeout(8000);
       await page.route("**/*", route => {
         const url = new URL(route.request().url());
-        if (url.origin === origin && url.pathname === "/api/personal-todos" && route.request().method() === "GET")
-          return route.fulfill({ json: [] });
+        if (url.origin === origin && url.pathname === "/api/personal-todos") {
+          if (route.request().method() === "POST") {
+            const item = route.request().postDataJSON();
+            todos.set(item.id, { ...item, revision: item.revision + 1, tasks: [] });
+            return route.fulfill({ status: 204 });
+          }
+          return route.fulfill({ json: [...todos.values()] });
+        }
         return url.origin === origin && !url.pathname.startsWith("/api/") ? route.continue() : route.abort();
       });
       page.on("pageerror", error => failures.push(width + " " + error.message.slice(0, 180)));
@@ -201,19 +207,27 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
       // Do not reuse the injected failures or mock mutations from the previous checks.
       const audit = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
       audit.setDefaultTimeout(3000);
+      const todos = new Map();
       await audit.route("**/*", route => {
         const url = new URL(route.request().url());
-        if (url.origin === origin && url.pathname === "/api/personal-todos" && route.request().method() === "GET")
-          return route.fulfill({ json: [] });
+        if (url.origin === origin && url.pathname === "/api/personal-todos") {
+          if (route.request().method() === "POST") {
+            const item = route.request().postDataJSON();
+            todos.set(item.id, { ...item, revision: item.revision + 1, tasks: [] });
+            return route.fulfill({ status: 204 });
+          }
+          return route.fulfill({ json: [...todos.values()] });
+        }
         return url.origin === origin && !url.pathname.startsWith("/api/") ? route.continue() : route.abort();
       });
       audit.on("pageerror", e => failures.push(width + " " + e.message.slice(0, 180)));
       try { await auditPages(audit, origin, out, width, failures); }
       finally { await audit.close(); }
-    }
+    }));
     await writeFile(resolve(out, "checks.json"), JSON.stringify({ failures, checkStorage, contrast }, null, 2));
     return failures;
   } finally {
+    server.httpServer?.closeAllConnections();
     await browser?.close();
     await server.close();
   }
