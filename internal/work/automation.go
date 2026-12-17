@@ -261,7 +261,7 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 					return store.Task{}, err
 				}
 			}
-			if err := m.continueTurn(ctx, task.ID, req.Instruction, text, &req.ConversationID); err != nil {
+			if err := m.continueWithOrigin(ctx, task.ID, req.Instruction, text, &req.ConversationID, &req.Automatic); err != nil {
 				// A rejected first assignment (e.g. budget or offline node)
 				// must not permanently claim the resident's chat binding.
 				if binding {
@@ -281,7 +281,7 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 	if err := m.store.SaveTemplate(ctx, *t); err != nil {
 		return store.Task{}, err
 	}
-	task, err := m.Create(ctx, CreateReq{Agent: t.Agent, Title: t.Name, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
+	task, err := m.Create(ctx, CreateReq{Automatic: req.Automatic, Agent: t.Agent, Title: t.Name, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
 	if err != nil && task.ID == "" {
 		t.TaskID, t.BoundConversationID = "", ""
 		if saveErr := m.store.SaveTemplate(context.WithoutCancel(ctx), *t); saveErr != nil {
@@ -396,7 +396,7 @@ func (m *Manager) dueResident(ctx context.Context, id string, now time.Time) err
 			return m.store.SaveTemplate(ctx, t)
 		}
 	}
-	_, err = m.runResident(ctx, &t, CreateReq{Instruction: t.Prompt})
+	_, err = m.runResident(ctx, &t, CreateReq{Automatic: true, Instruction: t.Prompt})
 	if err != nil {
 		t.Paused, t.LastError, t.NextAt = true, err.Error(), nil
 		return m.store.SaveTemplate(ctx, t)

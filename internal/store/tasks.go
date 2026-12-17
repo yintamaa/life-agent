@@ -69,6 +69,7 @@ const (
 
 // Task is one unit of work handed to an agent.
 type Task struct {
+	Automatic        bool      `json:"automatic,omitempty"`
 	ID               string    `json:"id"`
 	Title            string    `json:"title"`
 	Agent            string    `json:"agent"` // preset name, "" = custom
@@ -254,9 +255,9 @@ func (s *Store) CreateLinkedTask(ctx context.Context, t Task, personalID string)
 		}
 		exec = tx.ExecContext
 	}
-	_, err = exec(ctx, `INSERT INTO tasks (id, title, agent, instruction, status, node, workspace, runtime, model, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
+	_, err = exec(ctx, `INSERT INTO tasks (automatic, id, title, agent, instruction, status, node, workspace, runtime, model, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.Automatic, t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
 	if err == nil && tx != nil {
 		err = tx.Commit()
 	}
@@ -276,6 +277,7 @@ func teamJSON(t *Team) (string, error) {
 
 // TaskPatch updates selected fields; nil means unchanged.
 type TaskPatch struct {
+	Automatic                                 *bool
 	Runtime, Model                            *string
 	ConversationID                            *string
 	Status, SessionID, Workdir, Result, Error *string
@@ -328,6 +330,9 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	if p.Status != nil {
 		add("status", *p.Status)
 	}
+	if p.Automatic != nil {
+		add("automatic", *p.Automatic)
+	}
 	if p.ConversationID != nil {
 		add("conversation_id", *p.ConversationID)
 	}
@@ -377,14 +382,14 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	return nil
 }
 
-const taskCols = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
+const taskCols = `t.automatic,t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var created, updated, activityAt, turnAt int64
 	var team string
-	err := sc.Scan(&t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.ConversationID,
+	err := sc.Scan(&t.Automatic, &t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.ConversationID,
 		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.ParentID, &team, &t.Activity, &activityAt, &turnAt, &t.PendingApprovals)
 	t.CreatedAt, t.UpdatedAt = fromMS(created), fromMS(updated)
 	if activityAt > 0 {
@@ -412,6 +417,11 @@ func (s *Store) GetTask(ctx context.Context, id string) (Task, error) {
 // ListTasks lists tasks, newest activity first. status "" = all, "active" =
 // not done/cancelled.
 func (s *Store) ListTasks(ctx context.Context, status string, limit int) ([]Task, error) {
+	return s.TasksByOrigin(ctx, status, limit, "")
+}
+
+// TasksByOrigin applies the source before the limit so frequent timers cannot evict manual work.
+func (s *Store) TasksByOrigin(ctx context.Context, status string, limit int, origin string) ([]Task, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -425,6 +435,14 @@ func (s *Store) ListTasks(ctx context.Context, status string, limit int) ([]Task
 	default:
 		where = "t.status = ?"
 		args = append(args, status)
+	}
+	switch origin {
+	case "manual", "automatic":
+		where += " AND t.automatic=?"
+		args = append(args, origin == "automatic")
+	case "approvals":
+		where += " AND EXISTS (SELECT 1 FROM approvals a WHERE a.task_id=t.id AND a.status='pending' AND a.expires_at>?)"
+		args = append(args, args[0])
 	}
 	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t WHERE `+where+` ORDER BY `+order+` LIMIT ?`, args...)

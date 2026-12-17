@@ -51,7 +51,7 @@ func TestResidentSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := waitStatus(t, m.store, first.ID, store.TaskIdle)
-	if task.SessionID == "" {
+	if task.Automatic || task.SessionID == "" {
 		t.Fatal("no session")
 	}
 	var wg sync.WaitGroup
@@ -59,7 +59,9 @@ func TestResidentSchedule(t *testing.T) {
 		wg.Go(func() { m.tickAutomation(ctx, d.NextAt.Add(time.Second)) })
 	}
 	wg.Wait()
-	waitStatus(t, m.store, first.ID, store.TaskIdle)
+	if !waitStatus(t, m.store, first.ID, store.TaskIdle).Automatic {
+		t.Fatal("timer mislabeled as manual")
+	}
 	if got := rt.prompts(first.ID); len(got) != 2 || got[1] != "scheduled" {
 		t.Fatal(got)
 	}
@@ -75,6 +77,12 @@ func TestResidentSchedule(t *testing.T) {
 	m.tickAutomation(ctx, time.Now().Add(time.Hour))
 	if got := rt.prompts(first.ID); len(got) != 2 {
 		t.Fatal(got)
+	}
+	if _, err := m.Create(ctx, CreateReq{ResidentID: d.ID, Instruction: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if waitStatus(t, m.store, first.ID, store.TaskIdle).Automatic {
+		t.Fatal("manual assignment mislabeled")
 	}
 	if err := m.Close(ctx, first.ID); err != nil {
 		t.Fatal(err)
@@ -99,7 +107,7 @@ func TestRosterLimitsBothPlanAndDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := waitPhase(t, m.store, lead.ID, store.PhasePlanReady)
-	if task.Team.Name != "pair" || len(task.Team.Plan.Errors) != 2 {
+	if task.Automatic || task.Team.Name != "pair" || len(task.Team.Plan.Errors) != 2 {
 		t.Fatalf("%+v", task.Team)
 	}
 	first := rt.prompts(lead.ID)[0]

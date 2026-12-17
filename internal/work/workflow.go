@@ -136,7 +136,7 @@ func (m *Manager) createStepTask(ctx context.Context, r *store.WorkflowRun, agen
 		agentName = step.Roster.Agent
 	}
 	return m.Create(ctx, CreateReq{
-		Team: step.Roster != nil, roster: step.Roster, workflowContext: r.DraftReply || len(step.Parallel) > 0,
+		Automatic: r.Trigger != nil || r.ScheduledAt != nil, Team: step.Roster != nil, roster: step.Roster, workflowContext: r.DraftReply || len(step.Parallel) > 0,
 		reservedID: id, Agent: agentName, ConversationID: conversation,
 		Title: fmt.Sprintf("%s · %d/%d · %s", r.Name, r.Current+1, len(r.Steps), clip(instruction, 32)), Instruction: b.String(),
 	})

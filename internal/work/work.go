@@ -232,6 +232,7 @@ func (m *Manager) notice(n Notice) {
 
 // CreateReq creates a task.
 type CreateReq struct {
+	Automatic       bool   `json:"automatic,omitempty"`
 	PersonalID      string `json:"personal_id,omitempty"`
 	ResumeOriginal  bool   `json:"resume_original,omitempty"`
 	OutsideID       string `json:"outside_id,omitempty"`
@@ -422,7 +423,10 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			title = clip(req.Instruction, 28) + " · " + clip(convTitle, 12)
 		}
 	}
-	t := store.Task{ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
+	if req.parent != nil {
+		req.Automatic = req.parent.Automatic
+	}
+	t := store.Task{Automatic: req.Automatic, ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
 		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, ConversationID: req.ConversationID}
 	if req.workflowContext {
 		t.ConversationID = ""
@@ -605,6 +609,10 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 // have no source. Bind the new reply target atomically with clearing the old
 // result so a draft can never be displayed against a different conversation.
 func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string, source *string) error {
+	return m.continueWithOrigin(ctx, taskID, text, prompt, source, nil)
+}
+
+func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool) error {
 	m.inputMu.Lock()
 	defer m.inputMu.Unlock()
 	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
@@ -682,6 +690,10 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	// Mark queued *before* starting: the node reports "running" synchronously.
 	queued := store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr(""), ConversationID: source}
 	rollback := store.TaskPatch{Status: ptr(t.Status), Error: ptr(t.Error)}
+	if automatic != nil {
+		queued.Automatic = automatic
+		rollback.Automatic = &t.Automatic
+	}
 	if source != nil {
 		queued.Result = ptr("")
 		rollback.ConversationID, rollback.Result = ptr(t.ConversationID), ptr(t.Result)

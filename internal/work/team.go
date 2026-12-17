@@ -377,7 +377,7 @@ func (m *Manager) recordUnstarted(ctx context.Context, lead store.Task, round in
 	p, _ := m.preset(s.Agent)
 	t := store.Task{ID: newTaskID(), Title: s.Title, Agent: s.Agent, Instruction: s.Instruction, Status: store.TaskFailed,
 		Node: p.Node, Workspace: p.Workspace, Runtime: p.Runtime, Model: p.Model, Error: cause.Error(),
-		ParentID: lead.ID, Team: &store.Team{Role: store.TeamSub, Round: round}}
+		Automatic: lead.Automatic, ParentID: lead.ID, Team: &store.Team{Role: store.TeamSub, Round: round}}
 	if err := m.store.CreateTask(ctx, t); err != nil {
 		slog.Warn("team: record unstarted subtask", "lead", lead.ID, "err", err)
 		return

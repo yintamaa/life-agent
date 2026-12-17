@@ -10,6 +10,9 @@ import (
 )
 
 func (m *Manager) StartDigest(ctx context.Context, now time.Time) (string, error) {
+	return m.startDigest(ctx, now, false)
+}
+func (m *Manager) startDigest(ctx context.Context, now time.Time, automatic bool) (string, error) {
 	m.digestMu.Lock()
 	defer m.digestMu.Unlock()
 	who, err := m.AssistantAgent(ctx)
@@ -27,7 +30,7 @@ func (m *Manager) StartDigest(ctx context.Context, now time.Time) (string, error
 格式 [{"kind":"偏好或知识或经验或目标或技能，选一个","title":"简短标题","body":"可独立理解的内容与依据"}]
 记录格式为 [角色,任务编号,内容]
 ` + input
-	_, err = m.create(ctx, CreateReq{Agent: who, Instruction: prompt, Title: "小刺 · 深度复盘", reservedID: id, readOnly: true})
+	_, err = m.create(ctx, CreateReq{Automatic: automatic, Agent: who, Instruction: prompt, Title: "小刺 · 深度复盘", reservedID: id, readOnly: true})
 	if err != nil {
 		_ = m.store.FinishDigest(context.WithoutCancel(ctx), id, "", false)
 	}

@@ -109,9 +109,10 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const workFailed = failedFeeds.work || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
-  const working = sessions.entries.filter(a => a.state === "working" || a.state === "needs" || a.state === "queued");
-  const idleOutside = sessions.entries.filter(a => !a.hidden && a.state === "idle");
-  const past = sessions.entries.filter(a => !a.hidden && a.state === "stopped").length;
+  const manual = sessions.allEntries.filter(a => !a.automatic);
+  const working = manual.filter(a => a.state === "working" || a.state === "needs" || a.state === "queued");
+  const idleOutside = manual.filter(a => !a.hidden && a.state === "idle");
+  const past = manual.filter(a => !a.hidden && a.state === "stopped").length;
   // On a phone the rail is hidden: your idle sessions unfold here.
   const [showIdle, setShowIdle] = useState(false);
   const errors = sources.filter((s) => s.state === "error");
@@ -307,11 +308,11 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
               </div>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
                 : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
+                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无正在执行的手动任务</div>
                 : (
                   <ul className="work-list">
                     {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
-                    {working.length === 0 && <li className="home-empty">Agent 们都闲着</li>}
+                    {working.length === 0 && <li className="home-empty">暂无正在执行的手动任务</li>}
                     {idleOutside.length > 0 && (
                       <li>
                         <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>

@@ -116,7 +116,8 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	ts, err := s.Store.ListTasks(r.Context(), r.URL.Query().Get("status"), atoi(r.URL.Query().Get("limit")))
+	q := r.URL.Query()
+	ts, err := s.Store.TasksByOrigin(r.Context(), q.Get("status"), atoi(q.Get("limit")), q.Get("origin"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
