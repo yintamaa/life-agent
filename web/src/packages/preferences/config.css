@@ -1,0 +1,28 @@
+.cfg-form details { border-top: 1px solid var(--border, #8884); padding-bottom: 4px; }
+.cfg-form summary { cursor: pointer; padding: 16px 0; font-weight: 600; font-size: 16px; }
+.cfg-form summary small, .cfg-form em { margin-left: 10px; color: var(--accent, inherit); font-size: 13px; font-style: normal; }
+.cfg-form details > p, .cfg-form label small, .cfg-form footer span {
+  display: block; margin: 0 0 4px; font-size: 13px; color: var(--muted, inherit);
+}
+.cfg-form label { padding: 12px 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.cfg-form label small { margin: 4px 0 0; }
+.cfg-form :is(input, textarea) {
+  font: inherit; color: inherit; padding: 9px; border-radius: 8px; width: 112px;
+  background: var(--surface, Canvas); border: 1px solid var(--border, #8886); flex-shrink: 0;
+}
+.cfg-form textarea { width: 45%; resize: vertical; }
+.cfg-form input[type=checkbox] { accent-color: var(--accent, auto); width: 21px; height: 21px; }
+.cfg-form footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 0; background: var(--canvas, Canvas); border-top: 1px solid var(--border, #8884); }
+.cfg-form footer span { margin: 0 auto 0 0; }
+.cfg-form [role=alert] { width: 100%; color: var(--warn, inherit); }
+.cfg-form footer button { min-height: 40px; padding-inline: 8px; }
+.cfg-form button[type=submit] { background: var(--text, CanvasText); color: var(--canvas, Canvas); border-radius: 9px; padding-inline: 16px; }
+.cfg-form button:disabled { opacity: .45; cursor: default; }
+.cfg-form :focus-visible { outline: 2px solid var(--accent, Highlight); outline-offset: 2px; }
+.cfg-form summary:hover, .cfg-form button[type=button]:hover { color: var(--accent, inherit); }
+@media (max-width: 600px) {
+  .cfg-form label:has(textarea) { align-items: stretch; flex-direction: column; gap: 6px; }
+  .cfg-form textarea { width: 100%; }
+  .cfg-form footer { gap: 6px; }
+}

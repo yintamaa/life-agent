@@ -1,23 +1,6 @@
-.settings-block {
-  background: var(--surface); padding: 6px 16px 14px; border: 1px solid var(--border); border-radius: 14px;
-}
-.settings-block + .settings-block { margin-top: 20px; }
-.settings-block > h3 { margin: 12px 0 4px; color: var(--muted); font-size: 13px; }
-.settings-block > p { font-size: 13px; margin: 6px 0; color: var(--muted); }
-.settings-block > .settings-row:last-child { border-bottom: 0; padding-bottom: 0; }
-@media (max-width: 360px) {
-  .settings-block { padding-inline: 10px; }
-  .settings-block .pref-fields select { min-width: 96px; }
-}
-.settings-row {
-  display: flex; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; gap: 8px; padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-.settings-row > .btn, .settings-row > .appearance-open {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 108px; min-height: 40px; gap: 6px;
-  text-decoration: none; font-size: 13px; color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius);
-}
-.settings-row > .appearance-open::after { content: "调整外观"; white-space: nowrap; }
+.settings-page { flex: 1; overflow-y: auto; }
+.settings-page > div { width: min(100%, 744px); padding: 24px 18px 64px; margin: auto; }
+.settings-page h1 { font-size: 24px; margin: 0 0 20px; }
+.settings-page > div > details { border-top: 1px solid var(--border); }
+.settings-page > div > details summary { cursor: pointer; padding: 16px 0; font-size: 16px; font-weight: 600; }
+.settings-page [role=alert] button { text-decoration: underline; }

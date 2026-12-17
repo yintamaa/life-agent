@@ -38,23 +38,25 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/configedit"
 )
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
-	inbox       inboxModel
-	GitHubToken string
-	manageMu    sync.Mutex
-	Controls    map[string]*connector.Control
-	Store       *store.Store
-	Connectors  map[string]connector.Connector
-	Statuses    map[string]*connector.Status
-	Static      fs.FS // web/dist; may be nil
-	Auth        *Authenticator
-	Work        *work.Manager    // nil when agent orchestration is disabled
-	Push        *push.Service    // nil when push is disabled
-	Feed        *push.Feed       // notification stream for the Android app; nil when push is disabled
-	Device      *device.Receiver // SMS / notifications reported by phones; nil when disabled
+	EditSettings func(*configedit.Change) (configedit.Snapshot, error)
+	inbox        inboxModel
+	GitHubToken  string
+	manageMu     sync.Mutex
+	Controls     map[string]*connector.Control
+	Store        *store.Store
+	Connectors   map[string]connector.Connector
+	Statuses     map[string]*connector.Status
+	Static       fs.FS // web/dist; may be nil
+	Auth         *Authenticator
+	Work         *work.Manager    // nil when agent orchestration is disabled
+	Push         *push.Service    // nil when push is disabled
+	Feed         *push.Feed       // notification stream for the Android app; nil when push is disabled
+	Device       *device.Receiver // SMS / notifications reported by phones; nil when disabled
 
 	mu   sync.Mutex
 	subs map[*subscriber]struct{}
@@ -129,6 +131,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/sources", s.sources)
 	mux.HandleFunc("GET /api/counts", s.counts)
+	mux.HandleFunc("GET /api/settings", localManagement(s.settings))
+	mux.HandleFunc("POST /api/settings", localManagement(s.settings))
 	mux.HandleFunc("GET /api/triage", s.triageSettings)
 	mux.HandleFunc("GET /api/personal-todos", s.personalTodos)
 	mux.HandleFunc("POST /api/personal-todos", s.personalTodos)

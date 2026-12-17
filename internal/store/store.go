@@ -284,6 +284,13 @@ func (s *Store) RepairContent(ctx context.Context, source string, rows []model.M
 	return nil
 }
 
+// SetTriage switches rules between ingest batches without rewriting message history.
+func (s *Store) SetTriage(engine *triage.Engine) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.tri = engine
+}
+
 // IngestMessages stores messages idempotently and updates conversation
 // aggregates (last message, unread, mentions, needs-attention, alert).
 func (s *Store) IngestMessages(ctx context.Context, msgs []model.Message) error {
