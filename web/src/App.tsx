@@ -53,7 +53,7 @@ export default function App() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
+  const [handoff, setHandoff] = useState<{ newSession?: boolean; personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
@@ -180,7 +180,7 @@ export default function App() {
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
-        sessions={sessions} onSessions={setSearch} peek={peek ?? session} onPeek={openRow}
+        sessions={sessions} onSessions={setSearch} onNewSession={() => setHandoff({ newSession: true })} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "settings" ? (
@@ -241,9 +241,16 @@ export default function App() {
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />}
       {handoff && (
-        <HandoffModal personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
+        <HandoffModal newSession={handoff.newSession} personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
-          onCreated={(t) => { setHandoff(null); navigate(`todo?t=${encodeURIComponent(t.id)}`); }} />
+          onCreated={(t) => {
+            setHandoff(null);
+            if (handoff.newSession) {
+              sessions.setOrigin("manual");
+              loadWork();
+              openFull(t.id);
+            } else navigate(`todo?t=${encodeURIComponent(t.id)}`);
+          }} />
       )}
     </div>
   );

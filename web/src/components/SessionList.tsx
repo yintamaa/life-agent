@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Search, X } from "lucide-react";
+import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
 import { OriginSwitch } from "../packages/origin";
@@ -107,7 +107,7 @@ function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize:
   </section>;
 }
 
-export function SessionRail({ pageSize, search, ...props }: ListProps & { pageSize: number; search: (filter: SessionFilter) => void }) {
+export function SessionRail({ pageSize, search, onNewSession, ...props }: ListProps & { pageSize: number; onNewSession: () => void; search: (filter: SessionFilter) => void }) {
   const { view, setView, entries, temporary } = props.sessions;
   const now = useNow(view === "recent", 60000);
   const groups = useMemo(() => groupSessions(entries, view, false, now), [entries, view, now]);
@@ -127,6 +127,7 @@ export function SessionRail({ pageSize, search, ...props }: ListProps & { pageSi
         <option value="recent">最近活动</option>
         <option value="projects">按项目</option>
       </select>
+      <button aria-label="新建会话" title="新建会话" onClick={onNewSession}><Plus size={16}/></button>
     </div>
     <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
     {!entries.length && <small className="muted">{props.sessions.origin === "manual" ? "暂无手动会话" : "暂无自动化会话"}</small>}
