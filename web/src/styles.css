@@ -1023,3 +1023,9 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .feishu-login .qr-wait { display: grid; place-items: center; background: var(--surface); }
 .feishu-login .connection-actions { justify-content: center; }
 .connection-options { display: grid; gap: 8px; }
+.task-scope { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+@media (max-width: 420px) {
+  .task-scope + .tabs { justify-content: space-between; }
+  .task-scope + .tabs .tab { gap: 4px; padding-inline: 4px; }
+  .task-scope + .tabs .tab svg { display: none; }
+}

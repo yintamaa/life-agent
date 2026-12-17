@@ -60,7 +60,7 @@ async function review() {
   ].join("\n");
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head },
-    body: JSON.stringify({ team_id: template.id, title: "UX 双人巡检 · " + head.slice(0, 8), instruction, auto_start: true }),
+    body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX 双人巡检 · " + head.slice(0, 8), instruction, auto_start: true }),
   });
   await save({ head, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
   return "已派发 " + head.slice(0, 8);

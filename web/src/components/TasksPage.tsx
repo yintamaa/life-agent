@@ -1,5 +1,6 @@
+import { OriginSwitch, type Origin } from "../packages/origin";
 import { CheckCheck, Loader, Plus, ShieldAlert, Inbox as InboxIcon, Server, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { relTime } from "../lib/time";
@@ -41,6 +42,7 @@ function TaskRow({ t, selected, onSelect, agentTitle, kids = [], child = false }
           </span>
           <span className="conv-line2">
             <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
+            {t.automatic && <span className="task-team">自动化</span>}
             {isLead(t) && <span className="task-team" title="团队任务"><Users size={11} /> {kids.length || ""}</span>}
             {t.team?.role === "note" && <span className="task-team" title="小刺派出的便签">便签</span>}
             {agentTitle && <span className="task-agent">{agentTitle}</span>}
@@ -53,13 +55,18 @@ function TaskRow({ t, selected, onSelect, agentTitle, kids = [], child = false }
   );
 }
 
-export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask }: {
+export function TasksPage({ initialOrigin = "manual", onCounts, initialFilter, initialTask, nav, onNewTask }: {
   onCounts: (c: Counts) => void;
   onNewTask: () => void;
+  initialOrigin?: Origin;
   initialFilter?: TaskFilter;
   initialTask?: string;
   nav: string; // changes whenever the hash changes, to re-apply deep links
 }) {
+  const [origin, setOrigin] = useState<Origin>(initialOrigin);
+  const request = useRef(0);
+  const navigation = useRef(0);
+  const [error, setError] = useState("");
   const [filter, setFilter] = useState<TaskFilter>(initialFilter ?? "active");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [selected, setSelected] = useState<string | null>(initialTask ?? null);
@@ -76,8 +83,16 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
 
   // deep links: #/todo?f=approvals&t=<task id>
   useEffect(() => {
-    if (initialFilter) setFilter(initialFilter);
-    if (initialTask) setSelected(initialTask);
+    setFilter(initialFilter ?? "active");
+    setOrigin(initialOrigin);
+    setSelected(initialTask ?? null);
+    const token = ++navigation.current;
+    if (initialTask) {
+      api.task(initialTask).then(t => {
+        if (token === navigation.current) setOrigin(t.automatic ? "automatic" : "manual");
+      }).catch(() => {});
+    }
+    return () => { navigation.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav]);
 
@@ -87,15 +102,25 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
   }), []);
   const loadList = useCallback(() => {
     const status = filter === "approvals" || filter === "all" ? (filter === "all" ? "" : "active") : filter;
-    return api.tasks(status)
+    const ticket = ++request.current;
+    return api.tasks(status, filter === "approvals" ? "approvals" : origin)
       // 小刺 itself lives on its own page; its notes stay here as ordinary tasks.
       .then((list) => list.filter((t) => t.team?.role !== "main"))
-      .then((list) => setTasks(filter === "approvals" ? list.filter((t) => t.pending_approvals > 0) : list))
-      .catch((e) => { if (e instanceof ApiError && e.status === 503) setDisabled(e.message); })
-      .finally(() => setLoading(false));
-  }, [filter]);
+      .then(list => { if (ticket === request.current) { setTasks(list); setError(""); } })
+      .catch(e => {
+        if (ticket !== request.current) return;
+        if (e instanceof ApiError && e.status === 503) setDisabled(e.message);
+        else setError("任务加载失败");
+      })
+      .finally(() => { if (ticket === request.current) setLoading(false); });
+  }, [filter, origin]);
 
-  useEffect(() => { setLoading(true); loadList(); }, [loadList]);
+  // Clear the previous source before painting the new tab, even on a slow connection.
+  useLayoutEffect(() => {
+    setTasks([]); setError(""); setLoading(true);
+    void loadList();
+    return () => { request.current++; };
+  }, [loadList]);
   useEffect(() => { loadCounts(); loadNodes(); const t = setInterval(loadNodes, 30_000); return () => clearInterval(t); }, [loadCounts, loadNodes]);
 
   const refresh = useRef<() => void>(() => {});
@@ -108,9 +133,16 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
     return () => { clearTimeout(timer); unsub(); if (poll) clearInterval(poll); };
   }, []);
 
-  const pick = (id: string | null) => {
+  const pick = (id: string | null, nextFilter = filter, nextOrigin = origin) => {
+    navigation.current++;
     setSelected(id);
-    history.replaceState(null, "", `#/todo${id ? `?t=${encodeURIComponent(id)}` : filter !== "active" ? `?f=${filter}` : ""}`);
+    setFilter(nextFilter);
+    setOrigin(nextOrigin);
+    const params = new URLSearchParams();
+    if (id) params.set("t", id);
+    if (nextFilter !== "active") params.set("f", nextFilter);
+    if (nextOrigin === "automatic") params.set("origin", nextOrigin);
+    history.replaceState(null, "", `#/todo${params.size ? "?" + params : ""}`);
   };
 
   const online = nodes.filter((n) => n.online);
@@ -159,13 +191,21 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
             <button className="btn btn-primary" onClick={onNewTask} disabled={!!disabled} aria-label="新建任务"><Plus size={14} /> <span className="btn-label">新建任务</span></button>
           </span>
         </div>
+        <div className="task-scope">
+          <OriginSwitch label="任务来源" value={origin} onChange={next => {
+            pick(null, filter === "approvals" ? "active" : filter, next);
+          }} />
+          {filter === "approvals" && <small className="muted">待审批包含两种来源</small>}
+        </div>
         <div className="tabs" role="tablist">
           {FILTERS.map(({ f, label, icon: Icon }) => {
-            const n = f === "approvals" ? approvals : f === "active" ? counts?.tasks_active ?? 0 : 0;
+            const auto = counts?.tasks_automatic ?? 0;
+            const active = origin === "automatic" ? auto : (counts?.tasks_active ?? 0) - auto;
+            const n = f === "approvals" ? approvals : f === "active" ? active : 0;
             return (
               <button key={f} role="tab" aria-selected={filter === f}
                 className={`tab${filter === f ? " is-active" : ""}${f === "approvals" && n > 0 ? " tone-warn" : ""}`}
-                onClick={() => setFilter(f)}>
+                onClick={() => { if (filter !== f) pick(null, f); }}>
                 <Icon size={15} strokeWidth={1.9} />
                 <span>{label}</span>
                 {n > 0 ? <span className="tab-count">{n}</span> : null}
@@ -185,11 +225,12 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
           <div className="pane-list">
+            {error && <div role="alert" className="notice">{error} <button onClick={loadList}>重试</button></div>}
             {loading && tasks.length === 0 ? <div className="list-empty">加载中…</div>
               : tasks.length === 0 ? (
                 <div className="list-empty">
                   <Hedgehog mood={filter === "approvals" ? "happy" : "idle"} size={64} />
-                  <span>{EMPTY[filter]}{filter === "active" && online.length === 0 ? <><br />（当前没有在线机器）</> : null}</span>
+                  <span>{error ? "" : origin === "automatic" && filter === "active" ? "暂无进行中的自动化任务" : EMPTY[filter]}{filter === "active" && online.length === 0 ? <><br />（当前没有在线机器）</> : null}</span>
                 </div>
               )
               : (

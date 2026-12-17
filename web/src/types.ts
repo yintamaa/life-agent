@@ -17,7 +17,7 @@ export interface Source {
   error: string;
 }
 
-export type Counts = Record<View, number> & { memory_pending?: number; dev_pending?: number; workflow_waiting?: number; tasks_active?: number; approvals?: number; notes_needs?: number; notes_open?: number };
+export type Counts = Record<View, number> & { memory_pending?: number; dev_pending?: number; workflow_waiting?: number; tasks_active?: number; tasks_automatic?: number; approvals?: number; notes_needs?: number; notes_open?: number };
 
 export interface Conversation {
   id: string;
@@ -93,6 +93,7 @@ export interface AgentPreset {
 }
 
 export interface Task {
+  automatic?: boolean;
   id: string;
   title: string;
   /** preset name, "" = custom */

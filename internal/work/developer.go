@@ -24,7 +24,7 @@ func (m *Manager) Nightly(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if enabled, _ := m.store.Cursor(ctx, "knowledge", "digest"); enabled == "yes" {
-		if _, e := m.StartDigest(ctx, now); e != nil {
+		if _, e := m.startDigest(ctx, now, true); e != nil {
 			slog.Warn("memory digest", "err", e)
 		}
 	}
@@ -95,9 +95,9 @@ func (m *Manager) dispatchDev(ctx context.Context, e store.DevEvent) error {
 	prompt := devPrompt(e)
 	var err error
 	if prev.ID != "" {
-		err = m.continueTurn(ctx, e.Task, prompt, prompt, nil)
+		err = m.continueWithOrigin(ctx, e.Task, prompt, prompt, nil, ptr(from == "queued"))
 	} else {
-		_, err = m.create(ctx, CreateReq{Agent: e.Agent, Title: clip(e.Repo+" · "+e.Title, 80), Instruction: prompt, reservedID: e.Task, readOnly: true})
+		_, err = m.create(ctx, CreateReq{Automatic: from == "queued", Agent: e.Agent, Title: clip(e.Repo+" · "+e.Title, 80), Instruction: prompt, reservedID: e.Task, readOnly: true})
 	}
 	e.State = "sent"
 	if err != nil {

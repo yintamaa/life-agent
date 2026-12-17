@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { byOrigin, type Origin } from "../packages/origin";
 import type { NodeStatus, OutsideSession, Task } from "../types";
 import { isAgentTask } from "../lib/agents";
 import { byPriority, organize, sessionView, type Preference, type SessionView } from "../lib/sessionList";
@@ -29,6 +30,7 @@ function readSettings(): Settings {
 }
 
 export function useSessions(tasks: Task[], outside: OutsideSession[] | null, titles: Record<string, string>, nodes: NodeStatus[]) {
+  const [origin, setOrigin] = useState<Origin>("manual");
   const [settings, setSettings] = useState(readSettings);
   const [temporary, setTemporary] = useState(false);
   useEffect(() => {
@@ -44,7 +46,7 @@ export function useSessions(tasks: Task[], outside: OutsideSession[] | null, tit
     catch { setTemporary(true); }
   }
   const { prefs, view } = settings;
-  const entries = useMemo(() => {
+  const allEntries = useMemo(() => {
     const agents = tasks.filter(isAgentTask);
     const parents = new Map(agents.map(t => [t.id, t]));
     const children = new Set(agents.map(t => t.parent_id).filter(Boolean));
@@ -52,6 +54,7 @@ export function useSessions(tasks: Task[], outside: OutsideSession[] | null, tit
       const a = taskItem(t, titles);
       a.meta = [RUNTIME_LABEL[t.runtime] ?? t.runtime, t.workspace, a.meta].filter(Boolean).join(" · ");
       const entry = organize(a, t.node, t.workdir || t.workspace, t.runtime, t.session_id, prefs[a.id]);
+      entry.automatic = t.automatic;
       const ws = nodes.find(n => n.name === t.node)?.info?.workspaces?.find(w => w.name === t.workspace);
       entry.projectRoot = ws?.path || t.workspace;
       const parent = t.parent_id ? parents.get(t.parent_id) : children.has(t.id) ? t : undefined;
@@ -66,12 +69,13 @@ export function useSessions(tasks: Task[], outside: OutsideSession[] | null, tit
     });
     return [...internal, ...external].sort(byPriority);
   }, [tasks, outside, titles, prefs, nodes]);
+  const entries = useMemo(() => byOrigin(allEntries, origin), [allEntries, origin]);
   function update(id: string, patch: Preference) {
     const next = { ...prefs, [id]: { ...prefs[id], ...patch } };
     if (!Object.values(next[id]).some(Boolean)) delete next[id];
     save({ view, prefs: next });
   }
-  return { entries, view, temporary, update, alias: (id: string) => prefs[id]?.alias, setView: (view: SessionView) => save({ prefs, view }) };
+  return { entries, allEntries, origin, setOrigin, view, temporary, update, alias: (id: string) => prefs[id]?.alias, setView: (view: SessionView) => save({ prefs, view }) };
 }
 
 export type Sessions = ReturnType<typeof useSessions>;

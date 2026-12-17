@@ -1,6 +1,7 @@
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
+import { OriginSwitch } from "../packages/origin";
 import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
@@ -119,7 +120,7 @@ export function SessionRail({ search, ...props }: ListProps & { search: (filter:
     const id = requestAnimationFrame(() => rail.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(id);
   }, [props.selected, selectedGroup, view]);
-  if (!entries.length) return null;
+  if (!props.sessions.allEntries.length) return null;
   return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
@@ -129,8 +130,10 @@ export function SessionRail({ search, ...props }: ListProps & { search: (filter:
         <option value="projects">按项目</option>
       </select>
     </div>
+    <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
+    {!entries.length && <small className="muted">{props.sessions.origin === "manual" ? "暂无手动会话" : "暂无自动化会话"}</small>}
     {temporary && <small>偏好仅在本标签页生效</small>}
-    {groups.map((group, i) => <RailGroup key={view + group.key} first={i === 0} group={group} {...props} />)}
+    {groups.map((group, i) => <RailGroup key={props.sessions.origin + view + group.key} first={i === 0} group={group} {...props} />)}
     {entries.some(a => a.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}
   </section>;
 }
@@ -191,6 +194,9 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         }}/>
     </div>
     <div className="session-filters">
+      <OriginSwitch label="搜索来源" value={props.sessions.origin} onChange={next => {
+        props.sessions.setOrigin(next); setScope(undefined); reset(); input.current?.focus();
+      }} />
       {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
         setFilter(f); reset(); input.current?.focus();
       }}>{f}</button>)}

@@ -82,3 +82,5 @@
   .session-filters button { padding: 8px 6px; }
   .session-results .session-controls { padding-left: 12px; }
 }
+.rail-agents > .origin-switch { display: flex; margin: 2px 4px 7px; }
+.session-filters .origin-switch button { padding: 4px 9px; }

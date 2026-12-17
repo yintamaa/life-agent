@@ -271,6 +271,10 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		if c["tasks_automatic"], err = s.Store.AutomaticCount(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 		if c["notes_needs"], c["notes_open"], err = s.Store.NoteCounts(r.Context()); err != nil {
 			writeErr(w, 500, err.Error())
 			return

@@ -1,0 +1,14 @@
+.origin-switch {
+  display: inline-flex; gap: 2px; background: var(--surface-2,#eee); border-radius: 9px; padding: 3px;
+}
+.origin-switch button {
+  flex: 1; font: inherit; font-size: 13px; line-height: 20px; padding: 4px 12px;
+  border-radius: 6px; border: 0; background: transparent; cursor: pointer; white-space: nowrap;
+  color: var(--text-2,#454545);
+}
+.origin-switch button:hover { background: var(--hover,#ddd); }
+.origin-switch button[aria-pressed=true] {
+  background: var(--surface,#fff); color: var(--text,#222); font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .12), inset 0 0 0 1px var(--border,#ddd);
+}
+.origin-switch button:focus-visible { outline: 2px solid var(--focus,#555); }

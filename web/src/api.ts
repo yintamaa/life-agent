@@ -1,3 +1,4 @@
+import { byOrigin, type Origin } from "./packages/origin";
 import { mock } from "./mock";
 import type {
   AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
@@ -151,7 +152,11 @@ export const api = {
   // ---- agent orchestration ----
   nodes: () => call(() => req<NodeStatus[]>("/api/nodes"), mock.nodes),
   agents: () => call(() => req<AgentPreset[]>("/api/agents"), mock.agents),
-  tasks: (status: string) => call(() => req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100`), () => mock.tasks(status)),
+  tasks: async (status: string, origin: Origin | "approvals") => {
+    const rows = await call(() => req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}`), () => mock.tasks(status));
+    // Older hubs ignore the parameter. Never duplicate their rows in the two feeds.
+    return origin === "approvals" ? rows.filter(t => t.pending_approvals > 0) : byOrigin(rows, origin);
+  },
   task: (id: string) => call(() => req<Task>(`/api/tasks/${enc(id)}`), () => mock.task(id)),
   /** Incremental: only events with seq > after. */
   taskEvents: (id: string, after: number) =>

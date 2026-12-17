@@ -1,6 +1,7 @@
 import type { AgentItem } from "../components/AgentRow";
 
 export interface SessionEntry extends AgentItem {
+  automatic?: boolean;
   node: string;
   path: string;
   projectRoot?: string;

@@ -162,6 +162,9 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN activity_at INTEGER NOT NULL DEFAULT 0`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN turn_at INTEGER NOT NULL DEFAULT 0`)
 	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_id) WHERE parent_id != ''`)
+	if err := s.migrateTaskOrigin(); err != nil {
+		return nil, fmt.Errorf("migrate task origin: %w", err)
+	}
 	cur, err := s.CommittedSeq(context.Background())
 	if err != nil {
 		return nil, err

@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-087 | 分开手动与自动触发的任务和会话 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-087.md) | 迁移、全量 Go、专项 race、15 项前端测试、三尺寸及主预览通过 |
 | TASK-081 | 工作台交互质感与快速评审 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-081.md) | 逐笔历史、设计 skill、双人巡检、14 项测试与三尺寸本地验证通过 |
 | TASK-080 | 个人待办与 Agent 任务分离 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-080.md) | 主预览已更新，Go 全量、前端 14 项、双尺寸 Chrome 与模拟消息回归通过 |
 | TASK-079 | 常驻 UX 巡检与团队验收 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-079.md) | Codex 和 agy 真实团队讨论、变更触发和去重、20 组对比度及失败恢复通过 |

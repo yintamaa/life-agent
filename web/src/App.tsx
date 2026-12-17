@@ -59,8 +59,8 @@ export default function App() {
   }, []);
   const loadWork = useCallback(() => {
     void refreshOutside();
-    return api.tasks("active")
-      .then((tasks) => setTaskFeed({ tasks, state: "ok" }))
+    return Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")])
+      .then(([manual, automatic]) => setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" }))
       .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
   }, [refreshOutside]);
 
@@ -136,7 +136,7 @@ export default function App() {
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
-  const todoBadge = approvals || (counts?.tasks_active ?? 0);
+  const todoBadge = approvals || Math.max(0, (counts?.tasks_active ?? 0) - (counts?.tasks_automatic ?? 0));
   const notesNeeds = counts?.notes_needs ?? 0;
   const homeBadge = approvals + notesNeeds + (counts?.needs ?? 0);
   const f = hash.params.get("f");
@@ -148,7 +148,7 @@ export default function App() {
     notes: notesNeeds,
     plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
     failed: ts.filter((t) => t.status === "failed").length,
-    running: ts.filter((t) => (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
+    running: ts.filter((t) => !t.automatic && (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
       + (outside ?? []).filter((o) => o.state === "working").length,
     needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
@@ -197,7 +197,7 @@ export default function App() {
           <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={openPreview} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
         ) : (
-          <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
+          <TasksPage initialOrigin={hash.params.get("origin") === "automatic" ? "automatic" : "manual"} onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
             initialTask={hash.params.get("t") ?? undefined} />
         )}
