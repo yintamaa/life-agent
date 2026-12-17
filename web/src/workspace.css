@@ -107,3 +107,7 @@
 .memory-retry button { min-height: 40px; }
 .studio-dialog .btn-primary { min-height: 40px; padding-inline: 12px; }
 .studio-dialog .btn-quiet { min-height: 40px; padding-inline: 12px; }
+
+.app .native-composer .native-buttons button { min-height: 40px; }
+.app .studio-filter button { min-height: 40px; }
+.app .studio-filter select { min-height: 40px; }
