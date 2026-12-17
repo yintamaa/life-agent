@@ -9,6 +9,7 @@ import { ConversationList } from "./ConversationList";
 import { PlatformMark, STATE_LABEL } from "../platform";
 import { SourceStrip } from "./SourceStrip";
 import { Thread } from "./Thread";
+import { useFeishuDisplay } from "./FeishuContent";
 import type { Conversation, Counts, Source, View } from "../types";
 
 const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean; tone?: string }> = [
@@ -65,6 +66,8 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const { receipts } = useFeishuDisplay();
+  const [receipt, setReceipt] = useState<{ at: number }>();
   const [version, setVersion] = useState(0);
   const [mock, setMock] = useState(isMock());
   const [notice, setNotice] = useState("");
@@ -193,8 +196,10 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
   }, [jumpTo?.nonce]);
 
-  const open = (c: Conversation) => {
+  const open = (c: Conversation, manual = false) => {
     jumpSeq.current++;
+    setReceipt(manual && receipts && !isMock() && c.source === "extension:larkx:larkx"
+      ? { at: Date.parse(c.last_message_at) } : undefined);
     setSelected(c);
     if (c.unread > 0 || c.mentions > 0) {
       api.read(c.id, c.last_message_at).then(() => {
@@ -284,7 +289,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
           <div className="pane-list">
-            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
+            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
               emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
             {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
               if (!listError) pages.current++;
@@ -296,6 +301,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
               <>
                 <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
                 <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
+                  receipt={receipt} onNotice={setNotice}
                   source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
                   agentReady={agentReady} onHandoff={onHandoff} />
               </>

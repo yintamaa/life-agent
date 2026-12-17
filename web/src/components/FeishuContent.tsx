@@ -1,6 +1,6 @@
 import { cardLink, feishuCard } from "../lib/feishuCard";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
+import { CheckCheck, ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import type { Message } from "../types";
 
@@ -13,14 +13,15 @@ const options = [
   ["links", "可点击链接", Link2],
 ] as const;
 type Key = typeof options[number][0];
-type Preferences = Record<Key, boolean>;
-const defaults: Preferences = { images: true, inline: true, stickers: true, reactions: true, cards: true, links: true };
+type Preferences = Record<Key | "receipts", boolean>;
+const defaults: Preferences = { images: true, inline: true, stickers: true, reactions: true, cards: true, links: true, receipts: false };
 const storageKey = "life-agent.feishu.display.v1";
 function read(): Preferences {
   const result = { ...defaults };
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) || "{}");
     for (const [key] of options) if (typeof raw?.[key] === "boolean") result[key] = raw[key];
+    result.receipts = raw?.receipts === true;
   } catch { /* Private browsing may disable site storage. */ }
   return result;
 }
@@ -58,6 +59,11 @@ export function FeishuSettings({ inline = false }: { inline?: boolean }) {
       <Icon size={16} /><span>{label}</span>
       <input type="checkbox" checked={prefs[key]} onChange={e => change({ ...prefs, [key]: e.target.checked })} />
     </label>)}
+    <label>
+      <CheckCheck size={16} /><span>向飞书同步已读</span>
+      <input type="checkbox" checked={prefs.receipts} onChange={e => change({ ...prefs, receipts: e.target.checked })} />
+    </label>
+    <p>开启后，在本机从列表点开飞书会话，会将聊天标为已读至已加载的最新来信，对方可见。后台同步和 AI 分拣不会上报。关闭后无法撤回已发送的回执。</p>
     <div><small>{temporary ? "本次更改仅在当前页面生效" : "自动保存到此浏览器"}</small>
       <button className="btn btn-ghost btn-sm" onClick={() => change(defaults)}>恢复默认</button>
     </div>

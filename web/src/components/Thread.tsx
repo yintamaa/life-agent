@@ -21,7 +21,9 @@ const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
 };
 
-export function Thread({ conv, source, pending = 0, version, onDone, onSent, agentReady = false, onHandoff }: {
+export function Thread({ conv, source, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
+  receipt?: { at: number };
+  onNotice: (text: string) => void;
   conv: Conversation;
   source?: Source;
   pending?: number;
@@ -194,6 +196,23 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       .finally(() => live && setLoading(false));
     return () => { live = false; };
   }, [conv.id, version, refresh]);
+
+  const handled = useRef<typeof receipt>();
+  useEffect(() => {
+    if (!receipt || handled.current === receipt) return;
+    if (!prefs.receipts || !larkx || err || document.hidden) {
+      handled.current = receipt;
+      return;
+    }
+    if (loading || !source || (manual && !check.fingerprint && !check.error)) return;
+    handled.current = receipt;
+    if (!manual || !check.fingerprint || !online) {
+      onNotice("当前飞书连接无法同步已读");
+      return;
+    }
+    const target = [...msgs].reverse().find(m => !m.is_self && m.type !== "system" && Date.parse(m.sent_at) <= receipt.at);
+    if (target) api.readReceipt(conv.id, target.id, check.fingerprint).catch(() => onNotice("飞书已读同步未确认，请在飞书核对"));
+  }, [receipt, prefs.receipts, larkx, err, loading, source, manual, check, online, msgs, conv.id, onNotice]);
 
   const lastID = useRef("");
   useLayoutEffect(() => {

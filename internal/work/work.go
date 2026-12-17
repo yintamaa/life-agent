@@ -248,6 +248,11 @@ type CreateReq struct {
 	ResidentID      string `json:"resident_id,omitempty"`
 	roster          *store.Template
 	residentNotes   string
+	roleID          string
+	goal            *store.AssistantGoal
+	reviewResult    int64
+	roleName        string
+	reviewOf        string
 	deliveryDir     string
 	workflowContext bool // include history without exposing an independent task reply button
 	reservedID      string
@@ -425,11 +430,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	switch {
 	case req.parent != nil && req.note != nil:
-		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote, Selection: req.mainChoice}
+		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote, Selection: req.mainChoice, RoleID: req.roleID, RoleName: req.roleName, ReviewOf: req.reviewOf, ReviewResult: req.reviewResult}
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
-		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Selection: req.mainChoice, Awaiting: true, InFlightInbox: req.mainInbox}
+		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Selection: req.mainChoice, Awaiting: true, InFlightInbox: req.mainInbox, Goal: req.goal}
 	case req.Team:
 		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
 		if req.roster != nil {
@@ -583,6 +588,14 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	} else if active {
 		return m.reviseWorkflowPlan(ctx, taskID, text)
 	}
+	task, err := m.store.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if task.Team != nil && task.Team.Role == store.TeamNote {
+		m.teamMu.Lock()
+		defer m.teamMu.Unlock()
+	}
 	return m.continueTurn(ctx, taskID, text, text, nil)
 }
 
@@ -635,8 +648,28 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	if err != nil {
 		return err
 	}
-	readOnly := restricted
-	if restricted && t.Runtime == "agy" {
+	if t.Team != nil && t.Team.Role == store.TeamNote && t.Team.ReviewOf == "" {
+		note, err := m.store.NoteByTask(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if err := m.checkReviewPending(ctx, note.ID); err != nil {
+			return err
+		}
+	}
+	if t.Team != nil && t.Team.RoleID != "" {
+		role, err := m.assignedRole(ctx, t.Team.RoleID, t.Agent, t.Team.ReviewOf)
+		if err != nil {
+			return err
+		}
+		preset, ok := m.preset(role.Agent)
+		if !ok || t.Node != preset.Node || t.Workspace != preset.Workspace || t.Runtime != preset.Runtime {
+			return errors.New("角色执行环境已变化，请重新派活")
+		}
+		prompt = withResidentNotes(role.Notes+"\n本便签分工："+t.Team.RoleName, prompt)
+	}
+	readOnly := restricted || t.Team != nil && t.Team.ReviewOf != ""
+	if readOnly && t.Runtime == "agy" {
 		return errNoReadOnly(t.Node)
 	}
 	if readOnly && !l.Info(ctx).ReadOnlyTurns {

@@ -75,6 +75,36 @@ func (a *Archive) History(ctx context.Context, conv model.Conversation, before i
 	return out, nil
 }
 
+func (a *Archive) MarkRead(ctx context.Context, chat, target, fingerprint, op string) error {
+	a.login.mu.Lock()
+	defer a.login.mu.Unlock()
+	s := a.live.Load()
+	const name = "larkx_mark_read"
+	if s == nil || a.ID() != LarkxSource || op == "" || !slices.Contains(a.pkg.Connector.Capabilities, "actions") {
+		return errors.New("当前连接不支持飞书已读回执")
+	}
+	thread, err := replyThread(chat, target)
+	if err != nil {
+		return errors.New("无法确认已读消息")
+	}
+	if ok, err := s.offers(ctx, "connector.actions.list", name); err != nil || !ok {
+		return errors.New("请检查飞书插件是否支持已读回执")
+	}
+	current, err := a.PrepareManual(ctx, chat)
+	if err != nil || current != fingerprint || a.live.Load() != s {
+		return errors.New("请重新检查当前飞书账号")
+	}
+	args := map[string]string{"chat": chat, "message_id": strings.TrimPrefix(thread, chat+":")}
+	binding, _ := json.Marshal([]any{op, fingerprint, args})
+	req := map[string]any{"contribution": s.contribution, "name": name, "args": args,
+		"request_id": fmt.Sprintf("manual-read-%x", sha256.Sum256(binding))}
+	var res ConnectorCallResult
+	if err := s.invoke(ctx, "connector.actions.do", req, &res); err != nil || res.Text != "Marked read" {
+		return errors.New("飞书未确认已读回执")
+	}
+	return nil
+}
+
 func (a *Archive) CanReact(ctx context.Context, chat string) bool {
 	s := a.live.Load()
 	if s == nil || !a.CanReplyManual(chat) || !slices.Contains(a.pkg.Connector.Capabilities, "actions") {

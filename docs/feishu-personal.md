@@ -8,7 +8,15 @@
 
 消息通过 Persona 扩展接入，当前仅验证了离线同步。任务仍可独立调用 `lark-cli`，其登录态和权限不用于消息页。
 
-## Persona 怎样实现
+## Persona 公开的飞书个人账号扩展
+
+2026-12-14 补核 [larkx 清单](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/persona-extension.json#L1-L77)。公开扩展仓库中的 `extensions/larkx`（清单版本 0.4.28）通过独立的 LarkAgentX 客户端使用本人身份。它声明 `connectors`、`assistant` 和 `channel`，没有声明 `messaging`。本项目提交 `7bd712b` 里的 Messaging v1 客户端不能直接运行这个扩展，也不能通过替换来源名称实现兼容。
+
+- [本人指令](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/src/larkx_persona/connector.py#L488-L536)识别可配置前缀（默认 `/agent`）、自定义命令和本人真正 @ 自己的消息。[原消息回复](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/src/larkx_persona/connector.py#L755-L777)核对账号和请求并标注 AI 代答。
+- [上游依赖和限制](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/README.md#L3-L11)说明它使用非官方 Web 协议。扩展源码公开，底层库由独立仓库提供。扩展文档注明底层库未附许可证。使用企业账号前需核实适用政策。
+- [媒体解析](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/src/larkx_persona/real.py#L485-L493)会给图片保留资源键，视频仅保留种类和名称。[话题媒体](https://github.com/nwverse/persona-extensions/blob/acf0ea37dbc5440dc35c665d2cc6e8231a888ebb/extensions/larkx/src/larkx_persona/connector.py#L2007-L2014)只为带键的资源生成读取引用。不能据此认定插件支持视频播放。
+
+## Persona 主仓库记录的另一条网关路径
 
 按公开仓库版本 `d8de80f70` 核对。私有插件的当前实现和本租户的适用性均未验证。
 

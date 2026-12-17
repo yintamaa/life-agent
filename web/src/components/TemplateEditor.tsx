@@ -6,6 +6,12 @@ import type { AgentPreset, Step, Template, TemplateKind, TemplateSpec } from "..
 
 export const templateLabel = { resident: "常驻 Agent", team: "团队", workflow: "工作流" };
 
+const starters = [
+  { name: "需求分析", kind: "worker", notes: "梳理目标、约束和待确认事项，给出可独立推进的任务与可验证的验收标准。只做分析，不改文件。" },
+  { name: "开发工程师", kind: "worker", notes: "按验收标准做最小必要改动，运行相关测试。汇报实际工作区、分支、修改文件、验证结果和遗留风险。" },
+  { name: "质量复核", kind: "reviewer", notes: "独立检查实际交付物和测试证据，逐项标明通过、未通过或无法验证。列出复现步骤和具体位置，不替执行者修改产物。" },
+] as const;
+
 export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved }: {
   kind: TemplateKind;
   initial?: Template;
@@ -20,6 +26,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
   const [agent, setAgent] = useState(initial?.agent ?? fallback);
   const [members, setMembers] = useState(initial?.members ?? []);
   const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [role, setRole] = useState<NonNullable<TemplateSpec["assistant_role"]>>(initial?.assistant_role ?? "");
   const [single, setSingle] = useState(!!initial?.single_conversation);
   const [limit, setLimit] = useState(initial?.cost_limit_usd?.toString() ?? "");
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
@@ -42,6 +49,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
     else spec.agent = agent;
     if (kind === "resident") {
       spec.notes = notes.trim();
+      spec.assistant_role = role;
       spec.single_conversation = single;
       spec.cost_limit_usd = Number(limit);
     }
@@ -100,8 +108,20 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
             <button className="btn btn-ghost" type="button" onClick={() => setMembers(members.filter((id) => presets.some((p) => p.name === id)))}>移除失效成员</button>}
         </>}
         {kind === "resident" && <>
+          {!initial && !name && !notes && <div className="note-actions">
+            {starters.map((item) => <button className="btn btn-ghost btn-sm" type="button" key={item.name}
+              onClick={() => { setName(item.name); setNotes(item.notes); setRole(item.kind); }}>{item.name}</button>)}
+          </div>}
+          <label className="template-field">小刺团队职责
+            <select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
+              <option value="">不参与小刺调度</option>
+              <option value="worker">执行任务</option>
+              <option value="reviewer">只读复核便签</option>
+            </select>
+          </label>
+          {role && <p className="handoff-hint">小刺会看到长期说明的前 200 字。每张便签独立开会话，沿用完整说明，不共享常驻聊天历史和费用阈值。关闭调度后旧便签也无法续跑。{role === "reviewer" && "只读限制仅适用于小刺派出的复核便签。"}</p>}
           <label className="template-field">长期说明
-            <textarea value={notes} maxLength={4000} rows={3} onChange={(e) => setNotes(e.target.value)}
+            <textarea value={notes} required={!!role} maxLength={4000} rows={3} onChange={(e) => setNotes(e.target.value)}
               placeholder="例如，每次汇报先列阻塞问题，并附上证据。请勿填写密钥。" />
           </label>
           <p className="handoff-hint">每轮都会附上最新说明。已有聊天记录会保留到重置或关闭会话，重置后仍会沿用这份说明。</p>

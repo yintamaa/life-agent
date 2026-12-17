@@ -52,6 +52,7 @@ func (s *Server) registerConnections(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/connections/{id}/{action}", localManagement(s.changeConnection))
 	mux.HandleFunc("POST /api/conversations/{id}/attachment", localManagement(s.sendAttachment))
 	mux.HandleFunc("POST /api/conversations/{id}/reaction", localManagement(s.reaction))
+	mux.HandleFunc("POST /api/conversations/{id}/read-receipt", localManagement(s.readReceipt))
 	mux.HandleFunc("POST /api/conversations/{id}/history", localManagement(s.history))
 	mux.HandleFunc("POST /api/conversations/{id}/prepare-send", localManagement(s.prepareSend))
 	mux.HandleFunc("GET /api/conversations/{id}/commands", localManagement(s.commands))

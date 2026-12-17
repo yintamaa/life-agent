@@ -56,11 +56,10 @@ export function filterSessions(entries: SessionEntry[], filter: SessionFilter, q
   });
 }
 
-export type SessionView = "recent" | "folders";
+export type SessionView = "recent" | "projects";
 
 export function sessionView(value: unknown): SessionView {
-  // Both the former automatic and flat recent views now show grouped activity.
-  return value === "folders" ? "folders" : "recent";
+  return value === "projects" || value === "folders" || value === "auto" ? "projects" : "recent";
 }
 
 export interface SessionGroup {
@@ -70,8 +69,11 @@ export interface SessionGroup {
   items: SessionEntry[];
 }
 
-// Keep row priority within a group. Its latest update can belong to any row.
-export function groupSessions(entries: SessionEntry[], view: SessionView = "recent", forPicker = false) {
+export function groupSessions(entries: SessionEntry[], view: SessionView, forPicker = false, now = Date.now()) {
+  const day = new Date(now);
+  const today = day.setHours(0, 0, 0, 0);
+  const yesterday = day.setDate(day.getDate() - 1);
+  const week = day.setDate(day.getDate() - 5);
   const groups = new Map<string, SessionGroup>();
   const latest = new Map<string, number>();
   const history: SessionGroup = { key: "history", name: "历史会话", items: [] };
@@ -85,12 +87,16 @@ export function groupSessions(entries: SessionEntry[], view: SessionView = "rece
     }
     let key: string, name: string, detail: string | undefined;
     if (!forPicker && item.pinned) { key = "pins"; name = "置顶"; }
-    else if (view === "recent" && item.team) {
+    else if (view === "recent") {
+      const time = Date.parse(item.updatedAt ?? "");
+      name = time >= today ? "今天" : time >= yesterday ? "昨天" : time >= week ? "过去 7 天" : "更早";
+      key = "date:" + name;
+    } else if (item.team) {
       key = "team:" + item.team.id;
       name = item.team.title;
       detail = "团队任务 · " + name;
     } else {
-      const root = (view === "recent" && item.projectRoot) || item.path;
+      const root = item.projectRoot || item.path;
       const path = root.replace(/[\\/]+$/, "") || root;
       key = JSON.stringify([item.node, path]);
       name = path.split(/[\\/]/).pop() || path || "无工作目录";
@@ -103,7 +109,7 @@ export function groupSessions(entries: SessionEntry[], view: SessionView = "rece
   const pins = groups.get("pins");
   groups.delete("pins");
   const result = [...groups.values()];
-  if (view === "recent") result.sort((a, b) => latest.get(b.key)! - latest.get(a.key)!);
+  result.sort((a, b) => latest.get(b.key)! - latest.get(a.key)!);
   const names = new Set<string>(), duplicates = new Set<string>();
   for (const g of result) {
     if (names.has(g.name)) duplicates.add(g.name);
@@ -113,6 +119,11 @@ export function groupSessions(entries: SessionEntry[], view: SessionView = "rece
     if (duplicates.has(g.name)) g.name = g.detail || g.name;
   }
   if (pins) result.unshift(pins);
+  if (view === "recent") {
+    for (const group of result) {
+      group.items.sort((left, right) => (Date.parse(right.updatedAt ?? "") || 0) - (Date.parse(left.updatedAt ?? "") || 0));
+    }
+  }
   if (history.items.length) {
     history.items.sort((a, b) => Number(b.pinned) - Number(a.pinned));
     result.push(history);
