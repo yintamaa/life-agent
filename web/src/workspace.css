@@ -93,3 +93,6 @@
 
 .app .task-body .tl-tool-head { min-height: 40px; }
 .app .task-body .tl-steps-head { min-height: 40px; }
+
+.native-composer .delivery-wait button { min-height: 40px; padding-inline: 8px; }
+.task-detail .outside-actions .btn { min-height: 40px; }
