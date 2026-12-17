@@ -1,5 +1,5 @@
 import { AppearancePicker } from "../packages/appearance";
-import { Settings, BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { SessionRail } from "./SessionList";
@@ -10,7 +10,7 @@ export type NavKey = string;
 
 interface Item { key: NavKey; label: string; icon: LucideIcon; badge?: number; alert?: boolean }
 
-export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
+export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, approvalAlert = false, mood,
   sessions, onSessions, onNewSession, peek, onPeek }: {
   groupSize: number;
   active: NavKey;
@@ -24,10 +24,8 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
   /** 小刺's notes waiting for you */
   xiaociBadge?: number;
   messageBadge: number;
-  /** pending approvals, else active tasks */
-  todoBadge?: number;
   /** badge counts approvals → warning tone */
-  todoAlert?: boolean;
+  approvalAlert?: boolean;
   mood: HedgehogMood;
   sessions: Sessions;
   onNewSession: () => void;
@@ -59,7 +57,7 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
       </div>
       <nav className="nav-scroll" aria-label="主导航">
         <div className="rail-primary">
-          {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: todoAlert })}
+          {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: approvalAlert })}
           {row({ key: "xiaoci", label: "和小刺对话", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
           {row({ key: "personal", label: "待办", icon: ListTodo })}
           {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
@@ -67,7 +65,6 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
         </div>
         <div className="rail-quick">
           {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
-          {row({ key: "todo", label: "任务", icon: ListChecks, badge: todoBadge, alert: todoAlert })}
           {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
           {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
         </div>

@@ -218,7 +218,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
           <section className="home-col" aria-labelledby="h-asks">
             <div className="desk-section">
               <h2 className="home-h2" id="h-asks"><Inbox size={17}/>待你决策 <span className="home-h2-count">{askCount}</span></h2>
-              {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <button className="desk-alert" onClick={() => onNavigate("todo?f=approvals")}>待审批 {approvals.length || counts?.approvals}</button>}
+              {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <span className="desk-alert">待审批 {approvals.length || counts?.approvals}</span>}
             </div>
             {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? "消息" : "Agent 任务"}没加载出来，下面的列表可能不全</div>}
             {askCount === 0 ? (
@@ -306,15 +306,14 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             <section aria-labelledby="h-work">
               <div className="desk-section">
                 <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
-                <button onClick={() => onNavigate("todo")}>任务 <ArrowUpRight size={14}/></button>
               </div>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
                 : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无正在执行的手动任务</div>
+                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无人工触发的会话在运行</div>
                 : (
                   <ul className="work-list">
                     {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
-                    {working.length === 0 && <li className="home-empty">暂无正在执行的手动任务</li>}
+                    {working.length === 0 && <li className="home-empty">暂无人工触发的会话在运行</li>}
                     {idleOutside.length > 0 && (
                       <li>
                         <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>

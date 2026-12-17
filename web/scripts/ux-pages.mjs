@@ -53,6 +53,13 @@ export async function auditPages(page, origin, out, width, failures) {
   await visit("today", ".home", async () => {
     await page.keyboard.press("Control+k");
     await record("search", "dialog.session-search[open]");
+    const sources = page.getByRole("group", { name: "搜索来源" });
+    for (const name of ["平台派生", "全部", "人工触发"]) {
+      await sources.getByRole("button", { name, exact: true }).click();
+      if (await sources.locator('[aria-pressed=true]').innerText() !== name) throw Error("来源切换失败");
+      if (width > 760 && await page.locator('.rail-agents .origin-switch [aria-pressed=true]').innerText() !== name)
+        throw Error("侧栏与搜索来源不同步");
+    }
     await page.keyboard.press("Escape");
   });
   await visit("xiaoci", ".assistant", async () => {
@@ -65,15 +72,6 @@ export async function auditPages(page, origin, out, width, failures) {
   await page.locator(".channel-guide-button:focus").waitFor().catch(() => failures.push(width + " 渠道关闭焦点丢失"));
   if (page.url().includes("channels=")) failures.push(width + " 渠道关闭后刷新会重开");
   await visit("agents?tab=resident", ".agent-library", () => tabs("agents"));
-  await visit("todo", ".task-scope", async () => {
-    await tabs("tasks");
-    await main.getByRole("button", { name: "自动化", exact: true }).click();
-    await main.getByRole("tab", { name: /待审批/ }).click();
-    await record("approvals", "main.main");
-    if (await main.locator(".task-scope button:enabled").count()) failures.push(width + " 审批视图仍可切换来源");
-    await main.getByRole("tab", { name: /进行中/ }).click();
-    if (await main.locator('.task-scope button[aria-pressed=true]').textContent() !== "自动化") failures.push(width + " 审批返回未恢复来源");
-  });
   await visit("memory", ".memory-page", () => tabs("memory"));
   await visit("dev", ".studio", () => tabs("dev"));
   await visit("settings", ".pref-browser, .settings-page");
