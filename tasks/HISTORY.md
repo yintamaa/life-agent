@@ -1,6 +1,6 @@
 # 历史提交与任务索引
 
-2026-12-18 盘点时本地所有引用可达的 154 笔提交。主线 130 笔，其他引用 24 笔。范围不含未抓取、已不可达或未提交的内容。快照可与主线包含相同改动。任务状态见 [TASKLIST](TASKLIST.md)，不能根据本表判断上线情况。
+2026-12-18 盘点时本地所有引用可达的 157 笔提交。主线 131 笔，其他引用 26 笔。范围不含未抓取、已不可达或未提交的内容。快照可与主线包含相同改动。任务状态见 [TASKLIST](TASKLIST.md)，不能根据本表判断上线情况。
 
 同提交表示该提交中改过列出的任务上下文。补录按差异和已有功能归属整理。合并单列，空检查点归档到 TASK-082。用 `git show <短哈希>` 查原始差异。后续提交在提交说明中标注任务编号，运行 `python3 scripts/check-task-history.py` 复核，使用 `--list` 查看含增量的完整映射。
 
@@ -160,3 +160,6 @@
 | `d49937a36388` | 2026-12-18 | 主线 | 同提交 | [TASK-079](context/TASK-079.md) | Give retry keyboard focus a distinct outline and verify button clearance |
 | `814bc6b92af7` | 2026-12-18 | 其他引用 | 空检查点 | [TASK-082](context/TASK-082.md) | 无文件变化 |
 | `b800d0be6c02` | 2026-12-18 | 其他引用 | 同提交 | [TASK-080](context/TASK-080.md)、[TASK-081](context/TASK-081.md) | 个人待办与 Agent 任务分离、工作台交互质感与快速评审 |
+| `8decc9db7221` | 2026-12-18 | 其他引用 | 同提交 | [TASK-080](context/TASK-080.md)、[TASK-081](context/TASK-081.md) | 待办分离与工作台交互的开发快照 |
+| `883f55c32dc0` | 2026-12-18 | 主线 | 同提交 | [TASK-080](context/TASK-080.md)、[TASK-081](context/TASK-081.md)、[TASK-082](context/TASK-082.md) | 待办分离、工作台交互、技能与历史补录 |
+| `e430fc9ef0ec` | 2026-12-18 | 其他引用 | 补录 | [TASK-079](context/TASK-079.md) | 外观保存受阻时的预览恢复逻辑，执行分支快照 |

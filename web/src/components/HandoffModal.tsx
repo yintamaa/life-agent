@@ -7,6 +7,9 @@ import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
 import type { AgentPreset, Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
 
+type Attempt = { intent: string; key: string };
+// Tab memory only. Do not mix message, personal or changed team contexts.
+const teamDrafts = new Map<string, { text: string; attempt: Attempt | null }>();
 const CUSTOM = "\u0000custom";
 
 /**
@@ -30,7 +33,10 @@ export function HandoffModal({ personalID, initialInstruction, conv, onClose, on
   const [nodes, setNodes] = useState<NodeStatus[] | null>(null);
   const [presets, setPresets] = useState<AgentPreset[] | null>(null);
   const [loadErr, setLoadErr] = useState("");
-  const [instruction, setInstruction] = useState(initialInstruction ?? "");
+  const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
+    ? JSON.stringify([template.id, template.agent, template.members]) : "";
+  const draft = teamDrafts.get(draftKey);
+  const [instruction, setInstruction] = useState(initialInstruction || draft?.text || "");
   const [choice, setChoice] = useState(""); // preset name or CUSTOM
   const [target, setTarget] = useState(""); // "node\u0000workspace"
   const [runtime, setRuntime] = useState<RuntimeName>("codex");
@@ -39,11 +45,18 @@ export function HandoffModal({ personalID, initialInstruction, conv, onClose, on
   const [autoStart, setAutoStart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const opKey = useRef<string | null>(null);
-
+  const attempt = useRef<Attempt | null>(draft?.attempt ?? null);
+  function dismiss() {
+    if (draftKey && instruction.trim()) teamDrafts.set(draftKey, { text: instruction, attempt: attempt.current });
+    else teamDrafts.delete(draftKey);
+    onClose();
+  }
+  function discard() {
+    teamDrafts.delete(draftKey);
+    onClose();
+  }
 
   useEffect(() => {
-
     const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "未启用 Agent 协同（config.yaml 里配置 node）" : (e as Error).message);
     api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
     if (!template || template.kind === "workflow") {
@@ -78,16 +91,20 @@ export function HandoffModal({ personalID, initialInstruction, conv, onClose, on
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const ready = selected ? !wrongSource : custom ? !!chosen : !!preset?.available;
 
-  // A changed form is a new intent → new idempotency key.
-  useEffect(() => { opKey.current = null; }, [instruction, choice, target, runtime, ctxN, team, autoStart, selectedID]);
+  // Background preset/node loading can change hidden controls during a retry.
+  // Only the submitted payload identifies the operation.
+  function keyFor(payload: object) {
+    const intent = JSON.stringify(payload);
+    if (attempt.current?.intent !== intent) attempt.current = { intent, key: newOpKey() };
+    return attempt.current.key;
+  }
 
   const submit = async () => {
     if (!ready || (!flow && !instruction.trim()) || busy) return;
-    opKey.current ??= newOpKey();
     setBusy(true); setErr("");
     try {
       if (flow) {
-        const run = await api.startWorkflow(selected.id, instruction.trim(), opKey.current, conv?.id);
+        const run = await api.startWorkflow(selected.id, instruction.trim(), keyFor({ workflow: selected.id, instruction: instruction.trim(), conversation: conv?.id }), conv?.id);
         onRun(run.id);
         return;
       }
@@ -97,15 +114,17 @@ export function HandoffModal({ personalID, initialInstruction, conv, onClose, on
         ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}),
         ...(!selected && team ? { team: true, auto_start: autoStart } : {}),
       };
-      const t = await api.createTask(selected
+      const body = selected
         ? { ...base, ...(selected.kind === "team" ? { team_id: selected.id } : { resident_id: selected.id }) }
         : custom
         ? { ...base, node: chosen!.node.name, workspace: chosen!.ws.name, runtime }
-        : { ...base, agent: preset!.name }, opKey.current);
+        : { ...base, agent: preset!.name };
+      const t = await api.createTask(body, keyFor(body));
+      teamDrafts.delete(draftKey);
       onCreated(t);
     } catch (e) {
       // Server answered → that key is spent; network error → keep it for a safe retry.
-      if (e instanceof ApiError && e.status !== 409) opKey.current = null;
+      if (e instanceof ApiError && e.status !== 409) attempt.current = null;
       setErr(e instanceof ApiError && e.status === 409 ? "任务正在创建中，请稍候" : (e as Error).message);
     } finally {
       setBusy(false);
@@ -116,11 +135,11 @@ export function HandoffModal({ personalID, initialInstruction, conv, onClose, on
   const title = template ? template.name : conv ? "交给 Agent" : "新建任务";
   const display = (id?: string) => presets?.find(p => p.name === id)?.title || id;
   return (
-    <ActionDialog className="handoff" title={title} busy={busy} onDismiss={onClose}>
+    <ActionDialog className="handoff" title={title} busy={busy} onDismiss={dismiss}>
         <div className="handoff-head">
           {selected?.kind === "team" ? <Users size={19} /> : conv ? <Bot size={16} /> : <Plus size={16} />} <span>{title}</span>
           {conv && <span className="muted handoff-src">· {conv.title}</span>}
-          <button className="handoff-x" disabled={busy} onClick={onClose} aria-label="关闭"><X size={16} /></button>
+          <button className="handoff-x" disabled={busy} onClick={dismiss} aria-label="关闭" title={draftKey ? "关闭并在此页保留草稿" : "关闭"}><X size={16} /></button>
         </div>
         <div className="handoff-body">
           {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
@@ -218,10 +237,11 @@ export function HandoffModal({ personalID, initialInstruction, conv, onClose, on
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
             {conv ? flow ? " 最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。" : " 会话内容会作为上下文发给模型。" : ""}
           </p>
-          {(loadErr || err) && <div role="alert" className="composer-err handoff-err">{loadErr || err}</div>}
+          {loadErr && <div role="status" className="composer-err handoff-err">{loadErr}</div>}
+          {err && <div role="alert" className="composer-err handoff-err">{err}</div>}
         </div>
         <div className="handoff-foot">
-          <button className="btn btn-quiet" disabled={busy} onClick={onClose}>取消</button>
+          <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? "放弃草稿" : "取消"}</button>
           <button className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim()) || busy} onClick={submit}
             title={!ready ? (custom ? "没有在线节点" : preset?.reason ?? "选择一个 Agent") : "⌘ Enter"}>
             {busy ? "创建中…" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}

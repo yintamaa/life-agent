@@ -215,5 +215,5 @@
   .action-dialog .handoff-head { padding: 10px 10px 0 18px; }
   .action-dialog .handoff-body { padding: 12px 18px 18px; }
   .action-dialog .handoff-body textarea { font-size: 16px; }
-  .action-dialog .handoff-foot { padding: 12px 18px max(14px, env(safe-area-inset-bottom)); }
+  .action-dialog .handoff-foot { justify-content: space-between; padding: 12px 18px max(14px, env(safe-area-inset-bottom)); }
 }
