@@ -91,8 +91,8 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
       path: ~/Project/life-agent
       worktree: true          # 每个任务一个 git worktree + 分支 life-agent/<任务ID>
   max_concurrent: 2           # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
-  outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（默认只读，见 docs/design-agents.md 3.7）
-    control: false             # 设为 true 后，可在网页逐个连接原会话。仅对可信 hub 开启
+  outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（见 docs/design-agents.md 3.7）
+    control: true              # 默认允许直连原会话，沿用原进程权限。仅查看请设为 false
     disabled: false
     live_only: false          # 设为 true 只列活跃会话，停止扫描和更新历史索引
     # agy_acp_workspaces: [~/projects/example]  # 仅允许这些原目录的 agy 会话通过 ACP 恢复，需 control 和 Node.js 22.13+

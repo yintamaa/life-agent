@@ -51,3 +51,39 @@ func TestDefaultAgentRuntime(t *testing.T) {
 		t.Fatal(cfg.Agents)
 	}
 }
+
+func TestOutsideDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for _, tc := range []struct {
+		name, fields                string
+		control, disabled, liveOnly bool
+	}{
+		{"omitted", "", true, false, false},
+		{"partial", "outside: {live_only: true}", true, false, true},
+		{"read only", "outside: {control: false}", false, false, false},
+		{"disabled", "outside: {disabled: true, control: false}", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			write := func(body string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("node:\n  enabled: true\n  " + tc.fields + "\n")
+			hub, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("hub_url: https://example.invalid\n" + tc.fields + "\n")
+			remote, err := LoadNode(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, b := hub.Node.Outside, remote.Outside
+			if a.Control != tc.control || b.Control != tc.control || a.Disabled != tc.disabled || b.Disabled != tc.disabled || a.LiveOnly != tc.liveOnly || b.LiveOnly != tc.liveOnly {
+				t.Fatal(a, b)
+			}
+		})
+	}
+}
