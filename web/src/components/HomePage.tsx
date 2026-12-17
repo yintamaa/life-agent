@@ -1,4 +1,5 @@
 import { useAssistantModels } from "./AssistantModels";
+import { InboxPriorities } from "./InboxPriorities";
 import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
@@ -166,6 +167,9 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
 
         <div className="home-grid">
           <section className="home-col" aria-labelledby="h-asks">
+            <InboxPriorities home sources={sources} onChat={id => {
+              api.conversation(id).then(onOpenConversation).catch(() => setNote("无法打开会话，原文仍在事项中"));
+            }} />
             <div className="desk-section">
               <h2 className="home-h2" id="h-asks"><Inbox size={17}/>待处理 <span className="home-h2-count">{askCount}</span></h2>
               {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <button className="desk-alert" onClick={() => onNavigate("todo?f=approvals")}>待审批 {approvals.length || counts?.approvals}</button>}
@@ -173,7 +177,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             </div>
             {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? "消息" : "Agent 任务"}没加载出来，下面的列表可能不全</div>}
             {askCount === 0 ? (
-              !loadFailed && <div className="home-empty">{loaded ? "没有要你处理的事，小刺先替你看着" : "加载中…"}</div>
+              !loadFailed && <div className="home-empty">{loaded ? "暂无待处理的任务和会话" : "加载中…"}</div>
             ) : (
               <ul className="ask-list">
                 {approvals.map((a) => (

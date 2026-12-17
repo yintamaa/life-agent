@@ -18,13 +18,13 @@ while [ "$1" != "--output-last-message" ]; do
 done
 test "$model" = "test-model" || exit 5
 grep -q 'private-text' || exit 4
-echo '[{"index":1,"tier":"fyi","reason":"仅需知悉"}]' > "$2"
+echo '[{"index":1,"tier":"action","reason":"需要确认","actions":[{"line":1,"quote":"private-text"}]}]' > "$2"
 `), 0700)
 	if err != nil {
 		t.Fatal(err)
 	}
 	result, err := ClassifyBatch(context.Background(), path, "test-model", []Input{{Index: 1, Lines: []Line{{Text: "private-text"}}}})
-	if err != nil || result[1].Tier != "fyi" {
+	if err != nil || result[1].Tier != "action" || len(result[1].Actions) != 1 || result[1].Actions[0].Quote != "private-text" {
 		t.Fatal(result, err)
 	}
 }

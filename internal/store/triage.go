@@ -40,6 +40,7 @@ UPDATE conversations SET triage_tier=CASE WHEN needs_attention=1 THEN 'action' E
 }
 
 type TriageItem struct {
+	messageIDs []string
 	ID         string
 	Count      int64
 	Mode       string
@@ -79,7 +80,7 @@ FROM inbox_conversations WHERE source=? AND triage_due>0 AND triage_due<=? AND l
 	}
 	for i := range items {
 		t := &items[i]
-		history, err := tx.QueryContext(ctx, `SELECT is_self,mentions_me,type,substr(text,1,400),length(text)>400,sent_at>=triage_start
+		history, err := tx.QueryContext(ctx, `SELECT m.id,is_self,mentions_me,type,substr(text,1,400),length(text)>400,sent_at>=triage_start
 FROM messages m JOIN conversations c ON c.id=m.conversation_id
 WHERE c.id=? AND m.source=? AND sent_at>=? ORDER BY sent_at DESC, m.rowid DESC LIMIT 9`, t.ID, source, cutoff)
 		if err != nil {
@@ -88,7 +89,8 @@ WHERE c.id=? AND m.source=? AND sent_at>=? ORDER BY sent_at DESC, m.rowid DESC L
 		for history.Next() {
 			var m triage.Line
 			var clipped bool
-			if err := history.Scan(&m.Me, &m.Mention, &m.Type, &m.Text, &clipped, &m.Current); err != nil {
+			var messageID string
+			if err := history.Scan(&messageID, &m.Me, &m.Mention, &m.Type, &m.Text, &clipped, &m.Current); err != nil {
 				history.Close()
 				return nil, err
 			}
@@ -96,6 +98,7 @@ WHERE c.id=? AND m.source=? AND sent_at>=? ORDER BY sent_at DESC, m.rowid DESC L
 				t.Incomplete = true
 			}
 			if len(t.Input.Lines) < 8 {
+				t.messageIDs = append(t.messageIDs, messageID)
 				t.Input.Lines = append(t.Input.Lines, m)
 			}
 		}
@@ -137,6 +140,17 @@ func (s *Store) FinishTriage(ctx context.Context, source string, batch []TriageI
 			return err
 		}
 		n, _ := r.RowsAffected()
+		if n > 0 && source == prioritySource && mode == "ai" && res.Tier == "action" {
+			for _, action := range res.Actions {
+				index := action.Line - 1
+				if index < 0 || index >= len(t.messageIDs) || !t.Input.Lines[index].Current || action.Quote == "" {
+					continue
+				}
+				if err := trackPriority(ctx, tx, t.messageIDs[index], action.Quote, now); err != nil {
+					return err
+				}
+			}
+		}
 		changed = changed || n > 0
 	}
 	if err := tx.Commit(); err != nil {

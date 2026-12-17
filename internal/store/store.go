@@ -17,6 +17,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/pkg/priority"
 )
 
 const schema = `
@@ -121,12 +122,15 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + prioritySchema); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	s := &Store{db: db, tri: tri}
 	if err := s.migrateTriage(); err != nil {
 		return nil, fmt.Errorf("migrate triage: %w", err)
+	}
+	if err := s.seedPriorities(); err != nil {
+		return nil, fmt.Errorf("seed priorities: %w", err)
 	}
 	if err := s.migrateTasks(); err != nil {
 		return nil, fmt.Errorf("migrate tasks: %w", err)
@@ -357,6 +361,14 @@ WHERE source=? AND id=? AND last_message_at=? AND last_preview=substr(?,1,120)`,
 
 		sent := ms(m.SentAt)
 		fresh := s.tri.IsFresh(m, now) && sent > lastRead && !m.AlreadyRead
+		if fresh && !m.SentAt.After(now) && m.Source == prioritySource && c.Source == m.Source && !m.IsBot && m.Type == model.TypeText && m.Command == nil && !s.tri.MessageIsAlert(m) && !s.tri.ConversationIsAlert(c) {
+			if decision := s.tri.Classify(c, m); decision.Mode != "mute" {
+				signal := priority.Signal{At: m.SentAt.Local(), Text: m.Text, Self: m.IsSelf, Directed: decision.Tier == "action"}
+				if err := recordPriority(ctx, tx, m.ID, c.ID, m.SenderID, signal, "", now, decision.Mode == "rule" && !m.IsSelf); err != nil {
+					return err
+				}
+			}
+		}
 		if m.Command != nil {
 			if err := queueOwnerCommand(ctx, tx, c, m, now); err != nil {
 				return fmt.Errorf("owner command: %w", err)

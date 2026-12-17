@@ -3,6 +3,7 @@ import { Info, BellOff, AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Us
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
+import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { ChannelGuide, FeishuLogin } from "./ChannelGuide";
 import { ConversationList } from "./ConversationList";
@@ -25,7 +26,7 @@ const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean
 ];
 
 const EMPTY: Record<View, string> = {
-  needs: "没有需要你处理的消息",
+  needs: "没有其他需要看的会话",
   fyi: "暂无只需知悉的消息",
   noise: "暂时没有噪音消息",
   all: "还没有同步到会话",
@@ -289,6 +290,13 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
           <div className="pane-list">
+            {(view === "needs" || view === "all") &&
+              <InboxPriorities sources={sources} filters={filters} compact={view === "all"} version={version}
+                onExpand={() => setView("needs")} onChat={id => {
+                  const token = ++jumpSeq.current;
+                  api.conversation(id).then(chat => { if (token === jumpSeq.current) open(chat); })
+                    .catch(() => { if (token === jumpSeq.current) setNotice("无法打开会话，原文仍在事项中"); });
+                }} />}
             <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
               emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
             {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {

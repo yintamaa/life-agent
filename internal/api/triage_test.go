@@ -14,6 +14,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/pkg/priority"
 )
 
 func TestInboxTriage(t *testing.T) {
@@ -35,7 +36,7 @@ func TestInboxTriage(t *testing.T) {
 		if len(in) != 1 || len(in[0].Lines) != 1 || in[0].Tier != "fyi" || in[0].Lines[0].Text != "能确认一下吗" {
 			t.Fatal(in)
 		}
-		return map[int]triage.Result{1: {Index: 1, Tier: "action", Reason: "需要确认"}}, nil
+		return map[int]triage.Result{1: {Index: 1, Tier: "action", Reason: "需要确认", Actions: []priority.Suggestion{{Line: 1, Quote: "能确认一下吗"}}}}, nil
 	}
 	srv.triageOnce(ctx)
 	if calls != 0 {
@@ -59,6 +60,17 @@ func TestInboxTriage(t *testing.T) {
 	c, err := st.ConversationDetail(ctx, id)
 	if err != nil || calls != 1 || !c.NeedsAttention || c.TriageMode != "ai" || c.Unread != 1 {
 		t.Fatal(c, err, calls)
+	}
+	items, err := st.Priorities(ctx, time.Now())
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	body, err := json.Marshal(map[string]any{"id": items[0].ID, "revision": items[0].Revision, "state": "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := do(h, "POST", "http://localhost/api/priorities", string(body), map[string]string{"X-Lifeagent-Admin": "1"}); response.Code != 204 {
+		t.Fatal(response)
 	}
 	ingest("two")
 	for _, body := range []string{`{"model":"fast"}`, `{"enabled":false}`} {

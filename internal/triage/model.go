@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yintamaa/life-agent/pkg/priority"
 )
 
 type Line struct {
@@ -28,9 +30,10 @@ type Input struct {
 }
 
 type Result struct {
-	Index  int    `json:"index"`
-	Tier   string `json:"tier"`
-	Reason string `json:"reason"`
+	Actions []priority.Suggestion `json:"actions,omitempty"`
+	Index   int                   `json:"index"`
+	Tier    string                `json:"tier"`
+	Reason  string                `json:"reason"`
 }
 
 func (r Result) Valid() bool {
@@ -43,6 +46,7 @@ action 需要看：有人在等我答复、决定或行动。如明确指派给�
 fyi 知悉：值得了解但无需行动，如进展同步、全员通知、已明确由他人接手或已解决的问题、单纯的收到或道谢。
 noise 噪音：无关闲聊、广告、重复的自动通知。明确要求本人处理的紧急通知仍选 action。
 群聊提问不一定针对我。只回复其他人、只提及机器人不算请求我。逐条核对尚未解决的请求，不能因最后一条是表情、客套话或另一个话题的确认就忽略较早的请求。
+每项还可带 actions 数组，如 "actions":[{"line":1,"quote":"请确认发布方案"}]。只提取 current 中仍需本人执行的明确请求或本人承诺，排除已撤销、已办、机器人、转述和不确定指派。line 是本会话 newest_first 中从 1 开始的行号，quote 必须是该行连续原文，保留具体动作和对象，2 到 80 字。每行最多一项，不同任务分列，同一请求的多次催促只选最新有效一行。无事项返回空数组。
 `
 
 // ClassifyBatch runs one ephemeral, read-only CLI call, outside all project
