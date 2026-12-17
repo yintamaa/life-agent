@@ -163,3 +163,5 @@
 | `8decc9db7221` | 2026-12-18 | 其他引用 | 同提交 | [TASK-080](context/TASK-080.md)、[TASK-081](context/TASK-081.md) | 待办分离与工作台交互的开发快照 |
 | `883f55c32dc0` | 2026-12-18 | 主线 | 同提交 | [TASK-080](context/TASK-080.md)、[TASK-081](context/TASK-081.md)、[TASK-082](context/TASK-082.md) | 待办分离、工作台交互、技能与历史补录 |
 | `e430fc9ef0ec` | 2026-12-18 | 其他引用 | 补录 | [TASK-079](context/TASK-079.md) | 外观保存受阻时的预览恢复逻辑，执行分支快照 |
+| `58cf1b2b72c9` | 2026-12-18 | 其他引用 | 补录 | [TASK-089](context/TASK-089.md) | 巡检摘要脚本和历史索引快照 |
+| `a51188c2bb98` | 2026-12-18 | 其他引用 | 补录 | [TASK-087](context/TASK-087.md)、[TASK-089](context/TASK-089.md) | 会话来源、任务页移除与巡检脚本快照 |
