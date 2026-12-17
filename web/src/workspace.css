@@ -99,3 +99,7 @@
 
 .app .page-head .channel-guide-button { min-height: 40px; }
 .thread .thread-actions .btn { min-height: 40px; }
+
+.modal-input .session-view { min-height: 40px; }
+.note .note-actions { gap: 10px; }
+.note .note-actions button { min-height: 40px; }
