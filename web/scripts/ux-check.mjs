@@ -88,12 +88,15 @@ export async function capture(out, checkStorage = true) {
         if (checkStorage) {
           await page.locator("dialog[open] [role=alert]").waitFor();
           await measureButtons("重试保存");
-          await page.keyboard.press("Tab");
-          await page.keyboard.press("Tab");
-          await page.keyboard.press("Tab");
-          await page.keyboard.press("Tab");
-          if (!await button("重试保存").evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"))
-            failures.push(width + " 重试保存缺少键盘焦点");
+          for (let tab = 0; tab < 4; tab++) await page.keyboard.press("Tab");
+          const focused = await button("重试保存").evaluate(b => {
+            const style = getComputedStyle(b);
+            const gap = parseFloat(getComputedStyle(b.parentElement).gap);
+            const clearance = gap - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth);
+            return b.matches(":focus-visible") && style.outlineStyle !== "none" && clearance >= 2;
+          });
+          if (!focused) failures.push(width + " 重试保存焦点缺失或过于靠近相邻按钮");
+          await shot("retry-focus");
           await activate("取消");
           await page.waitForFunction(() => document.documentElement.dataset.palette === "pine");
           await activate("外观与主题");
