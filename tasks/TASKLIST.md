@@ -6,6 +6,8 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-068 | 合并主目录和预览工作树 | in_progress | P1 | agent | 2026-12-17 | [context](context/TASK-068.md) | 核对历史、运行数据和工作区 |
+| TASK-067 | 网页中文显示为问号 | in_progress | P1 | agent | 2026-12-15 | [context](context/TASK-067.md) | 内嵌网页已更新，资源与接口验证通过，待用户确认显示效果 |
 | TASK-001 | 团队模式与 node 单机并发上限 | completed | P1 | agent | 2026-12-03 | [context](context/TASK-001.md) | 2026-11-23 团队模式真机验证；2026-12-03 提交合入 main，全量 go test 通过 |
 | TASK-002 | 客户端方案：Android 原生采集端，iOS 继续 PWA | in_progress | P1 | agent | 2026-12-03 | [context](context/TASK-002.md) | 已实现，模拟器端到端通过；待真机验证 |
 | TASK-003 | 网页端视觉改版：小刺猬吉祥物，参考 agent-dock | completed | P1 | agent | 2026-12-03 | [context](context/TASK-003.md) | 示例数据与真实 hub 截图检查（1440/1280/1100/1024、手机 390、深色）；待用户反馈 |
