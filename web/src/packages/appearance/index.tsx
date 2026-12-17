@@ -82,10 +82,12 @@ export function AppearancePicker() {
             </span>{name}
           </button>)}</div>
       </fieldset>
-      {saveFailures > 0 && <p key={saveFailures} role="alert">浏览器未能保存外观设置。当前设置仅本次有效，刷新后将恢复。</p>}
-      <footer style={{ flexWrap: "wrap" }}>
+      {saveFailures > 0 && <div className="appearance-error">
+        <p key={saveFailures} role="alert">未能保存外观。可以重试，或仅在本次使用，刷新后恢复原设置。</p>
+        <button onClick={acceptDraft}>仅本次使用</button>
+      </div>}
+      <footer>
         <button onClick={() => preview(defaults)}>恢复默认</button>
-        {saveFailures > 0 && <button onClick={acceptDraft}>仅本次使用</button>}
         <button onClick={() => dialog.current?.close()}>取消</button>
         <button onClick={save}>{saveFailures > 0 ? "重试保存" : "应用"}</button>
       </footer>

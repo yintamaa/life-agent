@@ -83,7 +83,12 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
         });
         await activate("外观与主题");
         await activate("紫藤");
+        const target = await button("应用").boundingBox();
         await activate("应用");
+        if (checkStorage && width < 760) {
+          await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
+          await button("重试保存").waitFor();
+        }
         await shot("storage");
         if (checkStorage) {
           await page.locator("dialog[open] [role=alert]").waitFor();
@@ -129,9 +134,56 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
         await shot("team");
         await activate("交给团队");
         await page.locator(".handoff textarea").fill("评审这次派活流程，检查移动端键盘和取消后的焦点。");
+        await button("生成计划").waitFor();
+        await page.locator(".handoff-team").getByText(/交互设计/).waitFor();
         await shot("handoff");
         await page.keyboard.press("Escape");
         await page.locator(".handoff").waitFor({ state: "detached" });
+        if (!await button("交给团队").evaluate(el => el === document.activeElement))
+          failures.push(width + " 关闭派活后焦点丢失");
+        const manage = page.getByLabel("管理UX 体验团队", { exact: true });
+        if (width < 760) await manage.tap();
+        else await manage.press("Enter");
+        await button("编辑UX 体验团队").waitFor();
+        await page.keyboard.press("Escape");
+        await button("编辑UX 体验团队").waitFor({ state: "hidden" });
+        // Hold the mock request open, then simulate a lost response and retry.
+        await page.evaluate(async () => {
+          const { api, ApiError } = await import("/src/api.ts");
+          api.nodes = async () => { throw new Error("模拟节点加载失败"); };
+          window.attempts = [];
+          api.createTask = (body, key) => {
+            window.attempts.push({ body, key });
+            return new Promise((_, reject) => { window.failAttempt = () => reject(window.attempts.length === 1 ? new ApiError(409, "pending") : new Error("模拟网络中断")); });
+          };
+        });
+        await activate("交给团队");
+        if (!(await page.locator(".handoff textarea").inputValue()).startsWith("评审这次")) failures.push(width + " Esc 后未保留团队草稿");
+        await page.locator(".handoff textarea").fill("模拟派活，验证重复提交");
+        await activate("生成计划");
+        await page.locator(".handoff textarea").press("Control+Enter");
+        await page.keyboard.press("Escape");
+        if (!await button("创建中…").isDisabled()) failures.push(width + " 提交中按钮仍可点击");
+        await page.evaluate(() => window.failAttempt());
+        await page.locator(".handoff [role=alert]").filter({ hasText: "任务正在创建中" }).waitFor();
+        await page.getByText("模拟节点加载失败", { exact: true }).waitFor();
+        await activate("生成计划");
+        if (!await page.evaluate(() => window.attempts.length === 2 && window.attempts[0].key &&
+            window.attempts[0].key === window.attempts[1].key && window.attempts[1].body.team_id &&
+            window.attempts[1].body.instruction === "模拟派活，验证重复提交")) failures.push(width + " 重试意图变化");
+        await page.evaluate(() => window.failAttempt());
+        await page.getByText("模拟网络中断", { exact: true }).waitFor();
+        await page.locator(".handoff textarea").fill("新的派活意图");
+        await activate("生成计划");
+        if (!await page.evaluate(() => window.attempts.length === 3 && window.attempts[2].key !== window.attempts[1].key))
+          failures.push(width + " 修改目标后复用了旧请求");
+        await page.evaluate(() => window.failAttempt());
+        await page.getByText("模拟网络中断", { exact: true }).waitFor();
+        await activate("放弃草稿");
+        await page.locator(".handoff").waitFor({ state: "detached" });
+        await activate("交给团队");
+        if (await page.locator(".handoff textarea").inputValue()) failures.push(width + " 草稿未清空");
+        await activate("取消");
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) failures.push(width + " 页面横向溢出");
       } catch (err) {
         failures.push(width + " " + err.message.slice(0, 250));

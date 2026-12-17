@@ -11,6 +11,20 @@
 
 从仓库根目录运行。使用已安装的 web 依赖、Chrome、Node 22 和已有的 playwright-core。环境变量 PLAYWRIGHT_CORE 可指定该模块绝对路径，不引入生产依赖。仅用于可信本地仓库。
 
-- `web/scripts/ux-check.mjs` 导出 `capture(out)`。示例调用为 `node --input-type=module -e "import {capture} from './web/scripts/ux-check.mjs'; process.exitCode = (await capture('data/ux/manual')).length ? 1 : 0"`。独立 Vite 仅监听回环，使用示例数据，阻止浏览器请求业务 API 和外站。覆盖桌面浅色、手机深色、今天页、主题预览与存储失败、常驻列表。其余页面需按任务补测。
-- `web/scripts/ux-review.mjs` 是本机适配层。指定 UX_TEAM_ID 为团队模板 ID 后运行 `node web/scripts/ux-review.mjs`。本机 launchd 会话作业 `local.lifeagent.ux-review` 每 30 分钟检查一次当前 main 的网页提交。同一时间段变更合并评审，未提交改动延后，没有网页差异不调用模型。角色离线或上一团队任务未完成时暂缓。只自动发起评审，团队任务会使用模型额度并创建独立工作树。指令要求只评审，不自动合入或发布。是否采纳由人决定。
-- `data/ux/review.json` 记录上次派发，完成状态看待办中的团队任务。证据存放在 `data/ux/<提交>/`。不自动删除历史。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
+- `web/scripts/ux-check.mjs` 导出 `capture(out)`。示例调用为 `node --input-type=module -e "import {capture} from './web/scripts/ux-check.mjs'; process.exitCode = (await capture('data/ux/manual')).length ? 1 : 0"`。独立 Vite 仅监听回环，使用示例数据，阻止浏览器请求业务 API 和外站。覆盖桌面浅色、手机深色、今天页、主题预览与存储失败、常驻列表、团队派活、慢网重复提交和焦点返回。其余页面需按任务补测。
+- `web/scripts/ux-review.mjs` 是本机适配层。指定 UX_TEAM_ID 为团队模板 ID 后运行 `node web/scripts/ux-review.mjs`。本机 launchd 会话作业 `local.lifeagent.ux-review` 每 60 秒检查一次当前 main 的网页提交。同一时间段变更合并评审，从 Git 提交导出隔离快照，未提交改动不参与，没有网页差异不调用模型。角色离线或上一团队任务未完成时暂缓。只自动发起评审，团队任务会使用模型额度并创建独立工作树。指令要求只评审，不自动合入或发布。是否采纳由人决定。
+- `data/ux/review.json` 记录上次派发，完成状态看任务页的团队任务。证据存放在 `data/ux/<提交>/`。不自动删除历史。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
+
+## 评审样例与控件复用
+
+[团队列表前后对照](examples/team.png) · [派活弹窗前后对照](examples/handoff.png)。左侧是改前，右侧是改后。两侧均为手机 390px、深色莓果主题和同一组模拟角色。底部导航同时发生了 TASK-080 的调整，不能把这一差异归为按钮优化。
+
+`web/src/packages/controls` 提供 `ActionMenu` 和 `ActionDialog`，依赖 React、lucide-react 和原生 details、dialog。宿主导入包、提供主题变量、动作回调和任务状态。菜单传入有名称的按钮作为子元素，弹窗设置 `data-initial-focus` 确定进入焦点，宿主在关闭后卸载弹窗。业务请求、草稿和幂等键由宿主处理。
+
+```tsx
+<ActionMenu label="管理团队"><button onClick={edit}>编辑</button></ActionMenu>
+{open && <ActionDialog title="交给团队" busy={busy} onDismiss={close}>
+  <textarea data-initial-focus aria-label="任务目标" />
+  <button disabled={busy} onClick={submit}>生成计划</button>
+</ActionDialog>}
+```
