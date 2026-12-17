@@ -1,5 +1,7 @@
 # life-agent
 
+**[Android · 下载与安装](#android-app)** · [手机网页版](#手机上管理pwa--推送) · [部署 hub](#快速开始)
+
 **个人生活大一统的 Agent：你生活里散落各处的信息收进一个中心，自动整理成"今天要关心什么"，再让 Agent 帮你处理。**
 
 - **信息都在一个地方**：
@@ -147,7 +149,13 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 
 ### Android App
 
-Android 手机建议装 App（`android/`）：界面就是上面的网页，另外做三件网页做不到的事：
+**Android 8.0 及以上**。先在电脑上[启动 hub](#快速开始)，确认手机浏览器能打开它。只用工作台可以直接用网页版。
+
+1. 在手机浏览器打开 [GitHub Releases](https://github.com/yintamaa/life-agent/releases)。如果版本的 **Assets** 里有 `.apk`，点它下载。源码压缩包不能安装。
+2. 如果没有 APK，可[用 GitHub Actions 获取试用包](docs/android.md#获取-apk)，也可以在电脑上[自行编译](docs/android.md#6-编译)。
+3. 打开下载的 APK，按系统提示允许当前来源安装。打开 App，在「设置」填入手机能访问的 hub 地址，点「保存并连接」。
+
+App 内展示同一个工作台，另外支持以下功能：
 
 - 采集短信和所选 App 的通知，交给 hub 识别快递、动账、账单；
 - 和 hub 保持长连接接收审批和任务提醒，不依赖 Google 推送服务（国产手机通常没有）；
