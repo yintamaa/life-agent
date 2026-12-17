@@ -13,15 +13,16 @@ package work
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 )
 
@@ -69,10 +70,16 @@ func (m *Manager) defaultLead(ctx context.Context) (string, error) {
 }
 
 // writeLeadBrief tells the lead who is on the team and how to answer.
-func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self string) {
+func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self string, roster *store.Template) {
 	b.WriteString("\n## 你是 Agent 团队的主 Agent\n")
 	b.WriteString("你不亲自完成任务，而是把它拆成子任务，派给下面这些 Agent。它们分布在不同的机器上，并行执行。\n\n可用的 Agent：\n")
+	if roster != nil {
+		fmt.Fprintf(b, "团队「%s」只能向下列成员派活。\n", roster.Name)
+	}
 	for _, a := range m.Agents(ctx) {
+		if roster != nil && !slices.Contains(roster.Members, a.Name) {
+			continue
+		}
 		fmt.Fprintf(b, "- `%s`（%s）：机器 %s，工作区 %s，%s", a.Name, orName(a.Title, a.Name), a.Node, a.Workspace, a.Runtime)
 		if a.Name == self {
 			b.WriteString("（就是你自己所在的环境）")
@@ -125,7 +132,7 @@ func parsePlan(result string) (plan store.TeamPlan, found bool, err error) {
 }
 
 // validatePlan normalizes titles and lists every problem found.
-func (m *Manager) validatePlan(p *store.TeamPlan) []string {
+func (m *Manager) validatePlan(p *store.TeamPlan, members []string) []string {
 	var errs []string
 	if len(p.Subtasks) == 0 {
 		errs = append(errs, "subtasks 为空")
@@ -136,7 +143,9 @@ func (m *Manager) validatePlan(p *store.TeamPlan) []string {
 	for i := range p.Subtasks {
 		s := &p.Subtasks[i]
 		s.Agent, s.Instruction, s.Title = strings.TrimSpace(s.Agent), strings.TrimSpace(s.Instruction), strings.TrimSpace(s.Title)
-		if _, ok := m.preset(s.Agent); !ok {
+		if len(members) > 0 && !slices.Contains(members, s.Agent) {
+			errs = append(errs, fmt.Sprintf("第 %d 个子任务的 agent %q 不在此团队", i+1, s.Agent))
+		} else if _, ok := m.preset(s.Agent); !ok {
 			errs = append(errs, fmt.Sprintf("第 %d 个子任务的 agent %q 不存在", i+1, s.Agent))
 		}
 		if s.Instruction == "" {
@@ -150,6 +159,7 @@ func (m *Manager) validatePlan(p *store.TeamPlan) []string {
 }
 
 func (m *Manager) setTeam(ctx context.Context, id string, t store.Team) error {
+	t.PendingOutcome = false
 	return m.store.UpdateTask(ctx, id, store.TaskPatch{Team: &t})
 }
 
@@ -167,21 +177,28 @@ func (m *Manager) steerLead(ctx context.Context, t store.Task) {
 	}
 }
 
-func (m *Manager) cancelChildren(ctx context.Context, t store.Task) {
+func (m *Manager) cancelChildren(ctx context.Context, t store.Task) error {
 	if t.Team == nil || t.Team.Role != store.TeamLead {
-		return
+		return nil
 	}
 	kids, err := m.store.ChildTasks(ctx, t.ID)
 	if err != nil {
-		return
+		return err
 	}
+	var failures []error
 	for _, k := range kids {
-		if k.Status == store.TaskRunning || k.Status == store.TaskWaiting || k.Status == store.TaskQueued {
-			if l, err := m.link(k.Node); err == nil {
-				_ = l.Cancel(ctx, k.ID)
-			}
+		if !busyStatus(k.Status) {
+			continue
+		}
+		link, err := m.link(k.Node)
+		if err == nil {
+			err = link.Cancel(ctx, k.ID)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", k.ID, err))
 		}
 	}
+	return errors.Join(failures...)
 }
 
 // afterTurn advances team state once a task's turn has ended (or a subtask was closed).
@@ -209,24 +226,31 @@ func (m *Manager) afterTurn(taskID string) {
 	}
 	switch t.Team.Phase {
 	case store.PhasePlanning, store.PhaseSummarizing:
-		switch t.Status {
-		case store.TaskIdle:
-			err = m.absorbPlan(ctx, t)
-		case store.TaskFailed, store.TaskCanceled:
-			if t.Team.Phase == store.PhaseSummarizing { // keep the results; 汇总 retries
-				tm := *t.Team
-				tm.Phase = store.PhaseSummaryPending
-				err = m.setTeam(ctx, t.ID, tm)
-			}
-		}
+		err = m.finishLeadReply(ctx, t)
 	case store.PhaseSummaryPending:
-		if t.Status == store.TaskIdle {
+		if t.Status == store.TaskIdle && t.Error == "" {
 			err = m.summarize(ctx, t)
 		}
 	}
 	if err != nil {
 		slog.Warn("team: after lead turn", "lead", t.ID, "err", err)
 	}
+}
+
+// Apply each committed lead outcome under teamMu. Live notifications and
+// restart recovery can race, so both consume the same marker.
+func (m *Manager) finishLeadReply(ctx context.Context, t store.Task) error {
+	if !t.Team.PendingOutcome || busyStatus(t.Status) {
+		return nil
+	}
+	if t.Status == store.TaskIdle && t.Error == "" {
+		return m.absorbPlan(ctx, t)
+	}
+	tm := *t.Team
+	if tm.Phase == store.PhaseSummarizing {
+		tm.Phase = store.PhaseSummaryPending
+	}
+	return m.setTeam(ctx, t.ID, tm)
 }
 
 // absorbPlan reads the lead's answer: a valid plan becomes plan_ready (or is
@@ -246,7 +270,7 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 	if perr != nil {
 		errs = []string{perr.Error()}
 	} else {
-		errs = m.validatePlan(&plan)
+		errs = m.validatePlan(&plan, tm.Members)
 	}
 	if tm.Round >= tm.MaxRounds && tm.MaxRounds > 0 {
 		errs = append(errs, fmt.Sprintf("已经执行了 %d 轮，达到上限，不能再分派", tm.Round))
@@ -261,7 +285,7 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 		return m.leadTurn(ctx, t, msg, "user", map[string]string{"text": msg})
 	}
 	plan.Errors = errs
-	tm.Plan, tm.Fixes = &plan, 0
+	tm.Plan, tm.Fixes, tm.PlanID = &plan, 0, rand.Text()
 	if len(errs) > 0 {
 		tm.Phase = store.PhasePlanReady // shown with its errors; the user steers the lead
 		return m.setTeam(ctx, t.ID, tm)
@@ -281,12 +305,27 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 
 // StartTeam dispatches a lead's pending plan (the user tapped 开始).
 func (m *Manager) StartTeam(ctx context.Context, leadID string) error {
+	return m.StartTeamPlan(ctx, leadID, "")
+}
+
+// StartTeamPlan compares the approval with the actual plan under the
+// dispatch lock. Older clients may still approve ordinary standalone teams.
+func (m *Manager) StartTeamPlan(ctx context.Context, leadID, planID string) error {
 	ctx = context.WithoutCancel(ctx) // a dropped request must not abort half a round
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	t, err := m.store.GetTask(ctx, leadID)
 	if err != nil {
 		return err
+	}
+	if t.Team != nil && t.Team.PlanID != planID {
+		active, err := m.store.WorkflowOwnsTask(ctx, leadID)
+		if err != nil {
+			return err
+		}
+		if active || planID != "" {
+			return errors.New("团队计划已更新，请刷新后重新确认")
+		}
 	}
 	return m.dispatch(ctx, t)
 }
@@ -303,8 +342,12 @@ func (m *Manager) dispatch(ctx context.Context, t store.Task) error {
 		return errors.New("计划有问题，先让主 Agent 修正")
 	}
 	plan := *tm.Plan
+	if problems := m.validatePlan(&plan, tm.Members); len(problems) > 0 {
+		return errors.New(strings.Join(problems, "，"))
+	}
 	tm.Round++
-	tm.Phase, tm.Plan = store.PhaseRunning, nil
+	tm.RoundSize = len(plan.Subtasks)
+	tm.Phase, tm.Plan, tm.PlanID = store.PhaseRunning, nil, ""
 	if err := m.setTeam(ctx, t.ID, tm); err != nil {
 		return err
 	}
@@ -461,17 +504,13 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	if err != nil {
 		return err
 	}
-	readOnly := isMain(lead)
-	if readOnly && !l.Info(ctx).ReadOnlyTurns {
-		return errNoReadOnly(lead.Node) // before anything is marked queued
-	}
 	if evType != "" {
 		_, _ = m.store.AppendTaskEvent(ctx, lead.ID, evType, payload, time.Now())
 	}
 	if err := m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, node.TurnReq{TaskID: lead.ID, Runtime: lead.Runtime, Workspace: lead.Workspace, Prompt: prompt, Model: lead.Model, SessionID: lead.SessionID, ReadOnly: readOnly}); err != nil {
+	if err := l.RunTurn(ctx, taskTurn(lead, prompt, false)); err != nil {
 		_ = m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(lead.Status)})
 		return err
 	}
@@ -484,7 +523,7 @@ func (m *Manager) reconcileTeams() {
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	ctx := context.Background()
-	ts, err := m.store.ListTasks(ctx, "active", 500)
+	ts, err := m.store.UnsettledLeads(ctx)
 	if err != nil {
 		return
 	}
@@ -492,11 +531,16 @@ func (m *Manager) reconcileTeams() {
 		if t.Team == nil || t.Team.Role != store.TeamLead {
 			continue
 		}
+		err = nil
 		switch t.Team.Phase {
+		case store.PhasePlanning, store.PhaseSummarizing:
+			err = m.finishLeadReply(ctx, t)
 		case store.PhaseRunning:
-			err = m.advanceRound(ctx, t.ID)
+			if t.Status != store.TaskCanceled {
+				err = m.advanceRound(ctx, t.ID)
+			}
 		case store.PhaseSummaryPending:
-			if settled(t.Status) && t.Status != store.TaskDone {
+			if t.Status == store.TaskIdle && t.Error == "" {
 				if _, lerr := m.link(t.Node); lerr == nil {
 					err = m.summarize(ctx, t)
 				}

@@ -109,7 +109,7 @@ func TestOutsideScan(t *testing.T) {
 		t.Errorf("idle claude %+v", i)
 	}
 	c := got["codex:"+tidLive]
-	if c.State != OutsideWorking || c.Title != "启动项目" || c.Where != "VS Code" || c.Cwd != "/src/collie" || c.Tool != "shell" || c.ToolInput != "make build" {
+	if c.State != OutsideWorking || c.Title != "启动项目" || c.Where != "Codex" || c.Cwd != "/src/collie" || c.Tool != "shell" || c.ToolInput != "make build" {
 		t.Errorf("codex %+v", c)
 	}
 	if list[len(list)-1].State != OutsideIdle {
@@ -281,5 +281,18 @@ func TestSameClaude(t *testing.T) {
 	e.ProcStart = ""
 	if !sameClaude(e, procInfo{"node", msTime(e.StartedAt).Add(-time.Minute)}) || sameClaude(e, procInfo{"node", msTime(e.StartedAt).Add(time.Hour)}) {
 		t.Fatal("startedAt fallback")
+	}
+}
+
+func TestValidateFork(t *testing.T) {
+	s := fixture(t)
+	n := &Node{}
+	n.outside.claudeDir, n.outside.codexDir, n.outside.procs, n.outside.held = s.claudeDir, s.codexDir, s.procs, s.held
+	ws := Workspace{Path: "/src/app"}
+	for _, id := range []string{sidIdle, sidWork, sidGone, sidNew, sidSDK} {
+		err := n.validateFork(context.Background(), TurnReq{Runtime: "claude-code", ForkFrom: id}, ws)
+		if (err == nil) != (id == sidIdle) {
+			t.Fatalf("%s: %v", id, err)
+		}
 	}
 }

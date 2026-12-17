@@ -1,17 +1,13 @@
 import type {
   AgentPreset,
-  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View,
+  Approval, AssistantState, Conversation, Counts, CreateTaskReq, Message, Note, NodeStatus, OutsideSession, SearchHit, Source, Task, TaskEvent, TaskEventPayload, TaskEventType, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 
 export const mockSources: Source[] = [
-  { id: "wechat", platform: "wechat", name: "微信", state: "ok", last_sync_at: ago(0.05), error: "" },
   { id: "feishu", platform: "feishu", name: "飞书", state: "ok", last_sync_at: ago(0.15), error: "" },
-  { id: "qq", platform: "qq", name: "QQ", state: "connecting", last_sync_at: ago(3), error: "" },
-  { id: "mail:personal", platform: "mail", name: "个人邮箱", state: "ok", last_sync_at: ago(0.8), error: "" },
-  { id: "mail:work", platform: "mail", name: "工作邮箱", state: "error", last_sync_at: ago(42), error: "IMAP 登录失败：授权码已过期，请在配置中更新 password_env" },
 ];
 
 type Seed = Omit<Conversation, "id" | "can_send"> & { msgs: Array<[string, boolean, string, number, Partial<Message>?]> };
@@ -20,23 +16,12 @@ const seeds: Seed[] = [
   {
     source: "feishu", platform: "feishu", kind: "group", title: "存储产品周会", avatar: "",
     last_message_at: ago(2), last_preview: "@你 周四评审前能把计量方案的风险项补一下吗", last_sender: "孟子楠",
-    unread: 3, mentions: 1, needs_attention: true, is_alert: false,
+    tier: "action", triage_reason: "消息提到了你", unread: 3, mentions: 1, needs_attention: true, is_alert: false,
     msgs: [
       ["田树刚", false, "本周议程已更新到文档，大家会前看一下", 95],
       ["我", true, "收到，我这边 AK 轮转的进度会前同步", 80],
       ["孟子楠", false, "计量异动那块客户又问了一次，能不能给个预计时间", 12],
       ["孟子楠", false, "@你 周四评审前能把计量方案的风险项补一下吗", 2, { mentions_me: true }],
-    ],
-  },
-  {
-    source: "wechat", platform: "wechat", kind: "p2p", title: "妈妈", avatar: "",
-    last_message_at: ago(6), last_preview: "周末回来吃饭吗？你爸买了鱼", last_sender: "妈妈",
-    unread: 2, mentions: 0, needs_attention: true, is_alert: false,
-    msgs: [
-      ["妈妈", false, "降温了，记得穿厚点", 60 * 26],
-      ["我", true, "知道啦", 60 * 25],
-      ["妈妈", false, "[图片]", 8, { type: "image" }],
-      ["妈妈", false, "周末回来吃饭吗？你爸买了鱼", 6],
     ],
   },
   {
@@ -50,34 +35,6 @@ const seeds: Seed[] = [
     ],
   },
   {
-    source: "mail:personal", platform: "mail", kind: "mail", title: "招商银行信用卡", avatar: "",
-    last_message_at: ago(38), last_preview: "您的 11 月账单已出，本期应还 ¥3,482.16", last_sender: "招商银行",
-    unread: 1, mentions: 0, needs_attention: true, is_alert: false,
-    msgs: [
-      ["招商银行", false, "尊敬的客户，您 11 月账单已出，本期应还 ¥3,482.16，最后还款日 12 月 5 日。", 38, { type: "mail", subject: "【账单】招商银行信用卡 11 月电子账单" }],
-    ],
-  },
-  {
-    source: "wechat", platform: "wechat", kind: "group", title: "周末徒步小分队", avatar: "",
-    last_message_at: ago(55), last_preview: "周六 7:30 西二旗地铁站集合，带好雨衣", last_sender: "阿杰",
-    unread: 28, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [
-      ["小林", false, "这周去香山还是凤凰岭？", 180],
-      ["阿杰", false, "凤凰岭吧，人少一点", 170],
-      ["我", true, "+1 凤凰岭", 160],
-      ["阿杰", false, "周六 7:30 西二旗地铁站集合，带好雨衣", 55],
-    ],
-  },
-  {
-    source: "qq", platform: "qq", kind: "group", title: "大学同学群", avatar: "",
-    last_message_at: ago(120), last_preview: "@全体成员 十周年聚会定在 12 月 20 号", last_sender: "班长",
-    unread: 64, mentions: 1, needs_attention: true, is_alert: false,
-    msgs: [
-      ["老王", false, "今年还聚吗", 600],
-      ["班长", false, "@全体成员 十周年聚会定在 12 月 20 号", 120, { mentions_me: true }],
-    ],
-  },
-  {
     source: "feishu", platform: "feishu", kind: "p2p", title: "许志鹏", avatar: "",
     last_message_at: ago(60 * 3), last_preview: "好的，那我先按方案 B 提 MR", last_sender: "我",
     unread: 0, mentions: 0, needs_attention: false, is_alert: false,
@@ -88,31 +45,17 @@ const seeds: Seed[] = [
     ],
   },
   {
-    source: "mail:work", platform: "mail", kind: "mail", title: "GitHub", avatar: "",
-    last_message_at: ago(60 * 26), last_preview: "[life-agent] New sign-in from Chrome on macOS", last_sender: "GitHub",
-    unread: 0, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [
-      ["GitHub", false, "We noticed a new sign-in to your account from Chrome on macOS.", 60 * 26, { type: "mail", subject: "[GitHub] New sign-in to your account" }],
-    ],
-  },
-  {
     source: "feishu", platform: "feishu", kind: "group", title: "严肃 Agent 交流群", avatar: "",
     last_message_at: ago(60 * 30), last_preview: "有人试过把 MCP server 挂到家里的 Mac mini 上吗", last_sender: "Rui",
-    unread: 9, mentions: 0, needs_attention: false, is_alert: false,
+    tier: "fyi", triage_reason: "群聊动态", unread: 9, mentions: 0, needs_attention: false, is_alert: false,
     msgs: [["Rui", false, "有人试过把 MCP server 挂到家里的 Mac mini 上吗", 60 * 30]],
-  },
-  {
-    source: "wechat", platform: "wechat", kind: "p2p", title: "顺丰速运", avatar: "",
-    last_message_at: ago(60 * 50), last_preview: "您的快件已由前台代收", last_sender: "顺丰速运",
-    unread: 0, mentions: 0, needs_attention: false, is_alert: false,
-    msgs: [["顺丰速运", false, "您的快件已由前台代收", 60 * 50, { type: "link" }]],
   },
 ];
 
 const convs: Conversation[] = seeds.map((s, i) => {
   const { msgs: _m, ...rest } = s;
   void _m;
-  return { ...rest, id: `${s.source}:c${i}`, can_send: s.platform === "feishu" || s.platform === "mail" };
+  return { ...rest, id: `${s.source}:c${i}`, can_send: false };
 });
 
 const messages: Record<string, Message[]> = {};
@@ -129,6 +72,7 @@ function match(c: Conversation, v: View): boolean {
   if (c.is_alert) return false;
   switch (v) {
     case "needs": return c.needs_attention;
+    case "fyi": case "noise": return c.tier === v;
     case "unread": return c.unread > 0;
     case "mention": return c.mentions > 0;
     case "p2p": return c.kind === "p2p";
@@ -158,9 +102,27 @@ const mockOutside: OutsideSession[] = [
     pid: 3310, title: "skill-hub 同步脚本", cwd: "~/project/skill-hub", where: "终端", state: "idle",
     last_text: "符号链接都重建好了，已推送到远端。", started_at: ago(240), updated_at: ago(38),
   },
+  {
+    id: "codex:abcd1234-1234", node: "mac-mini", runtime: "codex", session_id: "abcd1234-1234",
+    title: "整理发布说明", cwd: "/tmp/example", where: "终端", state: "stopped",
+    started_at: ago(320), updated_at: ago(300),
+  },
+  {
+    id: "agy:11111111-2222-3333-4444-555555555555", node: "mac-mini", runtime: "agy",
+    session_id: "11111111-2222-3333-4444-555555555555", title: "核对更新日志", cwd: "/tmp/example",
+    where: "终端", state: "stopped", resume_original: true, started_at: ago(390), updated_at: ago(340),
+  },
 ];
 
 const outsideEvents: Record<string, TaskEvent[]> = {
+  "agy:11111111-2222-3333-4444-555555555555": [
+    { seq: 16, type: "user", payload: { text: "检查更新日志" }, at: ago(390) },
+    { seq: 32, type: "text", payload: { text: "已找到更新日志。" }, at: ago(340) },
+  ],
+  "codex:abcd1234-1234": [
+    { seq: 16, type: "user", payload: { text: "汇总这个版本的改动" }, at: ago(320) },
+    { seq: 32, type: "text", payload: { text: "我先核对提交记录。" }, at: ago(300) },
+  ],
   "claude:7c1e9a20-5b44-4d1a-9f0e-2d8c6f1b3a77": [
     { seq: 16, type: "user", payload: { text: "账单解析加上招行信用卡，样例邮件在 testdata/cmb/ 下" }, at: ago(3.4) },
     { seq: 32, type: "text", payload: { text: "先看现有的解析器和样例邮件。" }, at: ago(3.3) },
@@ -207,7 +169,7 @@ const mockNodes: NodeStatus[] = [
 ];
 
 const mockAgents: AgentPreset[] = [
-  { name: "life-agent-dev", title: "life-agent 开发", node: "mac-mini", workspace: "life-agent", runtime: "claude-code", available: true,
+  { name: "life-agent-dev", title: "life-agent 开发", node: "mac-mini", workspace: "life-agent", runtime: "codex", available: true,
     instructions: "保持实现精简，完成后跑 make test。" },
   { name: "tos-dev", title: "TOS 开发", node: "work-laptop", workspace: "tos-increment", runtime: "claude-code", available: false,
     reason: "节点 work-laptop 不在线" },
@@ -381,29 +343,154 @@ notesM.unshift(
   }
 }
 
+const templatesM: Template[] = [];
+let rulesM: MessageRule[] = [];
+const runsM: WorkflowRun[] = [];
+
+function awaitingReview(r: WorkflowRun) {
+  return ["waiting", "draft", "uncertain"].includes(r.state) || (r.state === "running" &&
+    tasksM.find((t) => t.id === r.steps[r.current]?.task_id)?.team?.phase === "plan_ready");
+}
+
 export const mock = {
-  sources: (): Source[] => mockSources.map((s) => (s.state === "ok" ? { ...s, last_sync_at: new Date(Date.now() - Math.random() * 12000).toISOString() } : s)),
+  workflowInbox: () => {
+    const counts: Record<string, number> = {};
+    for (const r of runsM.filter(awaitingReview)) {
+      if (r.conversation_id) counts[r.conversation_id] = (counts[r.conversation_id] ?? 0) + 1;
+    }
+    return counts;
+  },
+  messageRules: () => [...rulesM],
+  addMessageRule: (spec: MessageRuleSpec): MessageRule => {
+    const { title, source } = mock.conversation(spec.conversation_id);
+    const rule = { ...spec, title, source, paused: false, triggered: 0, cooled: 0, overflow: 0, id: Math.random().toString(36).slice(2) };
+    rulesM.push(rule);
+    return rule;
+  },
+  pauseMessageRule: (id: string, paused: boolean) => {
+    const rule = rulesM.find((r) => r.id === id)!;
+    rule.paused = paused;
+    return rule;
+  },
+  deleteMessageRule: (id: string) => { rulesM = rulesM.filter((rule) => rule.id !== id); },
+  workflowReply: (r: WorkflowRun, text: string): WorkflowRun => {
+    if (r.state !== "draft" || !r.conversation_id) throw new Error("没有待发送的回复");
+    mock.send(r.conversation_id, text);
+    r.state = "sent"; r.reply = text; r.revision++;
+    return r;
+  },
+  templates: () => [...templatesM],
+  saveTemplate: (spec: TemplateSpec, id?: string): Template => {
+    const i = templatesM.findIndex((t) => t.id === id);
+    const next: Template = { ...templatesM[i], ...spec, interval_minutes: spec.interval_minutes, prompt: spec.prompt, id: id ?? Math.random().toString(36).slice(2) };
+    if (!spec.interval_minutes) next.paused = false;
+    next.next_at = spec.interval_minutes && !next.paused ? ago(-spec.interval_minutes) : undefined;
+    if (i < 0) templatesM.push(next); else templatesM[i] = next;
+    return next;
+  },
+  deleteTemplate: (id: string) => { rulesM = rulesM.filter((rule) => rule.template_id !== id); const i = templatesM.findIndex((t) => t.id === id); if (i >= 0) templatesM.splice(i, 1); },
+  resetResident: (id: string, task_id: string): Template => {
+    const t = templatesM.find((t) => t.id === id && t.task_id === task_id && t.kind === "resident");
+    if (!t) throw new Error("会话已变更，请刷新后再操作");
+    t.task_id = t.bound_conversation_id = t.usage = t.next_at = t.last_error = undefined;
+    t.paused = !!t.interval_minutes;
+    return t;
+  },
+  schedule: (id: string, paused: boolean): Template => {
+    const t = templatesM.find((t) => t.id === id)!;
+    t.paused = paused;
+    t.next_at = !paused && t.interval_minutes ? ago(-t.interval_minutes) : undefined;
+    return t;
+  },
+  workflowRuns: () => [...runsM],
+  startWorkflow: (id: string, instruction: string, conversation_id?: string): WorkflowRun => {
+    const t = templatesM.find((x) => x.id === id)!;
+    const r: WorkflowRun = { id: Math.random().toString(36).slice(2), template_id: id, name: t.name, instruction,
+      conversation_id, draft_reply: !!(t.draft_reply && conversation_id),
+      current: 0, revision: 0, steps: t.steps!.map((s) => ({ ...s, roster: templatesM.find((x) => x.id === s.team_id) })), state: "running", created_at: ago(0), updated_at: ago(0) };
+    runsM.unshift(r);
+    return mock.workflowAction(r, "start");
+  },
+  workflowAction: (r: WorkflowRun, action: string): WorkflowRun => {
+    r.revision++;
+    if (action === "cancel") { r.state = "cancelled"; return r; }
+    if (action === "discard") { r.state = "done"; return r; }
+    for (; r.current < r.steps.length; r.current++) {
+      const step = r.steps[r.current];
+      if (step.when) {
+        const { from, op, value } = step.when;
+        const source = r.steps[from - 1];
+        const raw = source?.branches ? source.branches.map((b) => b.output?.trim()).join("\n") : source?.output;
+        const text = raw?.trim().toLowerCase();
+        const term = value.trim().toLowerCase();
+        if (!text || source.skipped || source.truncated || source.branches?.some((b) => !b.done || !b.output?.trim() || b.truncated) || !{
+          contains: text.includes(term), not_contains: !text.includes(term),
+          equals: text === term, not_equals: text !== term,
+        }[op]) {
+          step.skipped = `第 ${from} 步的结果不满足条件`;
+          continue;
+        }
+      }
+      if (step.confirm && action !== "confirm") { r.state = "waiting"; return r; }
+      action = "next";
+      if (step.parallel) {
+        step.branches = step.parallel.map((b) => {
+          const t = mock.createTask({ agent: b.agent, instruction: b.instruction, title: r.name });
+          t.status = "idle"; t.result = "（示例数据）分支已完成";
+          return { task_id: t.id, output: t.result, done: true };
+        });
+        step.output = step.branches.map((b, i) => `### 分支 ${i + 1} · ${step.parallel![i].agent}\n${b.output}\n`).join("");
+        continue;
+      }
+      const t = mock.createTask({ agent: step.agent, team_id: step.team_id, instruction: step.instruction, title: r.name });
+      if (t.team) { step.task_id = t.id; r.state = "running"; return r; }
+      t.status = "idle";
+      t.result = step.output = "（示例数据）本步已完成";
+      step.task_id = t.id;
+    }
+    r.state = r.draft_reply && !r.steps[r.steps.length - 1].skipped ? "draft" : "done";
+    if (r.state === "draft") r.reply = "（示例数据）已核实，感谢反馈。";
+    return r;
+  },
+  sources: (): Source[] => mockSources.map((s) => ({
+    ...s, can_send: convs.some((c) => c.source === s.id && c.can_send),
+    counts: Object.fromEntries((["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"] as View[])
+      .map((v) => [v, convs.filter((c) => c.source === s.id && match(c, v)).length])) as Counts,
+  })),
   counts: (): Counts => {
-    const views: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
+    const views: View[] = ["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"];
     const c = Object.fromEntries(views.map((v) => [v, convs.filter((c) => match(c, v)).length])) as Counts;
+    c.workflow_waiting = runsM.filter(awaitingReview).length;
     c.tasks_active = tasksM.filter((t) => t.status !== "done" && t.status !== "cancelled").length;
     c.approvals = liveApprovals().length;
     c.notes_needs = notesM.filter((n) => n.state === "needs_user").length;
     c.notes_open = notesM.filter((n) => n.state !== "closed").length;
     return c;
   },
-  conversations: (view: View, source?: string): Conversation[] =>
-    convs.filter((c) => match(c, view) && (!source || c.source === source))
-      .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at)),
-  messages: (id: string): Message[] => messages[id] ?? [],
+  conversation: (id: string): Conversation => {
+    const c = convs.find((x) => x.id === id);
+    if (!c) throw new Error("找不到会话");
+    return c;
+  },
+  conversations: (view: View, sources: string[], before?: Conversation): Conversation[] => {
+    const rows = convs.filter((c) => match(c, view) && (!sources.length || sources.includes(c.source)))
+      .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+    const start = before ? rows.findIndex((c) => c.id === before.id) + 1 : 0;
+    return rows.slice(start, start + 50);
+  },
+  messages: (id: string, before?: string): Message[] => {
+    const rows = messages[id] ?? [];
+    const end = before ? Math.max(0, rows.findIndex((m) => m.id === before)) : rows.length;
+    return rows.slice(Math.max(0, end - 50), end);
+  },
   read: (id: string) => { const c = convs.find((x) => x.id === id); if (c) { c.unread = 0; c.mentions = 0; } },
-  done: (id: string) => { const c = convs.find((x) => x.id === id); if (c) c.needs_attention = false; },
+  done: (id: string) => { const c = convs.find((x) => x.id === id); if (c) { c.needs_attention = false; c.tier = undefined; } },
   send: (id: string, text: string) => {
     const c = convs.find((x) => x.id === id);
     if (!c) return;
     const m: Message = { id: `${id}:m${Date.now()}`, conversation_id: id, sender_id: "me", sender_name: "我", is_self: true, type: "text", text, subject: "", sent_at: new Date().toISOString(), mentions_me: false };
     (messages[id] ??= []).push(m);
-    c.last_message_at = m.sent_at; c.last_preview = text; c.last_sender = "我"; c.needs_attention = false;
+    c.last_message_at = m.sent_at; c.last_preview = text; c.last_sender = "我"; c.needs_attention = false; c.tier = undefined;
   },
   search: (q: string): SearchHit[] => {
     const out: SearchHit[] = [];
@@ -482,16 +569,29 @@ export const mock = {
   taskEvents: (id: string, after: number): TaskEvent[] => (evs[id] ?? []).filter((e) => e.seq > after),
   createTask: (b: CreateTaskReq): Task => {
     const id = `t261119-${Math.random().toString(16).slice(2, 8)}`;
+    const saved = templatesM.find((x) => x.id === (b.team_id || b.resident_id));
+    if (saved?.kind === "resident") {
+      const prev = tasksM.find((x) => x.id === saved.task_id && x.status !== "done");
+      if (!prev) saved.bound_conversation_id = undefined;
+      if (saved.single_conversation && b.conversation_id) {
+        if (saved.bound_conversation_id && saved.bound_conversation_id !== b.conversation_id) throw new Error("已绑定其他会话");
+        saved.bound_conversation_id = b.conversation_id;
+      }
+      if (prev) { prev.conversation_id = b.conversation_id || ""; prev.result = ""; mock.taskInput(prev.id, b.instruction); return prev; }
+      saved.task_id = id;
+    }
+    if (saved) b = { ...b, agent: saved.agent, team: saved.kind === "team", title: saved.name };
+    const original = mockOutside.find((o) => o.id === b.outside_id && o.node === b.node);
     const p = b.agent ? mockAgents.find((a) => a.name === b.agent) : undefined;
     const t: Task = {
       id, title: b.title || b.instruction.slice(0, 28), agent: b.agent ?? "", instruction: b.instruction, status: "running",
-      node: p?.node ?? b.node ?? "", workspace: p?.workspace ?? b.workspace ?? "",
-      runtime: p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: "", workdir: `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
+      node: p?.node ?? b.node ?? "", workspace: original?.cwd ?? p?.workspace ?? b.workspace ?? "",
+      runtime: original?.runtime ?? p?.runtime ?? b.runtime ?? "claude-code", model: b.model ?? "", conversation_id: b.conversation_id ?? "", session_id: b.resume_original ? original?.session_id ?? "" : "", workdir: original?.cwd ?? `/tmp/worktrees/${p?.workspace ?? b.workspace}/${id}`,
       result: "", error: "", cost_usd: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), pending_approvals: 0,
     };
     if (b.team) {
-      const avail = mockAgents.filter((a) => a.available);
-      t.team = { role: "lead", phase: "plan_ready", round: 0, max_rounds: 3, plan: {
+      const avail = mockAgents.filter((a) => a.available && (!saved || saved.members?.includes(a.name)));
+      t.team = { name: saved?.name, members: saved?.members, role: "lead", phase: "plan_ready", round: 0, max_rounds: 3, plan: {
         summary: "（示例数据）按机器拆成两个并行子任务",
         subtasks: avail.slice(0, 2).map((a, i) => ({ agent: a.name, title: `子任务 ${i + 1}`, instruction: `${b.instruction}（${a.title} 负责的部分）` })),
       } };
@@ -528,6 +628,13 @@ export const mock = {
     for (const s of plan.subtasks) {
       const t = mock.createTask({ agent: s.agent, title: s.title, instruction: s.instruction });
       t.parent_id = id; t.team = { role: "sub", round };
+    }
+    const run = runsM.find((r) => r.state === "running" && r.steps[r.current]?.task_id === id);
+    if (run) {
+      lead.team.phase = "done";
+      for (const kid of mock.children(id)) kid.status = "idle";
+      lead.result = run.steps[run.current++].output = "（示例数据）团队已汇总结果";
+      mock.workflowAction(run, "next");
     }
   },
   approvals: (pendingOnly: boolean, taskId?: string): Approval[] =>

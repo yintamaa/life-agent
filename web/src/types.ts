@@ -1,6 +1,6 @@
-export type Platform = "feishu" | "wechat" | "qq" | "discord" | "mail" | "sms" | "notification";
+export type Platform = "extension" | "feishu" | "wechat" | "qq" | "discord" | "telegram" | "wecom" | "dingtalk" | "slack" | "imessage" | "mail" | "sms" | "notification";
 export type SourceState = "ok" | "syncing" | "connecting" | "error" | "disabled";
-export type View = "needs" | "all" | "unread" | "mention" | "p2p" | "group" | "alert";
+export type View = "needs" | "fyi" | "noise" | "all" | "unread" | "mention" | "p2p" | "group" | "alert";
 
 export interface Source {
   id: string;
@@ -8,10 +8,16 @@ export interface Source {
   name: string;
   state: SourceState;
   last_sync_at: string | null;
+  can_send?: boolean;
+  manual_send?: boolean;
+  can_login?: boolean;
+  can_start?: boolean;
+  send_blocked?: string;
+  counts?: Counts;
   error: string;
 }
 
-export type Counts = Record<View, number> & { tasks_active?: number; approvals?: number; notes_needs?: number; notes_open?: number };
+export type Counts = Record<View, number> & { memory_pending?: number; dev_pending?: number; workflow_waiting?: number; tasks_active?: number; approvals?: number; notes_needs?: number; notes_open?: number };
 
 export interface Conversation {
   id: string;
@@ -26,14 +32,18 @@ export interface Conversation {
   unread: number;
   mentions: number;
   needs_attention: boolean;
+  tier?: "action" | "fyi" | "noise";
+  triage_mode?: string;
+  triage_reason?: string;
   is_alert: boolean;
   can_send: boolean;
 }
 
 export type MessageType =
-  | "text" | "image" | "file" | "card" | "voice" | "video" | "link" | "system" | "mail" | "other";
+  | "text" | "image" | "sticker" | "file" | "card" | "voice" | "video" | "link" | "system" | "mail" | "other";
 
 export interface Message {
+  image_count?: number;
   id: string;
   conversation_id: string;
   sender_id: string;
@@ -53,7 +63,7 @@ export interface SearchHit extends Message {
 
 // ---------- agent orchestration ----------
 
-export type RuntimeName = "claude-code" | "codex";
+export type RuntimeName = "claude-code" | "codex" | "agy";
 export type TaskStatus = "queued" | "running" | "waiting_approval" | "idle" | "failed" | "cancelled" | "done";
 
 export interface NodeInfo {
@@ -112,12 +122,16 @@ export interface Task {
   turn_at?: string;
 }
 
-export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done";
+export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done" | "stopped";
 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
 export interface TeamState {
-  outside_id?: string;
+  questions?: Record<string, string>;
+  parked?: { runtime: string; choice: ModelChoice };
+  sessions?: Record<string, {runtime: string; choice: ModelChoice}>;
+  name?: string;
+  members?: string[];
   /** main = 小刺 (main session); note = a task running one of its notes */
   role: "lead" | "sub" | "main" | "note";
   generation?: number;
@@ -127,6 +141,7 @@ export interface TeamState {
   round?: number;
   max_rounds?: number;
   auto_start?: boolean;
+  plan_id?: string;
   plan?: { summary?: string; subtasks: PlanItem[]; errors?: string[] };
 }
 
@@ -136,6 +151,8 @@ export type TaskEventType =
   | "supervision" | "assistant_actions";
 
 export interface TaskEventPayload {
+  mode?: string;
+  runtime?: string;
   text?: string;
   tool?: string;
   input?: string;
@@ -152,6 +169,8 @@ export interface TaskEventPayload {
   // approval_decided
   status?: "allowed" | "denied";
   by?: string;
+  model?: string;
+  effort?: string;
   // user (小刺 inbox): sent while 小刺 was busy
   queued?: boolean;
   // supervision
@@ -190,6 +209,10 @@ export interface Approval {
 }
 
 export interface CreateTaskReq {
+  team_id?: string;
+  resident_id?: string;
+  outside_id?: string;
+  resume_original?: boolean;
   title?: string;
   instruction: string;
   conversation_id?: string;
@@ -239,7 +262,14 @@ export interface Note {
   turn_at?: string;
 }
 
+export type ModelChoice = { model: string; effort: string };
+
 export interface AssistantState {
+  ticket?: string;
+  approvals?: Approval[];
+  runtime?: string;
+  runtimes?: string[];
+  choice?: ModelChoice;
   main: Task | null;
   busy: boolean;
   queued: number;
@@ -251,13 +281,29 @@ export interface AssistantState {
 }
 
 /** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
-export type OutsideState = "working" | "needs" | "idle";
+export type OutsideState = "working" | "needs" | "idle" | "stopped";
+export interface NativeSkill { id: string; name: string; scope: string }
+export interface NativeView {
+  failure?: string;
+  revision: number;
+  turn?: string;
+  item?: string;
+  text?: string;
+  tool?: string;
+  queued?: number;
+  skills?: NativeSkill[];
+}
 export interface OutsideSession {
+  project_root?: string;
+  resume_original?: boolean;
   control?: {
-    channel: "peer" | "app-server";
+    channel: "peer" | "app-server" | "agy-acp" | "agy-terminal";
+    features?: string[];
+    turn_id?: string;
+    owner_input?: boolean;
+    reconnect?: string;
     lease?: string;
-    delegate?: boolean;
-    pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; options?: string[] }[] }[];
+    pending?: { id: string; title: string; detail: string; questions?: { id: string; question: string; multi?: boolean; options?: string[] }[] }[];
   };
   /** "claude:<session>" / "codex:<thread>", unique per node */
   id: string;
@@ -276,5 +322,95 @@ export interface OutsideSession {
   last_text?: string;
   started_at: string;
   turn_at?: string;
+  updated_at: string;
+}
+
+// Hub-managed Agent sessions, rosters and sequential workflows.
+export type TemplateKind = "resident" | "team" | "workflow";
+export interface MessageRuleSpec {
+  include_bots: boolean;
+  conversation_id: string;
+  template_id: string;
+  keyword: string;
+  mention_only: boolean;
+  cooldown_minutes: number;
+}
+export interface MessageRule extends MessageRuleSpec {
+  paused: boolean;
+  triggered: number;
+  cooled: number;
+  overflow: number;
+  last_triggered_at?: string;
+  id: string;
+  title: string;
+  source: string;
+}
+export interface Condition {
+  from: number;
+  op: "contains" | "not_contains" | "equals" | "not_equals";
+  value: string;
+}
+export interface Branch { agent: string; instruction: string }
+export interface BranchResult {
+  task_id?: string;
+  previous?: string[];
+  done?: boolean;
+  output?: string;
+  error?: string;
+  truncated?: boolean;
+}
+export interface Step {
+  when?: Condition;
+  parallel?: Branch[];
+  team_id?: string;
+  agent: string;
+  instruction: string;
+  confirm?: boolean;
+}
+export interface TemplateSpec {
+  notes?: string;
+  single_conversation?: boolean;
+  cost_limit_usd?: number;
+  draft_reply?: boolean;
+  kind: TemplateKind;
+  name: string;
+  agent?: string;
+  members?: string[];
+  steps?: Step[];
+  prompt?: string;
+  interval_minutes?: number;
+}
+export interface Template extends TemplateSpec {
+  usage?: { results: number; priced: number; cost_usd: number; bound_title?: string; closed?: boolean };
+  bound_conversation_id?: string;
+  last_scheduled_id?: string;
+  skipped_ticks?: number;
+  id: string;
+  task_id?: string;
+  paused?: boolean;
+  next_at?: string;
+  last_error?: string;
+}
+export interface WorkflowRun {
+  delivery?: {
+    profile: string; project: string; item: string; repo?: string; target?: string; branch: string;
+    base?: string; head?: string; tested?: string; mr?: number; url?: string; pending?: string; history?: string[];
+  };
+  scheduled_at?: string;
+  team_phase?: TeamPhase;
+  trigger?: { owner?: boolean; is_bot?: boolean; rule_id: string; message_id: string; source: string; title: string; sender: string; text: string; sent_at: string };
+  draft_reply?: boolean;
+  reply?: string;
+  id: string;
+  template_id: string;
+  name: string;
+  instruction: string;
+  conversation_id?: string;
+  steps: (Step & { skipped?: string; truncated?: boolean; branches?: BranchResult[]; roster?: Template; task_id?: string; previous?: string[]; output?: string })[];
+  state: "running" | "waiting" | "failed" | "done" | "cancelled" | "draft" | "sending" | "sent" | "uncertain";
+  current: number;
+  error?: string;
+  revision: number;
+  created_at: string;
   updated_at: string;
 }

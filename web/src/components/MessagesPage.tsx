@@ -1,17 +1,22 @@
-import { AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users, X } from "lucide-react";
+import { InboxTriage } from "./InboxTriage";
+import { Info, BellOff, AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
+import { ChannelGuide, FeishuLogin } from "./ChannelGuide";
 import { ConversationList } from "./ConversationList";
+import { PlatformMark, STATE_LABEL } from "../platform";
 import { SourceStrip } from "./SourceStrip";
 import { Thread } from "./Thread";
 import type { Conversation, Counts, Source, View } from "../types";
 
 const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean; tone?: string }> = [
   { view: "needs", label: "需要看", icon: Hand, count: true },
+  { view: "fyi", label: "知悉", icon: Info, count: true },
+  { view: "noise", label: "噪音", icon: BellOff, count: true },
   { view: "all", label: "全部", icon: MessagesSquare },
-  { view: "unread", label: "未读", icon: CircleDot },
+  { view: "unread", label: "未读", icon: CircleDot, count: true },
   { view: "mention", label: "@我", icon: AtSign, count: true },
   { view: "p2p", label: "私聊", icon: User },
   { view: "group", label: "群聊", icon: Users },
@@ -20,6 +25,8 @@ const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean
 
 const EMPTY: Record<View, string> = {
   needs: "没有需要你处理的消息",
+  fyi: "暂无只需知悉的消息",
+  noise: "暂时没有噪音消息",
   all: "还没有同步到会话",
   unread: "全部已读",
   mention: "没有人 @ 你",
@@ -28,9 +35,9 @@ const EMPTY: Record<View, string> = {
   alert: "没有线上告警，岁月静好",
 };
 
-const VIEWS: View[] = ["needs", "all", "unread", "mention", "p2p", "group", "alert"];
+const VIEWS: View[] = ["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"];
 const params = new URLSearchParams(location.search);
-const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "needs";
+const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "all";
 const initialConv = params.get("c");
 
 export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
@@ -40,12 +47,21 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
   /** The jump is one-shot: clear it so a later visit to 消息 doesn't reopen it. */
   onJumped?: () => void;
   agentReady?: boolean;
-  onHandoff?: (c: Conversation) => void;
+  onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
   const [view, setView] = useState<View>(initialView);
-  const [source, setSource] = useState<string | undefined>();
+  const [filters, setFilters] = useState<string[]>([]);
+  const [historyOnly, setHistoryOnly] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const listSeq = useRef(0);
+  const jumpSeq = useRef(0);
+  const [more, setMore] = useState(false);
+  const [listError, setListError] = useState(false);
+  const pages = useRef(1);
   const [sources, setSources] = useState<Source[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
+  const [workflowInbox, setWorkflowInbox] = useState<Record<string, number>>({});
+  const inboxSeq = useRef(0);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -58,77 +74,144 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
     return () => clearTimeout(t);
   }, [notice]);
 
-  const loadSources = useCallback(() => api.sources().then(setSources).catch(() => {}), []);
-  const loadCounts = useCallback(() => api.counts().then((c) => { setCounts(c); onCounts(c); }).catch(() => {}), [onCounts]);
-  const loadList = useCallback(() => {
-    return api.conversations(view, source)
-      .then((list) => {
-        setConvs(list);
-        setSelected((cur) => (cur ? list.find((c) => c.id === cur.id) ?? cur : cur));
-      })
-      .catch(() => setConvs([]))
-      .finally(() => { setLoading(false); setMock(isMock()); });
-  }, [view, source]);
+  const sourceSeq = useRef(0);
+  const loadSources = useCallback(() => {
+    const id = ++sourceSeq.current;
+    return api.sources(true).then((items) => { if (id === sourceSeq.current) setSources(items); }).catch(() => {});
+  }, []);
+  const loadCounts = useCallback(async () => {
+    const id = ++inboxSeq.current;
+    try {
+      const next = await api.counts();
+      if (id !== inboxSeq.current) return;
+      setCounts(next); onCounts(next);
+      const pending = next.workflow_waiting ? await api.workflowInbox() : {};
+      if (id === inboxSeq.current) setWorkflowInbox(pending);
+    } catch { /* retain the latest counts during reconnect */ }
+  }, [onCounts]);
+  const loadList = useCallback(async () => {
+    const seq = ++listSeq.current;
+    const rows: Conversation[] = [];
+    try {
+      for (let page = 0; page < pages.current; page++) {
+        const next = await api.conversations(view, filters, rows[rows.length - 1]);
+        if (seq !== listSeq.current) return;
+        rows.push(...next);
+        setMore(next.length === 50);
+        if (next.length < 50) break;
+      }
+      setListError(false);
+      setConvs([...new Map(rows.map((row) => [row.id, row])).values()]);
+      setSelected((cur) => cur ? rows.find((c) => c.id === cur.id) ?? cur : cur);
+    } catch {
+      if (seq === listSeq.current) setListError(true);
+    } finally {
+      if (seq === listSeq.current) { setLoading(false); setMock(isMock()); }
+    }
+  }, [view, filters]);
 
-  useEffect(() => { setLoading(true); loadList(); }, [loadList]);
-
-  // deep link: ?v=all&c=<conversation id> (opens once on first load)
-  const deepLinked = useRef(false);
   useEffect(() => {
-    if (deepLinked.current || !initialConv || !convs.length) return;
-    deepLinked.current = true;
-    const c = convs.find((x) => x.id === initialConv);
-    if (c) open(c);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convs]);
-  useEffect(() => { loadSources(); loadCounts(); const t = setInterval(loadSources, 15_000); return () => clearInterval(t); }, [loadSources, loadCounts]);
+    pages.current = 1;
+    setConvs([]); setMore(false); setLoading(true); loadList();
+    return () => { listSeq.current++; };
+  }, [loadList]);
+
+  const filter = (ids: string[]) => {
+    jumpSeq.current++;
+    listSeq.current++;
+    setFilters(ids);
+    setHistoryOnly(false);
+    setSelected((c) => c && ids.length && !ids.includes(c.source) ? null : c);
+  };
+  const showLogin = (id: string) => {
+    filter([id]);
+    setView("all");
+    setSelected(null);
+    void loadSources();
+  };
+  const startFeishu = async (id: string) => {
+    setStarting(true);
+    try {
+      await api.connectionAction(id, "start");
+      await loadSources();
+    } catch (e) {
+      setNotice(`启用飞书失败：${(e as Error).message}`);
+    } finally {
+      setStarting(false);
+    }
+  };
+  const single = filters.length === 1 ? sources.find((s) => s.id === filters[0]) : undefined;
+  const loginSource = !selected && !historyOnly && single?.platform === "feishu" && single.can_login ? single : undefined;
+  const connectionNotice = !selected && single?.id.startsWith("extension:") && single.platform === "feishu"
+    && !single.counts?.all && !loginSource && single.state !== "ok" ? single : undefined;
+  useEffect(() => {
+    const refresh = () => { loadSources(); loadCounts(); };
+    refresh();
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 15_000);
+    return () => { clearInterval(timer); inboxSeq.current++; };
+  }, [loadSources, loadCounts]);
+
+  // Temporary bot reply permissions can expire even without new events.
+  const activeID = selected?.id;
+  const selectedSource = sources.find((s) => s.id === selected?.source);
+  const transient = selected?.platform === "dingtalk" || selected?.source.startsWith("extension:");
+  useEffect(() => {
+    if (!activeID || !transient) return;
+    let live = true;
+    const timer = setInterval(() => {
+      api.conversation(activeID).then((c) => {
+        if (live) setSelected((old) => old?.id === activeID ? c : old);
+      }).catch(() => {});
+    }, 15_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [activeID, transient]);
 
   // live refresh from SSE, debounced
   const refreshAll = useRef<() => void>(() => {});
   refreshAll.current = () => { loadSources(); loadCounts(); loadList(); setVersion((v) => v + 1); };
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refreshAll.current(), 500); });
+    const unsub = subscribe(() => {
+      if (!timer) timer = setTimeout(() => { timer = undefined; refreshAll.current(); }, 80);
+    });
     return () => { clearTimeout(timer); unsub(); };
   }, [mock]);
 
-  // jump from global search
+  // Fetch by ID so search, alert and deep links also work outside the first page.
+  const linked = useRef(false);
   useEffect(() => {
-    if (!jumpTo) return;
-    onJumped?.();
-    if (jumpTo.conv) {
-      // Already have it: open directly instead of hunting through a paginated list.
-      setSource(undefined);
-      if (jumpTo.conv.needs_attention) setView("needs");
-      open(jumpTo.conv);
-      return;
-    }
-    setView("all"); setSource(undefined);
-    api.conversations("all").then((list) => {
-      const c = list.find((x) => x.id === jumpTo.id);
-      if (c) open(c);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const id = jumpTo?.id ?? (!linked.current ? initialConv : null);
+    linked.current = true;
+    if (!id) return;
+    if (jumpTo) onJumped?.();
+    const seq = ++jumpSeq.current;
+    (jumpTo?.conv ? Promise.resolve(jumpTo.conv) : api.conversation(id)).then((c) => {
+      if (seq !== jumpSeq.current) return;
+      setFilters([]);
+      setView(c.is_alert ? "alert" : jumpTo ? (c.needs_attention ? "needs" : "all") : initialView);
+      open(c);
+    }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
   }, [jumpTo?.nonce]);
 
   const open = (c: Conversation) => {
+    jumpSeq.current++;
     setSelected(c);
     if (c.unread > 0 || c.mentions > 0) {
       api.read(c.id, c.last_message_at).then(() => {
         setConvs((list) => list.map((x) => (x.id === c.id ? { ...x, unread: 0, mentions: 0 } : x)));
-        loadCounts();
+        loadCounts(); loadSources();
       }).catch(() => {});
     }
   };
 
   const done = (c: Conversation, seenAt?: string) => {
     api.done(c.id, seenAt).then(() => {
-      setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false } : cur));
-      if (view === "needs") setConvs((list) => list.filter((x) => x.id !== c.id));
-      loadCounts();
+      setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false, tier: undefined, triage_mode: undefined, triage_reason: undefined } : cur));
+      if (["needs", "fyi", "noise"].includes(view)) setConvs((list) => list.filter((x) => x.id !== c.id));
+      loadCounts(); loadSources();
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 409) {
-        setNotice("处理期间有新消息，已保留在「需要看」");
+        setNotice("处理期间有新消息，已保留会话");
         refreshAll.current();
       } else {
         setNotice(`操作失败：${(e as Error).message}`);
@@ -138,57 +221,93 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
 
   return (
     <div className={`page${selected ? " has-detail" : ""}`}>
-      <header className="page-head">
+      <header className={`page-head${loginSource || connectionNotice ? " connection-head" : ""}`}>
         <div className="page-title-row">
-          <h1 title="微信、飞书、QQ、Discord、邮件、短信和手机通知在一处；告警单独一栏">消息</h1>
+          <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
-            <SourceStrip sources={sources} active={source} onPick={setSource} />
+            <InboxTriage />
+            <ChannelGuide sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
+            <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
           </span>
         </div>
-        <div className="tabs" role="tablist">
+        {sources.length > 0 && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
+          <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>
+          {sources.map((s) => {
+            const active = filters.includes(s.id);
+            const unread = s.counts?.unread ?? 0;
+            return <button key={s.id} aria-pressed={active}
+              title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "可发送" : "只读"} · ${unread} 个未读会话`}
+              onClick={() => {
+                if (!active && s.platform === "feishu" && s.can_login) showLogin(s.id);
+                else filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id]);
+              }}>
+              <PlatformMark platform={s.platform} />{s.name}
+              {(s.can_login || s.can_start) && <span className="source-signin">{s.can_start ? "已停用" : "待登录"}</span>}
+              {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
+              {s.state === "error" && !s.can_login && <span className="source-fault" aria-label="连接异常">!</span>}
+            </button>;
+          })}
+        </div>}
+        {!loginSource && !connectionNotice && <div className="tabs" role="tablist">
           {TABS.map((t) => {
             const Icon = t.icon;
-            const n = counts?.[t.view] ?? 0;
+            const n = filters.length ? sources.reduce((sum, s) => sum + (filters.includes(s.id) ? s.counts?.[t.view] ?? 0 : 0), 0)
+              : counts?.[t.view] ?? 0;
             return (
               <button key={t.view} role="tab" aria-selected={view === t.view}
                 className={`tab${view === t.view ? " is-active" : ""}${t.tone === "alert" ? " tone-alert" : ""}`}
-                onClick={() => { setView(t.view); }}>
+                onClick={() => { jumpSeq.current++; setView(t.view); }}>
                 <Icon size={15} strokeWidth={1.9} />
                 <span>{t.label}</span>
                 {t.count && n > 0 ? <span className="tab-count">{n}</span> : null}
               </button>
             );
           })}
-          {source && (
-            <button className="tab-filter" onClick={() => setSource(undefined)} title="清除渠道筛选">
-              只看 {sources.find((s) => s.id === source)?.name ?? source} <X size={12} />
-            </button>
-          )}
-        </div>
+        </div>}
       </header>
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
-      <div className={`panes${selected ? " has-selection" : ""}`}>
-        <div className="pane-list">
-          <ConversationList items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={EMPTY[view]}
-            emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
+      {loginSource ? (
+        <FeishuLogin key={loginSource.id} source={loginSource} refresh={() => refreshAll.current()}
+          showHistory={loginSource.counts?.all ? () => setHistoryOnly(true) : undefined} />
+      ) : connectionNotice ? (
+        <div className="thread-placeholder" role="status">
+          <PlatformMark platform="feishu" size={32} />
+          <strong>{connectionNotice.name}</strong>
+          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「接入渠道」，查看已配置的飞书账号。")
+            : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查接入渠道"
+            : connectionNotice.state === "syncing" ? "正在同步飞书消息…" : "正在连接飞书…"}</span>
+          {connectionNotice.can_start && <button className="btn btn-primary" disabled={starting}
+            onClick={() => void startFeishu(connectionNotice.id)}>{starting ? "正在启用…" : "启用飞书"}</button>}
         </div>
-        <div className="pane-thread">
-          {selected ? (
-            <>
-              <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
-              <Thread conv={selected} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); }}
-                agentReady={agentReady} onHandoff={onHandoff} />
-            </>
-          ) : (
-            <div className="thread-placeholder">
-              <Hedgehog mood="idle" size={64} />
-              <span>选一个会话，小刺陪你看</span>
-            </div>
-          )}
+      ) : (
+        <div className={`panes${selected ? " has-selection" : ""}`}>
+          <div className="pane-list">
+            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={open} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
+              emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
+            {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
+              if (!listError) pages.current++;
+              setLoading(true); loadList();
+            }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
+          </div>
+          <div className="pane-thread">
+            {selected ? (
+              <>
+                <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
+                <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
+                  source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
+                  agentReady={agentReady} onHandoff={onHandoff} />
+              </>
+            ) : (
+              <div className="thread-placeholder">
+                <Hedgehog mood="idle" size={64} />
+                <span>选一个会话，小刺陪你看</span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

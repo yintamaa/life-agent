@@ -1,11 +1,14 @@
 import { AtSign, BellRing } from "lucide-react";
+import { feishuPreview } from "./FeishuContent";
+import { summarizeCard } from "../lib/preview";
 import { Avatar } from "./Avatar";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { listTime } from "../lib/time";
 import type { Conversation } from "../types";
 
-export function ConversationList({ items, selected, onSelect, loading, emptyText, emptyMood = "idle" }: {
+export function ConversationList({ items, pending, selected, onSelect, loading, emptyText, emptyMood = "idle" }: {
   items: Conversation[];
+  pending?: Record<string, number>;
   selected?: string;
   onSelect: (c: Conversation) => void;
   loading: boolean;
@@ -20,7 +23,8 @@ export function ConversationList({ items, selected, onSelect, loading, emptyText
   return (
     <ul className="conv-list" role="listbox" aria-label="会话">
       {items.map((c) => {
-        const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${c.last_preview}` : c.last_preview;
+        const body = c.platform === "feishu" || c.source === "extension:larkx:larkx" ? summarizeCard(feishuPreview(c.last_preview)) : c.last_preview;
+        const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${body}` : body;
         return (
           <li key={c.id}>
             <button
@@ -38,6 +42,7 @@ export function ConversationList({ items, selected, onSelect, loading, emptyText
                 </span>
                 <span className="conv-line2">
                   {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />我</span>}
+                  {!!pending?.[c.id] && <span className="conv-at" title="工作流待确认">{pending[c.id]} 待确认</span>}
                   <span className="conv-preview">{preview}</span>
                   {c.unread > 0 && <span className="conv-unread">{c.unread > 99 ? "99+" : c.unread}</span>}
                 </span>

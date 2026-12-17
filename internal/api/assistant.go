@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/internal/work"
 )
 
 // 小刺 (main session) endpoints:
 //
 //	GET  /api/assistant               main session, notes, readiness
-//	POST /api/assistant/messages      {text}: talk to 小刺 (queued while it is busy)
+//	GET  /api/assistant/models?runtime=...   model catalog and defaults
+//	POST /api/assistant/messages      {text, choice?, runtime?, switch_from?}: talk to 小刺 (queued while it is busy)
 //	POST /api/assistant/handoff       start the next generation
 //	POST /api/assistant/notes/{id}    {action: accept|cancel|resume, text?}: the user acts on a note
 //
@@ -19,6 +21,18 @@ import (
 // GET /api/tasks/{main.id}/events.
 func (s *Server) registerAssistant(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/assistant", s.assistantState)
+	mux.HandleFunc("GET /api/assistant/models", func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		out, err := s.Work.AssistantModels(r.Context(), r.URL.Query().Get("runtime"))
+		if err != nil {
+			writeErr(w, 503, err.Error())
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("POST /api/assistant/messages", s.assistantAsk)
 	mux.HandleFunc("POST /api/assistant/handoff", s.assistantHandoff)
 	mux.HandleFunc("POST /api/assistant/notes/{id}", s.assistantNote)
@@ -37,14 +51,19 @@ type noteView struct {
 }
 
 type assistantState struct {
-	Main           *store.Task `json:"main"`
-	Busy           bool        `json:"busy"`
-	Queued         int         `json:"queued"`
-	SuggestHandoff bool        `json:"suggest_handoff"`
-	Agent          string      `json:"agent"`
-	AgentReady     bool        `json:"agent_ready"`
-	AgentReason    string      `json:"agent_reason,omitempty"`
-	Notes          []noteView  `json:"notes"`
+	Ticket         string            `json:"ticket,omitempty"`
+	Approvals      []store.Approval  `json:"approvals,omitempty"`
+	Runtime        string            `json:"runtime"`
+	Runtimes       []string          `json:"runtimes"`
+	Choice         store.ModelChoice `json:"choice"`
+	Main           *store.Task       `json:"main"`
+	Busy           bool              `json:"busy"`
+	Queued         int               `json:"queued"`
+	SuggestHandoff bool              `json:"suggest_handoff"`
+	Agent          string            `json:"agent"`
+	AgentReady     bool              `json:"agent_ready"`
+	AgentReason    string            `json:"agent_reason,omitempty"`
+	Notes          []noteView        `json:"notes"`
 }
 
 func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +78,14 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		titles[a.Name] = a.Title
 	}
 	out.Agent, out.AgentReady, out.AgentReason = s.Work.AssistantReady(ctx)
+	out.Runtime, out.Runtimes = s.Work.RuntimeOptions(ctx)
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
+		out.Ticket = s.Work.InputTicket(main)
+		if main.PendingApprovals > 0 {
+			out.Approvals, _ = s.Store.ListApprovals(ctx, main.ID, true)
+		}
+		out.Choice = work.NextChoice(main.Team)
 		out.Busy = main.Status == store.TaskRunning || main.Status == store.TaskQueued || main.Status == store.TaskWaiting || main.Team.Awaiting
 		out.Queued = len(main.Team.Inbox)
 		out.SuggestHandoff = s.Work.SuggestHandoff(main) && !main.Team.Retired
@@ -85,14 +110,12 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	var body struct {
-		Text string `json:"text"`
-	}
+	var body work.AssistantInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json")
 		return
 	}
-	t, err := s.Work.Ask(r.Context(), body.Text)
+	t, err := s.Work.AssistantMessage(r.Context(), body)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

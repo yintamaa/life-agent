@@ -1,3 +1,5 @@
+import { useSessionDraft } from "../lib/useSessionDraft";
+import { Contribute } from "./Knowledge";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
   ShieldCheck, ShieldX, Square, Terminal, Users, Wrench, X,
@@ -12,7 +14,8 @@ import { activityLine, elapsed, taskAgentState } from "../lib/agents";
 import { StatusMark } from "./StatusMark";
 import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
-import type { Approval, Task, TaskEvent } from "../types";
+import { PLATFORM } from "../platform";
+import type { Approval, Conversation, Task, TaskEvent } from "../types";
 
 /** Renders text with ``` fences as <pre>, everything else pre-wrapped. */
 export function RichText({ text }: { text: string }) {
@@ -151,7 +154,7 @@ function RunningBar({ task }: { task: Task }) {
   );
 }
 
-function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; approval?: Approval; onDecided: () => void }) {
+export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; approval?: Approval; onDecided: () => void }) {
   const p = ev.payload;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -258,6 +261,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
           <div className="tl-result-head">{p.is_error ? "失败" : "结果"}{p.cost_usd ? <span className="tl-cost">${p.cost_usd.toFixed(2)}</span> : null}</div>
           <Md text={p.text ?? ""} />
+          {!p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
         </div>
       );
   }
@@ -266,14 +270,24 @@ export function EventView({ ev }: { ev: TaskEvent }) {
 
 function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   const [text, setText] = useState(reply);
+  const [target, setTarget] = useState<Conversation>();
   const [state, setState] = useState<"idle" | "sending" | "sent" | "unsupported">("idle");
   const [err, setErr] = useState("");
   const key = useRef<{ key: string; text: string } | null>(null);
   useEffect(() => { setText(reply); setState("idle"); setErr(""); key.current = null; }, [task.id, reply]);
 
+  useEffect(() => {
+    let active = true;
+    api.conversation(task.conversation_id).then((c) => {
+      if (active) setTarget(c);
+    }).catch(() => { if (active) setState("unsupported"); });
+    return () => { active = false; };
+  }, [task.conversation_id]);
   const send = async () => {
+    if (!target?.can_send || target.id !== task.conversation_id) return;
     const t = text.trim();
     if (!t || state === "sending" || state === "sent") return;
+    if (target.source.startsWith("extension:") && !confirm(`确认以本人身份发送至「${target.title}」？\n\n${t}`)) return;
     if (!key.current || key.current.text !== t) key.current = { key: newOpKey(), text: t };
     setState("sending"); setErr("");
     try {
@@ -281,20 +295,20 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
       setState("sent");
     } catch (e) {
       if (e instanceof ApiError && e.status === 501) { setState("unsupported"); return; }
-      if (e instanceof ApiError && e.status !== 409) key.current = null; // final answer → new key on manual retry
-      setErr(e instanceof ApiError && e.status === 409 ? "这条回复还在发送中" : `发送失败：${(e as Error).message}`);
+      if (e instanceof ApiError && ![409, 504].includes(e.status)) key.current = null;
+      setErr(e instanceof ApiError && e.status === 409 ? "这条回复还在发送中" : e instanceof ApiError && e.status === 504 ? e.message : `发送失败：${(e as Error).message}`);
       setState("idle");
     }
   };
 
   return (
     <div className="reply-card">
-      <div className="reply-card-head"><Reply size={14} /> 发回原会话 <span className="muted">· Agent 起草，确认后发送</span></div>
+      <div className="reply-card-head"><Reply size={14} /> {target ? `发回 ${PLATFORM[target.platform]?.label ?? target.source} · ${target.title}` : "回复草稿"} <span className="muted">· 确认后发送</span></div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
       <div className="reply-card-actions">
         {state === "sent" ? (
           <span className="reply-sent"><Check size={14} /> 已发送</span>
-        ) : state === "unsupported" ? (
+        ) : state === "unsupported" || (target && !target.can_send) ? (
           <>
             <span className="muted">该渠道暂不支持发送，请复制后在客户端回复</span>
             <button className="btn btn-ghost" onClick={() => navigator.clipboard?.writeText(text)}><Copy size={13} /> 复制</button>
@@ -302,7 +316,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
         ) : (
           <>
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" disabled={!text.trim() || state === "sending"} onClick={send}>
+            <button className="btn btn-primary" disabled={!target?.can_send || !text.trim() || state === "sending"} onClick={send}>
               <SendHorizontal size={14} /> {state === "sending" ? "发送中…" : "发送"}
             </button>
           </>
@@ -312,14 +326,15 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   );
 }
 
-export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {} }: {
-  taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; agentTitles?: Record<string, string>;
+export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+  displayTitle?: string;
+  taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [err, setErr] = useState("");
-  const [input, setInput] = useState("");
+  const [input, setInput] = useSessionDraft("task:" + taskId);
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
@@ -332,7 +347,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
   useEffect(() => {
     current.current = taskId;
     lastSeq.current = 0;
-    setTask(null); setEvents([]); setApprovals([]); setErr(""); setInput(""); setActionErr("");
+    setTask(null); setEvents([]); setApprovals([]); setErr(""); setActionErr("");
     stick.current = true;
   }, [taskId]);
 
@@ -379,7 +394,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
     <section className="task-detail" aria-label={task.title}>
       <header className="thread-head task-head">
         <div className="thread-title">
-          <span className="thread-name">{task.title}</span>
+          <span className="thread-name">{displayTitle ?? task.title}</span>
           <span className="thread-meta task-meta">
             <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
             {task.agent && <span className="task-agent">{agentTitles[task.agent] ?? task.agent}</span>}
@@ -390,7 +405,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
           </span>
         </div>
         <div className="thread-actions">
-          {isLive(task.status) && !task.team?.outside_id && (
+          {isLive(task.status) && (
             <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskCancel(task.id))}><Square size={13} /> 取消</button>
           )}
           {canContinue(task.status) && (
@@ -398,9 +413,8 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
           )}
         </div>
       </header>
-      {task.team?.outside_id && <a className="task-parent" href={`#/xiaoci?agent=${encodeURIComponent("x:" + encodeURIComponent(task.node) + ":" + task.team.outside_id)}`}>打开原会话 · 查看过程与处理审批</a>}
       {task.parent_id && task.team?.role !== "note" && (
-        <button className="task-parent" onClick={() => onOpen(task.parent_id!)}>
+        <button className="task-parent" onClick={() => onParent(task.parent_id!)}>
           <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
         </button>
       )}
@@ -428,11 +442,11 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (
           <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>
         )}
-        {reply && <ReplyCard task={task} reply={reply} />}
+        {reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}
-      <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
+      {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
         title={canContinue(task.status) ? undefined : "Agent 正在运行，这一轮结束后可继续追问"}>
         <textarea rows={1} value={input} disabled={!canContinue(task.status) || busy}
           placeholder={canContinue(task.status) ? (isLead(task) ? "和主 Agent 讨论或调整计划（Enter 发送）" : "继续追问或补充要求（Enter 发送，Shift+Enter 换行）") : task.status === "done" ? "任务已关闭" : "Agent 正在运行…"}
@@ -442,7 +456,7 @@ export function TaskDetail({ taskId, version, onChanged, onOpen, agentTitles = {
         <button className="btn btn-primary" disabled={!input.trim() || !canContinue(task.status) || busy} onClick={submit} aria-label="发送">
           <CornerDownLeft size={14} />
         </button>
-      </div>
+      </div>}
     </section>
   );
 }

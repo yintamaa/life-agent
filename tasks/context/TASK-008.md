@@ -1,14 +1,10 @@
-# TASK-008 外部会话接管、远程干预和小刺派活
+# TASK-008 外部会话重启恢复
 
-在 [TASK-006](TASK-006.md) 的只读发现上增加原会话续聊、追加指令、回答问题、审批与中断，让小刺可以复用用户选定的会话。核实 Persona 的 hook 用途，避免误操作不相关的窗口。
+强制重启后仍能找到 Claude Code 和 Codex 会话，回看已写入的记录并手动继续。核对 Persona 的恢复范围，验证重启、半行与活跃会话去重。
 
-## 2026-12-12 实现与核对
+## 2026-12-13 实现与验证
 
-- Persona 本机源码版本 `601daadc10`。登记扫描只负责发现。其 `server/internal/node/globalhooks.go` 说明托管 Claude 使用会话插件，可选全局 hook 只异步上报。`claudebg.go` 与 `claudepeer.go` 还支持 peer、插件与终端控制。`codex_daemon.go` 通过共享服务加入线程。修正 TASK-006 对只读范围的误解。
-- 本项目逐个接管、单独授予小刺派活权限。Claude 通过 peer 发消息，可选 PermissionRequest hook 转发新审批。Codex 只加入已加载的共享线程。设计、配置和回退条件见 [协同设计 3.7](../../docs/design-agents.md)。未添加第三方依赖。
-- 验证通过：全量 `make test`、前端构建、node/work/api 的 TestOutside 竞态检查、隔离 hub 通过 HTTP 接管和授权模拟会话并经实际 hook 子命令拒绝审批。模拟 socket 和 WebSocket 测试覆盖追加、中断、重复审批、已失效会话、未加载线程、便签回执与旧轮隔离。
-- 本机只读核对了 Claude 消息 socket、Codex 已加载线程和构建后页面资源。未向用户工作中的真实会话发送指令。未实测真实模型执行与弹窗，浏览器连接不可用，界面待真机验证。未修改全局 Claude 设置。
-
-## 2026-12-12 使用说明
-
-新增[在手机上管理电脑里的 Agent](../../docs/local-agent-control.md)，用一次命令审批解释会话状态、聊天消息和 Hook 请求的区别，并记录接管、派活授权、验收、超时和撤销行为。已从 README、知识库索引和协同设计链接到该文。
+- 本地 Persona `3c0d991407` 的 `server/internal/node/session_state.go` 将自管启动信息保存到 hub；`sessions_offline.go` 从本机找回已停 Claude 会话，普通工作区通常取最近 7 天；`outside_resume_test.go` 覆盖有终端引擎时续聊。`codex_appdb.go` 和 `codex_apphistory.go` 还支持桌面端数据库。
+- life-agent 直接使用两种 CLI 的 JSONL。节点在自己的数据目录原子写入轻量索引，未新增依赖。历史列表依赖节点在线，默认每类扫描最近 200 个可识别会话，可用 `outside.live_only` 关闭历史。界面支持搜索、回看、命令续聊或基于历史创建分支。详见[设计](../../docs/design-agents.md#37-你自己开的会话外部会话)。
+- 全量 make test、make build、node/work race、临时 DOM 模拟交互通过。新二进制以隔离配置和模拟 Codex 记录启动，HTTP 查到在做，强杀测试进程、释放锁并追加半行，重启后查到已停且仍可读完整事件。另以临时索引只读扫描本机两次，列表一致，两个 CLI 各抽查五个历史记录可读。
+- 未在真实会话上发起续聊或执行物理断电，未部署。无法恢复尚未写盘的内容或只存在桌面端数据库的记录。

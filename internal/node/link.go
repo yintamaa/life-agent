@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 //	hub  → node {"type":"welcome","acked":N}         // last event seq the hub has persisted
 //	node → hub  {"type":"event","seq":N,"kind":"session_event"|"approval_request",...}
 //	hub  → node {"type":"ack","seq":N}               // persisted; node drops ≤ N from its outbox
+//	node → hub  {"type":"synced","active":[…]}      // fresh inventory after replay, once per connection
 //	hub  → node {"type":"req","id":"…","method":"run_turn"|"cancel"|"decide","params":{…}}
 //	node → hub  {"type":"res","id":"…","ok":true,"error":"","result":…}
 //	node → hub  {"type":"outside","outside":[…]}     // snapshot of outside sessions (outside.go)
@@ -36,6 +38,9 @@ import (
 // reports the node offline. Outside-session snapshots are not queued either:
 // only the latest matters, and it is sent again on every reconnect.
 type Frame struct {
+	Recovery bool             `json:"recovery,omitempty"`
+	Active   []string         `json:"active,omitempty"`
+	OutboxID string           `json:"outbox_id,omitempty"`
 	Type     string           `json:"type"`
 	Node     string           `json:"node,omitempty"`
 	Info     *Info            `json:"info,omitempty"`
@@ -69,6 +74,7 @@ type CancelParams struct {
 // Client connects a Node to a remote hub. It implements Hub for the node.
 type Client struct {
 	hubURL, token string
+	outboxID      string
 	node          *Node
 	db            *sql.DB
 	kick          chan struct{}
@@ -89,9 +95,26 @@ func NewClient(hubURL, token string, n *Node, dataDir string) (*Client, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, frame TEXT NOT NULL)`); err != nil {
+		db.Close()
 		return nil, err
 	}
-	c := &Client{hubURL: wsURL(hubURL), token: token, node: n, db: db, kick: make(chan struct{}, 1)}
+	// A replacement outbox may start at sequence 1 under an existing node
+	// name. Keep its cursor separate. Preserve the legacy cursor for a DB
+	// that already produced events before this protocol version.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY, stream TEXT NOT NULL)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(`INSERT OR IGNORE INTO identity VALUES(1,CASE WHEN EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='outbox') THEN '' ELSE ? END)`, rand.Text()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	var stream string
+	if err := db.QueryRow(`SELECT stream FROM identity WHERE id=1`).Scan(&stream); err != nil {
+		db.Close()
+		return nil, err
+	}
+	c := &Client{outboxID: stream, hubURL: wsURL(hubURL), token: token, node: n, db: db, kick: make(chan struct{}, 1)}
 	n.SetHub(c)
 	return c, nil
 }
@@ -214,7 +237,7 @@ func (c *Client) session(ctx context.Context) error {
 	defer stop()
 
 	info := c.node.Info(ctx)
-	if err := conn.send(Frame{Type: "hello", Node: c.node.Name(), Info: &info}); err != nil {
+	if err := conn.send(Frame{Type: "hello", Node: c.node.Name(), Info: &info, Recovery: true, OutboxID: c.outboxID}); err != nil {
 		return err
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
@@ -259,13 +282,33 @@ func (c *Client) session(ctx context.Context) error {
 	defer cancel()
 	go func() { errc <- c.writer(sctx, conn, welcome.Acked) }()
 	go func() { errc <- c.reader(sctx, conn) }()
-	return <-errc
+	err = <-errc
+	cancel()
+	conn.Close()
+	// A previous run_turn must have registered its session or failed before
+	// the next connection snapshots the queue.
+	<-errc
+	return err
 }
 
 // writer streams outbox frames in seq order.
 func (c *Client) writer(ctx context.Context, conn *wsConn, after int64) error {
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
+	// Snapshot BEFORE reading the outbox. A turn leaves sessions only after
+	// its terminal event is enqueued. Therefore even one finishing during
+	// replay is covered by either the snapshot or the ordered event stream.
+	c.node.mu.Lock()
+	active := make([]string, 0, len(c.node.sessions))
+	for id := range c.node.sessions {
+		active = append(active, id)
+	}
+	c.node.mu.Unlock()
+	// Bound catch-up even when busy runtimes continuously append progress.
+	var watermark int64
+	if err := c.db.QueryRowContext(ctx, `SELECT IFNULL(MAX(seq),0) FROM outbox`).Scan(&watermark); err != nil {
+		return err
+	}
 	sent := after
 	for {
 		rows, err := c.db.QueryContext(ctx, `SELECT seq, frame FROM outbox WHERE seq > ? ORDER BY seq LIMIT 200`, sent)
@@ -286,6 +329,9 @@ func (c *Client) writer(ctx context.Context, conn *wsConn, after int64) error {
 			batch = append(batch, it)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		for _, it := range batch {
 			// Inject the outbox seq into the stored frame.
 			var f map[string]any
@@ -298,6 +344,12 @@ func (c *Client) writer(ctx context.Context, conn *wsConn, after int64) error {
 				return err
 			}
 			sent = it.seq
+		}
+		if active != nil && sent >= watermark {
+			if err := conn.send(Frame{Type: "synced", Active: active}); err != nil {
+				return err
+			}
+			active = nil
 		}
 		if len(batch) == 200 {
 			continue
@@ -318,6 +370,8 @@ func (c *Client) writer(ctx context.Context, conn *wsConn, after int64) error {
 }
 
 func (c *Client) reader(ctx context.Context, conn *wsConn) error {
+	var starting sync.WaitGroup
+	defer starting.Wait()
 	_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 	for {
 		var f Frame
@@ -331,7 +385,13 @@ func (c *Client) reader(ctx context.Context, conn *wsConn) error {
 				return err
 			}
 		case "req":
+			if f.Method == "run_turn" {
+				starting.Add(1)
+			}
 			go func(f Frame) {
+				if f.Method == "run_turn" {
+					defer starting.Done()
+				}
 				result, err := c.handle(ctx, f)
 				res := Frame{Type: "res", ID: f.ID, OK: err == nil}
 				if err != nil {
@@ -367,10 +427,19 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, err
 		}
 		return nil, c.node.Decide(p.ID, p.Allow, p.Reason)
+	case "outside_native":
+		var q NativeQuery
+		if err := json.Unmarshal(f.Params, &q); err != nil {
+			return nil, err
+		}
+		return c.node.NativeView(ctx, q)
 	case "outside_control":
 		var r ControlRequest
 		if err := json.Unmarshal(f.Params, &r); err != nil {
 			return nil, err
+		}
+		if r.Action == "owner" || r.Action == "abort" {
+			return nil, errors.New("本人输入仅允许本机提交")
 		}
 		return nil, c.node.ControlOutside(ctx, r)
 	case "outside_events":

@@ -1,0 +1,149 @@
+/* The action rail takes only the free space beside the actual bubble. */
+.thread { container: chat / inline-size; }
+.chat-message .msg-col { flex: 1; min-width: 0; max-width: 100%; }
+.chat-line { display: flex; width: 100%; }
+.chat-line > .bubble { min-width: 0; max-width: min(72%, 640px, 100% - 128px); }
+.chat-side { flex: 1; min-width: 0; container: rail / inline-size; }
+.chat-dock { display: flex; align-items: center; position: sticky; top: 4px; height: 34px; }
+.chat-message.is-self :is(.chat-line, .chat-dock, .chat-strip) { flex-direction: row-reverse; }
+.chat-message .chat-touch { display: none; margin-inline: 4px; }
+.chat-strip {
+  display: flex; align-items: center; padding-inline: 6px; width: max-content; flex: none;
+  opacity: 0; pointer-events: none; transition: opacity 100ms;
+}
+.chat-tools {
+  position: relative; display: flex; align-items: center; gap: 1px; padding: 2px;
+  background: var(--surface); color: var(--text-2);
+  box-shadow: 0 2px 6px rgb(0 0 0 / .07); border: 1px solid var(--border); border-radius: 9px;
+}
+.chat-tools:empty { display: none; }
+.chat-side:has([open], [aria-expanded=true]) { position: relative; z-index: 6; }
+@media (hover: hover) and (pointer: fine) {
+  @container rail (min-width: 128px) {
+    .thread-body:not(:has(.chat-tools :is([open], [aria-expanded=true]))) .bubble:hover + .chat-side .chat-strip,
+    .chat-strip:hover {
+      opacity: 1; pointer-events: auto;
+    }
+  }
+}
+.chat-strip:has(:focus-visible, .chat-tools:focus, [open], [aria-expanded=true]) {
+  opacity: 1; pointer-events: auto;
+}
+.chat-tools > button, .chat-tools summary {
+  display: inline-grid; place-items: center; color: inherit; border-radius: 5px;
+  width: 27px; height: 28px; padding: 0; cursor: pointer; vertical-align: middle;
+}
+.chat-tools summary { list-style: none; }
+.chat-tools summary::-webkit-details-marker { display: none; }
+.chat-tools > button:hover, .chat-tools summary:hover, .chat-more > button:hover { background: var(--hover); }
+.chat-tools > .quick-react { font-size: 16px; }
+.chat-tools > .quick-react[aria-pressed=true] { background: var(--accent-soft); }
+.chat-tools > .emoji-trigger { color: var(--text-2); }
+.chat-tools > .emoji-trigger:hover { color: var(--accent); }
+.chat-more {
+  position: absolute; right: 0; top: 100%; width: 150px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-pop);
+  border-radius: 10px;
+}
+.chat-message.is-self .chat-more { left: 0; right: auto; }
+.chat-dock:not(.open-down) .chat-more { bottom: 100%; top: auto; }
+.chat-more > button {
+  width: 100%; display: flex; align-items: center; justify-content: flex-start;
+  height: 34px; border-radius: 6px; gap: 9px; padding: 0 10px; font-size: 13px;
+}
+.chat-message .msg-time { opacity: 1; padding: 0 7px; white-space: nowrap; }
+@container rail (max-width: 294px) { .chat-strip .msg-time { display: none; } }
+@container rail (max-width: 242px) { .chat-tools .quick-react:nth-child(n+3) { display: none; } }
+@container rail (max-width: 186px) { .chat-tools .quick-react { display: none; } }
+body .emoji-menu {
+  grid-template-columns: repeat(6, 38px); max-height: min(168px, 70dvh);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+body .emoji-menu button { overflow: hidden; }
+.chat-unread {
+  margin: 16px 0; font-size: 12px; display: flex; align-items: center;
+  gap: 12px; color: var(--accent);
+}
+.chat-unread::before, .chat-unread::after { content: ""; height: 1px; background: var(--border-strong); flex: 1; }
+.chat-return {
+  position: relative; height: 0; flex: none; display: flex; justify-content: flex-end;
+  gap: 6px; padding: 0 22px; z-index: 3;
+}
+.chat-return button {
+  transform: translateY(-44px); font-size: 12px; background: var(--surface); color: var(--accent);
+  display: flex; gap: 5px; align-items: center; padding-inline: 11px; height: 32px;
+  border-radius: 18px; border: 1px solid var(--border); box-shadow: var(--shadow-pop);
+}
+.quote-target {
+  min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1; padding: 3px 8px; border-left: 2px solid var(--accent); color: var(--text-2);
+}
+.quote-target:hover { color: var(--accent); }
+.composer.chat-composer { flex-wrap: wrap; gap: 3px; padding: 9px 10px; align-items: center; }
+.chat-composer textarea { flex: 0 0 100%; width: 100%; min-height: 42px; padding: 2px 4px 6px; }
+.chat-composer > .btn-primary { margin-left: auto; height: 30px; min-width: 41px; justify-content: center; }
+.chat-composer > .composer-err { flex-basis: 100%; }
+.chat-composer .icon-btn { height: 30px; width: 31px; color: var(--text-2); }
+.chat-attach { position: relative; overflow: hidden; }
+.chat-attach input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.chat-attach:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.attach-dialog {
+  width: min(370px, 92vw); padding: 18px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); overflow-wrap: anywhere;
+}
+.attach-dialog::backdrop { background: rgb(0 0 0 / .36); }
+.attach-dialog strong { display: block; margin-bottom: 16px; }
+.attach-dialog img { display: block; max-height: 48dvh; max-width: 100%; margin: auto; border-radius: 8px; }
+.attach-dialog footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.im-photo dialog.chat-gallery { width: 100vw; height: 100dvh; max-width: none; max-height: none; cursor: auto; }
+.im-photo .chat-gallery::backdrop { background: rgb(0 0 0 / .88); }
+.gallery-stage { display: flex; overflow: auto; width: 100%; height: calc(100dvh - 74px); }
+.im-photo .chat-gallery img { margin: auto; flex-shrink: 0; object-fit: contain; }
+.gallery-stage p { margin: auto; color: white; }
+.chat-gallery footer {
+  display: flex; width: max-content; max-width: 100%; margin: 6px auto; gap: 4px;
+  align-items: center; padding: 5px; background: var(--surface); color: var(--text);
+  border-radius: 24px; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.im-photo .chat-gallery :is(button, a) { position: static; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: inherit; }
+.im-photo .chat-gallery :is(button, a):hover { background: var(--hover); }
+.chat-gallery button:disabled { opacity: .35; }
+@container chat (max-width: 420px) {
+  .chat-line > .bubble { max-width: min(85%, 100% - 38px); }
+  .chat-composer.composer { margin-inline: 10px; }
+}
+/* On a very narrow rail use an explicit trigger. Keep the popover inside the pane. */
+@container rail (max-width: 127px) {
+  .chat-message .chat-touch { display: grid; }
+  .chat-side .chat-strip { position: absolute; right: 0; bottom: 100%; padding: 0 0 2px; }
+  .chat-message.is-self .chat-strip { right: auto; left: 0; }
+  .chat-dock.open-down .chat-strip { top: 100%; bottom: auto; padding: 2px 0 0; }
+  .chat-side .chat-strip:focus-within { opacity: 1; pointer-events: auto; }
+  .chat-side .chat-dock:focus-within { z-index: 5; }
+}
+@media (hover: none), (pointer: coarse) {
+  .chat-message .chat-touch { display: grid; position: absolute; }
+  .chat-dock:has(.chat-strip:focus-within, [open], [aria-expanded=true]) > .chat-touch { visibility: hidden; }
+  .chat-strip:focus-within { opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .chat-strip { transition: none; } }
+
+.chat-outgoing small { display: flex; align-items: center; gap: 6px; color: var(--muted); margin-top: 4px; }
+.chat-outgoing small.composer-err { color: var(--err); }
+.chat-outgoing small button { color: inherit; display: inline-flex; padding: 3px; }
+
+.chat-line .bubble:has(.im-card) {
+  width: min(410px, 100%); background: var(--surface); border: 1px solid var(--border);
+  padding: 0; overflow: hidden;
+}
+.chat-line .im-card summary {
+  padding: 10px 14px; background: var(--surface-2); color: var(--text);
+  font-weight: 600; cursor: pointer; overflow-wrap: anywhere;
+}
+.im-card:is([data-tone=green], [data-tone=turquoise]) summary { background: color-mix(in srgb, #26ad72 13%, var(--surface)); }
+.im-card:is([data-tone=red], [data-tone=orange]) summary { background: color-mix(in srgb, #f05a45 14%, var(--surface)); }
+.im-card[data-tone=blue] summary { background: color-mix(in srgb, #3d75ed 13%, var(--surface)); }
+.chat-line .im-card[open] > div { padding: 10px 14px 12px; margin: 0; border: 0; line-height: 1.65; }
+.im-card p { margin: 0; overflow-wrap: anywhere; }
+.im-card p + p { margin-top: 5px; }
+.im-card small { color: var(--muted); }

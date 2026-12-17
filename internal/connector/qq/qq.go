@@ -1,10 +1,6 @@
-// Package qq connects to a OneBot v11 implementation (NapCatQQ recommended)
-// over a forward WebSocket and ingests private/group messages in real time.
-//
-// NapCat logs in as a desktop-class client: QQ only allows one desktop
-// session per account, so running it for your main account kicks the normal
-// Mac/PC QQ offline. Prefer a dedicated always-on machine/VM, and keep Send
-// off unless you accept the account-risk trade-off (see docs/connectors.md).
+// Package qq connects to a OneBot v11 forward WebSocket. NapCatQQ is one
+// possible third-party provider. Read-only operation still carries account
+// risk (see docs/connectors.md). The connector is disabled by default.
 package qq
 
 import (
@@ -37,7 +33,7 @@ type Config struct {
 // Connector implements connector.Connector and connector.Sender.
 type Connector struct {
 	cfg    Config
-	selfID int64
+	selfID atomic.Int64
 
 	mu      sync.Mutex
 	conn    *websocket.Conn
@@ -101,9 +97,10 @@ func (c *Connector) session(ctx context.Context, sink connector.Sink, st *connec
 	}
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, c.cfg.WSURL, h)
 	if err != nil {
-		return fmt.Errorf("连接 OneBot %s 失败：%w（NapCat 是否在运行？）", c.cfg.WSURL, err)
+		return fmt.Errorf("连接 OneBot %s 失败：%w（请检查 OneBot 服务和配置）", c.cfg.WSURL, err)
 	}
 	c.mu.Lock()
+	c.selfID.Store(0)
 	c.conn = conn
 	c.mu.Unlock()
 	defer func() {
@@ -132,7 +129,7 @@ func (c *Connector) bootstrap(ctx context.Context) error {
 	if err := c.call(ctx, "get_login_info", nil, &login); err != nil {
 		return fmt.Errorf("get_login_info: %w", err)
 	}
-	c.selfID = login.UserID
+	c.selfID.Store(login.UserID)
 	var groups []struct {
 		GroupID   int64  `json:"group_id"`
 		GroupName string `json:"group_name"`
@@ -202,6 +199,7 @@ func (c *Connector) call(ctx context.Context, action string, params any, out any
 }
 
 type event struct {
+	SelfID      int64           `json:"self_id"`
 	PostType    string          `json:"post_type"`
 	MessageType string          `json:"message_type"`
 	MessageID   json.Number     `json:"message_id"`
@@ -261,7 +259,11 @@ func (c *Connector) readLoop(ctx context.Context, conn *websocket.Conn, sink con
 }
 
 func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) error {
-	self := ev.PostType == "message_sent" || ev.UserID == c.selfID
+	// Push events can arrive before get_login_info has been processed.
+	if ev.SelfID == 0 {
+		ev.SelfID = c.selfID.Load()
+	}
+	self := ev.PostType == "message_sent" || (ev.SelfID != 0 && ev.UserID == ev.SelfID)
 	var native, title, kind string
 	switch ev.MessageType {
 	case "group":
@@ -307,6 +309,7 @@ func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) e
 	return sink.IngestMessages(ctx, []model.Message{{
 		ID:             model.ConvID(c.ID(), ev.MessageID.String()),
 		ConversationID: conv.ID,
+		ImageCount:     len(imageURLs(ev.Message)),
 		Source:         c.ID(),
 		SenderID:       strconv.FormatInt(ev.UserID, 10),
 		SenderName:     name,
@@ -330,7 +333,7 @@ func (c *Connector) render(ev event) (text, typ string, mention bool) {
 	}
 	typ = model.TypeText
 	var b strings.Builder
-	self := strconv.FormatInt(c.selfID, 10)
+	self := strconv.FormatInt(ev.SelfID, 10)
 	for _, s := range segs {
 		str := func(k string) string { return fmt.Sprint(s.Data[k]) }
 		switch s.Type {
@@ -380,6 +383,10 @@ func (c *Connector) render(ev event) (text, typ string, mention bool) {
 
 // Send sends a text message (disabled unless cfg.Send).
 func (c *Connector) Send(ctx context.Context, native, text string) error {
+	return c.Reply(ctx, native, "", text)
+}
+
+func (c *Connector) Reply(ctx context.Context, native, idToQuote, text string) error {
 	if !c.cfg.Send {
 		return connector.ErrSendUnsupported
 	}
@@ -391,7 +398,12 @@ func (c *Connector) Send(ctx context.Context, native, text string) error {
 	if err != nil {
 		return err
 	}
-	p := map[string]any{"message": text}
+	parts := []segment{}
+	if idToQuote != "" {
+		parts = append(parts, segment{Type: "reply", Data: map[string]any{"id": idToQuote}})
+	}
+	parts = append(parts, segment{Type: "text", Data: map[string]any{"text": text}})
+	p := map[string]any{"message": parts}
 	if kind == "group" {
 		p["message_type"], p["group_id"] = "group", n
 	} else {
@@ -402,3 +414,33 @@ func (c *Connector) Send(ctx context.Context, native, text string) error {
 
 // CanSend reports whether sending is enabled in config.
 func (c *Connector) CanSend() bool { return c.cfg.Send }
+
+func imageURLs(raw json.RawMessage) []string {
+	var segments []segment
+	if json.Unmarshal(raw, &segments) != nil {
+		return nil
+	}
+	var urls []string
+	for _, s := range segments {
+		if s.Type == "image" {
+			u, _ := s.Data["url"].(string)
+			urls = append(urls, u)
+		}
+	}
+	return urls
+}
+func (c *Connector) Image(ctx context.Context, _ string, m model.Message, i int) ([]byte, error) {
+	id, err := strconv.ParseInt(m.ID, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	var ev event
+	if err := c.call(ctx, "get_msg", map[string]any{"message_id": id}, &ev); err != nil {
+		return nil, err
+	}
+	urls := imageURLs(ev.Message)
+	if i < 0 || i >= len(urls) {
+		return nil, errors.New("没有图片")
+	}
+	return connector.FetchCDN(ctx, urls[i], "multimedia.nt.qq.com.cn", "gchat.qpic.cn", "c2cpicdw.qpic.cn")
+}

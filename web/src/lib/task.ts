@@ -16,12 +16,13 @@ export const TEAM_PHASE: Record<TeamPhase, { label: string; tone: "run" | "warn"
   running: { label: "子任务执行中", tone: "run" },
   summarizing: { label: "汇总中", tone: "run" },
   summary_pending: { label: "待汇总", tone: "warn" },
+  stopped: { label: "团队已停止", tone: "off" },
   done: { label: "团队完成", tone: "ok" },
 };
 
 export const isLead = (t: Task) => t.team?.role === "lead";
 
-export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", agy: "Antigravity CLI" };
 
 export const canContinue = (s: TaskStatus) => s === "idle" || s === "failed" || s === "cancelled";
 export const isLive = (s: TaskStatus) => s === "running" || s === "waiting_approval" || s === "queued";

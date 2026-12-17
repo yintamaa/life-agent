@@ -1,11 +1,55 @@
-import { useEffect, useState } from "react";
-import { SendHorizontal, Square } from "lucide-react";
+import { useSessionDraft } from "../lib/useSessionDraft";
+import { useEffect, useRef, useState } from "react";
+import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
+import { outsideKey } from "../lib/agents";
+import { supports } from "../lib/outsideControl";
 import { api, newOpKey } from "../api";
-import type { OutsideSession } from "../types";
+import "./OutsideControl.css";
+import type { NativeSkill, OutsideSession } from "../types";
 
-export function OutsideControl({ session: o }: { session: OutsideSession }) {
+function readImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(Error("图片读取失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function OutsideControl({ session: o, queued, opened, refreshOutside }: { opened: { current: boolean }; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
   const c = o.control!;
-  const [input, setInput] = useState("");
+  const [input, setInput] = useSessionDraft(outsideKey(o));
+  const file = useRef<HTMLInputElement>(null);
+  const [images, setImages] = useState<{ url: string; size: number }[]>([]);
+  const [reading, setReading] = useState(false);
+  const [skills, setSkills] = useState<NativeSkill[]>();
+  const [skill, setSkill] = useState("");
+  const [loading, setLoading] = useState(false);
+  const addImages = async (files: File[]) => {
+    if (reading || !files.length) return;
+    if (files.length + images.length > 4 || files.some((f) => !["image/png", "image/jpeg"].includes(f.type)) ||
+        [...images, ...files].reduce((size, f) => size + f.size, 0) > 4 * 1024 * 1024) {
+      setError("最多 4 张 PNG 或 JPEG 图片，合计不超过 4 MiB。");
+      return;
+    }
+    setReading(true); setError("");
+    try {
+      const added = await Promise.all(files.map(async (f) => ({ url: await readImage(f), size: f.size })));
+      setImages((prev) => [...prev, ...added]);
+    } catch (e) { setError((e as Error).message); }
+    finally { setReading(false); }
+  };
+  const loadSkills = async () => {
+    if (!c.lease || loading) return;
+    setLoading(true); setError("");
+    try {
+      const { skills } = await api.outsideNative(o.node, o.id, c.lease, true);
+      if (skills?.length) setSkills(skills);
+      else setError("当前工作目录没有可用技能。");
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  };
+  const [pending, setPending] = useState<"attach" | "detach" | null>(opened.current || c.lease || c.reconnect ? null : "attach");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -13,56 +57,126 @@ export function OutsideControl({ session: o }: { session: OutsideSession }) {
   const [submitted, setSubmitted] = useState("");
   const question = c.pending?.[0];
   useEffect(() => { setAnswers({}); setInfo(""); setError(""); }, [question?.id]);
-  const waiting = o.state === "needs";
-  const peer = c.channel === "peer";
-  const active = o.state !== "idle";
-  const send = async (action: string) => {
+  // The panel is keyed by session. Never auto-rejoin on a detach, an
+  // updated snapshot, or a second StrictMode effect on the same panel.
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    if (!c.lease && !c.reconnect) void send("attach");
+  }, []);
+  // A successful POST can precede the node's snapshot. Check it directly
+  // instead of waiting for debounced SSE or the periodic list refresh.
+  useEffect(() => {
+    if (!pending) return;
+    if (pending === "attach" ? !!c.lease : !c.lease && !c.reconnect) {
+      setPending(null);
+      setError("");
+      return;
+    }
     if (busy) return;
-    if (action === "delegate" && !confirm("允许小刺向这个原会话派发便签并读取对应回执？任务沿用原会话权限。断开接管或撤销授权后停止派活。")) return;
-    if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会中断当前工作并启动一轮停止确认。" : "中断 Codex 当前轮次？")) return;
-    if (action === "detach" && c.delegate && !confirm("断开会撤销小刺派活权限，已提交的工作仍会在原窗口继续。")) return;
+    let stopped = false;
+    let poll: ReturnType<typeof setTimeout>;
+    const check = async (delay: number) => {
+      await refreshOutside();
+      if (!stopped) poll = setTimeout(() => void check(Math.min(delay * 2, 1500)), delay);
+    };
+    poll = setTimeout(() => void check(200), 100);
+    const timeout = setTimeout(() => {
+      setPending(null);
+      setError("未收到连接状态，请重试。");
+    }, 8000);
+    return () => { stopped = true; clearTimeout(poll); clearTimeout(timeout); };
+  }, [c.lease, c.reconnect, pending, busy, refreshOutside]);
+  const waiting = o.state === "needs";
+  const peer = supports(c, "relay");
+  const acp = supports(c, "resume");
+  const terminal = supports(c, "terminal");
+  const queue = supports(c, "queue");
+  const canImage = supports(c, "images");
+  const canSkill = supports(c, "skills");
+  const owner = peer && c.owner_input;
+  const preciseStop = owner && !!c.turn_id;
+  const active = o.state === "working" || o.state === "needs";
+  const canSend = !!c.lease && !pending && !busy && !reading && !!(input.trim() || images.length || skill);
+  const send = async (action: string) => {
+    const cancelRetry = action === "detach" && !!c.reconnect;
+    if (busy || (!cancelRetry && action !== "attach" && (!c.lease || pending))) return;
+    if (action === "abort" && !confirm("中断 Claude 当前轮次？")) return;
+    if (action === "interrupt" && !confirm(peer ? "向 Claude 发优先停止请求？这会要求它停止当前工作，可能不会立即生效。" : o.runtime === "agy" ? "中断 agy 当前轮次？" : "中断 Codex 当前轮次？")) return;
+    const message = action === "queue" || action === "send" || action === "owner";
+    if (message && !canSend) return;
+    const transition = action === "attach" || action === "detach";
+    if (transition) setPending(action);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     setBusy(true); setError(""); setInfo("");
     try {
       await api.outsideControl(o.node, o.id, {
-        action, lease: c.lease, turn_at: o.turn_at,
-        text: action === "send" ? input.trim() : undefined,
-        request: question?.id, answers: action === "answer" ? answers : undefined,
-      }, newOpKey());
-      if (action === "send") setInput("");
+        action, channel: c.channel, lease: c.lease, state: o.state, turn_at: o.turn_at,
+        turn_id: c.turn_id, text: message ? input : undefined,
+        images: message && images.length ? images.map((x) => x.url) : undefined,
+        skill: message && skill ? skill : undefined,
+        request: cancelRetry ? c.reconnect : question?.id, answers: action === "answer" ? answers : undefined,
+      }, newOpKey(), controller.signal);
+      if (message) { setInput(""); setImages([]); setSkill(""); }
+      if (!transition) void refreshOutside();
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
-      setInfo(action === "send" ? "消息已收取" : action === "interrupt" ? "已提交中断请求" : "操作已提交");
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+      if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? "已加入原生队列" : action === "owner" ? "Claude 已接收本人输入" :
+        action === "send" ? (peer ? "Claude 已收到转达消息" : terminal ? "已提交到原终端" : active ? "已追加到当前轮次" : "已发送到原会话") : (action === "interrupt" || action === "abort") ? "已提交中断请求" : "操作已提交");
+    } catch (e) {
+      setPending(null);
+      setError(controller.signal.aborted ? "请求超时，请核对原会话状态。" : (e as Error).message);
+      void refreshOutside();
+    } finally { clearTimeout(timer); setBusy(false); }
   };
   return <div className="outside-controls">
-    {!c.lease ? <div className="outside-foot">
-      <span className="outside-foot-text">连接{peer ? " Claude 消息通道" : " Codex 共享服务"}，在原会话继续。小刺派活需另行授权。</span>
-      <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => send("attach")}>接管会话</button>
-    </div> : <>
-      <div className="outside-actions">
-        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send(c.delegate ? "revoke" : "delegate")}>{c.delegate ? "撤销小刺派活" : "允许小刺派活"}</button>
-        {active && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("interrupt")}><Square size={12} />{peer ? "请求停止" : "中断"}</button>}
-        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("detach")}>断开接管</button>
-      </div>
-      {question ? <section className="outside-question">
+    <div className="outside-actions">
+      <span role="status">{pending === "detach" ? "正在断开…" : c.lease ? (acp ? "已恢复 agy 原会话 · ACP" : terminal ? "已连接 agy 原终端" : "已连接原会话") : c.reconnect ? "连接中断，正在自动重连" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
+      {!!queued && <span>排队中 {queued >= 100 ? "100+" : queued}</span>}
+      {peer && <span>{c.owner_input ? "本人输入可用" : "跨会话转达"}</span>}
+      {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send(preciseStop ? "abort" : "interrupt")}><Square size={12} />{peer && !preciseStop ? "请求停止" : "中断"}</button>}
+      {c.lease || c.reconnect ? <button className="btn btn-ghost btn-sm" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? "停止重连" : "断开连接"}</button>
+        : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => send("attach")}>重新连接</button>}
+    </div>
+    {question ? <section className="outside-question">
         <strong>{question.title}</strong>
         <pre>{question.detail}</pre>
         {question.questions?.map((q) => <label key={q.id}>{q.question}
           <div className="outside-options">{q.options?.map((option) =>
-            <button className="btn btn-ghost btn-sm" key={option} disabled={busy} onClick={() => setAnswers({ ...answers, [q.id]: option })}>{option}</button>)}</div>
+            <button className="btn btn-ghost btn-sm" key={option} disabled={busy} onClick={() => setAnswers({ ...answers, [q.id]: q.multi && answers[q.id] ? answers[q.id] + ", " + option : option })}>{option}</button>)}</div>
           <input aria-label={q.question} placeholder="输入回答，多选用逗号分隔" value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
         </label>)}
         {question.id !== submitted && (question.questions?.length ?
-          <button className="btn btn-primary btn-sm" disabled={busy || question.questions.some((q) => !answers[q.id]?.trim())} onClick={() => send("answer")}>提交回答</button> :
+          <>{acp && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>取消回答</button>}
+          <button className="btn btn-primary btn-sm" disabled={busy || question.questions.some((q) => !answers[q.id]?.trim())} onClick={() => send("answer")}>提交回答</button></> :
           <><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>拒绝</button>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => send("allow")}>仅允许这次</button></>)}
-      </section> : waiting ? <div className="outside-foot">当前弹窗未转发，请在原窗口处理。{peer && "转发新审批需要启用 PermissionRequest hook。"}</div> :
-        <form className="composer" onSubmit={(e) => { e.preventDefault(); if (input.trim()) send("send"); }}>
-          <textarea rows={2} aria-label="发给原会话" disabled={busy} value={input} placeholder={active ? "追加指令…" : "在原会话继续…"} onChange={(e) => setInput(e.target.value)}
+      </section> : waiting && c.lease ? <div className="outside-foot">当前弹窗未转发，请在原窗口处理。{peer && "转发新审批需要启用 PermissionRequest hook。"}</div> :
+        <form className="composer native-composer" onSubmit={(e) => { e.preventDefault(); void send(owner ? "owner" : "send"); }}>
+          {!!images.length && <div className="native-images">{images.map((img, i) =>
+            <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => setImages(images.filter((_, n) => i !== n))}>
+              <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
+            </button>)}</div>}
+          <textarea rows={2} aria-label="发给原会话" disabled={busy && !!c.lease} value={input}
+            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => setInput(e.target.value)}
+            onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }} />
-          <button className="btn btn-primary btn-sm" disabled={!input.trim() || busy}><SendHorizontal size={14} />发送</button>
+          <div className="native-buttons">
+            {canImage && <>
+              <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <button className="icon-btn" type="button" title="添加图片" aria-label="添加图片" disabled={reading || (busy && !!c.lease)} onClick={() => file.current?.click()}><ImagePlus size={16} /></button>
+            </>}
+            {canSkill && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => setSkill(e.target.value)}>
+                <option value="">技能</option>
+                {skills.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.scope}</option>)}
+              </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? "读取中…" : "技能"}</button>)}
+            <div className="native-send">
+              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("queue")}>排到下一轮</button>}
+              {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("send")}>转达</button>}
+              <button className="btn btn-primary btn-sm" disabled={!canSend}><SendHorizontal size={14} />{owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>
+            </div>
+          </div>
         </form>}
-    </>}
-    {(busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
+    {!pending && (busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
   </div>;
 }

@@ -1,42 +1,48 @@
-import { AlertTriangle, AtSign, ChevronRight, ClipboardList, Loader, Send, ShieldAlert, Users } from "lucide-react";
+import { useAssistantModels } from "./AssistantModels";
+import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
-import { isLead, RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
+import { isLead } from "../lib/task";
+import { feishuPreview } from "./FeishuContent";
+import { summarizeCard } from "../lib/preview";
 import { Avatar } from "./Avatar";
-import { AgentRow, outsideItem, taskItem } from "./AgentRow";
+import { AgentRow } from "./AgentRow";
+import type { Sessions } from "./useSessions";
+import type { SessionFilter } from "../lib/sessionList";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { Approval, Conversation, Counts, Note, OutsideSession, Source, Task } from "../types";
+import type { AssistantState, Approval, Conversation, Counts, Note, Source, Task } from "../types";
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, agentTitles = {}, onNavigate, tasks, tasksState, onRefreshTasks, outside = [] }: {
+export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
   tasks: Task[];
   tasksState: "loading" | "ok" | "off" | "error";
-  /** sessions you run yourself; the busy ones are listed with the agents */
-  outside?: OutsideSession[];
+  sessions: Sessions;
+  onSessions: (filter: SessionFilter) => void;
   onRefreshTasks: () => void;
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
   onOpenTask: (id: string) => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
-  agentTitles?: Record<string, string>;
   onNavigate: (route: string) => void;
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
+  const [assistant, setAssistant] = useState<AssistantState>();
+  const models = useAssistantModels(assistant, asking);
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -52,7 +58,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
-      api.assistant().then((s) => setNotes(s.notes.filter((n) => n.state === "needs_user"))).catch(() => setNotes([])),
+      api.assistant().then((s) => { setAssistant(s); setNotes(s.notes.filter((n) => n.state === "needs_user")); }).catch(() => setNotes([])),
     ]).then((rs) => {
       // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
       const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
@@ -95,19 +101,22 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const workFailed = failedFeeds.work || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
-  const working = tasks.filter((t) => (t.status === "running" || t.status === "queued" || t.status === "waiting_approval") && t.team?.role !== "main");
-  const busyOutside = outside.filter((o) => o.state !== "idle");
-  const idleOutside = outside.filter((o) => o.state === "idle");
+  const working = sessions.entries.filter(a => a.state === "working" || a.state === "needs" || a.state === "queued");
+  const idleOutside = sessions.entries.filter(a => !a.hidden && a.state === "idle");
+  const past = sessions.entries.filter(a => !a.hidden && a.state === "stopped").length;
   // On a phone the rail is hidden: your idle sessions unfold here.
   const [showIdle, setShowIdle] = useState(false);
   const errors = sources.filter((s) => s.state === "error");
-  const hour = new Date().getHours();
+  const now = new Date();
+  const hour = now.getHours();
+  const date = now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+  const running = working.filter(a => a.state !== "needs").length;
   const read = readMood({
     approvals: approvals.length || (counts?.approvals ?? 0),
     plans: planReady.length,
     notes: notes.length,
     failed: failed.length,
-    running: working.length + busyOutside.filter((o) => o.state === "working").length,
+    running,
     needs: counts?.needs ?? needs.length,
     mentions: counts?.mention ?? 0,
     sourceErrors: errors.map((s) => s.name),
@@ -123,43 +132,45 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
     <div className="page home">
       <div className="home-scroll">
         <section className="home-stage" aria-live="polite">
-          <Hedgehog mood={read.mood} size={96} label={read.label} className="home-hh" />
+          <div className="meadow">
+            <svg viewBox="0 0 128 34" shapeRendering="crispEdges" aria-hidden="true">
+              <path fill="currentColor" d="M1 33h9v-1h5v-2h5v1h8v-2h14v2h6v2h12v-2h9v-2h21v2h12v1h8v-2h5v2h8v1h5v1H1z"/>
+              <path fill="#8c9a65" d="M15 32v-3h-2v-2h2v2h2v3zm8-2v-3h-2v-2h2v2h2v-6h1v7h2v-2h2v2h-2v2zm10-1v-2h-2v-2h2v2h2v-4h1v6zm60 2v-2h-2v-2h2v2h2v-5h1v7zm12 1v-3h-2v-2h2v2h1v-7h1v6h2v-2h2v2h-2v4z"/>
+              <path fill="#d78a49" d="M24 17h3v2h2v2h-2v2h-3v-2h-2v-2h2zm81 2h3v1h1v3h-1v1h-3v-1h-1v-3h1z"/>
+              <path fill="#ffce73" d="M25 19h1v2h-1zm81 2h1v1h-1zM40 9h1v2h2v1h-2v2h-1v-2h-2v-1h2zm46-6h1v2h2v1h-2v2h-1V6h-2V5h2z"/>
+            </svg>
+            <Hedgehog mood={read.mood} size={96} label={read.label} className="home-hh" />
+          </div>
           <div className="home-stage-text">
             <div className="home-greet">
-              {greeting(hour)}
+              <strong>{greeting(hour)}</strong><span>{date}</span>
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
             </div>
             <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
-            <div className="home-facts">
-              <button className={`fact${(counts?.approvals ?? 0) > 0 ? " is-warn" : ""}`} onClick={() => onNavigate("todo?f=approvals")}>
-                <ShieldAlert size={13} /> 审批 <b>{counts?.approvals ?? 0}</b>
-              </button>
-              <button className="fact" onClick={() => onNavigate("messages")}>
-                需要看 <b>{counts?.needs ?? 0}</b>
-              </button>
-              <button className="fact" onClick={() => onNavigate("todo")}>
-                <Loader size={13} /> 进行中 <b>{working.length}</b>
-              </button>
-              <span className={`fact is-static health-${sh.health}`}><span className="status-dot" aria-hidden /> {sh.label}</span>
-            </div>
-            <form className="home-ask" onSubmit={(e) => {
-              e.preventDefault();
-              const t = ask.trim();
-              if (!t || asking) return;
-              setAsking(true);
-              api.ask(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
-            }}>
-              <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="让小刺去办点什么…" aria-label="让小刺去办" />
-              <button className="btn btn-primary" disabled={!ask.trim() || asking} aria-label="交给小刺"><Send size={14} /></button>
-            </form>
           </div>
         </section>
+        <form className="home-ask" onSubmit={(e) => {
+          e.preventDefault();
+          const t = ask.trim();
+          if (!t || asking || models.incomplete) return;
+          setAsking(true);
+          models.send(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
+        }}>
+          <Sparkles size={19} className="ask-spark" aria-hidden />
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
+          <button className="btn btn-primary" disabled={!ask.trim() || asking || models.incomplete} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
+          {models.picker}
+        </form>
 
         {note && <div className="notice home-note" role="status">{note}</div>}
 
         <div className="home-grid">
           <section className="home-col" aria-labelledby="h-asks">
-            <h2 className="home-h2" id="h-asks">需要你 {askCount > 0 && <span className="home-h2-count">{askCount}</span>}</h2>
+            <div className="desk-section">
+              <h2 className="home-h2" id="h-asks"><Inbox size={17}/>待处理 <span className="home-h2-count">{askCount}</span></h2>
+              {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <button className="desk-alert" onClick={() => onNavigate("todo?f=approvals")}>待审批 {approvals.length || counts?.approvals}</button>}
+              <button onClick={() => onNavigate("messages")}>全部消息 <ArrowUpRight size={14}/></button>
+            </div>
             {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? "消息" : "Agent 任务"}没加载出来，下面的列表可能不全</div>}
             {askCount === 0 ? (
               !loadFailed && <div className="home-empty">{loaded ? "没有要你处理的事，小刺先替你看着" : "加载中…"}</div>
@@ -216,13 +227,13 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                 {needs.slice(0, 8).map((c) => (
                   <li key={c.id}>
                     <button className="ask ask-row ask-conv" onClick={() => onOpenConversation(c)}>
-                      <Avatar title={c.title} src={c.avatar} platform={c.platform} size={30} />
+                      <Avatar title={c.title} src={c.avatar} platform={c.platform} size={36} />
                       <span className="ask-main">
                         <span className="ask-title">
                           <b>{c.title}</b>
                           {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />我</span>}
                         </span>
-                        <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{c.last_preview}</span>
+                        <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{c.platform === "feishu" ? summarizeCard(feishuPreview(c.last_preview)) : c.last_preview}</span>
                       </span>
                       <span className="ask-time">{listTime(c.last_message_at)}</span>
                     </button>
@@ -237,40 +248,35 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
 
           <aside className="home-col home-side">
             <section aria-labelledby="h-work">
-              <h2 className="home-h2" id="h-work">Agent 在做</h2>
+              <div className="desk-section">
+                <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
+                <button onClick={() => onNavigate("todo")}>待办 <ArrowUpRight size={14}/></button>
+              </div>
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
-                : workFailed && working.length === 0 && busyOutside.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 && busyOutside.length === 0 && idleOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
+                : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
+                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">Agent 们都闲着</div>
                 : (
                   <ul className="work-list">
-                    {working.map((t) => {
-                      const a = taskItem(t, agentTitles);
-                      if (isLead(t) && t.team?.phase) a.fallback = TEAM_PHASE[t.team.phase].label;
-                      a.meta = [a.meta, RUNTIME_LABEL[t.runtime] ?? t.runtime].filter(Boolean).join(" · ");
-                      return <li key={t.id}><AgentRow a={a} onOpen={onPeek} /></li>;
-                    })}
-                    {busyOutside.map((o) => {
-                      const a = outsideItem(o);
-                      return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
-                    })}
-                    {working.length === 0 && busyOutside.length === 0 && <li className="home-empty">Agent 们都闲着</li>}
+                    {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
+                    {working.length === 0 && <li className="home-empty">Agent 们都闲着</li>}
                     {idleOutside.length > 0 && (
                       <li>
                         <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
-                          {showIdle ? "收起" : `你开的会话还有 ${idleOutside.length} 个空闲`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
+                          {showIdle ? "收起" : `空闲会话 · ${idleOutside.length} 个`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
                         </button>
                       </li>
                     )}
-                    {showIdle && idleOutside.map((o) => {
-                      const a = outsideItem(o);
-                      return <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>;
-                    })}
+                    {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
                   </ul>
                 )}
+              {past > 0 && <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>}
             </section>
 
             <section aria-labelledby="h-src">
-              <h2 className="home-h2" id="h-src">渠道</h2>
+              <div className="desk-section">
+                <h2 className="home-h2" id="h-src">消息渠道</h2>
+                <span className={`health-${sh.health}`}><span className="status-dot" aria-hidden />{sh.label}</span>
+              </div>
               {failedFeeds.sources && <div className="home-empty is-error">渠道状态没刷新出来{sources.length ? "，下面是上次的结果" : ""}</div>}
               {sources.length === 0 ? (!failedFeeds.sources && <div className="home-empty">还没有配置渠道</div>) : (
                 <ul className="src-list">
@@ -287,7 +293,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             </section>
 
             <section aria-labelledby="h-dev">
-              <h2 className="home-h2" id="h-dev">这台设备</h2>
+              <h2 className="home-h2" id="h-dev">设备通知</h2>
               <PushControl showUnsupported />
             </section>
           </aside>

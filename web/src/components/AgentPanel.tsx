@@ -1,20 +1,19 @@
-import { Maximize2, X } from "lucide-react";
+import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import type { OutsideSession } from "../types";
 import { OutsideDetail } from "./OutsideDetail";
 import { TaskDetail } from "./TaskDetail";
+import { PanelResize } from "./PanelResize";
 
-/**
- * Side panel with one agent's live session, opened from any agent row or
- * card without leaving the page. Beside the page on wide screens, over it
- * on narrow ones.
- */
-export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+/** One session can move between a preview and the main workspace without remounting. */
+export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+  full: boolean;
+  displayTitle?: string;
+  refreshOutside: () => Promise<void>;
   taskId: string;
   onClose: () => void;
-  /** open the task on the 待办 page */
   onOpenFull: (id: string) => void;
   /** switch the panel to another task (e.g. a team lead's subtask) */
   onOpen: (id: string) => void;
@@ -23,7 +22,6 @@ export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, o
   outside?: OutsideSession[] | null;
 }) {
   const ext = parseOutsideKey(taskId);
-  const session = ext && outside?.find((o) => o.node === ext.node && o.id === ext.id);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -34,27 +32,38 @@ export function AgentPanel({ taskId, onClose, onOpenFull, onOpen, agentTitles, o
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [!!ext]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    if (full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !document.querySelector("dialog[open], .modal-scrim")) onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [full, onClose]);
 
   return (
     <>
-      <div className="agent-panel-scrim" onClick={onClose} aria-hidden />
-      <aside className="agent-panel" aria-label="Agent 实时过程">
-        <div className="agent-panel-bar">
-          <span className="agent-panel-label">{ext ? (session?.control?.lease ? "你开的会话 · 已接管" : "你开的会话 · 只读") : "Agent 实时过程"}</span>
-          {!ext && <button className="icon-btn" onClick={() => onOpenFull(taskId)} title="在待办里打开"><Maximize2 size={14} /></button>}
-          <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
-        </div>
-        {ext ? (
-          <OutsideDetail key={taskId} node={ext.node} id={ext.id} version={version} listed={outside != null}
-            session={session ?? undefined} />
+      {!full && <div className="agent-panel-scrim" onClick={onClose} aria-hidden />}
+      <div className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
+        aria-label={full ? "会话" : "Agent 实时过程"}>
+        {full ? (
+          <button className="session-back icon-btn" aria-label="返回" title="返回" onClick={onClose}><ArrowLeft size={18}/></button>
         ) : (
-          <TaskDetail taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} agentTitles={agentTitles} />
+          <div className="agent-panel-bar">
+            <PanelResize />
+            <span className="agent-panel-label">{ext ? "会话预览" : "Agent 实时过程"}</span>
+            <button className="btn btn-quiet btn-sm" onClick={() => onOpenFull(taskId)} title="在主区打开">
+              <Maximize2 size={14}/>展开
+            </button>
+            <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
+          </div>
         )}
-      </aside>
+        {ext ? (
+          <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
+            session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
+        ) : (
+          <TaskDetail displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
+        )}
+      </div>
     </>
   );
 }

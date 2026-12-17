@@ -10,10 +10,15 @@ import (
 	"github.com/yintamaa/life-agent/internal/api"
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/connector/discord"
+	"github.com/yintamaa/life-agent/internal/connector/enterprise"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
+	"github.com/yintamaa/life-agent/internal/connector/imessage"
 	"github.com/yintamaa/life-agent/internal/connector/mail"
 	"github.com/yintamaa/life-agent/internal/connector/qq"
+	"github.com/yintamaa/life-agent/internal/connector/slack"
+	"github.com/yintamaa/life-agent/internal/connector/telegram"
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
@@ -21,21 +26,29 @@ import (
 
 // Config is the whole file.
 type Config struct {
-	Listen  string         `yaml:"listen"`
-	DataDir string         `yaml:"data_dir"`
-	Auth    api.AuthConfig `yaml:"auth"`
-	Triage  triage.Config  `yaml:"triage"`
-	Feishu  feishu.Config  `yaml:"feishu"`
-	WeChat  wechat.Config  `yaml:"wechat"`
-	QQ      qq.Config      `yaml:"qq"`
-	Discord discord.Config `yaml:"discord"`
-	Mail    []mail.Account `yaml:"mail"`
+	Extensions []extension.Config `yaml:"extensions"`
+
+	WeCom    enterprise.WeComConfig    `yaml:"wecom"`
+	DingTalk enterprise.DingTalkConfig `yaml:"dingtalk"`
+	Listen   string                    `yaml:"listen"`
+	DataDir  string                    `yaml:"data_dir"`
+	Auth     api.AuthConfig            `yaml:"auth"`
+	Triage   triage.Config             `yaml:"triage"`
+	Feishu   feishu.Config             `yaml:"feishu"`
+	WeChat   wechat.Config             `yaml:"wechat"`
+	QQ       qq.Config                 `yaml:"qq"`
+	Discord  discord.Config            `yaml:"discord"`
+	Telegram telegram.Config           `yaml:"telegram"`
+	Slack    slack.Config              `yaml:"slack"`
+	IMessage imessage.Config           `yaml:"imessage"`
+	Mail     []mail.Account            `yaml:"mail"`
 	// Device accepts SMS and notifications reported by the Android app.
 	Device device.Config `yaml:"device"`
 	// Node runs agents on the hub machine itself (in-process node).
 	Node NodeConfig `yaml:"node"`
 	// Agents are named presets (where / which CLI / standing instructions).
-	Agents []work.Preset `yaml:"agents"`
+	Deliveries []work.DeliveryProfile `yaml:"deliveries"`
+	Agents     []work.Preset          `yaml:"agents"`
 	// Team bounds agent teams (a lead splitting work across presets).
 	Team work.TeamConfig `yaml:"team"`
 	Push PushConfig      `yaml:"push"`
@@ -72,14 +85,23 @@ func Load(path string) (*Config, error) {
 		c.DataDir = "data"
 	}
 	names := map[string]bool{}
-	for _, a := range c.Agents {
-		if a.Name == "" || a.Node == "" || a.Workspace == "" || a.Runtime == "" {
-			return nil, fmt.Errorf("agent preset needs name, node, workspace and runtime: %q", a.Name)
+	for i := range c.Agents {
+		a := &c.Agents[i]
+		if a.Runtime == "" {
+			a.Runtime = work.DefaultRuntime
+		}
+		if a.Name == "" || a.Node == "" || a.Workspace == "" {
+			return nil, fmt.Errorf("agent preset needs name, node and workspace: %q", a.Name)
 		}
 		if names[a.Name] {
 			return nil, fmt.Errorf("duplicate agent preset %q", a.Name)
 		}
 		names[a.Name] = true
+	}
+	if c.Feishu.Enabled && c.Feishu.Personal != nil {
+		if err := c.Feishu.Validate(names); err != nil {
+			return nil, err
+		}
 	}
 	if c.Team.Lead != "" && !names[c.Team.Lead] {
 		return nil, fmt.Errorf("team.lead %q is not an agent preset", c.Team.Lead)

@@ -112,26 +112,51 @@ const (
 	PhaseSummarizing    = "summarizing"     // lead is reading the round's results
 	PhaseSummaryPending = "summary_pending" // round finished but the lead couldn't take it yet
 	PhaseDone           = "done"
+	PhaseStopped        = "stopped"
 )
+
+// ModelChoice applies to one main-session turn. Zero values follow the
+// preset and native CLI defaults. No effect on a delegated task.
+type ModelChoice struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+// MainSession remembers a parked native session. IDs are runtime-specific.
+type MainSession struct {
+	Runtime   string      `json:"runtime"`
+	SessionID string      `json:"session_id"`
+	Choice    ModelChoice `json:"choice"`
+}
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
-	OutsideID string    `json:"outside_id,omitempty"`
-	Receipt   string    `json:"receipt,omitempty"`
-	Role      string    `json:"role"`
-	Phase     string    `json:"phase,omitempty"`
-	Round     int       `json:"round,omitempty"`
-	MaxRounds int       `json:"max_rounds,omitempty"`
-	AutoStart bool      `json:"auto_start,omitempty"`
-	Fixes     int       `json:"fixes,omitempty"` // automatic "your plan is invalid" retries used
-	Plan      *TeamPlan `json:"plan,omitempty"`
+	// A lead reply was committed before its plan or summary was applied.
+	PendingOutcome bool      `json:"pending_outcome,omitempty"`
+	RoundSize      int       `json:"round_size,omitempty"` // number approved for the current round
+	Name           string    `json:"name,omitempty"`
+	Members        []string  `json:"members,omitempty"`
+	Role           string    `json:"role"`
+	Phase          string    `json:"phase,omitempty"`
+	Round          int       `json:"round,omitempty"`
+	MaxRounds      int       `json:"max_rounds,omitempty"`
+	AutoStart      bool      `json:"auto_start,omitempty"`
+	Fixes          int       `json:"fixes,omitempty"`   // automatic "your plan is invalid" retries used
+	PlanID         string    `json:"plan_id,omitempty"` // issued by the hub for the displayed plan
+	Plan           *TeamPlan `json:"plan,omitempty"`
 
 	// Main session (Role == TeamMain) only.
-	Generation int      `json:"generation,omitempty"` // 第几代小刺
-	Turns      int      `json:"turns,omitempty"`      // turns run so far (drives the handoff hint)
-	Inbox      []string `json:"inbox,omitempty"`      // user messages waiting for the current turn to end
-	Signals    []string `json:"signals,omitempty"`    // supervision lines not yet delivered
-	Retired    bool     `json:"retired,omitempty"`    // replaced by a newer generation
+	Questions   map[string]string      `json:"questions,omitempty"`
+	Parked      *MainSession           `json:"parked,omitempty"` // older hubs saved one inactive session
+	Sessions    map[string]MainSession `json:"sessions,omitempty"`
+	Briefing    string                 `json:"runtime_briefing,omitempty"` // held until the new runtime answers
+	Selection   ModelChoice            `json:"selection,omitzero"`         // active or last dispatched turn
+	InboxModels []ModelChoice          `json:"inbox_models,omitempty"`     // one per waiting message
+	Generation  int                    `json:"generation,omitempty"`       // 第几代小刺
+	Turns       int                    `json:"turns,omitempty"`            // turns run so far (drives the handoff hint)
+	Inbox       []string               `json:"inbox,omitempty"`            // user messages waiting for the current turn to end
+	Signals     []string               `json:"signals,omitempty"`          // supervision lines not yet delivered
+	Retired     bool                   `json:"retired,omitempty"`          // replaced by a newer generation
 	// Problems with its last action block, handed back on the next turn.
 	ActionErrors []string `json:"action_errors,omitempty"`
 	// Awaiting: a turn was started whose answer (action block) hasn't been
@@ -221,6 +246,8 @@ func teamJSON(t *Team) (string, error) {
 
 // TaskPatch updates selected fields; nil means unchanged.
 type TaskPatch struct {
+	Runtime, Model                            *string
+	ConversationID                            *string
 	Status, SessionID, Workdir, Result, Error *string
 	CostUSD                                   *float64
 	Team                                      *Team
@@ -235,7 +262,29 @@ func sp(s string) *string { return &s }
 func (s *Store) UpdateTask(ctx context.Context, id string, p TaskPatch) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	return s.updateTaskLocked(ctx, s.db, id, p)
+	err := s.updateTaskLocked(ctx, s.db, id, p)
+	if err == nil {
+		s.changed("tasks")
+	}
+	return err
+}
+
+// ResumeApprovedTurn must not resurrect a completed task if the native
+// runtime finished before the device that answered its approval returned.
+func (s *Store) ResumeApprovedTurn(ctx context.Context, id, activity string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	now := time.Now().UnixMilli()
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET status=?,activity=?,activity_at=?,updated_at=?,change_seq=?
+ WHERE id=? AND status=? AND NOT EXISTS (SELECT 1 FROM approvals WHERE task_id=? AND status='pending' AND expires_at>?)`, TaskRunning, activity, now, now, s.nextSeq(), id, TaskWaiting, id, now)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	s.changed("tasks")
+	return nil
 }
 
 type execer interface {
@@ -248,6 +297,15 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	add := func(col string, v any) { sets = append(sets, col+" = ?"); args = append(args, v) }
 	if p.Status != nil {
 		add("status", *p.Status)
+	}
+	if p.ConversationID != nil {
+		add("conversation_id", *p.ConversationID)
+	}
+	if p.Runtime != nil {
+		add("runtime", *p.Runtime)
+	}
+	if p.Model != nil {
+		add("model", *p.Model)
 	}
 	if p.SessionID != nil {
 		add("session_id", *p.SessionID)
@@ -286,7 +344,6 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	s.changed("tasks")
 	return nil
 }
 
@@ -382,13 +439,18 @@ func (s *Store) AppendTaskEvent(ctx context.Context, taskID, typ string, payload
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	var seq int64
-	err = s.db.QueryRowContext(ctx, `INSERT INTO task_events (task_id, seq, type, payload, at)
-VALUES (?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?), ?, ?, ?) RETURNING seq`,
-		taskID, taskID, typ, string(b), at.UnixMilli()).Scan(&seq)
+	seq, err := appendTaskEvent(ctx, s.db, taskID, typ, b, at)
 	if err == nil {
 		s.changed("tasks")
 	}
+	return seq, err
+}
+
+func appendTaskEvent(ctx context.Context, db recordReader, taskID, typ string, b []byte, at time.Time) (int64, error) {
+	var seq int64
+	err := db.QueryRowContext(ctx, `INSERT INTO task_events (task_id, seq, type, payload, at)
+VALUES (?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?), ?, ?, ?) RETURNING seq`,
+		taskID, taskID, typ, string(b), at.UnixMilli()).Scan(&seq)
 	return seq, err
 }
 
@@ -421,11 +483,16 @@ func (s *Store) TaskEvents(ctx context.Context, taskID string, after int64, limi
 func (s *Store) CreateApproval(ctx context.Context, a Approval) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO approvals (id, task_id, tool, input, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.TaskID, a.Tool, a.Input, a.Reason, time.Now().UnixMilli(), a.ExpiresAt.UnixMilli())
+	err := insertApproval(ctx, s.db, a)
 	if err == nil {
 		s.changed("tasks")
 	}
+	return err
+}
+
+func insertApproval(ctx context.Context, ex execer, a Approval) error {
+	_, err := ex.ExecContext(ctx, `INSERT INTO approvals (id, task_id, tool, input, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.TaskID, a.Tool, a.Input, a.Reason, time.Now().UnixMilli(), a.ExpiresAt.UnixMilli())
 	return err
 }
 
@@ -550,4 +617,66 @@ func (s *Store) LastEventSeq(ctx context.Context, taskID, typ string) (int64, er
 	var seq sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM task_events WHERE task_id = ? AND type = ?`, taskID, typ).Scan(&seq)
 	return seq.Int64, err
+}
+
+// BusyOnNode snapshots recovery candidates before a new link accepts work.
+// No pagination: older queued children must not get stuck behind newer ones.
+func (s *Store) BusyOnNode(ctx context.Context, name string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM tasks WHERE node=? AND status IN (?,?,?)`, name, TaskRunning, TaskQueued, TaskWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
+// UnsettledLeads deliberately excludes the UI's recent-task limit. A long
+// disconnection can leave an old team behind hundreds of newer tasks.
+func (s *Store) UnsettledLeads(ctx context.Context) ([]Task, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t
+ WHERE t.team<>'' AND t.status<>? AND json_extract(NULLIF(t.team,''),'$.role')=?
+ AND (json_extract(NULLIF(t.team,''),'$.phase') IN (?,?) OR json_extract(NULLIF(t.team,''),'$.pending_outcome')=1)`, time.Now().UnixMilli(), TaskDone, TeamLead, PhaseRunning, PhaseSummaryPending)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// RecentDialogue excludes tool inputs, raw CLI events and errors.
+func (s *Store) RecentDialogue(ctx context.Context, id string) ([]TaskEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT type,payload FROM (
+ SELECT seq,type,payload FROM task_events WHERE task_id=? AND type IN ('user','result')
+ ORDER BY seq DESC LIMIT 6) ORDER BY seq`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskEvent
+	for rows.Next() {
+		var e TaskEvent
+		var raw string
+		if err := rows.Scan(&e.Type, &raw); err != nil {
+			return nil, err
+		}
+		e.Payload = json.RawMessage(raw)
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }

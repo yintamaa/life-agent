@@ -9,6 +9,7 @@ package connector
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -42,6 +43,26 @@ type Connector interface {
 // Sender is optionally implemented by connectors that can send text.
 type Sender interface {
 	Send(ctx context.Context, conversationNativeID, text string) error
+}
+
+// KeyedSender carries a single stable operation id through to the provider.
+type KeyedSender interface {
+	SendOnce(ctx context.Context, conversation, replyTo, text, key string) error
+}
+
+// Replier quotes a specific message within its original conversation.
+type Replier interface {
+	Reply(ctx context.Context, conversation, message, text string) error
+}
+
+// ImageSource resolves a stored message, never an arbitrary client URL.
+type ImageSource interface {
+	Image(ctx context.Context, conversation string, message model.Message, index int) ([]byte, error)
+}
+
+// VideoSource opens a seekable copy for byte range requests. The caller closes it.
+type VideoSource interface {
+	Video(ctx context.Context, conversation string, message model.Message) (io.ReadSeekCloser, error)
 }
 
 // ErrSendUnsupported is returned when a source cannot send.
@@ -114,7 +135,7 @@ func PollLoop(ctx context.Context, st *Status, interval time.Duration, round fun
 			}
 			st.Fail(err)
 			backoff = min(backoff*2, 10*time.Minute)
-			wait = backoff
+			wait = RetryDelay(err, backoff)
 		} else {
 			st.OK()
 			backoff = interval
@@ -125,4 +146,14 @@ func PollLoop(ctx context.Context, st *Status, interval time.Duration, round fun
 		case <-time.After(wait):
 		}
 	}
+}
+
+// RetryDelay honors server throttling on background reads. Sending a message
+// is a separate user action and never retried by the polling loop.
+func RetryDelay(err error, fallback time.Duration) time.Duration {
+	var limited interface{ RetryAfter() time.Duration }
+	if errors.As(err, &limited) {
+		return max(fallback, limited.RetryAfter())
+	}
+	return fallback
 }

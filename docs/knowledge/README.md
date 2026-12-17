@@ -1,6 +1,6 @@
 # 知识库索引
 
-最近整理：2026-12-12
+最近整理：2026-12-15
 
 本目录沉淀跨任务复用的稳定事实。一次性排障细节、未验证猜想写入 `tasks/context/`。
 
@@ -8,13 +8,18 @@
 
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
+| [inbox-triage.md](inbox-triage.md) | 消息三档分拣、飞书 AI 开关与数据范围 | 排查需要看、知悉、噪音或分拣失败时 |
+| [meego-delivery.md](meego-delivery.md) | Meego 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
+| [memory-dev.md](memory-dev.md) | 贡献知识、飞书目录与 Codebase 前缀同步、归纳、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [tech-stack.md](tech-stack.md) | 后端语言、性能判断、客户端形态与轻量约束 | 考虑换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、加新页面或空状态时 |
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
-| [在手机上管理电脑里的 Agent](../local-agent-control.md) | 用一次命令审批解释 Hook，再走一遍原会话派活与验收 | 区分查看、接管和授权，或排查手机没有审批按钮时 |
-| [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、外部会话发现、接管与派活授权（3.7） | 改 node、任务、审批相关代码，或核对外部会话的可见性与控制范围时 |
-| [../connectors.md](../connectors.md) | 各消息连接器的接入方式与配置 | 接入或排查连接器时 |
+| [native-harness.md](native-harness.md) | 原会话输入、Persona 实现与取舍建议 | 评估原生执行、消息来源、追加、排队或兼容路径时 |
+| [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、原会话直连、分支与历史恢复（3.7）、agy 原生 ACP（3.8）、常驻 Agent、团队与原生工作流（3.9）、消息规则和确认回复（3.10）、远程重连恢复（3.11） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
+| [../extensions.md](../extensions.md) | 插件管理、飞书消息与任务工具的边界、会话发送授权与防重、进程协议、账号授权和原版插件验证 | 接入插件、变更宿主或核对支持范围时 |
+| [../connectors.md](../connectors.md) | 各消息连接器的配置、机器人可见范围和多渠道筛选 | 接入或排查连接器时 |
+| [../feishu-personal.md](../feishu-personal.md) | 飞书个人会话指令、插件与账号网关的分工 | 评估本人回复、引用和防重时（个人服务仅模拟验证） |
 | [../competitive-analysis.md](../competitive-analysis.md) | 竞品调研、借鉴清单与跟踪机制 | 做产品取舍、引用竞品做法时 |
 
 ## 维护规则

@@ -46,9 +46,10 @@ type Config struct {
 	DataDir    string        `yaml:"data_dir"`
 	Claude     RuntimeConfig `yaml:"claude_code"`
 	Codex      RuntimeConfig `yaml:"codex"`
+	Agy        RuntimeConfig `yaml:"agy"`
 	Workspaces []Workspace   `yaml:"workspaces"`
 	Approval   Policy        `yaml:"approval"`
-	// MaxConcurrent caps how many turns run at once on this machine; the
+	// MaxConcurrent caps how many background turns run at once on this machine; the
 	// rest wait here in order (the hub shows them as queued). 0 = no limit.
 	MaxConcurrent int `yaml:"max_concurrent"`
 	// Outside: list the Claude Code / Codex sessions the user started here
@@ -76,6 +77,9 @@ type Info struct {
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
 	Workspaces    []WorkspaceInfo `json:"workspaces"`
 	MaxConcurrent int             `json:"max_concurrent,omitempty"`
+	// ForkTurns ensures an older node never silently starts an empty session.
+	ForkTurns bool `json:"fork_turns,omitempty"`
+	Effort    bool `json:"effort,omitempty"`
 	// ReadOnlyTurns: this node enforces TurnReq.ReadOnly. Older nodes ignore
 	// the field, so the hub must not run a read-only agent (小刺) on them.
 	ReadOnlyTurns bool `json:"read_only_turns,omitempty"`
@@ -97,13 +101,18 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
-	TaskID    string `json:"task_id"`
-	Runtime   string `json:"runtime"`
-	Workspace string `json:"workspace"`
-	Prompt    string `json:"prompt"`
-	Model     string `json:"model,omitempty"`
-	SessionID string `json:"session_id,omitempty"` // resume this native session
-	// ReadOnly: the agent may only read (小刺, the main session). Anything
+	// Only set in-process for a server-generated, isolated delivery checkout.
+	DeliveryDir string `json:"-"`
+	ForkFrom    string `json:"fork_from,omitempty"`
+	TaskID      string `json:"task_id"`
+	Runtime     string `json:"runtime"`
+	Workspace   string `json:"workspace"`
+	Prompt      string `json:"prompt"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	SessionID   string `json:"session_id,omitempty"` // resume this native session
+	Main        bool   `json:"main,omitempty"`       // set by the hub only for the foreground assistant
+	// ReadOnly: the agent may only read. Anything
 	// else is refused on the spot instead of asking the user.
 	ReadOnly bool `json:"read_only,omitempty"`
 }
@@ -135,19 +144,26 @@ type Node struct {
 	hookCmd  string
 	sock     string
 
-	mu       sync.Mutex
-	sessions map[string]*session
-	pending  map[string]chan hookResponse
+	mu           sync.Mutex
+	sessions     map[string]*session
+	agyConnected map[string]bool
+	pending      map[string]chan hookResponse
 
-	slots chan struct{} // nil = unlimited; see Config.MaxConcurrent
+	foreground chan struct{}
+	slots      chan struct{} // nil = unlimited; see Config.MaxConcurrent
 
 	outside outsideScanner
 
-	infoMu sync.Mutex
-	info   *Info
+	models    modelCache
+	agyModels modelCache
+	infoMu    sync.Mutex
+	info      *Info
 }
 
 type session struct {
+	input    agent.LiveInput
+	token    string
+	agyID    string
 	workdir  string
 	cancel   context.CancelFunc
 	readOnly bool
@@ -168,7 +184,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.MaxConcurrent < 0 {
 		return nil, fmt.Errorf("max_concurrent must be >= 0, got %d", cfg.MaxConcurrent)
 	}
-	n := &Node{cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
+	n := &Node{foreground: make(chan struct{}, 1), cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
 		sessions: map[string]*session{}, pending: map[string]chan hookResponse{}}
 	if cfg.MaxConcurrent > 0 {
 		n.slots = make(chan struct{}, cfg.MaxConcurrent)
@@ -179,14 +195,43 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.Codex.Enabled {
 		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
 	}
+	agyDir := expandHome(cfg.Outside.AgyDir)
+	if agyDir == "" {
+		agyDir = os.Getenv("ANTIGRAVITY_CLI_CONFIG_DIR")
+	}
+	if agyDir == "" {
+		agyDir = expandHome("~/.gemini/antigravity-cli")
+	}
+	n.outside.agyDir = agyDir
+	n.outside.startACP = n.connectAgy
+	n.outside.agyACP = map[string]string{}
+	for _, path := range cfg.Outside.AgyACPWorkspaces {
+		cwd := filepath.Clean(expandHome(path))
+		if !filepath.IsAbs(cwd) || cwd == "/" {
+			return nil, errors.New("agy_acp_workspaces 需要具体的绝对目录")
+		}
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != "/" {
+			n.outside.agyACP[cwd] = real
+		}
+	}
+	if cfg.Agy.Enabled {
+		n.outside.agyWorkspaces = map[string]bool{}
+		n.runtimes["agy"] = &agent.Agy{Path: expandHome(cfg.Agy.Path), ConfigDir: agyDir}
+	}
 	n.outside.control = cfg.Outside.Control
 	n.outside.wake = make(chan struct{}, 1)
 	n.outside.claudeDir, n.outside.codexDir = expandHome(cfg.Outside.ClaudeDir), expandHome(cfg.Outside.CodexDir)
+	if !cfg.Outside.Disabled && !cfg.Outside.LiveOnly {
+		n.outside.history = &outsideHistory{path: filepath.Join(cfg.DataDir, "outside-index.json")}
+	}
 	for i, ws := range cfg.Workspaces {
 		if ws.Name == "" || ws.Path == "" {
 			return nil, fmt.Errorf("workspace #%d needs name and path", i+1)
 		}
 		cfg.Workspaces[i].Path = expandHome(ws.Path)
+		if cfg.Agy.Enabled && !ws.Worktree {
+			n.outside.agyWorkspaces[cfg.Workspaces[i].Path] = true
+		}
 	}
 	n.hookCmd = shellQuote(selfExe) + " hook"
 	// Short path: macOS limits unix socket paths to ~104 bytes.
@@ -233,7 +278,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ReadOnlyTurns: true}
+	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true, Effort: true}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)
@@ -324,18 +369,45 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
+	var agyID string
+	if req.Runtime == "agy" {
+		if req.ReadOnly || req.ForkFrom != "" {
+			return errors.New("agy 不支持只读任务或无交互分支")
+		}
+		agyID = req.SessionID
+	}
+	if req.ForkFrom != "" {
+		if err := n.validateFork(ctx, req, ws); err != nil {
+			return err
+		}
+	}
 	n.mu.Lock()
 	if _, busy := n.sessions[req.TaskID]; busy {
 		n.mu.Unlock()
 		return errors.New("任务正在运行，等这一轮结束再继续")
 	}
-	n.sessions[req.TaskID] = &session{} // reserve
+	if agyID != "" {
+		if n.agyConnected[agyID] {
+			n.mu.Unlock()
+			return errors.New("agy 会话已通过 ACP 连接")
+		}
+		for _, active := range n.sessions {
+			if active.agyID == agyID {
+				n.mu.Unlock()
+				return errors.New("agy 会话已有任务在执行或排队")
+			}
+		}
+	}
+	n.sessions[req.TaskID] = &session{agyID: agyID} // reserve
 	n.mu.Unlock()
 
 	release := func() {
 		n.mu.Lock()
 		delete(n.sessions, req.TaskID)
 		n.mu.Unlock()
+	}
+	if req.DeliveryDir != "" {
+		ws.Path, ws.Worktree = req.DeliveryDir, false
 	}
 	workdir, err := n.prepareWorkdir(ctx, ws, req.TaskID)
 	if err != nil {
@@ -344,24 +416,48 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.mu.Lock()
-	n.sessions[req.TaskID] = &session{workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
+	n.sessions[req.TaskID] = &session{agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
 	n.mu.Unlock()
 
 	model := req.Model
 	if model == "" {
 		if req.Runtime == "codex" {
 			model = n.cfg.Codex.Model
+		} else if req.Runtime == "agy" {
+			model = n.cfg.Agy.Model
 		} else {
 			model = n.cfg.Claude.Model
 		}
 	}
 	spec := agent.Spec{
-		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, SessionID: req.SessionID, Model: model, ReadOnly: req.ReadOnly,
+		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, Effort: req.Effort, ReadOnly: req.ReadOnly,
 		Env: []string{EnvHookSock + "=" + n.sock, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 		HookCommand: n.hookCmd,
 	}
+	if req.Main && !req.ReadOnly {
+		n.mu.Lock()
+		current := n.sessions[req.TaskID]
+		n.mu.Unlock()
+		spec.PublishInput = func(fn agent.LiveInput) {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			current.input, current.token = fn, ""
+			if fn != nil {
+				current.token = newID()
+			}
+		}
+		spec.Approve = func(ctx context.Context, tool, input, reason string) bool {
+			decision, _ := n.askPermission(ctx, req.TaskID, tool, input, reason)
+			return decision == Allow
+		}
+	}
 	emit := func(ev agent.Event) {
+		if req.Runtime == "agy" && ev.Type == agent.EvSession {
+			n.mu.Lock()
+			n.sessions[req.TaskID].agyID = ev.SessionID
+			n.mu.Unlock()
+		}
 		if ev.At.IsZero() {
 			ev.At = time.Now()
 		}
@@ -371,7 +467,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	// Over the concurrency cap the turn waits for a slot; until then the hub
 	// keeps the task queued, and Cancel drops it from the line.
-	started := n.tryAcquire()
+	slots := n.slots
+	if req.Main {
+		slots = n.foreground
+	}
+	started := tryAcquire(slots)
 	if started {
 		emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 	}
@@ -379,13 +479,28 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		defer cancel()
 		defer release()
 		if !started {
-			if !n.acquire(runCtx) {
+			if !acquire(runCtx, slots) {
 				emit(agent.Event{Type: EvState, Text: StateCancelled})
 				return
 			}
 			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 		}
-		defer n.releaseSlot()
+		if slots != nil {
+			defer func() { <-slots }()
+		}
+		// The source may have resumed while the new task waited for a slot.
+		if !started && req.ForkFrom != "" {
+			if err := n.validateFork(runCtx, req, ws); err != nil {
+				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				return
+			}
+		}
+		if agyID != "" {
+			if err := n.outside.validateAgyResume(runCtx, agyID, workdir); err != nil {
+				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				return
+			}
+		}
 		err := rt.Run(runCtx, spec, emit)
 		switch {
 		case errors.Is(err, context.Canceled):
@@ -399,12 +514,12 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	return nil
 }
 
-func (n *Node) tryAcquire() bool {
-	if n.slots == nil {
+func tryAcquire(slots chan struct{}) bool {
+	if slots == nil {
 		return true
 	}
 	select {
-	case n.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return true
 	default:
 		return false
@@ -412,18 +527,12 @@ func (n *Node) tryAcquire() bool {
 }
 
 // acquire waits for a slot; false if ctx ends first.
-func (n *Node) acquire(ctx context.Context) bool {
+func acquire(ctx context.Context, slots chan struct{}) bool {
 	select {
-	case n.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return true
 	case <-ctx.Done():
 		return false
-	}
-}
-
-func (n *Node) releaseSlot() {
-	if n.slots != nil {
-		<-n.slots
 	}
 }
 
@@ -489,6 +598,10 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 		reply(decision, reason)
 		return
 	}
+	reply(n.askPermission(r.Context(), req.TaskID, req.ToolName, agentInput(req.ToolName, req.ToolInput), reason))
+}
+
+func (n *Node) askPermission(ctx context.Context, taskID, tool, input, reason string) (string, string) {
 	id := newID()
 	ch := make(chan hookResponse, 1)
 	n.mu.Lock()
@@ -501,21 +614,21 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Answer a bit before the hook's own deadline so it never times out open.
 	wait := n.cfg.Approval.Timeout - 5*time.Second
-	ar := ApprovalReq{ID: id, TaskID: req.TaskID, Tool: req.ToolName,
-		Input: agentInput(req.ToolName, req.ToolInput), Reason: reason, ExpiresAt: time.Now().Add(wait)}
-	if err := n.hub.ApprovalRequest(r.Context(), ar); err != nil {
-		reply(Deny, "无法提交审批："+err.Error())
-		return
+	ar := ApprovalReq{ID: id, TaskID: taskID, Tool: tool,
+		Input: input, Reason: reason, ExpiresAt: time.Now().Add(wait)}
+	if err := n.hub.ApprovalRequest(ctx, ar); err != nil {
+		return Deny, "无法提交审批：" + err.Error()
 	}
 	select {
 	case resp := <-ch:
 		if resp.Reason == "" {
 			resp.Reason = map[string]string{Allow: "已在 life-agent 批准", Deny: "已在 life-agent 拒绝"}[resp.Decision]
 		}
-		reply(resp.Decision, resp.Reason)
+		return resp.Decision, resp.Reason
 	case <-time.After(wait):
-		reply(Deny, "等待审批超时，已拒绝")
-	case <-r.Context().Done():
+		return Deny, "等待审批超时，已拒绝"
+	case <-ctx.Done():
+		return Deny, "审批已取消"
 	}
 }
 
@@ -535,4 +648,28 @@ func agentInput(tool string, in map[string]any) string {
 		b = append(b[:2000], "…"...)
 	}
 	return string(b)
+}
+
+func (n *Node) validateFork(ctx context.Context, req TurnReq, ws Workspace) error {
+	if n.cfg.Outside.Disabled || req.SessionID != "" || !ValidOutsideID(req.ForkFrom) || strings.HasPrefix(req.ForkFrom, "-") || ws.Worktree || ws.Path == "" {
+		return errors.New("无效的分支请求")
+	}
+	for _, o := range n.outside.scan(ctx) {
+		if o.Runtime == req.Runtime && o.SessionID == req.ForkFrom && (o.State == OutsideIdle || o.State == OutsideStopped) && o.Cwd == ws.Path {
+			n.outside.mu.Lock()
+			file := n.outside.files[o.ID]
+			n.outside.mu.Unlock()
+			if file.stopped {
+				entry := readHistoryEntry(file.path, o.Runtime)
+				if entry.ID != o.ID || entry.Cwd != ws.Path {
+					return errors.New("原会话记录已变化，请刷新后再试")
+				}
+			}
+			if file.path == "" {
+				return errors.New("原会话还没有可用于创建分支的历史记录")
+			}
+			return nil
+		}
+	}
+	return errors.New("会话已变化，请确认它仍空闲且位于原工作区")
 }

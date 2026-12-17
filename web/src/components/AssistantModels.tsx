@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { api, isMock, req } from "../api";
+import { RUNTIME_LABEL } from "../lib/task";
+import type { AssistantState, ModelChoice } from "../types";
+import "./assistant-models.css";
+
+type Catalog = {
+  runtime: string; verification_required?: boolean; warning?: string; default?: string; effort?: string; can_effort: boolean;
+  models?: { id: string; name: string; efforts?: string[]; default_effort?: string }[];
+};
+const defaults: ModelChoice = { model: "", effort: "" };
+const custom = "@custom";
+const levels: Record<string, string> = {
+  none: "关闭", minimal: "最低", low: "低", medium: "中", high: "高",
+  xhigh: "很高", max: "最高", ultra: "超高", persistent: "持续",
+};
+
+export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean) {
+  const active = state?.main?.runtime || state?.runtime;
+  const [target, pick] = useState("");
+  const runtime = target || active;
+  const switching = !!state?.main && runtime !== active;
+  const parked = state?.main?.team?.sessions?.[runtime ?? ""] ?? state?.main?.team?.parked;
+  const saved = runtime === active ? state?.choice : parked?.runtime === runtime ? parked?.choice : undefined;
+  const locked = !!state?.busy || !!state?.queued;
+  const [loaded, setCatalog] = useState<Catalog>();
+  const catalog = loaded?.runtime === runtime ? loaded : undefined;
+  const [failed, setFailed] = useState(false);
+  const [retry, refresh] = useState(0);
+  const [draft, setDraft] = useState<ModelChoice>();
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (isMock() || !runtime) return;
+    const controller = new AbortController();
+    setFailed(false);
+    req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
+      .then(setCatalog).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [retry, runtime]);
+
+  // A different tab can change the active runtime while this page is open.
+  useEffect(() => {
+    setDraft(undefined);
+    setTyping(false);
+    pick("");
+  }, [active, state?.main?.id]);
+
+  const choice = draft ?? saved ?? defaults;
+  const models = catalog?.models ?? [];
+  const current = models.find(m => m.id === (choice.model || catalog?.default));
+  const manual = typing || (!!choice.model && !current && !!catalog);
+  const efforts = current?.efforts ?? [...(runtime === "agy" ? ["none"] : []), "low", "medium", "high", "xhigh", "max"];
+  const effort = catalog?.effort || current?.default_effort;
+  const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
+  const incomplete = (runtime === "agy" && ((!catalog && !failed) || !!catalog?.verification_required)) || available === false || (manual && !choice.model.trim()) || (switching && locked);
+  const picker = isMock() ? null : <div className="assistant-models">
+    {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>
+      <select aria-label="小刺运行时" value={runtime} disabled={busy || locked || !state?.runtimes?.length}
+        onChange={e => { pick(e.target.value); setDraft(undefined); setTyping(false); }}>
+        {!state?.runtimes?.includes(runtime) && <option value={runtime} disabled>{RUNTIME_LABEL[runtime] ?? runtime} · 不可用</option>}
+        {state?.runtimes?.map(id => <option key={id} value={id}>{RUNTIME_LABEL[id] ?? id}</option>)}
+      </select><ChevronDown size={12}/>
+    </label>}
+    {catalog ? <>
+      <label title="选择小刺下一条消息的模型">
+        <select aria-label="小刺模型" disabled={busy} value={manual ? custom : choice.model}
+          onChange={e => {
+            const id = e.target.value;
+            setTyping(id === custom);
+            setDraft({ model: id === custom ? "" : id, effort: "" });
+          }}>
+          <option value="">默认{catalog.default ? " · " + catalog.default : ""}</option>
+          {models.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+          <option value={custom}>自定义模型…</option>
+        </select><ChevronDown size={12}/>
+      </label>
+      {manual && <input className="custom-model" aria-label="模型 ID" placeholder="模型 ID" value={choice.model} disabled={busy}
+        maxLength={128} onChange={e => setDraft({ ...choice, model: e.target.value.trim() })}/>}
+      {catalog.can_effort && <label title="推理强度">
+        <select aria-label="推理强度" value={choice.effort} disabled={busy}
+          onChange={e => setDraft({ ...choice, effort: e.target.value })}>
+          <option value="">推理 · 默认{effort ? " (" + effort + ")" : ""}</option>
+          {choice.effort && !efforts.includes(choice.effort) && <option value={choice.effort}>{choice.effort}</option>}
+          {efforts.map(v => <option key={v} value={v}>{levels[v] ? levels[v] + " · " : ""}{v}</option>)}
+        </select><ChevronDown size={12}/>
+      </label>}
+      {catalog.warning ? <small role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> : !models.length && <small>未取得目录，可输入模型 ID</small>}
+    </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>
+      : <small>{choice.model || "跟随默认模型"}</small>}
+    {switching && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" :
+      "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和便签。切回可继续原会话。"}</small>}
+  </div>;
+  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string) =>
+    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, ticket: mode === "steer" ? state?.ticket : undefined, question }).then(task => {
+      pick("");
+      setDraft(undefined);
+      setTyping(false);
+      return task;
+    }) };
+}
