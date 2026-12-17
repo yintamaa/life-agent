@@ -20,12 +20,19 @@ test("priority brief shows three actionable items, hidden urgent count and indep
     const panel = render(false);
     assert.match(panel, /原文-2/);
     assert.doesNotMatch(panel, /请求-[3456]/);
-    assert.match(panel, /展开其余 1 件/);
+    assert.match(panel, /查看全部 4 件/);
     assert.match(panel, /等回复 1/);
     assert.match(panel, /稍后 1/);
     assert.match(panel, /已处理 1/);
-    const home = entries => renderToStaticMarkup(createElement(PriorityBrief, { home: true, initial: { items: entries, ai: true } }));
-    assert.equal(home([]), "");
+    const home = entries => renderToStaticMarkup(createElement(PriorityBrief, {
+      home: true, initial: { items: entries, ai: false }, sync: "上次同步 10:20", onDelegate: () => {},
+    }));
+    assert.match(home([]), /今日重点/);
+    assert.match(home([]), /AI 未开启/);
+    assert.match(home([]), /上次同步 10:20/);
+    assert.match(home([]), /暂未发现/);
+    assert.match(home(items), /交给小刺/);
+    assert.match(home(items.slice(4)), /等回复 1/);
     assert.match(home(items), /请求-2/);
     assert.doesNotMatch(home(items), /需要看的会话|请求-3/);
   } finally { await server.close(); }
