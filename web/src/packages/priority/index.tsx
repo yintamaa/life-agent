@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./priority.css";
 
 type State = "open" | "waiting" | "later" | "done";
@@ -14,13 +14,15 @@ type Props = {
   compact: boolean; version: number; sync: string;
   load: () => Promise<Brief>; change: (action: Action) => Promise<void>;
   home?: boolean; onExpand?: () => void; onChat: (id: string) => void;
+  settings?: ReactNode; onDelegate?: (item: Item) => void;
+  onBrief?: (brief: Brief) => void;
 };
 const labels = { open: "待处理", later: "稍后", waiting: "等回复", done: "已处理" };
 function time(at: number) {
   return new Date(at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function PriorityBrief({ compact, home, version, sync, load, change, onExpand, onChat, initial }: Props) {
+export function PriorityBrief({ compact, home, version, sync, load, change, onExpand, onChat, initial, settings, onDelegate, onBrief }: Props) {
   const [brief, setBrief] = useState<Brief | undefined>(initial);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -38,13 +40,13 @@ export function PriorityBrief({ compact, home, version, sync, load, change, onEx
       const token = ++sequence.current;
       try {
         const data = await load();
-        if (live && token === sequence.current) { setBrief(data); setFailed(false); }
+        if (live && token === sequence.current) { setBrief(data); setFailed(false); onBrief?.(data); }
       } catch { if (live && token === sequence.current) setFailed(true); }
     };
     void fetchBrief();
     const timer = setInterval(() => { if (!document.hidden) void fetchBrief(); }, 30000);
     return () => { live = false; clearInterval(timer); };
-  }, [load, version, refresh]);
+  }, [load, version, refresh, onBrief]);
   const act = async (action: Action, previous?: State) => {
     if (busy) return;
     setBusy(true); setError(""); setNotice(""); setUndo(undefined);
@@ -60,20 +62,20 @@ export function PriorityBrief({ compact, home, version, sync, load, change, onEx
   const items = brief?.items ?? [];
   const open = items.filter(item => item.state === "open");
   const urgent = open.filter(item => item.rank < 2).length;
-  if (home && !open.length && !notice && !error && !failed && group === "open") return null;
   if (compact) return open.length > 0 ? <button className="priority-link" onClick={onExpand}>
     <b>{urgent ? `${urgent} 件优先` : `${open.length} 件待办`}</b><span>{open[0].title}</span><span>›</span>
   </button> : null;
   const current = items.filter(item => item.state === group);
-  return <section className="priority" aria-label="飞书优先事项">
-    <header><h3 ref={heading} tabIndex={-1}>先处理</h3>
-      <small>飞书 · {brief ? brief.ai ? "AI 已开启，失败时用规则" : "本地规则" : "读取中"}</small>
+  const hasGroups = items.length > open.length || group !== "open";
+  return <section className={`priority${home ? " priority-home" : ""}`} aria-label="今日重点">
+    <header><h3 ref={heading} tabIndex={-1}>今日重点</h3>
       {urgent > 0 && <strong>{urgent} 件优先</strong>}
+      {settings}
     </header>
-    <div className="priority-meta">{sync}</div>
+    <div className="priority-meta">飞书 · {brief ? brief.ai ? "AI 已开启，失败时用规则" : "本地规则 · AI 未开启" : failed ? "状态未知" : "读取中"} · {sync}</div>
     {!home && brief && !brief.ai && <div className="priority-meta">可在「分拣」开启 AI 识别更多请求</div>}
     {failed && <div role="alert">刷新失败，{brief ? "显示上次结果" : "请重试"} <button onClick={() => setRefresh(value => value + 1)}>重试</button></div>}
-    {brief && <div className="priority-switch">
+    {brief && (!home || hasGroups) && <div className="priority-switch">
       {(Object.keys(labels) as State[]).map(key => {
         const count = items.filter(item => item.state === key).length;
         return (count > 0 || key === "open" || group === key) && <button key={key} aria-pressed={key === group}
@@ -82,11 +84,13 @@ export function PriorityBrief({ compact, home, version, sync, load, change, onEx
     </div>}
     {error && <div role="alert">{error}</div>}
     {notice && <div role="status">{notice} {undo && <button disabled={busy} onClick={() => void act(undo)}>撤销</button>}</div>}
-    {brief && current.length === 0 && !failed && <p>{group === "open" ? "暂无明确事项，其他会话仍可在下方查看。" : "这一栏已清空"}</p>}
+    {brief && current.length === 0 && !failed && <p>{group === "open" ? "已同步的消息中，暂未发现需要优先处理的事项。" : "这一栏已清空"}</p>}
     {group === "done" && <small>仅显示最近 7 天</small>}
-    {(more ? current : current.slice(0, 3)).map(item => <article key={item.id}>
+    {(more ? current : current.slice(0, 3)).map((item, index) => <article key={item.id}>
+      {home && <span className="priority-order" aria-hidden>{index + 1}</span>}
       <div className="priority-meta">
         <b className={item.rank < 2 && group === "open" ? "urgent" : ""}>{item.reason}</b>
+        {home && <span className="priority-origin">{item.sender} · {item.chat}</span>}
         {group === "later" ? <span>{time(item.wake)} 提醒</span> : item.due > 0 &&
           <span>{item.due < Date.now() && group === "open" ? "已到期 · " : ""}{time(item.due)} 前</span>}
       </div>
@@ -95,14 +99,15 @@ export function PriorityBrief({ compact, home, version, sync, load, change, onEx
         <small>{item.sender} · {time(item.sent)}</small>
         <button onClick={() => onChat(item.conversation)}>打开会话</button>
       </details>
-      <footer><span title={item.chat}>{item.chat}</span>
+      <footer>{!home && <span title={item.chat}>{item.chat}</span>}
+        {group === "open" && onDelegate && <button disabled={busy} onClick={() => onDelegate(item)}>交给小刺</button>}
         {(group === "open" ? ["later", "waiting", "done"] as const : ["open"] as const).map(state =>
           <button key={state} disabled={busy} onClick={() => void act({ id: item.id, revision: item.revision, state }, item.state)}>
             {state === "open" ? "恢复" : state === "later" ? "稍后 1 小时" : labels[state]}
           </button>)}
       </footer>
     </article>)}
-    {current.length > 3 && <button className="priority-more" onClick={() => setMore(!more)}>{more ? "收起" : `展开其余 ${current.length - 3} 件`}</button>}
+    {current.length > 3 && <button className="priority-more" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "收起" : `查看全部 ${current.length} 件`}</button>}
     {!home && <div className="priority-caption">需要看的会话</div>}
   </section>;
 }

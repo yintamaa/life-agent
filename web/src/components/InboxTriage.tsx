@@ -17,7 +17,7 @@ export function TriageHint({ conv }: { conv: Conversation }) {
   </div>;
 }
 
-export function InboxTriage() {
+export function InboxTriage({ onChange }: { onChange?: () => void } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState("");
@@ -35,6 +35,7 @@ export function InboxTriage() {
       const next = !change ? await req<Settings>("/api/triage")
         : await postJSON<Settings>("/api/triage", change, admin);
       setSettings(next);
+      if (change) onChange?.();
       if (change?.model !== undefined) setDraft(undefined);
       if (!change && next.editable && next.available) {
         void req<Catalog>("/api/triage/models", { headers: admin }).then(setCatalog).catch(() => setCatalog({}));
@@ -45,7 +46,7 @@ export function InboxTriage() {
   return <>
     <button className="btn btn-ghost channel-guide-button" aria-label="消息分拣" title="消息分拣"
       onClick={() => { dialog.current?.showModal(); if (!isMock() && !busy) void update(); }}>
-      <ListFilter size={15} />分拣
+      <ListFilter size={15} />{onChange ? "分拣设置" : "分拣"}
     </button>
     <dialog className="modal inbox-triage" ref={dialog} aria-label="消息分拣设置">
       <header className="handoff-head">消息分拣<button className="handoff-x" aria-label="关闭分拣设置" onClick={() => dialog.current?.close()}><X size={16} /></button></header>
@@ -53,7 +54,7 @@ export function InboxTriage() {
         <div><strong>需要看</strong> · 真人私聊、提到你或来自重要联系人的消息</div>
         <div><strong>知悉</strong> · 群聊动态和普通邮件</div>
         <div><strong>噪音</strong> · 自动通知和规则静音的会话</div>
-        <p className="handoff-hint">「先处理」单独追踪飞书请求和本人承诺。展开标题查看原文，回复会话不会完成事项。稍后提醒会在一小时后回到列表。线上告警单独展示。</p>
+        <p className="handoff-hint">「今日重点」单独追踪飞书请求和本人承诺。展开标题查看原文，回复会话不会完成事项。稍后提醒会在一小时后回到列表。线上告警单独展示。</p>
         <strong>飞书 AI 分拣</strong>
         <p className="handoff-hint">开启后也会从同一批消息提取待办，关闭后继续使用本地规则。不会自动回复或上报已读。</p>
         <p className="handoff-hint">开启后，本机 Codex 会把 LarkAgentX 待分拣私聊和群聊中近 24 小时的上下文发给模型，判断是否有人在等你处理。每个会话最多 8 条，每条最多 400 字，可能消耗模型额度。分拣使用 Codex 默认登录，不读取个人配置文件。模型不可用时沿用规则。</p>
