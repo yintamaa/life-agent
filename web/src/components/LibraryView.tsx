@@ -146,7 +146,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         {!q && !conflicts && !offset && groups.map(g => g.reports?.length ? <details className="studio-card library-report" key={groupKey(g)} open={!!key}>
           <summary>{groupName(g)} · 已归纳 {g.reports.filter(r => r.state === "done").length}/{g.reports.length}</summary>
           {g.reports.map((r,i) => <div key={r.id}>
-            <small>第 {i+1} 批 · {({running:"整理中",queued:"排队中",failed:"整理失败",done:"模型归纳，请核对原文"} as Record<string,string>)[r.state]} {r.task && <a href={"#/todo?t=" + r.task}>查看任务</a>}</small>
+            <small>第 {i+1} 批 · {({running:"整理中",queued:"排队中",failed:"整理失败",done:"模型归纳，请核对原文"} as Record<string,string>)[r.state]} {r.task && <a href={"#/session?id=" + encodeURIComponent(r.task)}>查看会话</a>}</small>
             {r.state === "failed" && data?.auto && <button className="btn btn-quiet btn-sm" onClick={() => act("retry",r.id)}>重试</button>}
             {r.result && <><div className="studio-body">{r.result}</div><Contribute project={g.project} title={g.topic + " · 归纳"} text={r.result} source={"归纳任务 " + r.task} onSaved={refresh}/></>}
           </div>)}

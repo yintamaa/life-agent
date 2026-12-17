@@ -143,7 +143,7 @@ export function MemoryPage() {
           <p>由小刺的预设另开只读任务，提炼最近 7 天新增的主对话和已验收结果，使用模型额度。仅写入待审核。</p>
           <button className="btn btn-ghost" disabled={data?.digest?.state === "running"} onClick={() => act("distill", {})}>深度复盘一次</button>
           <label className="studio-check"><input type="checkbox" checked={!!data?.auto} onChange={e => act("digest", { state: e.target.checked ? "yes" : "no" })}/>每日复盘时自动运行</label>
-          {data?.digest?.id && <a href={"#/todo?t=" + data.digest.id}><small>{data.digest.state === "running" ? "复盘中" : data.digest.state === "done" ? "已生成 " + data.digest.added + " 条建议" : data.digest.state === "invalid" ? "结果格式不符" : "复盘失败"} · 查看任务</small></a>}
+          {data?.digest?.id && <a href={"#/session?id=" + encodeURIComponent(data.digest.id)}><small>{data.digest.state === "running" ? "复盘中" : data.digest.state === "done" ? "已生成 " + data.digest.added + " 条建议" : data.digest.state === "invalid" ? "结果格式不符" : "复盘失败"} · 查看会话</small></a>}
         </div>
         <div className="studio-hint">已确认的全局知识会按相关性、类别和时间选取。限定项目的内容仅在给小刺的消息中单独写出 #项目名 时选取。</div>
         </aside>

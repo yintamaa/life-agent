@@ -247,7 +247,6 @@ export interface CreateTaskReq {
   auto_start?: boolean;
 }
 
-export type TaskFilter = "active" | "approvals" | "done" | "all";
 
 // ---------- 小刺 (main session) ----------
 

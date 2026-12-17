@@ -1,7 +1,7 @@
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
-import { OriginSwitch } from "../packages/origin";
+import { OriginSwitch, originLabels } from "../packages/origin";
 import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
@@ -130,7 +130,7 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
       <button aria-label="新建会话" title="新建会话" onClick={onNewSession}><Plus size={16}/></button>
     </div>
     <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
-    {!entries.length && <small className="muted">{props.sessions.origin === "manual" ? "暂无手动会话" : "暂无自动化会话"}</small>}
+    {!entries.length && <small className="muted">{props.sessions.origin === "all" ? "暂无会话" : `暂无${originLabels[props.sessions.origin]}的会话`}</small>}
     {temporary && <small>偏好仅在本标签页生效</small>}
     {groups.map((group, i) => <RailGroup pageSize={pageSize} key={pageSize + props.sessions.origin + view + group.key} first={i === 0} group={group} {...props} />)}
     {entries.some(a => a.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}

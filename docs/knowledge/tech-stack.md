@@ -8,7 +8,7 @@
 
 运行 `make test-packages` 会将每个 Go 能力包分别复制到临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
 
-**任务来源**从 `web/src/packages/origin` 导入 `byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主负责状态、导航与数据。自动提交任务时显式传 `automatic: true`，现有客户端缺省归手动。列表支持 `origin=manual|automatic|approvals`，不传仍返回混合结果。按来源查询后再限量。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。任务调度或审批权限不依赖这个标记。
+**任务来源**从 `web/src/packages/origin` 导入 `byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主负责状态、导航与数据。`OriginFilter` 在两种来源上增加 `all`，只在前端合并已载入的会话，不作为接口参数。自动提交任务时显式传 `automatic: true`，现有客户端缺省归手动。列表支持 `origin=manual|automatic|approvals`，不传仍返回混合结果。按来源查询后再限量。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。任务调度或审批权限不依赖这个标记。
 
 **个人待办**使用标准库包 `pkg/todo`，例如 `c, err := (todo.Change{ID: "a", Title: "提交报销"}).Normalize()`。版本 0 创建，后续提交携带原版本。宿主负责鉴权、去重、版本检查和 SQLite 持久化。创建任务可选传 `personal_id`，在派发前同一事务写入任务及关联，个人完成状态单独维护。
 

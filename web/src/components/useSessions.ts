@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { byOrigin, type Origin } from "../packages/origin";
+import { byOrigin, type OriginFilter } from "../packages/origin";
 import type { NodeStatus, OutsideSession, Task } from "../types";
 import { isAgentTask } from "../lib/agents";
 import { byPriority, organize, sessionView, type Preference, type SessionView } from "../lib/sessionList";
@@ -30,7 +30,7 @@ function readSettings(): Settings {
 }
 
 export function useSessions(tasks: Task[], outside: OutsideSession[] | null, titles: Record<string, string>, nodes: NodeStatus[]) {
-  const [origin, setOrigin] = useState<Origin>("manual");
+  const [origin, setOrigin] = useState<OriginFilter>("manual");
   const [settings, setSettings] = useState(readSettings);
   const [temporary, setTemporary] = useState(false);
   useEffect(() => {

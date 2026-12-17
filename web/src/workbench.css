@@ -14,7 +14,7 @@
 .nav-row.is-active { background: var(--surface); box-shadow: 0 1px 4px #37230e10, 0 0 0 1px #37230e06; }
 .nav-row.is-active .nav-icon { color: var(--accent); }
 .nav-badge:not(.is-alert) { background: var(--active); }
-.rail-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin: 12px 0 0; }
+.rail-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 12px 0 0; }
 .rail-quick .nav-row { position: relative; padding: 9px 0 6px; height: auto; flex-direction: column; gap: 5px; font-size: 12px; }
 .rail-quick .nav-label { line-height: 18px; }
 .rail-quick .nav-badge { position: absolute; top: -3px; right: 0; min-width: 15px; height: 15px; font-size: 10px; padding: 0 4px; }

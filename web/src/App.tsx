@@ -1,6 +1,6 @@
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
-import { Settings, BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
@@ -14,20 +14,18 @@ import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
-import { TasksPage } from "./components/TasksPage";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { SessionFilter } from "./lib/sessionList";
-import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
+import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
 
-function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0, todoBadge = 0, approvals = 0) {
+function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
     { key: "today", label: "今天", icon: Sun, badge: homeBadge },
     { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
     { key: "personal", label: "待办", icon: ListTodo, badge: 0 },
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
     { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
-    { key: "todo", label: "任务", icon: ListChecks, badge: todoBadge, alert: approvals > 0 },
     { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
     { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
     { key: "settings", label: "设置", icon: Settings, badge: 0 },
@@ -35,16 +33,21 @@ function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0, to
 }
 const pages = navigationTabs(null).filter(tab => tab.key !== "settings");
 
-/** "#/todo?f=approvals&t=<id>" → { route: "todo", params } */
+// Older notifications and bookmarks still use #/todo?t=<id>.
 const parseHash = () => {
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, query = ""] = raw.split("?");
   // Old bookmarks open a conversation with "/?v=…&c=…" and no hash: keep them on 消息.
   const search = new URLSearchParams(location.search);
   const fallback = search.has("c") || search.has("v") ? "messages" : "";
-  return { route: path || fallback, params: new URLSearchParams(query), raw };
+  const params = new URLSearchParams(query);
+  if (path === "todo") {
+    const id = params.get("t");
+    if (id) return { route: "session", params: new URLSearchParams({ id }) };
+    return { route: "today", params };
+  }
+  return { route: path || fallback, params };
 };
-const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
 export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
@@ -154,10 +157,8 @@ export default function App() {
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
-  const todoBadge = approvals || Math.max(0, (counts?.tasks_active ?? 0) - (counts?.tasks_automatic ?? 0));
   const notesNeeds = counts?.notes_needs ?? 0;
   const homeBadge = approvals + notesNeeds + (counts?.needs ?? 0);
-  const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
   const sessions = useSessions(ts, outside, agentTitles, nodes);
@@ -173,7 +174,7 @@ export default function App() {
   }).mood;
   const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
 
-  const tabs = navigationTabs(counts, homeBadge, notesNeeds, todoBadge, approvals);
+  const tabs = navigationTabs(counts, homeBadge, notesNeeds);
   const route = !hash.route ? preferences.start : session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
@@ -181,7 +182,7 @@ export default function App() {
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={() => setHandoff({ newSession: true })} peek={peek ?? session} onPeek={openRow}
-        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
+        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "settings" ? (
           <SettingsPage selected={hash.params.get("section")}
@@ -190,11 +191,11 @@ export default function App() {
         ) : route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
-            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} onNavigate={navigate} />
+            onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
           <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
-            openTask={id => navigate(`todo?f=all&t=${encodeURIComponent(id)}`)} />
+            openTask={openFull} />
         ) : route === "xiaoci" ? (
           <AssistantPage onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
@@ -208,11 +209,7 @@ export default function App() {
         ) : route === "agents" ? (
           <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={openPreview} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
-        ) : (
-          <TasksPage initialOrigin={hash.params.get("origin") === "automatic" ? "automatic" : "manual"} onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
-            initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
-            initialTask={hash.params.get("t") ?? undefined} />
-        )}
+        ) : null}
       </main>}
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
@@ -245,11 +242,9 @@ export default function App() {
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => {
             setHandoff(null);
-            if (handoff.newSession) {
-              sessions.setOrigin("manual");
-              loadWork();
-              openFull(t.id);
-            } else navigate(`todo?t=${encodeURIComponent(t.id)}`);
+            sessions.setOrigin("manual");
+            loadWork();
+            openFull(t.id);
           }} />
       )}
     </div>
