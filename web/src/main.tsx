@@ -5,6 +5,8 @@ import { isMock } from "./api";
 import "./styles.css";
 import "./workbench.css";
 import "./components/SessionList.css";
+import "./workspace.css";
+import "./packages/composer/composer.css";
 
 import { initAppearance } from "./packages/appearance";
 

@@ -1,6 +1,7 @@
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
-import { Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { ActionDialog } from "./packages/controls";
+import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
@@ -174,14 +175,20 @@ export default function App() {
   }).mood;
   const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
 
+  const [more, setMore] = useState(false);
   const tabs = navigationTabs(counts, homeBadge, notesNeeds);
   const route = !hash.route ? preferences.start : session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
+  const primary = ["today", "xiaoci", "messages"];
+  const extra = tabs.filter(tab => !primary.includes(tab.key));
+  const currentExtra = extra.find(tab => tab.key === route);
+  const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
+  const newSession = () => { setSearch(null); setMore(false); setHandoff({ newSession: true }); };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
-        sessions={sessions} onSessions={setSearch} onNewSession={() => setHandoff({ newSession: true })} peek={peek ?? session} onPeek={openRow}
+        sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "settings" ? (
@@ -215,7 +222,7 @@ export default function App() {
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
       ))}
       <nav className="tabbar" aria-label="主导航">
-        {tabs.map(({ key, label, icon: Icon, badge, alert }) => (
+        {tabs.filter(tab => primary.includes(tab.key)).map(({ key, label, icon: Icon, badge, alert }) => (
           <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}
             onClick={() => navigate(key)}>
             <span className="tabbar-icon">
@@ -225,12 +232,26 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className="tabbar-item" onClick={showSearch}>
+        <button className={`tabbar-item${session ? " is-active" : ""}`} onClick={() => setSearch("最近")}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
-          <span>搜索</span>
+          <span>会话</span>
+        </button>
+        <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label="更多页面" aria-haspopup="dialog" onClick={() => setMore(true)}>
+          <span className="tabbar-icon"><Grid2X2 size={20}/>{!!extraBadge && <span className="tabbar-badge">{extraBadge}</span>}</span>
+          <span>{currentExtra?.label ?? "更多"}</span>
         </button>
       </nav>
-      {search && <SearchModal mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+      {more && <ActionDialog title="更多页面" className="more-pages" busy={false} onDismiss={() => setMore(false)}>
+        <header><strong>工作台</strong><button aria-label="关闭" onClick={() => setMore(false)}><X size={18}/></button></header>
+        <nav>{extra.map(({ key, icon: Icon, label, badge }) =>
+          <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => { setMore(false); navigate(key); }}>
+            <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
+          </button>)}
+          <button onClick={() => { setMore(false); setSearch("消息"); }}><Search size={19}/>搜索消息</button>
+        </nav>
+        <button className="rail-create" onClick={newSession}><Plus size={18}/>新建会话</button>
+      </ActionDialog>}
+      {search && <SearchModal onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
         onOpen={id => { setSearch(null); openRow(id); }}
         onClose={() => setSearch(null)}
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}

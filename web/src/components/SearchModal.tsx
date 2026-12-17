@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { PlatformMark } from "../platform";
@@ -10,7 +10,8 @@ import { SessionPicker } from "./SessionList";
 
 type Mode = "消息" | SessionFilter;
 
-export function SearchModal({ mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+  onNew: () => void;
   mode: Mode;
   setMode: (mode: Mode) => void;
   onClose: () => void;
@@ -34,6 +35,7 @@ export function SearchModal({ mode, setMode, onClose, onPick, sessions, selected
     <div className="session-tabs">
       <button aria-pressed={mode !== "消息"} onClick={() => setMode("最近")}>会话</button>
       <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>消息</button>
+      <button className="picker-create" onClick={onNew}><Plus size={15}/>新建会话</button>
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>
     {mode === "消息" ? <MessageSearch onPick={onPick}/> :

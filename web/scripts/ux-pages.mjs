@@ -16,7 +16,7 @@ export async function auditPages(page, origin, out, width, failures) {
     if (name === "today") await page.locator(".home-headline").filter({ hasNotText: "正在看一圈" }).waitFor();
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const summary = await root.evaluate(el => {
-      el = el.closest("dialog, main") || el;
+      el = el.closest("dialog, main, .session-page") || el;
       const controls = [...el.querySelectorAll("button, input, select, textarea, a, summary")].filter(e => e.getClientRects().length);
       const label = e => (e.getAttribute("aria-label") || e.innerText || e.title || e.placeholder || "").trim().slice(0, 45);
       return {
@@ -48,10 +48,22 @@ export async function auditPages(page, origin, out, width, failures) {
       const tab = list.nth(i);
       await tab.click({ timeout: 2500 });
       await page.waitForFunction(index => document.querySelectorAll("main .page-head .tabs button.tab")[index]?.classList.contains("is-active"), i, { timeout: 2000 });
-      await record(name + "-" + i, "main.main", name !== "messages" || i === 3);
+      await record(name + "-" + i, "main.main", true);
     }
   }
   await visit("today", ".home", async () => {
+    if (width < 761) {
+      await page.getByRole("button", { name: "更多页面" }).tap();
+      await record("more", "dialog.more-pages");
+      await page.locator("dialog.more-pages").getByText("新建会话").tap();
+    } else {
+      await page.locator(".rail-fold").click();
+      if (await page.locator(".rail-primary").isVisible()) throw Error("工作台未收起");
+      await page.locator(".rail-fold").click();
+      await page.locator(".rail-create").click();
+    }
+    await record("new-session", "dialog.handoff");
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Control+k");
     await record("search", "dialog.session-search[open]");
     const sources = page.getByRole("group", { name: "搜索来源" });
@@ -104,14 +116,44 @@ export async function auditPages(page, origin, out, width, failures) {
     await list.getByRole("button", { name: /待处理/ }).click();
     await item.waitFor();
   });
-  await visit("messages", ".inbox-sources", () => tabs("messages"));
+  await visit("messages", ".inbox-sources", async () => {
+    await main.locator(".conv-row").first().click();
+    await record("message-thread", ".thread-head");
+    if (width < 761) {
+      await go("today");
+      await main.locator(".home").waitFor();
+      await go("messages");
+      await main.locator(".inbox-sources").waitFor();
+    }
+    await tabs("messages");
+  });
   await visit("messages?channels=1", "dialog[open], .modal-scrim", null, "channels");
   await page.keyboard.press("Escape");
   await page.locator(".channel-guide-button:focus").waitFor().catch(() => failures.push(width + " 渠道关闭焦点丢失"));
   if (page.url().includes("channels=")) failures.push(width + " 渠道关闭后刷新会重开");
   await visit("agents?tab=resident", ".agent-library", () => tabs("agents"));
-  await visit("memory", ".memory-page", () => tabs("memory"));
-  await visit("dev", ".studio", () => tabs("dev"));
+  await visit("memory", ".memory-page", async () => {
+    const query = main.getByLabel("搜索知识");
+    await query.fill("恢复");
+    await record("knowledge-error", ".memory-retry");
+    await main.getByRole("button", { name: "重试", exact: true }).click();
+    await main.getByRole("heading", { name: "会话恢复" }).waitFor();
+    if (await query.inputValue() !== "恢复" || await main.locator(".memory-retry").count()) throw Error("重试丢失关键词或旧错误残留");
+    await record("knowledge-recovered", ".memory-list");
+    await main.getByRole("button", { name: "编辑", exact: true }).click();
+    await record("knowledge-editor", "dialog[open]");
+    await page.keyboard.press("Escape");
+    await query.fill("");
+    await tabs("memory");
+  });
+  await visit("dev", ".studio", async () => {
+    await main.getByText("查看事件内容").first().click();
+    await record("dev-detail", ".studio-card details[open]");
+    await main.getByText("接入仓库", { exact: true }).first().click();
+    await record("dev-connect", "dialog[open]");
+    await page.keyboard.press("Escape");
+    await tabs("dev");
+  });
   await visit("settings", ".pref-browser, .settings-page");
   if (await main.locator(".pref-browser").count()) {
     for (const id of ["general", "assistant", "messages", "notifications"]) {
@@ -121,7 +163,18 @@ export async function auditPages(page, origin, out, width, failures) {
     await main.locator(".settings-page summary").first().click();
     await record("settings-browser", ".settings-page details[open]");
   }
-  await visit("session?id=t261119-d4e5f6", ".session-page .composer", null, "session");
+  await visit("session?id=t261119-d4e5f6", ".session-page .composer", async () => {
+    await page.evaluate(async () => {
+      const { api } = await import("/src/api.ts");
+      window.inputs = [];
+      api.taskInput = async (id, text) => window.inputs.push({ id, text });
+    });
+    const draft = page.getByLabel("继续会话", { exact: true });
+    await draft.fill("任务继续");
+    await draft.press("Enter");
+    if (!await page.evaluate(() => window.inputs.length === 1 && window.inputs[0].text === "任务继续"))
+      throw Error("任务回车未提交");
+  }, "session");
   const outside = await page.evaluate(async () => {
     const { mock } = await import("/src/mock.ts");
     const { api } = await import("/src/api.ts");
@@ -143,6 +196,59 @@ export async function auditPages(page, origin, out, width, failures) {
     await input.press("Enter");
     if (!await page.evaluate(() => window.sends.length === 1 && window.sends[0].action === "owner" &&
         window.sends[0].text === "第一行\nabc")) throw Error("原会话回车与主按钮行为不一致");
+    await page.evaluate(async () => {
+      const { mock } = await import("/src/mock.ts");
+      const { api } = await import("/src/api.ts");
+      const o = mock.outside()[0];
+      api.outside = async () => structuredClone(mock.outside());
+      window.connection = async (lease, reconnect, change = {}) => {
+        o.control = { channel: "peer", lease, reconnect, owner_input: true, ...change };
+        window.dispatchEvent(new Event("online"));
+      };
+      window.connection(undefined, "recover");
+    });
+    const status = page.locator(".outside-controls");
+    await page.locator('[data-connection="waiting"]').waitFor();
+    await input.fill("等待发送");
+    await input.press("Enter");
+    await input.press("Enter");
+    await record("reconnecting", ".delivery-wait");
+    await page.evaluate(() => window.connection("restored"));
+    await page.waitForFunction(() => window.sends.length === 2);
+    if (!await page.evaluate(() => window.sends[1].text === "等待发送" && window.sends[1].lease === "restored"))
+      throw Error("恢复后提交错误");
+    for (const action of ["取消", "换身份"]) {
+      await page.evaluate(() => window.connection(undefined, "recover"));
+      await page.locator('[data-connection="waiting"]').waitFor();
+      await input.fill(action);
+      await input.press("Enter");
+      await status.getByText("取消发送", { exact: true }).waitFor();
+      if (action === "取消") await input.press("Escape");
+      await page.evaluate(owner_input => window.connection("new", undefined, { owner_input }), action === "取消");
+      await page.locator('[data-connection="ready"]').waitFor();
+      await page.locator(".delivery-wait").waitFor({ state: "detached" });
+      if ((await input.inputValue()) !== action || await page.evaluate(() => window.sends.length !== 2))
+        throw Error("取消或身份变化后误发");
+    }
+    await page.evaluate(() => window.connection(undefined, "recover"));
+    await page.locator('[data-connection="waiting"]').waitFor();
+    await input.fill("超时保留");
+    await input.press("Enter");
+    await status.getByText(/连接超时/).waitFor({ timeout: 5000 });
+    await page.evaluate(() => window.connection("late"));
+    await page.locator('[data-connection="ready"]').waitFor();
+    if (await input.inputValue() !== "超时保留") throw Error("超时丢失草稿");
+    await page.evaluate(() => window.connection());
+    await page.waitForFunction(() => window.sends.some(s => s.action === "attach"), null, { timeout: 3000 });
+    await page.evaluate(() => window.connection("final"));
+    await page.locator('[data-connection="ready"]').waitFor();
+    await status.getByText("断开连接", { exact: true }).click();
+    await page.evaluate(() => window.connection());
+    await status.getByText("重新连接", { exact: true }).waitFor();
+    await input.press("Enter");
+    await status.getByText(/已手动断开/).waitFor();
+    if (await page.evaluate(() => window.sends.map(s => s.action).join() !== "owner,owner,attach,detach"))
+      throw Error("主动断开后重连或重复发送");
   }, "native");
   await writeFile(resolve(out, width + "-inventory.json"), JSON.stringify(report, null, 2));
 }

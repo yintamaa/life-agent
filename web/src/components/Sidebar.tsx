@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -33,6 +35,7 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
   peek: string | null;
   onPeek: (id: string) => void;
 }) {
+  const [compact, collapse] = useState(false);
   const row = (it: Item) => {
     const Icon = it.icon;
     return (
@@ -56,17 +59,20 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
         <button className="rail-search" aria-label="搜索会话与消息" title="搜索会话与消息 (⌘K)" onClick={onSearch}><Search size={17}/></button>
       </div>
       <nav className="nav-scroll" aria-label="主导航">
+        <button className="rail-fold" aria-expanded={!compact} aria-controls="rail-pages" onClick={() => collapse(!compact)}>
+          工作台 <ChevronDown size={15}/></button>
+        <div id="rail-pages" hidden={compact}>
         <div className="rail-primary">
           {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: approvalAlert })}
-          {row({ key: "xiaoci", label: "和小刺对话", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
+          {row({ key: "xiaoci", label: "小刺", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
           {row({ key: "personal", label: "待办", icon: ListTodo })}
           {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
-          {row({ key: "settings", label: "设置", icon: Settings })}
-        </div>
-        <div className="rail-quick">
+
           {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
           {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
           {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
+          {row({ key: "settings", label: "设置", icon: Settings })}
+        </div>
         </div>
         <SessionRail onNewSession={onNewSession} pageSize={groupSize} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
       </nav>

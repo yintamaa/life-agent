@@ -119,6 +119,7 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
     return () => cancelAnimationFrame(id);
   }, [props.selected, selectedGroup, view]);
   return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
+    <button aria-label="新建会话" className="rail-create" onClick={onNewSession}><Plus size={17}/>新建会话</button>
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
       <select className="session-view" aria-label="会话排列方式" value={view}
@@ -126,7 +127,7 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
         <option value="recent">最近活动</option>
         <option value="projects">按项目</option>
       </select>
-      <button aria-label="新建会话" title="新建会话" onClick={onNewSession}><Plus size={16}/></button>
+
     </div>
     <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
     {!entries.length && <small className="muted">{props.sessions.origin === "all" ? "暂无会话" : `暂无${originLabels[props.sessions.origin]}的会话`}</small>}
