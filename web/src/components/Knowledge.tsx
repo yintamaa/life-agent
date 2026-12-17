@@ -73,13 +73,20 @@ export function MemoryPage() {
   const [edit, open] = useState<Entry>();
   const [error, fail] = useState("");
   const [msg, say] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [rev, reload] = useState(0);
   function refresh() { reload(n => n + 1); }
   useEffect(() => {
+    setLoadError("");
     if (state === "library") return;
+    setLoading(true);
+    set(undefined);
     let live = true;
     const id = setTimeout(() => {
-      req<Library>("/api/knowledge?" + new URLSearchParams({ state, q })).then(v => { if (live) { set(v); fail(""); } }).catch(e => { if (live) fail(e.message); });
+      req<Library>("/api/knowledge?" + new URLSearchParams({ state, q })).then(v => { if (live) set(v); })
+        .catch(e => { if (live) setLoadError(e.message); })
+        .finally(() => { if (live) setLoading(false); });
     }, q ? 180 : 0);
     return () => { live = false; clearTimeout(id); };
   }, [state, q, rev]);
@@ -105,12 +112,16 @@ export function MemoryPage() {
         <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>挂链接</button>
         <Contribute onSaved={() => { select("active"); search(""); refresh(); }}/>
       </div></div>
-      <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); set(undefined); say(""); }}>{label}</button>)}</div>
+      <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); fail(""); say(""); }}>{label}</button>)}</div>
     </header>
     {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
         <label className="studio-find"><Search size={16}/><input aria-label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={e => search(e.target.value)}/></label>
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
+        {loading && <p role="status" className="muted">正在查找…</p>}
+        {loadError && <div className="memory-retry" role="alert">未能读取知识 · {loadError}
+          <button className="btn btn-ghost" disabled={loading} onClick={() => { setLoading(true); refresh(); }}>重试</button>
+        </div>}
         {data && !data.items.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? "没有匹配的知识" : state === "active" ? "让小刺记住第一件事" : state === "pending" ? "没有待审核的建议" : "暂无归档"}</h2>
           <p>{q ? "换个关键词，或切换分类查看。" : state === "active" ? "写下偏好、项目决策或排查经验，也可以挂上飞书文档或 Codebase 仓库链接。" : state === "pending" ? "复盘建议经你确认后，才会进入小刺的记忆。" : "归档内容不会再自动引用。"}</p>
           {state === "active" && !q && <button className="btn btn-ghost" onClick={() => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" })}>写下我的偏好</button>}

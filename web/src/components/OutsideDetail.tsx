@@ -70,8 +70,8 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     stick.current = true;
   }, [key]);
 
-  // Keep the one-shot join guard across temporary gaps in the node listing.
-  const opened = useRef(false);
+  // Keep explicit disconnect and retry budget across gaps in the scanner.
+  const opened = useRef({ manual: false, attempts: 0, channel: "" });
   const [native, setNative] = useState<NativeView>();
   const agyACP = supports(session?.control, "resume");
   const lease = supports(session?.control, "stream") ? session?.control?.lease : undefined;
@@ -92,7 +92,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           turn = next.turn;
           setNative(next);
           if (working || turn) delay = 250;
-        } catch { if (!controller.signal.aborted) setNative(undefined); }
+        } catch { if (!controller.signal.aborted) { void refreshOutside(); delay = 3000; } }
       }
       if (!controller.signal.aborted) timer = setTimeout(read, delay);
     };
@@ -177,7 +177,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && (!stopped || agyACP) && <OutsideControl opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
+      {session?.control && (!stopped || agyACP) && <OutsideControl sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
       {(!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
@@ -238,10 +238,11 @@ function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: 
     <div className="takeover">
       <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。"}</label>
       <textarea id="fork-input" autoFocus
-        onKeyDown={e => { if (original && idle && !busy && text.trim()) sendOnEnter(e, submit); }} rows={2} disabled={busy} value={text}
-        placeholder="接下来要做什么？" onChange={(e) => setText(e.target.value)} />
+        onKeyDown={e => { sendOnEnter(e, submit); }} rows={2} disabled={busy} value={text}
+        placeholder="接下来要做什么？" title="Enter 发送，Shift+Enter 换行" onChange={(e) => setText(e.target.value)} />
       {error && <div role="alert" className="composer-err">{error}</div>}
       <div>
+        <small className="muted">{original ? "Enter 发送" : stopped ? "Enter 创建任务并继续" : "Enter 创建分支并发送"} · Shift+Enter 换行</small>
         <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>取消</button>
         <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
           {busy ? "提交中…" : idle ? (original ? "发送到原会话" : stopped ? "创建任务并继续" : "创建分支并发送") : "等待会话空闲"}

@@ -1,4 +1,4 @@
-import { sendOnEnter } from "../packages/composer";
+import { sendOnEnter, deliveryState, type Delivery } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
 import {
@@ -337,6 +337,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const [err, setErr] = useState("");
   const [input, setInput] = useSessionDraft("task:" + taskId);
   const [busy, setBusy] = useState(false);
+  const [deferred, defer] = useState<Delivery>();
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
   const lastSeq = useRef(0);
@@ -348,7 +349,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   useEffect(() => {
     current.current = taskId;
     lastSeq.current = 0;
-    setTask(null); setEvents([]); setApprovals([]); setErr(""); setActionErr("");
+    defer(undefined); setTask(null); setEvents([]); setApprovals([]); setErr(""); setActionErr("");
     stick.current = true;
   }, [taskId]);
 
@@ -383,9 +384,34 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   };
   const submit = () => {
     const t = input.trim();
-    if (!t || !task || !canContinue(task.status)) return;
+    if (!t || busy || !task || task.id !== taskId) return;
+    if (task.status === "running" || task.status === "queued") {
+      if (!deferred) defer({ text: input, target: taskId, until: Date.now() + 300000 });
+      return;
+    }
+    if (!canContinue(task.status)) {
+      setActionErr("请先处理当前审批，草稿已保留。");
+      return;
+    }
     act(async () => { await api.taskInput(task.id, t); setInput(""); stick.current = true; });
   };
+
+  useEffect(() => {
+    if (!deferred || !task || task.id !== taskId) return;
+    const state = deliveryState(deferred, taskId, input, !busy && task.status === "idle");
+    if (state === "cancel" || !["running", "queued", "idle"].includes(task.status)) {
+      defer(undefined);
+      setActionErr("等待结束，未发送。请核对会话和草稿。");
+    } else if (state === "send") {
+      defer(undefined);
+      submit();
+    } else {
+      const timer = setTimeout(() => {
+        defer(undefined); setActionErr("等待超时，未发送。草稿已保留。");
+      }, deferred.until - Date.now());
+      return () => clearTimeout(timer);
+    }
+  }, [deferred, taskId, task?.status, busy, input]);
 
   if (err && !task) return <div className="thread-empty error">加载失败：{err}</div>;
   if (!task) return <div className="thread-empty">加载中…</div>;
@@ -447,16 +473,23 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}
-      {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className={`composer${canContinue(task.status) ? "" : " is-disabled"}`}
-        title={canContinue(task.status) ? undefined : "Agent 正在运行，这一轮结束后可继续追问"}>
-        <textarea rows={1} value={input} disabled={!canContinue(task.status) || busy}
-          placeholder={canContinue(task.status) ? (isLead(task) ? "和主 Agent 讨论或调整计划（Enter 发送）" : "继续追问或补充要求（Enter 发送，Shift+Enter 换行）") : task.status === "done" ? "任务已关闭" : "Agent 正在运行…"}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={e => sendOnEnter(e, submit)} />
-        {actionErr && <span className="composer-err">{actionErr}</span>}
-        <button className="btn btn-primary" disabled={!input.trim() || !canContinue(task.status) || busy} onClick={submit} aria-label="发送">
-          <CornerDownLeft size={14} />
-        </button>
+      {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className="composer task-composer">
+        <textarea rows={2} aria-label="继续会话" enterKeyHint="send" value={input} disabled={task.status === "done" || busy}
+          placeholder={task.status === "done" ? "任务已关闭" : task.status === "waiting_approval" ? "等待审批中，可以先写草稿" :
+            isLive(task.status) ? "继续输入，按 Enter 排到本轮结束后发送" : isLead(task) ? "和主 Agent 讨论或调整计划…" : "继续追问或补充要求…"}
+          onChange={e => { defer(undefined); setActionErr(""); setInput(e.target.value); }}
+          onKeyDown={e => {
+            if (e.key === "Escape" && deferred) { e.preventDefault(); defer(undefined); }
+            else sendOnEnter(e, submit);
+          }} />
+        {actionErr && <span role="alert" className="composer-err">{actionErr}</span>}
+        <div className="composer-toolbar">
+          {deferred ? <div role="status" className="delivery-wait">本页等待本轮结束，离开即取消<button onClick={() => defer(undefined)}>取消发送</button></div> :
+            <><span className="key-guide">Enter 发送 · Shift+Enter 换行</span>
+            <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval"} onClick={submit}>
+              {isLive(task.status) ? "排到下一轮" : "发送"}<CornerDownLeft size={15} />
+            </button></>}
+        </div>
       </div>}
     </section>
   );
