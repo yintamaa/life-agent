@@ -96,3 +96,6 @@
 
 .native-composer .delivery-wait button { min-height: 40px; padding-inline: 8px; }
 .task-detail .outside-actions .btn { min-height: 40px; }
+
+.app .page-head .channel-guide-button { min-height: 40px; }
+.thread .thread-actions .btn { min-height: 40px; }
