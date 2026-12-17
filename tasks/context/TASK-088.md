@@ -23,3 +23,5 @@
 标准库包 pkg/configedit 由宿主提供可信路径、串行化和内容校验，使用 configedit.Replace(path, configedit.Version(original), next) 在替换前复核版本并原子改名。internal/config.Editor(path, cfg, store.SetTriage) 负责可编辑字段、校验和热更新。GET 和 POST /api/settings 传 Snapshot 与 Change。web/src/packages/preferences 导出 ConfigForm，依赖 React、局部样式，最短用法为 <ConfigForm groups={groups} load={load} save={save}/>，宿主提供分组、鉴权和异步接口。取代前版 SettingsBrowser。
 
 对照上一轮同尺寸 Chrome，进入设置即可编辑消息规则，展开一次可改并发或团队上限。隔离 hub 临时配置，1366 浅色、390 和 320 深色验证保存、刷新、无效正则、待重启和无横向溢出。桌面双页冲突保留草稿。真实配置仅在内存试算，未写入。独立 Go 包离线 race、前端包类型检查、20 项前端测试、隔离构建、make test 和配置、接口、存储专项 race 通过。
+
+实现由自动保存提交 7e250ba 留存。巡检完成后使用该提交构建更新主服务。Chrome 三尺寸从首页点击设置，均读到 14 项并可展开本机并发与审批，未改动时保存禁用，页面无水平溢出。
