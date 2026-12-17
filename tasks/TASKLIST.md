@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-079 | 常驻 UX 巡检与团队验收 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-079.md) | Codex 和 agy 真实团队讨论、变更触发和去重、20 组对比度及失败恢复通过 |
 | TASK-078 | 常驻 UX 设计师与工作台主题 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-078.md) | 真实常驻续聊、主题包类型检查、构建、13 项测试和 Chrome 交互通过 |
 | TASK-077 | 首页常驻今日重点与飞书事项追踪 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-077.md) | 主预览已更新，空列表、决策分区、小刺交接与失败重试模拟通过 |
 | TASK-074 | 记忆检索、审批、工作流与渠道拆包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-074.md) | 9 包独立离线 race、宿主竞态回归、隔离全量测试与构建通过 |
