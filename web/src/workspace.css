@@ -111,3 +111,6 @@
 .app .native-composer .native-buttons button { min-height: 40px; }
 .app .studio-filter button { min-height: 40px; }
 .app .studio-filter select { min-height: 40px; }
+
+.app .studio-card select { min-height: 40px; }
+.app .takeover .btn-sm { min-height: 40px; }
