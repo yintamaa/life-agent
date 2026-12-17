@@ -75,6 +75,7 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	var c Config
+	c.Node.Outside.Control = true // YAML may explicitly opt out of live session control.
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -134,6 +135,7 @@ func LoadNode(path string) (*NodeFile, error) {
 		return nil, err
 	}
 	var c NodeFile
+	c.Outside.Control = true // YAML may explicitly opt out of live session control.
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
