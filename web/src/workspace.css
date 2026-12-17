@@ -120,3 +120,6 @@
 
 .chat-supervision button { min-height: 40px; }
 .status-pill-wrap .status-pill { min-height: 40px; }
+
+.assistant-chat .chat-bubble .btn-sm { min-height: 40px; padding-inline: 10px; }
+.session-filters .origin-switch button { min-height: 40px; }
