@@ -103,3 +103,7 @@
 .modal-input .session-view { min-height: 40px; }
 .note .note-actions { gap: 10px; }
 .note .note-actions button { min-height: 40px; }
+
+.memory-retry button { min-height: 40px; }
+.studio-dialog .btn-primary { min-height: 40px; padding-inline: 12px; }
+.studio-dialog .btn-quiet { min-height: 40px; padding-inline: 12px; }
