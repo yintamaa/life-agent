@@ -117,3 +117,6 @@
 
 .app .home .ask-link { min-height: 40px; }
 .run-tray .run-tray-head { min-height: 40px; }
+
+.chat-supervision button { min-height: 40px; }
+.status-pill-wrap .status-pill { min-height: 40px; }
