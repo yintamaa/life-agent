@@ -32,7 +32,18 @@ App 访问 hub 的方式和网页相同：
 
 ## 3. 安装和首次设置
 
-1. 安装 APK（见第 6 节编译；自用直接装，不上架应用商店）。
+### 获取 APK
+
+Android 8.0 及以上可安装。优先查看 [GitHub Releases](https://github.com/yintamaa/life-agent/releases) 的 **Assets**，下载以 `.apk` 结尾的附件。如果只有 Source code，可选以下方式。
+
+- **手机上获取试用包**。在浏览器登录 GitHub，打开 [Actions](https://github.com/yintamaa/life-agent/actions)，选择 **Android APK**。有仓库写权限的人可以点 **Run workflow**，选择 `main` 并运行。打开成功的运行记录，在 **Artifacts** 下载 `life-agent-android-trial`，解压得到 `app-release.apk`。找不到按钮时可切换到桌面版网站。没有可下载的记录时需要维护者先运行一次。
+- **长期自用**。按[第 6 节](#6-编译)配置固定签名并运行 `make android`，把生成的 `app-release.apk` 通过 USB 复制到手机的「下载」目录。
+
+Actions 试用包每次构建使用临时签名，无法保证覆盖升级。已有安装的用户请沿用原签名，卸载会丢失本地设置。
+
+### 安装并连接
+
+1. 在手机「下载」中点开 APK。若系统拦截，确认文件来源后为当前浏览器或文件管理器开启「允许来自此来源的应用」，安装后可关闭。
 2. 打开 App，进入设置页，填 hub 地址，点「保存并连接」。看到“已连上 hub”即可；如果提示 hub 未开启设备接入，按第 2 节改配置后重启 hub。
 3. **短信**：点「授权读取短信和联系人」。联系人只用来把号码显示成名字，可以拒绝。
 4. **通知**：点「打开通知使用权」，在系统页面里允许 life-agent；再点「选择采集哪些 App」调整白名单。
