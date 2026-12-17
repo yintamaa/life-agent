@@ -184,7 +184,9 @@ export default function App() {
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "settings" ? (
-          <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
+          <SettingsPage selected={hash.params.get("section")}
+            open={id => navigate(id ? "settings?section=" + encodeURIComponent(id) : "settings")}
+            pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
