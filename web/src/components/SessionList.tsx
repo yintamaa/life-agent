@@ -118,7 +118,6 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
     const id = requestAnimationFrame(() => rail.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(id);
   }, [props.selected, selectedGroup, view]);
-  if (!props.sessions.allEntries.length) return null;
   return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
