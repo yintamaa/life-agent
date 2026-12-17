@@ -13,8 +13,8 @@ type GuideProps = {
   showLogin: (id: string) => void;
 };
 
-export function ChannelGuide({ sources, refresh, loginID, showLogin }: GuideProps) {
-  const [opened, setOpened] = useState(false);
+export function ChannelGuide({ initiallyOpen, sources, refresh, loginID, showLogin }: GuideProps & { initiallyOpen?: boolean }) {
+  const [opened, setOpened] = useState(!!initiallyOpen);
   const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
   return <>
     {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>

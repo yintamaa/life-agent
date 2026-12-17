@@ -42,7 +42,8 @@ const params = new URLSearchParams(location.search);
 const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "all";
 const initialConv = params.get("c");
 
-export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
+export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
+  openChannels?: boolean;
   onCounts: (c: Counts) => void;
   /** From search (id only) or from the home page (the conversation itself). */
   jumpTo?: { id: string; nonce: number; conv?: Conversation };
@@ -233,7 +234,7 @@ export function MessagesPage({ onCounts, jumpTo, onJumped, agentReady = false, o
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
             <InboxTriage />
-            <ChannelGuide sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
+            <ChannelGuide initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
             <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
           </span>
         </div>

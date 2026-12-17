@@ -70,9 +70,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   </div>;
 }
 
-const pageSize = 8;
-
-function RailGroup({ group, first, ...props }: ListProps & { group: SessionGroup; first: boolean }) {
+function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize: number; group: SessionGroup; first: boolean }) {
   const { items, key, name, detail } = group;
   const live = items.filter(a => isLiveAgent(a.state)).length;
   const needs = items.filter(a => a.state === "needs").length;
@@ -103,13 +101,13 @@ function RailGroup({ group, first, ...props }: ListProps & { group: SessionGroup
       {(items.length > visible.length || limit > pageSize) && <div className="session-more">
         {items.length > visible.length && <button className="rail-agents-more" onClick={() => setLimit(limit + pageSize)}>
           更多 · 剩 {items.length - visible.length} 条</button>}
-        {limit > pageSize && <button className="rail-agents-more" onClick={() => setLimit(pageSize)}>收起到 8 条</button>}
+        {limit > pageSize && <button className="rail-agents-more" onClick={() => setLimit(pageSize)}>收起到 {pageSize} 条</button>}
       </div>}
     </div>}
   </section>;
 }
 
-export function SessionRail({ search, ...props }: ListProps & { search: (filter: SessionFilter) => void }) {
+export function SessionRail({ pageSize, search, ...props }: ListProps & { pageSize: number; search: (filter: SessionFilter) => void }) {
   const { view, setView, entries, temporary } = props.sessions;
   const now = useNow(view === "recent", 60000);
   const groups = useMemo(() => groupSessions(entries, view, false, now), [entries, view, now]);
@@ -133,7 +131,7 @@ export function SessionRail({ search, ...props }: ListProps & { search: (filter:
     <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
     {!entries.length && <small className="muted">{props.sessions.origin === "manual" ? "暂无手动会话" : "暂无自动化会话"}</small>}
     {temporary && <small>偏好仅在本标签页生效</small>}
-    {groups.map((group, i) => <RailGroup key={props.sessions.origin + view + group.key} first={i === 0} group={group} {...props} />)}
+    {groups.map((group, i) => <RailGroup pageSize={pageSize} key={pageSize + props.sessions.origin + view + group.key} first={i === 0} group={group} {...props} />)}
     {entries.some(a => a.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}
   </section>;
 }

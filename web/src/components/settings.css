@@ -1,0 +1,25 @@
+.settings-scroll { overflow-y: auto; flex: 1; }
+.settings-content { width: min(100%, 704px); margin: auto; padding: 36px 18px 56px; }
+.settings-content h1 { font-size: 26px; margin: 0; }
+.settings-content > section > h2 {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--accent); font-size: 15px; margin: 28px 0 8px;
+}
+.settings-row {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.settings-row > .btn, .settings-row > .appearance-open {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 108px; min-height: 40px; gap: 6px;
+  text-decoration: none; font-size: 13px; color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius);
+}
+.settings-row > .appearance-open::after { content: "调整外观"; white-space: nowrap; }
+.sidebar > .settings-nav { padding: 8px 10px; border-top: 1px solid var(--border); }
+.settings-nav .nav-row { height: 40px; }
+@media (max-width: 600px) {
+  .settings-content { padding-top: 18px; }
+  .settings-content > section > h2 { margin-top: 20px; }
+}

@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-088 | 工作台前端配置入口 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-088.md) | 单包类型检查、16 项前端测试、构建及三尺寸 Chrome 验证通过 |
 | TASK-087 | 分开手动与自动触发的任务和会话 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-087.md) | 迁移、全量 Go、专项 race、15 项前端测试、三尺寸及主预览通过 |
 | TASK-081 | 工作台交互质感与快速评审 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-081.md) | 逐笔历史、设计 skill、双人巡检、14 项测试与三尺寸本地验证通过 |
 | TASK-080 | 个人待办与 Agent 任务分离 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-080.md) | 主预览已更新，Go 全量、前端 14 项、双尺寸 Chrome 与模拟消息回归通过 |

@@ -1,5 +1,5 @@
 import { AppearancePicker } from "../packages/appearance";
-import { BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { Settings, BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { SessionRail } from "./SessionList";
@@ -10,8 +10,9 @@ export type NavKey = string;
 
 interface Item { key: NavKey; label: string; icon: LucideIcon; badge?: number; alert?: boolean }
 
-export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
+export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
   sessions, onSessions, peek, onPeek }: {
+  groupSize: number;
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
@@ -68,8 +69,9 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
           {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
           {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
         </div>
-        <SessionRail sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
+        <SessionRail pageSize={groupSize} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
       </nav>
+      <div className="settings-nav">{row({ key: "settings", label: "设置", icon: Settings })}</div>
     </aside>
   );
 }

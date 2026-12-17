@@ -1,4 +1,6 @@
-import { BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { readPreferences } from "./packages/preferences";
+import { SettingsPage } from "./components/SettingsPage";
+import { Settings, BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
@@ -18,18 +20,34 @@ import { useSessions } from "./components/useSessions";
 import type { SessionFilter } from "./lib/sessionList";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
 
+function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0, todoBadge = 0, approvals = 0) {
+  return [
+    { key: "today", label: "今天", icon: Sun, badge: homeBadge },
+    { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
+    { key: "personal", label: "待办", icon: ListTodo, badge: 0 },
+    { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
+    { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
+    { key: "todo", label: "任务", icon: ListChecks, badge: todoBadge, alert: approvals > 0 },
+    { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
+    { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
+    { key: "settings", label: "设置", icon: Settings, badge: 0 },
+  ];
+}
+const pages = navigationTabs(null).filter(tab => tab.key !== "settings");
+
 /** "#/todo?f=approvals&t=<id>" → { route: "todo", params } */
 const parseHash = () => {
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, query = ""] = raw.split("?");
   // Old bookmarks open a conversation with "/?v=…&c=…" and no hash: keep them on 消息.
   const search = new URLSearchParams(location.search);
-  const fallback = search.has("c") || search.has("v") ? "messages" : "today";
+  const fallback = search.has("c") || search.has("v") ? "messages" : "";
   return { route: path || fallback, params: new URLSearchParams(query), raw };
 };
 const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
 export default function App() {
+  const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -75,11 +93,11 @@ export default function App() {
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
-    const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
+    const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
-  }, [loadWork, refreshOutside]);
+  }, [loadWork, refreshOutside, preferences.refreshSeconds]);
 
   useEffect(() => {
     const onHash = () => setHash(parseHash());
@@ -87,12 +105,12 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setSearch(o => o ? null : parseHash().route === "messages" ? "消息" : "最近");
+        setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
-  }, []);
+  }, [preferences.start]);
 
   const navigate = (k: string) => {
     location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
@@ -155,27 +173,19 @@ export default function App() {
   }).mood;
   const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
 
-  const tabs = [
-    { key: "today", label: "今天", icon: Sun, badge: homeBadge },
-    { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
-    { key: "personal", label: "待办", icon: ListTodo, badge: 0 },
-    { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
-    { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
-    { key: "todo", label: "任务", icon: ListChecks, badge: todoBadge, alert: approvals > 0 },
-    { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
-    { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
-  ];
-
-  const route = session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
+  const tabs = navigationTabs(counts, homeBadge, notesNeeds, todoBadge, approvals);
+  const route = !hash.route ? preferences.start : session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
-      <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
+      <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
       {!session && <main className="main">
-        {route === "today" ? (
+        {route === "settings" ? (
+          <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
+        ) : route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} onNavigate={navigate} />
@@ -187,7 +197,7 @@ export default function App() {
           <AssistantPage onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
-          <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
+          <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
         ) : route === "memory" ? (
           <MemoryPage />
