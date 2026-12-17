@@ -217,3 +217,18 @@
   .action-dialog .handoff-body textarea { font-size: 16px; }
   .action-dialog .handoff-foot { justify-content: space-between; padding: 12px 18px max(14px, env(safe-area-inset-bottom)); }
 }
+
+/* Keep the action aligned with the heading while extending the hit area. */
+.assistant-wall button.wall-title, .assistant-wall .role-board a {
+  display: flex; align-items: center; min-height: 32px; border-radius: 6px;
+}
+.assistant-wall button.wall-title { width: 100%; margin-bottom: 4px; }
+.assistant-wall .role-board a { padding-inline: 8px; text-decoration: none; }
+.assistant-wall .role-board .wall-title { margin-bottom: 4px; }
+.assistant-wall :is(button.wall-title, .role-board a):hover { background: var(--hover); color: var(--text); }
+.assistant-wall :is(button.wall-title, .role-board a):active { background: var(--active); }
+.assistant-wall :is(button.wall-title, .role-board a):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .assistant-wall button.wall-title, .assistant-wall .role-board a { min-height: 40px; }
+  .assistant-wall .role-board { margin-bottom: 12px; }
+}
