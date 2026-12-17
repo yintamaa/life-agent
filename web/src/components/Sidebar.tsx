@@ -11,7 +11,7 @@ export type NavKey = string;
 interface Item { key: NavKey; label: string; icon: LucideIcon; badge?: number; alert?: boolean }
 
 export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, todoBadge = 0, todoAlert = false, mood,
-  sessions, onSessions, peek, onPeek }: {
+  sessions, onSessions, onNewSession, peek, onPeek }: {
   groupSize: number;
   active: NavKey;
   onNavigate: (k: NavKey) => void;
@@ -30,6 +30,7 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
   todoAlert?: boolean;
   mood: HedgehogMood;
   sessions: Sessions;
+  onNewSession: () => void;
   onSessions: (filter: SessionFilter) => void;
   peek: string | null;
   onPeek: (id: string) => void;
@@ -70,7 +71,7 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
           {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
           {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
         </div>
-        <SessionRail pageSize={groupSize} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
+        <SessionRail onNewSession={onNewSession} pageSize={groupSize} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
       </nav>
     </aside>
   );
