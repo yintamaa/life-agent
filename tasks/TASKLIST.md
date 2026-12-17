@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-089 | 工作台全站走查、输入交互与自动修复 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-089.md) | 双尺寸回归、20 项前端测试、Go、隔离自动提交与预览通过 |
-| TASK-088 | 工作台前端配置入口 | in_progress | P1 | agent | 2026-12-18 | [context](context/TASK-088.md) | 主服务已更新，17 项前端测试及三尺寸 Chrome 验证通过 |
+| TASK-088 | 工作台前端配置入口 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-088.md) | 主服务 14 项配置、隔离写入、三尺寸 Chrome、20 项前端测试与 Go 全量通过 |
 | TASK-087 | 移除独立任务页并按来源筛选会话 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-087.md) | 来源包类型检查、18 项前端测试、构建和三尺寸模拟验证通过 |
 | TASK-081 | 工作台交互质感与快速评审 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-081.md) | 逐笔历史、设计 skill、双人巡检、14 项测试与三尺寸本地验证通过 |
 | TASK-080 | 个人待办与 Agent 任务分离 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-080.md) | 主预览已更新，Go 全量、前端 14 项、双尺寸 Chrome 与模拟消息回归通过 |
