@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { ActionDialog } from "../packages/controls";
 import { Bot, Plus, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -146,7 +147,8 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
           {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
           <textarea data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
             placeholder={newSession ? "输入第一条消息…" : selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
-            onKeyDown={(e) => { if (!e.nativeEvent.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} />
+            title={flow ? undefined : "Enter 提交，Shift+Enter 换行"}
+            onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
 
           {!template && saved.length > 0 && <label className="template-field">派给
             <select value={selectedID} onChange={(e) => setSelectedID(e.target.value)}>
@@ -244,7 +246,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         <div className="handoff-foot">
           <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? "放弃草稿" : "取消"}</button>
           <button className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim()) || busy} onClick={submit}
-            title={!ready ? (custom ? "没有在线节点" : preset?.reason ?? "选择一个 Agent") : "⌘ Enter"}>
+            title={!ready ? (custom ? "没有在线节点" : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
             {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
           </button>
         </div>

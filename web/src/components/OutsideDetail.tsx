@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supports } from "../lib/outsideControl";
@@ -236,7 +237,8 @@ function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: 
   return (
     <div className="takeover">
       <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。"}</label>
-      <textarea id="fork-input" autoFocus rows={2} disabled={busy} value={text}
+      <textarea id="fork-input" autoFocus
+        onKeyDown={e => { if (original && idle && !busy && text.trim()) sendOnEnter(e, submit); }} rows={2} disabled={busy} value={text}
         placeholder="接下来要做什么？" onChange={(e) => setText(e.target.value)} />
       {error && <div role="alert" className="composer-err">{error}</div>}
       <div>

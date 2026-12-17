@@ -192,10 +192,8 @@ export function TasksPage({ initialOrigin = "manual", onCounts, initialFilter, i
           </span>
         </div>
         <div className="task-scope">
-          <OriginSwitch label="任务来源" value={origin} onChange={next => {
-            pick(null, filter === "approvals" ? "active" : filter, next);
-          }} />
-          {filter === "approvals" && <small className="muted">待审批包含两种来源</small>}
+          {filter === "approvals" ? <small className="muted">含手动与自动化</small> :
+            <OriginSwitch label="任务来源" value={origin} onChange={next => pick(null, filter, next)} />}
         </div>
         <div className="tabs" role="tablist">
           {FILTERS.map(({ f, label, icon: Icon }) => {

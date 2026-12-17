@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
 import {
@@ -451,7 +452,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         <textarea rows={1} value={input} disabled={!canContinue(task.status) || busy}
           placeholder={canContinue(task.status) ? (isLead(task) ? "和主 Agent 讨论或调整计划（Enter 发送）" : "继续追问或补充要求（Enter 发送，Shift+Enter 换行）") : task.status === "done" ? "任务已关闭" : "Agent 正在运行…"}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
+          onKeyDown={e => sendOnEnter(e, submit)} />
         {actionErr && <span className="composer-err">{actionErr}</span>}
         <button className="btn btn-primary" disabled={!input.trim() || !canContinue(task.status) || busy} onClick={submit} aria-label="发送">
           <CornerDownLeft size={14} />

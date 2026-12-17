@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -143,7 +144,8 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
       </ul>
       {reply !== null && (
         <div className="note-reply">
-          <textarea rows={2} autoFocus value={reply} placeholder="告诉 Agent 接下来怎么做（留空就是“继续”）" onChange={(e) => setReply(e.target.value)} />
+          <textarea rows={2} autoFocus value={reply} title="Enter 发送，Shift+Enter 换行"
+            onKeyDown={e => sendOnEnter(e, () => { if (!busy && reply.trim()) act("resume", reply); })} placeholder="告诉 Agent 接下来怎么做（留空就是“继续”）" onChange={(e) => setReply(e.target.value)} />
           <div className="note-actions">
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>发给它</button>
             <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>算了</button>
@@ -455,7 +457,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
             <textarea ref={draft} rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
               placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : "跟小刺说要办什么…"}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+              onKeyDown={e => sendOnEnter(e, send)} />
             {err && <span className="composer-err">{err}</span>}
             <button className="btn btn-primary" onClick={() => send()} disabled={!text.trim() || sending || models.incomplete || goal?.state === "paused"} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
               {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}

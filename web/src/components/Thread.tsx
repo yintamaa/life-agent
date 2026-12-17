@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { collect } from "./PersonalPage";
 import { Gallery, AttachmentPicker } from "./ChatMedia";
 import "./ChatTools.css";
@@ -524,7 +525,7 @@ function Composer({ conv, showOutgoing, dismiss, jumpTo, emojiKeys, canAttach, c
         onChange={(e) => { setText(e.target.value); setCopied(false); setSent(undefined); }}
         onKeyDown={(e) => {
           if (!busy && quote && e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); clearQuote(); }
-          if (!disabled && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
+          if (!disabled) sendOnEnter(e, submit);
         }}
       />
       {conv.source === "extension:larkx:larkx" && canSend && <EmojiPicker insert keys={emojiKeys} disabled={busy} onPick={symbol => {
