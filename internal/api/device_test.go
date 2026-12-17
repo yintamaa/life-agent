@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/push"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestDeviceIngest(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
 func (m *Manager) validateTemplate(s store.TemplateSpec) error {
@@ -40,7 +41,7 @@ func (m *Manager) validateTemplate(s store.TemplateSpec) error {
 	if s.Kind != store.Workflow && (len(s.Steps) > 0 || s.DraftReply) {
 		return errors.New("只有工作流能配置步骤")
 	}
-	if s.AssistantRole != "" && (s.Kind != store.Resident || s.Notes == "" || (s.AssistantRole != "worker" && s.AssistantRole != "reviewer")) {
+	if s.AssistantRole != "" && (s.Kind != store.Resident || s.Notes == "" || (s.AssistantRole != roles.Worker && s.AssistantRole != roles.Reviewer)) {
 		return errors.New("小刺团队角色须选择执行或复核，并填写常驻 Agent 长期说明")
 	}
 	if s.Kind != store.Resident && (s.Notes != "" || s.SingleConversation || s.CostLimitUSD != 0) {

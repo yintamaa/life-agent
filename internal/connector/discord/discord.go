@@ -27,8 +27,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Config for the Discord connector.
@@ -69,7 +68,7 @@ func New(cfg Config) *Connector {
 }
 
 func (c *Connector) ID() string       { return "discord" }
-func (c *Connector) Platform() string { return model.PlatformDiscord }
+func (c *Connector) Platform() string { return connector.PlatformDiscord }
 func (c *Connector) Name() string     { return c.cfg.Name }
 
 // CanSend reports whether sending is enabled.
@@ -241,11 +240,11 @@ func (c *Connector) backfill(ctx context.Context, r *discordgo.Ready) error {
 	return errors.Join(errs...)
 }
 
-func conversationFor(ch *discordgo.Channel, guildName string, parent *discordgo.Channel) model.Conversation {
-	kind, title := model.KindGroup, "#"+ch.Name
+func conversationFor(ch *discordgo.Channel, guildName string, parent *discordgo.Channel) connector.Conversation {
+	kind, title := connector.KindGroup, "#"+ch.Name
 	switch {
 	case ch.Type == discordgo.ChannelTypeDM:
-		kind = model.KindP2P
+		kind = connector.KindP2P
 		if len(ch.Recipients) > 0 {
 			title = ch.Recipients[0].DisplayName()
 		}
@@ -261,11 +260,11 @@ func conversationFor(ch *discordgo.Channel, guildName string, parent *discordgo.
 	case ch.IsThread() && parent != nil:
 		title = "#" + parent.Name + " › " + ch.Name
 	}
-	if guildName != "" && kind == model.KindGroup && ch.Type != discordgo.ChannelTypeGroupDM {
+	if guildName != "" && kind == connector.KindGroup && ch.Type != discordgo.ChannelTypeGroupDM {
 		title += " · " + guildName
 	}
-	return model.Conversation{
-		ID: model.ConvID("discord", ch.ID), Source: "discord", Platform: model.PlatformDiscord,
+	return connector.Conversation{
+		ID: connector.ConvID("discord", ch.ID), Source: "discord", Platform: connector.PlatformDiscord,
 		NativeID: ch.ID, Kind: kind, Title: title,
 	}
 }
@@ -313,7 +312,7 @@ func (c *Connector) syncChannel(ctx context.Context, ch *discordgo.Channel, guil
 			return nil
 		}
 		sort.Slice(batch, func(i, j int) bool { return snowLess(batch[i].ID, batch[j].ID) })
-		msgs := make([]model.Message, 0, len(batch))
+		msgs := make([]connector.Message, 0, len(batch))
 		for _, m := range batch {
 			msg := c.normalize(conv, m)
 			msg.AlreadyRead = !c.initialized
@@ -357,7 +356,7 @@ func (c *Connector) ingestLive(ctx context.Context, m *discordgo.Message) error 
 	if err := c.sink.UpsertConversation(ctx, conv); err != nil {
 		return err
 	}
-	if err := c.sink.IngestMessages(ctx, []model.Message{c.normalize(conv, m)}); err != nil {
+	if err := c.sink.IngestMessages(ctx, []connector.Message{c.normalize(conv, m)}); err != nil {
 		return err
 	}
 	return c.advance(ctx, ch.ID, m.ID)
@@ -370,13 +369,13 @@ func (c *Connector) botID() string {
 	return ""
 }
 
-func (c *Connector) normalize(conv model.Conversation, m *discordgo.Message) model.Message {
-	msg := model.Message{
-		ID:             model.ConvID(c.ID(), m.ID),
+func (c *Connector) normalize(conv connector.Conversation, m *discordgo.Message) connector.Message {
+	msg := connector.Message{
+		ID:             connector.ConvID(c.ID(), m.ID),
 		ConversationID: conv.ID,
 		Source:         c.ID(),
 		SentAt:         m.Timestamp,
-		Type:           model.TypeText,
+		Type:           connector.TypeText,
 	}
 	if m.Author != nil {
 		msg.SenderID = m.Author.ID
@@ -417,14 +416,14 @@ func (c *Connector) normalize(conv model.Conversation, m *discordgo.Message) mod
 	msg.Text = strings.Join(nonEmpty, "\n")
 	switch {
 	case m.Type != discordgo.MessageTypeDefault && m.Type != discordgo.MessageTypeReply:
-		msg.Type = model.TypeSystem
+		msg.Type = connector.TypeSystem
 		if msg.Text == "" {
 			msg.Text = "[系统消息]"
 		}
 	case len(m.Content) == 0 && len(m.Attachments) > 0:
-		msg.Type = model.TypeFile
+		msg.Type = connector.TypeFile
 	case len(m.Content) == 0 && len(m.Embeds) > 0:
-		msg.Type = model.TypeCard
+		msg.Type = connector.TypeCard
 	}
 	return msg
 }
@@ -460,7 +459,7 @@ func imageURLs(m *discordgo.Message) []string {
 	}
 	return urls
 }
-func (c *Connector) Image(ctx context.Context, channel string, m model.Message, i int) ([]byte, error) {
+func (c *Connector) Image(ctx context.Context, channel string, m connector.Message, i int) ([]byte, error) {
 	c.mu.Lock()
 	sess := c.sess
 	c.mu.Unlock()

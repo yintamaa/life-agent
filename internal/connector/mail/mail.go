@@ -25,8 +25,7 @@ import (
 	"github.com/emersion/go-message/charset"
 	gomail "github.com/emersion/go-message/mail"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func init() { imap.CharsetReader = charset.Reader }
@@ -75,7 +74,7 @@ func New(a Account) *Connector {
 }
 
 func (c *Connector) ID() string       { return "mail:" + c.a.ID }
-func (c *Connector) Platform() string { return model.PlatformMail }
+func (c *Connector) Platform() string { return connector.PlatformMail }
 func (c *Connector) Name() string     { return c.a.Name }
 
 func (c *Connector) password(ctx context.Context) (string, error) {
@@ -199,7 +198,7 @@ func (c *Connector) syncFolder(ctx context.Context, cl *client.Client, sink conn
 		if err := sink.UpsertConversation(ctx, conv); err != nil {
 			return err
 		}
-		if err := sink.IngestMessages(ctx, []model.Message{m}); err != nil {
+		if err := sink.IngestMessages(ctx, []connector.Message{m}); err != nil {
 			return err
 		}
 	}
@@ -214,7 +213,7 @@ func (c *Connector) syncFolder(ctx context.Context, cl *client.Client, sink conn
 
 var subjPrefix = regexp.MustCompile(`(?i)^\s*((re|fw|fwd|回复|答复|转发)\s*[:：]\s*)+`)
 
-func (c *Connector) normalize(msg *imap.Message, section *imap.BodySectionName) (model.Conversation, model.Message) {
+func (c *Connector) normalize(msg *imap.Message, section *imap.BodySectionName) (connector.Conversation, connector.Message) {
 	env := msg.Envelope
 	if env == nil {
 		env = &imap.Envelope{}
@@ -238,9 +237,9 @@ func (c *Connector) normalize(msg *imap.Message, section *imap.BodySectionName) 
 	if title == "" {
 		title = "(无主题)"
 	}
-	conv := model.Conversation{
-		ID: model.ConvID(c.ID(), root), Source: c.ID(), Platform: model.PlatformMail,
-		NativeID: root, Kind: model.KindMail, Title: title,
+	conv := connector.Conversation{
+		ID: connector.ConvID(c.ID(), root), Source: c.ID(), Platform: connector.PlatformMail,
+		NativeID: root, Kind: connector.KindMail, Title: title,
 	}
 	var fromName, fromAddr string
 	if len(env.From) > 0 {
@@ -271,14 +270,14 @@ func (c *Connector) normalize(msg *imap.Message, section *imap.BodySectionName) 
 	if sent.IsZero() {
 		sent = time.Now()
 	}
-	return conv, model.Message{
-		ID:             model.ConvID(c.ID(), strings.Trim(mid, "<> ")),
+	return conv, connector.Message{
+		ID:             connector.ConvID(c.ID(), strings.Trim(mid, "<> ")),
 		ConversationID: conv.ID,
 		Source:         c.ID(),
 		SenderID:       fromAddr,
 		SenderName:     fromName,
 		IsSelf:         self,
-		Type:           model.TypeMail,
+		Type:           connector.TypeMail,
 		Subject:        env.Subject,
 		Text:           body,
 		SentAt:         sent,

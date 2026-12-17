@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/extension"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/work"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestManageFeishuExtension(t *testing.T) {
@@ -27,7 +26,7 @@ func TestManageFeishuExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	ext := plugins[0]
-	if ext.Platform() != model.PlatformFeishu {
+	if ext.Platform() != connector.PlatformFeishu {
 		t.Fatal("wrong platform")
 	}
 	st := connector.NewStatus(ext, nil)
@@ -40,12 +39,12 @@ func TestManageFeishuExtension(t *testing.T) {
 	srv.Connectors[ext.ID()] = ext
 	srv.Statuses[ext.ID()] = st
 	for _, src := range []string{"feishu", ext.ID()} {
-		conv := model.Conversation{ID: model.ConvID(src, "demo"), Source: src, Platform: model.PlatformFeishu, NativeID: "demo", Kind: model.KindP2P, Title: "Example"}
+		conv := connector.Conversation{ID: connector.ConvID(src, "demo"), Source: src, Platform: connector.PlatformFeishu, NativeID: "demo", Kind: connector.KindP2P, Title: "Example"}
 		if err := db.UpsertConversation(ctx, conv); err != nil {
 			t.Fatal(err)
 		}
-		msg := model.Message{ID: model.ConvID(src, "item"), Source: src, ConversationID: conv.ID, Type: model.TypeText, Text: "shared sample", SentAt: time.Now()}
-		if err := db.IngestMessages(ctx, []model.Message{msg}); err != nil {
+		msg := connector.Message{ID: connector.ConvID(src, "item"), Source: src, ConversationID: conv.ID, Type: connector.TypeText, Text: "shared sample", SentAt: time.Now()}
+		if err := db.IngestMessages(ctx, []connector.Message{msg}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +115,7 @@ func TestManageFeishuExtension(t *testing.T) {
 	call("POST", base+"conversations/feishu:demo/send", `{"text":"test"}`, http.StatusNotImplemented)
 	call("POST", path+"refresh", "", 204)
 	call("POST", path+"pause", "", 204)
-	if m.Running() || st.Snapshot().State != model.StateDisabled {
+	if m.Running() || st.Snapshot().State != connector.StateDisabled {
 		t.Fatal(st.Snapshot())
 	}
 	restored, err := connector.Manage(ctx, ext, st, db, true)

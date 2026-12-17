@@ -15,8 +15,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 const robotTopic = "/v1.0/im/bot/messages/get"
@@ -47,8 +46,8 @@ func NewDingTalk(cfg DingTalkConfig, sink connector.Sink) *DingTalk {
 	}
 	return &DingTalk{cfg: cfg, sink: sink, targets: map[string]replyTarget{}}
 }
-func (*DingTalk) ID() string       { return model.PlatformDingTalk }
-func (*DingTalk) Platform() string { return model.PlatformDingTalk }
+func (*DingTalk) ID() string       { return connector.PlatformDingTalk }
+func (*DingTalk) Platform() string { return connector.PlatformDingTalk }
 func (*DingTalk) Name() string     { return "钉钉" }
 func (b *DingTalk) CanSend() bool  { return b.cfg.Send }
 

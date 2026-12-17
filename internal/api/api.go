@@ -32,13 +32,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/extension"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Server wires HTTP handlers to the store and connectors.
@@ -194,7 +193,7 @@ func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
 
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	type source struct {
-		model.SourceStatus
+		connector.SourceStatus
 		CanSend     bool           `json:"can_send"`
 		ManualSend  bool           `json:"manual_send,omitempty"`
 		CanStart    bool           `json:"can_start,omitempty"`
@@ -235,13 +234,13 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 		platform, _, _ := strings.Cut(id, ":")
 		name := id + " · 历史"
 		if id == extension.LarkxSource {
-			platform = model.PlatformFeishu
+			platform = connector.PlatformFeishu
 			name = "飞书（LarkAgentX）· 历史"
 		}
-		out = append(out, source{SourceStatus: model.SourceStatus{ID: id, Name: name, Platform: platform, State: model.StateDisabled}, Counts: c})
+		out = append(out, source{SourceStatus: connector.SourceStatus{ID: id, Name: name, Platform: platform, State: connector.StateDisabled}, Counts: c})
 	}
-	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformTelegram: 4, model.PlatformSlack: 5, model.PlatformIMessage: 6, model.PlatformMail: 7,
-		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11, model.PlatformExtension: 12}
+	order := map[string]int{connector.PlatformWeChat: 0, connector.PlatformFeishu: 1, connector.PlatformQQ: 2, connector.PlatformDiscord: 3, connector.PlatformTelegram: 4, connector.PlatformSlack: 5, connector.PlatformIMessage: 6, connector.PlatformMail: 7,
+		connector.PlatformSMS: 8, connector.PlatformNotification: 9, connector.PlatformWeCom: 10, connector.PlatformDingTalk: 11, connector.PlatformExtension: 12}
 	sort.Slice(out, func(i, j int) bool {
 		if order[out[i].Platform] != order[out[j].Platform] {
 			return order[out[i].Platform] < order[out[j].Platform]
@@ -303,7 +302,7 @@ func (s *Server) fillCanSend(rows []store.ConversationRow) {
 	}
 }
 
-func (s *Server) canSendTo(conv model.Conversation) bool {
+func (s *Server) canSendTo(conv connector.Conversation) bool {
 	if m := s.Controls[conv.Source]; m != nil && !m.Running() {
 		return false
 	}
@@ -461,7 +460,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 			notFoundOr500(w, err)
 			return
 		}
-		if manual && target.Type == model.TypeSystem {
+		if manual && target.Type == connector.TypeSystem {
 			writeErr(w, 400, "不能回复系统消息")
 			return
 		}
@@ -534,7 +533,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	}
 	// Match the eventual archive row by ID, even for consecutive identical texts.
 	if body.Receipt && manual && conv.Source == extension.LarkxSource && ref != "" && len(ref) <= 512 {
-		writeJSON(w, map[string]string{"message_id": model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(ref)))})
+		writeJSON(w, map[string]string{"message_id": connector.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(ref)))})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

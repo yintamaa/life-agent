@@ -10,8 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
+	model "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/workflow"
 )
 
 func (m *Manager) workflowSteps(ctx context.Context, steps []store.Step) ([]store.RunStep, error) {
@@ -72,36 +73,13 @@ func (m *Manager) StartWorkflow(ctx context.Context, id, instruction, conversati
 }
 
 func (m *Manager) prepareStep(ctx context.Context, r *store.WorkflowRun) error {
-	for r.Current < len(r.Steps) {
-		step := &r.Steps[r.Current]
-		if step.When == nil {
-			break
-		}
-		step.Skipped = skipReason(r, *step.When)
-		if step.Skipped == "" {
-			break
-		}
-		r.Current++
-	}
-	if r.Current == len(r.Steps) {
-		r.State = store.RunDone
-		if r.DraftReply && r.Steps[len(r.Steps)-1].Skipped == "" {
-			r.State = store.RunDraft
-		}
+	if !r.Prepare(reservedTaskID) {
 		return m.store.SaveRun(ctx, r)
 	}
-	if r.Steps[r.Current].Confirm {
-		r.State = store.RunWaiting
-		return m.store.SaveRun(ctx, r)
-	}
-	return m.startStep(ctx, r)
+	return m.saveAndDispatch(ctx, r)
 }
 
-func (m *Manager) startStep(ctx context.Context, r *store.WorkflowRun) error {
-	// Persist a unique task ID before contacting a node. A restart can fill
-	// an empty reservation but never resubmit a task already in the task log.
-	reserveStep(&r.Steps[r.Current])
-	r.State, r.Error = store.RunRunning, ""
+func (m *Manager) saveAndDispatch(ctx context.Context, r *store.WorkflowRun) error {
 	if err := m.store.SaveRun(ctx, r); err != nil {
 		return err
 	}
@@ -242,13 +220,7 @@ func (m *Manager) advanceWorkflow(ctx context.Context, id string) error {
 			r.Reply += "\n\n" + model.AIReplySuffix
 		}
 	}
-	// Keep line breaks in structured outputs and bound downstream context.
-	step.Output = t.Result
-	if chars := []rune(t.Result); len(chars) > 12000 {
-		step.Truncated = true
-		step.Output = string(chars[:12000]) + "\n[结果已截断，完整内容见任务]"
-	}
-	r.Current++
+	r.Complete(t.Result)
 	return m.prepareStep(ctx, &r)
 }
 
@@ -264,32 +236,21 @@ func (m *Manager) WorkflowAction(ctx context.Context, id, action string, revisio
 	if r.Delivery != nil {
 		return r, errors.New("请从研发自动化的 Meego 交付页操作")
 	}
-	if r.Revision != revision {
-		return r, errors.New("工作流已更新，请刷新后再操作")
+	effect, err := r.Action(action, revision, reservedTaskID)
+	if err != nil {
+		return r, err
 	}
-	switch {
-	case action == "discard" && (r.State == store.RunDraft || r.State == store.RunUncertain):
-		r.State, r.Error = store.RunDone, ""
-		err = m.store.SaveRun(ctx, &r)
-	case action == "confirm" && r.State == store.RunWaiting:
-		err = m.startStep(ctx, &r)
-	case action == "retry" && r.State == store.RunFailed:
-		step := &r.Steps[r.Current]
-		if step.TaskID != "" {
-			step.Previous = append(step.Previous, step.TaskID)
-		}
-		err = m.startStep(ctx, &r)
-	case action == "cancel" && (r.State == store.RunWaiting || r.State == store.RunRunning || r.State == store.RunFailed):
-		if r.State == store.RunRunning && len(r.Steps[r.Current].Parallel) > 0 {
+	switch effect {
+	case workflow.Dispatch:
+		err = m.saveAndDispatch(ctx, &r)
+	case workflow.Stop:
+		if len(r.Steps[r.Current].Parallel) > 0 {
 			err = m.stopParallel(context.WithoutCancel(ctx), &r)
-		} else if r.State == store.RunRunning {
-			err = m.stopWorkflowTask(context.WithoutCancel(ctx), &r)
 		} else {
-			r.State = store.RunCancelled
-			err = m.store.SaveRun(ctx, &r)
+			err = m.stopWorkflowTask(context.WithoutCancel(ctx), &r)
 		}
-	default:
-		err = errors.New("当前状态不允许此操作")
+	case workflow.Persist:
+		err = m.store.SaveRun(ctx, &r)
 	}
 	return r, err
 }

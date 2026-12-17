@@ -26,7 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/approval"
+	"github.com/yintamaa/life-agent/pkg/scheduler"
 )
 
 // EvState is a node-level event carrying the session state in Text.
@@ -149,8 +151,8 @@ type Node struct {
 	agyConnected map[string]bool
 	pending      map[string]chan hookResponse
 
-	foreground chan struct{}
-	slots      chan struct{} // nil = unlimited; see Config.MaxConcurrent
+	foreground *scheduler.Pool
+	workers    *scheduler.Pool
 
 	outside outsideScanner
 
@@ -179,16 +181,13 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		cfg.DataDir = "data"
 	}
 	cfg.DataDir = expandHome(cfg.DataDir)
-	cfg.Approval = cfg.Approval.withDefaults()
+	cfg.Approval = cfg.Approval.WithDefaults()
 	cfg.Claude.Path, cfg.Codex.Path = expandHome(cfg.Claude.Path), expandHome(cfg.Codex.Path)
 	if cfg.MaxConcurrent < 0 {
 		return nil, fmt.Errorf("max_concurrent must be >= 0, got %d", cfg.MaxConcurrent)
 	}
-	n := &Node{foreground: make(chan struct{}, 1), cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
+	n := &Node{foreground: scheduler.NewPool(1), workers: scheduler.NewPool(cfg.MaxConcurrent), cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
 		sessions: map[string]*session{}, pending: map[string]chan hookResponse{}}
-	if cfg.MaxConcurrent > 0 {
-		n.slots = make(chan struct{}, cfg.MaxConcurrent)
-	}
 	if cfg.Claude.Enabled {
 		n.runtimes["claude-code"] = &agent.ClaudeCode{Path: cfg.Claude.Path, HookTimeout: cfg.Approval.Timeout}
 	}
@@ -467,26 +466,24 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	// Over the concurrency cap the turn waits for a slot; until then the hub
 	// keeps the task queued, and Cancel drops it from the line.
-	slots := n.slots
+	pool := n.workers
 	if req.Main {
-		slots = n.foreground
+		pool = n.foreground
 	}
-	started := tryAcquire(slots)
+	ticket, started := pool.Reserve()
 	if started {
 		emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 	}
 	go func() {
 		defer cancel()
 		defer release()
+		defer ticket.Release()
 		if !started {
-			if !acquire(runCtx, slots) {
+			if ticket.Wait(runCtx) != nil {
 				emit(agent.Event{Type: EvState, Text: StateCancelled})
 				return
 			}
 			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
-		}
-		if slots != nil {
-			defer func() { <-slots }()
 		}
 		// The source may have resumed while the new task waited for a slot.
 		if !started && req.ForkFrom != "" {
@@ -512,28 +509,6 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		}
 	}()
 	return nil
-}
-
-func tryAcquire(slots chan struct{}) bool {
-	if slots == nil {
-		return true
-	}
-	select {
-	case slots <- struct{}{}:
-		return true
-	default:
-		return false
-	}
-}
-
-// acquire waits for a slot; false if ctx ends first.
-func acquire(ctx context.Context, slots chan struct{}) bool {
-	select {
-	case slots <- struct{}{}:
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }
 
 // Cancel stops a running turn, or drops one still waiting for a slot.
@@ -590,7 +565,7 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.readOnly {
 		// Never interrupt the user for a read-only agent: allow reads, refuse the rest with a hint.
-		reply(DecideReadOnly(req.ToolName, req.ToolInput))
+		reply(approval.DecideReadOnly(req.ToolName, req.ToolInput))
 		return
 	}
 	decision, reason := n.cfg.Approval.Decide(req.ToolName, req.ToolInput, s.workdir)

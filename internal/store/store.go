@@ -15,8 +15,8 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go driver, no cgo
 
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/triage"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/priority"
 )
 

@@ -13,10 +13,10 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/yintamaa/life-agent/internal/api"
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/qq"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type imageTransport struct{ t *testing.T }

@@ -1,4 +1,4 @@
-package connector
+package channel
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"github.com/yintamaa/life-agent/internal/model"
 )
 
 type CommandConfig struct {
@@ -19,12 +17,12 @@ type CommandConfig struct {
 
 // Only a newly observed plain-text message from this account may propose a run.
 // Neither a display name nor the text of a forwarded message establishes identity.
-func (c CommandConfig) Attach(m *model.Message, chat string, since time.Time, parent, quote string) {
-	if c.Agent == "" || !slices.Contains(c.Chats, chat) || !m.IsSelf || m.IsBot || m.SenderID == "" || m.Type != model.TypeText || m.SentAt.Before(since) || time.Since(m.SentAt) > 10*time.Minute {
+func (c CommandConfig) Attach(m *Message, chat string, since time.Time, parent, quote string) {
+	if c.Agent == "" || !slices.Contains(c.Chats, chat) || !m.IsSelf || m.IsBot || m.SenderID == "" || m.Type != TypeText || m.SentAt.Before(since) || time.Since(m.SentAt) > 10*time.Minute {
 		return
 	}
 	text := strings.TrimSpace(m.Text)
-	if strings.HasSuffix(text, "🤖") || strings.HasSuffix(text, model.AIReplySuffix) {
+	if strings.HasSuffix(text, "🤖") || strings.HasSuffix(text, AIReplySuffix) {
 		return
 	}
 	for strings.HasPrefix(text, "@") {
@@ -57,9 +55,9 @@ func (c CommandConfig) Attach(m *model.Message, chat string, since time.Time, pa
 			return
 		}
 	}
-	m.Command = &model.OwnerCommand{Agent: c.Agent, Request: rest, Stop: stop, Quote: quote}
+	m.Command = &OwnerCommand{Agent: c.Agent, Request: rest, Stop: stop, Quote: quote}
 	if parent != "" {
-		m.Command.ParentID = model.ConvID(m.Source, parent)
+		m.Command.ParentID = ConvID(m.Source, parent)
 	}
 }
 

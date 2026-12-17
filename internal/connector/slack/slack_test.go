@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestIncrementalAndThread(t *testing.T) {

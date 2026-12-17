@@ -1,7 +1,7 @@
 GO      ?= go
 export GOTOOLCHAIN ?= go1.27.2
 
-.PHONY: build web test run dev clean android android-test
+.PHONY: build web test test-packages run dev clean android android-test
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
@@ -12,6 +12,15 @@ web:
 
 test:
 	$(GO) vet ./... && $(GO) test ./...
+
+test-packages:
+	@set -eu; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \
+	for dir in pkg/*/; do \
+		name=$$(basename "$$dir"); \
+		cp -R "$$dir" "$$root/$$name"; \
+		(cd "$$root/$$name" && export GOWORK=off GOPROXY=off && \
+			$(GO) mod init "example.com/$$name" && $(GO) test -race ./...); \
+	done
 
 run: build            ## run with ./config.yaml
 	./bin/lifeagent -config config.yaml

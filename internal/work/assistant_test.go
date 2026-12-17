@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // assistantRig: a hub with presets "xiaoci" (小刺) and "dev" on one in-process
@@ -423,27 +423,6 @@ func TestAssistantUnansweredTurns(t *testing.T) {
 	}
 	if rt.n != 1+maxTurnRetries {
 		t.Fatalf("turns tried %d, want %d", rt.n, 1+maxTurnRetries)
-	}
-}
-
-func TestAlignChecks(t *testing.T) {
-	n := store.Note{Title: "x", DoneWhen: []string{"a", "b"}}
-	if _, err := alignChecks(n, nil); err == nil {
-		t.Fatal("no checks")
-	}
-	if _, err := alignChecks(n, []store.Check{{Criterion: "a", Met: true}}); err == nil {
-		t.Fatal("too few")
-	}
-	if _, err := alignChecks(n, []store.Check{{Criterion: "a", Met: false}, {Criterion: "a", Met: true}}); err == nil {
-		t.Fatal("duplicate must not mask an unmet criterion")
-	}
-	got, err := alignChecks(n, []store.Check{{Criterion: "b", Met: true}, {Criterion: "a", Met: false}})
-	if err != nil || got[0].Criterion != "a" || got[0].Met || got[1].Criterion != "b" {
-		t.Fatalf("exact wording reorders: %+v %v", got, err)
-	}
-	got, err = alignChecks(n, []store.Check{{Criterion: "第一条", Met: true}, {Criterion: "第二条", Met: true}})
-	if err != nil || got[0].Criterion != "a" || got[1].Criterion != "b" {
-		t.Fatalf("paraphrase aligns by order: %+v %v", got, err)
 	}
 }
 

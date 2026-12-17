@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Config is the user-tunable part (see config.example.yaml).

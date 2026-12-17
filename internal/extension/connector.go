@@ -12,8 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // LarkxSource keeps the extension archive distinct from the legacy Feishu source.
@@ -73,9 +72,9 @@ func (a *Archive) Info() Report                             { return a.pkg.Repor
 func (a *Archive) ID() string { return "extension:" + a.pkg.ID + ":" + a.pkg.Connector.ID }
 func (a *Archive) Platform() string {
 	if a.ID() == LarkxSource {
-		return model.PlatformFeishu
+		return connector.PlatformFeishu
 	}
-	return model.PlatformExtension
+	return connector.PlatformExtension
 }
 func (a *Archive) Name() string {
 	if name := a.pkg.Connector.Name; name != "" {
@@ -233,18 +232,18 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 		return errors.New("扩展返回了无效会话或未启用的来源")
 	}
 	ch := b.Chat
-	kind := model.KindGroup
+	kind := connector.KindGroup
 	switch ch.Kind {
 	case "dm", "bot":
-		kind = model.KindP2P
+		kind = connector.KindP2P
 	case "mail":
-		kind = model.KindMail
+		kind = connector.KindMail
 	}
-	conv := model.Conversation{ID: model.ConvID(a.ID(), base64.RawURLEncoding.EncodeToString([]byte(ch.ID))), NativeID: ch.ID, Source: a.ID(), Platform: a.Platform(), Title: ch.Name, Kind: kind}
+	conv := connector.Conversation{ID: connector.ConvID(a.ID(), base64.RawURLEncoding.EncodeToString([]byte(ch.ID))), NativeID: ch.ID, Source: a.ID(), Platform: a.Platform(), Title: ch.Name, Kind: kind}
 	if err := sink.UpsertConversation(ctx, conv); err != nil {
 		return err
 	}
-	var messages []model.Message
+	var messages []connector.Message
 	for _, m := range b.Messages {
 		msg, ok := archiveMessage(conv, m)
 		if !ok {
@@ -267,12 +266,12 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 	return sink.IngestMessages(ctx, messages)
 }
 
-func archiveMessage(conv model.Conversation, m ConnectorArchiveMessage) (model.Message, bool) {
+func archiveMessage(conv connector.Conversation, m ConnectorArchiveMessage) (connector.Message, bool) {
 	if m.ID == "" || m.At.IsZero() || m.Text == "" && len(m.Media) == 0 {
-		return model.Message{}, false
+		return connector.Message{}, false
 	}
-	msg := model.Message{ID: model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), ConversationID: conv.ID, Source: conv.Source,
-		SentAt: m.At, Type: model.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
+	msg := connector.Message{ID: connector.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), ConversationID: conv.ID, Source: conv.Source,
+		SentAt: m.At, Type: connector.TypeText, Text: m.Text, SenderID: m.SenderID, SenderName: m.SenderName, IsSelf: m.Mine,
 		IsBot: m.SenderType == "bot" || m.SenderType == "agent", MentionsMe: m.Mentioned}
 	setContent(&msg, m)
 	if conv.Source == LarkxSource && m.Type == "GENERAL_CALENDAR" && m.Text != "" && !strings.HasPrefix(m.Text, "[GENERAL_CALENDAR") {
@@ -281,26 +280,26 @@ func archiveMessage(conv model.Conversation, m ConnectorArchiveMessage) (model.M
 	return msg, true
 }
 
-func setContent(msg *model.Message, m ConnectorArchiveMessage) {
+func setContent(msg *connector.Message, m ConnectorArchiveMessage) {
 	switch strings.ToUpper(m.Type) {
 	case "IMAGE", "POST", "STICKER":
 		if strings.EqualFold(m.Type, "image") {
-			msg.Type = model.TypeImage
+			msg.Type = connector.TypeImage
 		} else if strings.EqualFold(m.Type, "sticker") {
-			msg.Type = model.TypeSticker
+			msg.Type = connector.TypeSticker
 		}
 		msg.ImageKeys = m.Media
 		msg.ImageCount = len(m.Media)
 	case "SYSTEM":
-		msg.Type = model.TypeSystem
+		msg.Type = connector.TypeSystem
 	case "FILE":
-		msg.Type = model.TypeFile
+		msg.Type = connector.TypeFile
 	case "CARD":
-		msg.Type = model.TypeCard
+		msg.Type = connector.TypeCard
 	case "AUDIO":
-		msg.Type = model.TypeVoice
+		msg.Type = connector.TypeVoice
 	case "MEDIA":
-		msg.Type = model.TypeVideo
+		msg.Type = connector.TypeVideo
 	}
 }
 
@@ -309,7 +308,7 @@ func setContent(msg *model.Message, m ConnectorArchiveMessage) {
 func (a *Archive) repairContent(ctx context.Context, sink connector.Sink, s *process, fresh bool) error {
 	const key = "archive.content.v1"
 	db, ok := sink.(interface {
-		RepairContent(context.Context, string, []model.Message) error
+		RepairContent(context.Context, string, []connector.Message) error
 	})
 	if !ok {
 		return nil
@@ -329,16 +328,16 @@ func (a *Archive) repairContent(ctx context.Context, sink connector.Sink, s *pro
 	if page.More && (page.Next == "" || page.Next == cursor) {
 		return errors.New("扩展分页游标未前进")
 	}
-	var rows []model.Message
+	var rows []connector.Message
 	for _, b := range page.Batches {
 		if b.Chat == nil || b.Chat.ID == "" || (b.Source != "" && b.Source != s.contribution) {
 			continue
 		}
-		conv := model.ConvID(a.ID(), base64.RawURLEncoding.EncodeToString([]byte(b.Chat.ID)))
+		conv := connector.ConvID(a.ID(), base64.RawURLEncoding.EncodeToString([]byte(b.Chat.ID)))
 		for _, m := range b.Messages {
-			msg := model.Message{ConversationID: conv, ID: model.ConvID(conv, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), Type: model.TypeText}
+			msg := connector.Message{ConversationID: conv, ID: connector.ConvID(conv, base64.RawURLEncoding.EncodeToString([]byte(m.ID))), Type: connector.TypeText}
 			setContent(&msg, m)
-			if msg.ImageCount != 0 || msg.Type != model.TypeText {
+			if msg.ImageCount != 0 || msg.Type != connector.TypeText {
 				rows = append(rows, msg)
 			}
 		}
@@ -352,7 +351,7 @@ func (a *Archive) repairContent(ctx context.Context, sink connector.Sink, s *pro
 	return sink.SetCursor(ctx, a.ID(), key, page.Next)
 }
 
-func (a *Archive) Image(ctx context.Context, _ string, m model.Message, index int) ([]byte, error) {
+func (a *Archive) Image(ctx context.Context, _ string, m connector.Message, index int) ([]byte, error) {
 	s := a.live.Load()
 	if s == nil || index < 0 || index >= len(m.ImageKeys) {
 		return nil, errors.New("扩展图片不可用")

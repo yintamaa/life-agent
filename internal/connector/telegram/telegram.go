@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/internal/botapi"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type Config struct {
@@ -38,8 +37,8 @@ func New(cfg Config, sink connector.Sink) *Bot {
 	}
 	return b
 }
-func (*Bot) ID() string       { return model.PlatformTelegram }
-func (*Bot) Platform() string { return model.PlatformTelegram }
+func (*Bot) ID() string       { return connector.PlatformTelegram }
+func (*Bot) Platform() string { return connector.PlatformTelegram }
 func (*Bot) Name() string     { return "Telegram" }
 func (b *Bot) CanSend() bool  { return b.cfg.Send && b.endpoint != "" }
 func (b *Bot) Run(ctx context.Context, sink connector.Sink, st *connector.Status) error {
@@ -135,9 +134,9 @@ func (b *Bot) poll(ctx context.Context, sink connector.Sink) error {
 }
 func (b *Bot) ingest(ctx context.Context, sink connector.Sink, m message, sent bool) error {
 	chat := strconv.FormatInt(m.Chat.ID, 10)
-	c := model.Conversation{ID: model.ConvID(b.ID(), chat), Source: b.ID(), NativeID: chat, Platform: b.Platform(), Kind: model.KindGroup, Title: m.Chat.Title}
+	c := connector.Conversation{ID: connector.ConvID(b.ID(), chat), Source: b.ID(), NativeID: chat, Platform: b.Platform(), Kind: connector.KindGroup, Title: m.Chat.Title}
 	if m.Chat.Type == "private" {
-		c.Kind = model.KindP2P
+		c.Kind = connector.KindP2P
 		c.Title = m.Chat.name()
 	}
 	if c.Title == "" {
@@ -146,7 +145,7 @@ func (b *Bot) ingest(ctx context.Context, sink connector.Sink, m message, sent b
 	if err := sink.UpsertConversation(ctx, c); err != nil {
 		return err
 	}
-	msg := model.Message{ID: fmt.Sprintf("%s:%d", c.ID, m.ID), ConversationID: c.ID, Source: b.ID(), SenderID: strconv.FormatInt(m.From.ID, 10), SenderName: m.From.name(), IsBot: m.From.Bot, IsSelf: sent || b.cfg.SelfUserID != 0 && m.From.ID == b.cfg.SelfUserID, Text: m.Text, Type: model.TypeText, SentAt: time.Unix(m.Date, 0)}
+	msg := connector.Message{ID: fmt.Sprintf("%s:%d", c.ID, m.ID), ConversationID: c.ID, Source: b.ID(), SenderID: strconv.FormatInt(m.From.ID, 10), SenderName: m.From.name(), IsBot: m.From.Bot, IsSelf: sent || b.cfg.SelfUserID != 0 && m.From.ID == b.cfg.SelfUserID, Text: m.Text, Type: connector.TypeText, SentAt: time.Unix(m.Date, 0)}
 	if msg.SenderName == "" {
 		msg.SenderName = c.Title
 	}
@@ -154,14 +153,14 @@ func (b *Bot) ingest(ctx context.Context, sink connector.Sink, m message, sent b
 		msg.Text = m.Caption
 	}
 	if len(m.Photo) > 0 {
-		msg.Type = model.TypeImage
+		msg.Type = connector.TypeImage
 		msg.ImageKeys = []string{m.Photo[len(m.Photo)-1].FileID}
 		msg.ImageCount = 1
 		if msg.Text == "" {
 			msg.Text = "[图片]"
 		}
 	} else if msg.Text == "" {
-		msg.Type = model.TypeOther
+		msg.Type = connector.TypeOther
 		msg.Text = "[非文本消息]"
 	}
 	if name := strings.TrimPrefix(b.cfg.Username, "@"); name != "" {
@@ -174,7 +173,7 @@ func (b *Bot) ingest(ctx context.Context, sink connector.Sink, m message, sent b
 			}
 		}
 	}
-	return sink.IngestMessages(ctx, []model.Message{msg})
+	return sink.IngestMessages(ctx, []connector.Message{msg})
 }
 func (b *Bot) Send(ctx context.Context, chat, text string) error { return b.Reply(ctx, chat, "", text) }
 func (b *Bot) Reply(ctx context.Context, chat, target, text string) error {
@@ -201,7 +200,7 @@ func (b *Bot) Reply(ctx context.Context, chat, target, text string) error {
 	}
 	return nil
 }
-func (b *Bot) Image(ctx context.Context, chat string, m model.Message, i int) ([]byte, error) {
+func (b *Bot) Image(ctx context.Context, chat string, m connector.Message, i int) ([]byte, error) {
 	if b.endpoint == "" || i < 0 || i >= len(m.ImageKeys) || !strings.HasPrefix(m.ID, chat+":") {
 		return nil, errors.New("图片不存在")
 	}

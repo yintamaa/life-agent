@@ -32,6 +32,8 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/note"
+	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
 // AssistantConfig is config.yaml `assistant:`.
@@ -402,7 +404,7 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string,
 	}
 	prompt := m.mainBrief(ctx, gen) + "\n" + m.snapshot(ctx) + m.store.Recall(ctx, text)
 	if goal != nil {
-		goal.Turns++
+		goal.BeginTurn()
 		prompt += m.goalPrompt(ctx, goal)
 	}
 	if briefing != "" {
@@ -440,13 +442,11 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 	normalizeModels(&tm)
 	sent := tm
 	if tm.Goal.Open() {
-		if tm.Goal.Turns >= tm.Goal.Limit {
-			tm.Goal.State, tm.Goal.Reason = "paused", "本次轮次已用完"
+		next := *tm.Goal
+		tm.Goal = &next
+		if !next.BeginTurn() {
 			return m.setTeam(ctx, main.ID, tm)
 		}
-		next := *tm.Goal
-		next.Turns++
-		tm.Goal = &next
 	}
 	// Batch only consecutive messages with identical choices. The active
 	// turn and any retries must not pick up the next message's settings.
@@ -536,7 +536,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	}
 	if tm.Goal.Open() && (tm.Goal.State == "paused" || !answered) {
 		if !answered {
-			tm.Goal.State, tm.Goal.Reason = "paused", "本轮未正常结束，请核对后继续"
+			tm.Goal.Pause("本轮未正常结束，请核对后继续")
 		}
 		_ = m.setTeam(ctx, t.ID, tm)
 		return
@@ -666,11 +666,7 @@ func (m *Manager) applyActions(ctx context.Context, main store.Task, acts []acti
 		var msg, noteID string
 		var err error
 		if a.Op == "start" {
-			if main.Team != nil && main.Team.Goal.Open() && main.Team.Goal.Mode != "focus" && a.RoleID == "" {
-				err = errors.New("团队目标必须指定 role_id")
-			} else {
-				msg, noteID, err = m.startNote(ctx, main, a)
-			}
+			msg, noteID, err = m.startNote(ctx, main, a)
 		} else {
 			msg, err = m.applyAction(ctx, main, a)
 		}
@@ -721,25 +717,13 @@ func (m *Manager) applyAction(ctx context.Context, main store.Task, a action) (s
 		if err != nil {
 			return "", err
 		}
-		checks, err := alignChecks(n, a.Checks)
-		if err != nil && a.Verdict == "accepted" {
-			return "", err
-		}
-		if a.Verdict == "accepted" {
-			if main.Team != nil && main.Team.Goal.Open() && main.Team.Goal.Mode != "focus" {
-				goal := main.Team.Goal
-				task, err := m.store.GetTask(ctx, n.TaskID)
-				if err != nil || task.Team == nil || task.Team.ReviewOf == "" && !m.reviewed(ctx, goal, n) {
-					return "", errors.New("请先为执行便签安排并验收本轮独立复核")
-				}
-			}
-			for _, c := range checks {
-				if !c.Met {
-					return "", fmt.Errorf("「%s」有完成标准没达到（%s），不能通过：要么打回（rework），要么转给用户", n.Title, c.Criterion)
-				}
+		if a.Verdict == note.Accepted && main.Team != nil && main.Team.Goal.RequiresReview() {
+			task, err := m.store.GetTask(ctx, n.TaskID)
+			if err != nil || task.Team == nil || task.Team.ReviewOf == "" && !m.reviewed(ctx, main.Team.Goal, n) {
+				return "", errors.New("请先为执行便签安排并验收本轮独立复核")
 			}
 		}
-		return m.review(ctx, n, a.Verdict, checks, a.Feedback, "小刺")
+		return m.review(ctx, n, a.Verdict, a.Checks, a.Feedback, "小刺")
 	case "message":
 		n, err := m.lockedNote(ctx, a.Note)
 		if err != nil {
@@ -748,13 +732,14 @@ func (m *Manager) applyAction(ctx context.Context, main store.Task, a action) (s
 		if strings.TrimSpace(a.Text) == "" {
 			return "", errors.New("text 不能为空")
 		}
-		if n.State == store.NoteClosed {
-			return "", errors.New("便签已经关了")
+		patch, err := n.Resume()
+		if err != nil {
+			return "", err
 		}
 		if err := m.continueTurn(ctx, n.TaskID, a.Text, a.Text, nil); err != nil {
 			return "", err
 		}
-		_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteRunning), Reason: ptr("")})
+		_ = m.store.UpdateNote(ctx, n.ID, patch)
 		return fmt.Sprintf("给「%s」的 Agent 发了话", n.Title), nil
 	case "cancel":
 		n, err := m.lockedNote(ctx, a.Note)
@@ -779,49 +764,16 @@ func (m *Manager) lockedNote(ctx context.Context, id string) (store.Note, error)
 	return n, nil
 }
 
-// alignChecks puts a review's checks in the note's own criteria and order:
-// same wording first; otherwise, with one check per criterion, by position
-// (the brief asks for done_when order). Anything else can't back a pass.
-func alignChecks(n store.Note, checks []store.Check) ([]store.Check, error) {
-	if len(checks) == 0 {
-		return nil, fmt.Errorf("要通过「%s」，checks 必须逐条给出每条完成标准的结论和证据", n.Title)
-	}
-	if len(checks) != len(n.DoneWhen) {
-		return checks, fmt.Errorf("「%s」有 %d 条完成标准，checks 给了 %d 条，要按 done_when 的顺序一条对一条", n.Title, len(n.DoneWhen), len(checks))
-	}
-	byText := map[string]store.Check{}
-	for _, c := range checks {
-		k := strings.TrimSpace(c.Criterion)
-		if _, dup := byText[k]; dup {
-			return checks, fmt.Errorf("「%s」的 checks 里「%s」出现了两次", n.Title, clip(k, 30))
-		}
-		byText[k] = c
-	}
-	out := make([]store.Check, len(n.DoneWhen))
-	exact := true
-	for i, crit := range n.DoneWhen {
-		c, ok := byText[crit]
-		if !ok {
-			exact = false
-			break
-		}
-		out[i] = c
-	}
-	if exact {
-		return out, nil
-	}
-	for i := range checks {
-		out[i] = checks[i]
-		out[i].Criterion = n.DoneWhen[i]
-	}
-	return out, nil
-}
-
 func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg, noteID string, err error) {
-	var role store.Template
+	teamReview := main.Team != nil && main.Team.Goal.RequiresReview()
+	if teamReview && a.RoleID == "" {
+		return "", "", errors.New("团队目标必须指定 role_id")
+	}
+	var role roles.Role
 	var reviewResult int64
-	if a.RoleID != "" || a.ReviewOf != "" {
-		role, err = m.assignedRole(ctx, a.RoleID, a.Agent, a.ReviewOf)
+	request := roles.Request{Agent: a.Agent, ReviewOf: a.ReviewOf, Specialty: a.Specialty}
+	if a.RoleID != "" || a.ReviewOf != "" || strings.TrimSpace(a.Specialty) != "" {
+		role, err = m.assignedRole(ctx, a.RoleID, request)
 		if err != nil {
 			return "", "", err
 		}
@@ -830,44 +782,18 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg
 			if strings.TrimSpace(a.Instruction) == "" {
 				return "", "", errors.New("缺 instruction")
 			}
-			contextText, err := m.reviewContext(ctx, a.ReviewOf, role.Agent)
+			var contextText string
+			contextText, reviewResult, err = m.reviewContext(ctx, a.ReviewOf, role.Agent)
 			if err != nil {
 				return "", "", err
 			}
 			a.Instruction += contextText
-			target, err := m.store.GetNote(ctx, a.ReviewOf)
-			if err != nil {
-				return "", "", err
-			}
-			reviewResult, err = m.store.LastEventSeq(ctx, target.TaskID, "result")
-			if err != nil {
-				return "", "", err
-			}
 		}
 	}
-	title := strings.TrimSpace(a.Title)
+	n, err := note.New(note.Draft{ID: newNoteID(), MainID: main.ID, Title: a.Title, Instruction: a.Instruction, DoneWhen: a.DoneWhen, Agent: a.Agent})
 	var problems []string
-	if specialty := strings.TrimSpace(a.Specialty); specialty != "" {
-		if role.AssistantRole != "worker" || len([]rune(specialty)) > 24 || strings.ContainsAny(specialty, "\r\n") {
-			return "", "", errors.New("临时分工只适用于执行角色，specialty 限 24 字单行")
-		}
-		role.Name += " · " + specialty
-		role.Notes += "\n本便签临时分工：" + specialty + "。仅在原职责和权限内执行。"
-	}
-	if title == "" {
-		problems = append(problems, "缺 title")
-	}
-	if strings.TrimSpace(a.Instruction) == "" {
-		problems = append(problems, "缺 instruction")
-	}
-	var done []string
-	for _, c := range a.DoneWhen {
-		if c = strings.TrimSpace(c); c != "" {
-			done = append(done, c)
-		}
-	}
-	if len(done) == 0 || len(done) > 5 {
-		problems = append(problems, "done_when 要有 1～5 条完成标准")
+	if err != nil {
+		problems = append(problems, err.Error())
 	}
 	available := false
 	for _, ag := range m.Agents(ctx) {
@@ -883,18 +809,13 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg
 	}
 	if open, err := m.store.OpenNotes(ctx); err != nil {
 		return "", "", err
-	} else if len(open) >= m.Assistant.maxOpen() {
-		problems = append(problems, fmt.Sprintf("已经有 %d 张没关的便签，达到上限，先验收或取消一些", len(open)))
-	} else if main.Team != nil && main.Team.Goal.Open() && main.Team.Goal.Mode != "focus" && a.ReviewOf == "" && len(open)+1 >= m.Assistant.maxOpen() {
-		problems = append(problems, "需为独立复核保留最后一个名额，请先复核并验收")
+	} else if err := request.CheckCapacity(len(open), m.Assistant.maxOpen(), teamReview); err != nil {
+		problems = append(problems, err.Error())
 	}
 	if len(problems) > 0 {
 		return "", "", errors.New(strings.Join(problems, "；"))
 	}
-	if r := []rune(title); len(r) > 30 {
-		title = string(r[:30])
-	}
-	n := store.Note{ID: newNoteID(), MainID: main.ID, Title: title, Instruction: strings.TrimSpace(a.Instruction), DoneWhen: done, Agent: a.Agent, State: store.NoteRunning}
+	title := n.Title
 	if err := m.store.CreateNote(ctx, n); err != nil {
 		return "", "", err
 	}
@@ -913,36 +834,26 @@ func (m *Manager) startNote(ctx context.Context, main store.Task, a action) (msg
 
 // review applies a verdict on a note, from 小刺 or from the user (by).
 func (m *Manager) review(ctx context.Context, n store.Note, verdict string, checks []store.Check, feedback, by string) (string, error) {
-	if n.State == store.NoteClosed {
-		return "", fmt.Errorf("便签「%s」已经关了", n.Title)
-	}
 	t, terr := m.store.GetTask(ctx, n.TaskID)
 	running := terr == nil && busyStatus(t.Status)
-	patch := store.NotePatch{}
-	if checks != nil {
-		patch.Checks = &checks
+	patch, err := n.Decide(note.Decision{
+		Verdict: verdict, Feedback: feedback, Checks: checks, MaxRework: m.Assistant.maxRework(),
+		User: by == "用户", Busy: running, Successful: terr == nil && t.Status == store.TaskIdle,
+		RequireEvidence: terr == nil && t.Team != nil && t.Team.RoleID != "",
+	})
+	if err != nil {
+		return "", err
+	}
+	if patch.Checks != nil {
+		checks = *patch.Checks
 	}
 	switch verdict {
-	case "accepted":
+	case note.Accepted:
 		if by == "小刺" {
-			if terr == nil && t.Team != nil && t.Team.RoleID != "" {
-				if t.Status != store.TaskIdle || n.State != store.NoteReview || len(checks) != len(n.DoneWhen) {
-					return "", errors.New("角色便签需要成功回报并逐项验收")
-				}
-				for _, check := range checks {
-					if !check.Met || strings.TrimSpace(check.Evidence) == "" {
-						return "", errors.New("角色便签每项都需要达标且附有证据")
-					}
-				}
-			}
 			if err := m.checkReviewPending(ctx, n.ID); err != nil {
 				return "", err
 			}
 		}
-		if running {
-			return "", fmt.Errorf("便签「%s」还在做，等它这一轮结束再验收", n.Title)
-		}
-		patch.State, patch.Outcome, patch.Reason = ptr(store.NoteClosed), ptr(store.OutcomeAccepted), ptr("")
 		if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
 			return "", err
 		}
@@ -954,16 +865,8 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 		}
 		return fmt.Sprintf("%s验收通过「%s」", by, n.Title), nil
 	case "rework":
-		if running {
-			return "", fmt.Errorf("便签「%s」还在做，等它这一轮结束再打回", n.Title)
-		}
-		if strings.TrimSpace(feedback) == "" {
-			return "", errors.New("打回要写 feedback：哪里不达标、怎么改")
-		}
-		round := n.Round + 1
-		patch.Round = &round
-		if round > m.Assistant.maxRework() {
-			patch.State, patch.Reason = ptr(store.NoteNeedsUser), ptr(fmt.Sprintf("打回 %d 次仍不达标：%s", n.Round, clip(feedback, 200)))
+		round := *patch.Round
+		if *patch.State == note.NeedsUser {
 			if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
 				return "", err
 			}
@@ -985,17 +888,12 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 		if err := m.continueTurn(ctx, n.TaskID, b.String(), b.String(), nil); err != nil {
 			return "", err
 		}
-		patch.State, patch.Reason = ptr(store.NoteRunning), ptr(clip(feedback, 200))
 		if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("打回「%s」重做（第 %d 次）", n.Title, round), nil
 	case "needs_user":
 		reason := strings.TrimSpace(feedback)
-		if reason == "" {
-			return "", errors.New("转给用户要在 feedback 里写清楚需要用户做什么")
-		}
-		patch.State, patch.Reason = ptr(store.NoteNeedsUser), ptr(clip(reason, 300))
 		if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
 			return "", err
 		}
@@ -1015,7 +913,6 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 		} else if terr == nil && t.Status != store.TaskDone {
 			_ = m.store.UpdateTask(ctx, t.ID, store.TaskPatch{Status: ptr(store.TaskDone)})
 		}
-		patch.State, patch.Outcome, patch.Reason = ptr(store.NoteClosed), ptr(store.OutcomeCancelled), ptr(clip(feedback, 200))
 		if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
 			return "", err
 		}
@@ -1044,29 +941,23 @@ func evidenceOf(checks []store.Check, result string) string {
 // 督办 line for 小刺.
 func (m *Manager) afterNoteTurn(ctx context.Context, t store.Task) {
 	n, err := m.store.NoteByTask(ctx, t.ID)
-	if err != nil || n.State == store.NoteClosed {
+	if err != nil {
 		return
 	}
-	// Idempotent: a turn's end is applied once, while the note is running.
-	// (The user closing the task in 待办 closes the note from any state.)
-	if n.State != store.NoteRunning && t.Status != store.TaskDone {
+	patch, changed := n.AfterTurn(t.Status, t.Error)
+	if !changed {
 		return
 	}
 	var line string
-	var patch store.NotePatch
 	switch t.Status {
 	case store.TaskIdle:
-		patch = store.NotePatch{State: ptr(store.NoteReview), Reason: ptr("")}
 		line = fmt.Sprintf("- `%s`「%s」做完一轮，待你验收。\n  完成标准：%s\n  Agent 的结果：\n%s", n.ID, n.Title,
 			strings.Join(n.DoneWhen, "；"), indent(clipKeepLines(strings.TrimSpace(t.Result), 2500), "    "))
 	case store.TaskFailed:
-		patch = store.NotePatch{State: ptr(store.NoteReview), Reason: ptr(clip(t.Error, 200))}
 		line = fmt.Sprintf("- `%s`「%s」失败了：%s。可以打回让它重试（rework），或转给用户。", n.ID, n.Title, clip(t.Error, 300))
 	case store.TaskCanceled:
-		patch = store.NotePatch{State: ptr(store.NoteNeedsUser), Reason: ptr("任务被停止了")}
 		line = fmt.Sprintf("- `%s`「%s」被停止了（可能是用户手动停的），已转给用户，不要自动重启。", n.ID, n.Title)
 	case store.TaskDone:
-		patch = store.NotePatch{State: ptr(store.NoteClosed), Outcome: ptr(store.OutcomeAccepted), Reason: ptr("用户在待办里关闭了它")}
 		line = fmt.Sprintf("- `%s`「%s」用户已在待办里直接关闭，视为通过，不用再验收。", n.ID, n.Title)
 	default:
 		return
@@ -1255,8 +1146,9 @@ func (m *Manager) NoteAction(ctx context.Context, id, act, text string) error {
 		}
 		line = fmt.Sprintf("- `%s`「%s」用户取消了。", n.ID, n.Title)
 	case "resume":
-		if n.State == store.NoteClosed {
-			return errors.New("便签已经关了")
+		patch, err := n.Resume()
+		if err != nil {
+			return err
 		}
 		msg := strings.TrimSpace(text)
 		if msg == "" {
@@ -1265,7 +1157,7 @@ func (m *Manager) NoteAction(ctx context.Context, id, act, text string) error {
 		if err := m.continueTurn(ctx, n.TaskID, msg, msg, nil); err != nil {
 			return err
 		}
-		if err := m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteRunning), Reason: ptr("")}); err != nil {
+		if err := m.store.UpdateNote(ctx, n.ID, patch); err != nil {
 			return err
 		}
 		line = fmt.Sprintf("- `%s`「%s」用户让它继续了：%s", n.ID, n.Title, clip(msg, 200))

@@ -12,9 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/internal/botapi"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type Config struct {
@@ -42,8 +41,8 @@ func New(cfg Config, sink connector.Sink) *Client {
 	}
 	return &Client{cfg: cfg, endpoint: "https://slack.com/api/", token: strings.TrimSpace(os.Getenv(cfg.TokenEnv)), sink: sink}
 }
-func (*Client) ID() string       { return model.PlatformSlack }
-func (*Client) Platform() string { return model.PlatformSlack }
+func (*Client) ID() string       { return connector.PlatformSlack }
+func (*Client) Platform() string { return connector.PlatformSlack }
 func (*Client) Name() string     { return "Slack" }
 func (c *Client) CanSend() bool  { return c.cfg.Send && c.token != "" && len(c.cfg.Channels) > 0 }
 func (c *Client) CanSendTo(channel string) bool {
@@ -107,12 +106,12 @@ type message struct {
 	Thread                         string `json:"thread_ts"`
 }
 
-func (c *Client) normalize(channel string, m message) (model.Message, error) {
+func (c *Client) normalize(channel string, m message) (connector.Message, error) {
 	t, err := time.ParseDuration(m.TS + "s")
 	if err != nil || t <= 0 {
-		return model.Message{}, errors.New("Slack 消息时间无效")
+		return connector.Message{}, errors.New("Slack 消息时间无效")
 	}
-	id := model.ConvID(c.ID(), channel)
+	id := connector.ConvID(c.ID(), channel)
 	sender := m.User
 	if sender == "" {
 		sender = m.Bot
@@ -121,7 +120,7 @@ func (c *Client) normalize(channel string, m message) (model.Message, error) {
 	if name == "" {
 		name = sender
 	}
-	msg := model.Message{ID: model.ConvID(id, m.TS), Source: c.ID(), ConversationID: id, SenderID: sender, SenderName: name, Text: m.Text, Type: model.TypeText, SentAt: time.Unix(0, int64(t)), IsBot: m.Bot != ""}
+	msg := connector.Message{ID: connector.ConvID(id, m.TS), Source: c.ID(), ConversationID: id, SenderID: sender, SenderName: name, Text: m.Text, Type: connector.TypeText, SentAt: time.Unix(0, int64(t)), IsBot: m.Bot != ""}
 	if m.Thread != "" && m.Thread != m.TS {
 		msg.ID += ":" + m.Thread
 	}
@@ -130,7 +129,7 @@ func (c *Client) normalize(channel string, m message) (model.Message, error) {
 		msg.MentionsMe = strings.Contains(msg.Text, "<@"+c.cfg.SelfUserID+">")
 	}
 	if msg.Text == "" {
-		msg.Type = model.TypeOther
+		msg.Type = connector.TypeOther
 		msg.Text = "[非文本消息]"
 	}
 	return msg, nil
@@ -144,9 +143,9 @@ func (c *Client) sync(ctx context.Context, sink connector.Sink, channel, title s
 	if title == "" {
 		title = channel
 	}
-	conv := model.Conversation{ID: model.ConvID(c.ID(), channel), Source: c.ID(), NativeID: channel, Platform: c.Platform(), Kind: model.KindGroup, Title: title}
+	conv := connector.Conversation{ID: connector.ConvID(c.ID(), channel), Source: c.ID(), NativeID: channel, Platform: c.Platform(), Kind: connector.KindGroup, Title: title}
 	if strings.HasPrefix(channel, "D") {
-		conv.Kind = model.KindP2P
+		conv.Kind = connector.KindP2P
 	}
 	if err := sink.UpsertConversation(ctx, conv); err != nil {
 		return err
@@ -184,7 +183,7 @@ func (c *Client) sync(ctx context.Context, sink connector.Sink, channel, title s
 		if newest == "" {
 			newest = res.Messages[0].TS
 		}
-		batch := make([]model.Message, 0, len(res.Messages))
+		batch := make([]connector.Message, 0, len(res.Messages))
 		for _, m := range res.Messages {
 			if m.Type != "message" {
 				continue
@@ -263,7 +262,7 @@ func (c *Client) Reply(ctx context.Context, chat, target, text string) error {
 	}
 	if msg, err := c.normalize(chat, m); err == nil {
 		msg.IsSelf = true
-		_ = c.sink.IngestMessages(ctx, []model.Message{msg})
+		_ = c.sink.IngestMessages(ctx, []connector.Message{msg})
 	}
 	return nil
 }

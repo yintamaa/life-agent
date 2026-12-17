@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // Keep each runtime's history separate from the live limit. Native files are

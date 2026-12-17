@@ -50,7 +50,7 @@
 ```
 
 - **单一 hub**：常开的 Mac 上跑一个进程，所有数据只存在这里。各设备只是访问它的窗口，不在设备之间同步数据。为什么 hub 是刚需，见竞品分析第 3 节。
-- **连接器只负责搬运数据**：实现 `internal/connector.Connector` 即可接入新渠道，UI 和分拣逻辑不用动。
+- **连接器只负责搬运数据**：实现 `pkg/channel` 的 `Connector` 即可接入新渠道，UI 和分拣逻辑不用动。
 
 ## 渠道
 
@@ -201,11 +201,18 @@ Android 手机建议装 App（`android/`）：界面就是上面的网页，另�
 
 ```
 cmd/lifeagent/          主程序：hub（默认）、`node`（独立节点）、`hook`（审批钩子）
-internal/model/         平台无关的数据模型
-internal/connector/     连接器接口 + feishu / wechat / qq / mail / discord / device（手机上报）
+internal/connector/     各平台连接器实现，含飞书、邮件与手机上报
 internal/store/         SQLite 存储、视图、搜索、变更序号
 internal/triage/        分拣规则
-internal/agent/         Agent CLI 适配：Claude Code、Codex、Antigravity CLI
+pkg/agent/              Agent CLI 适配：Claude Code、Codex、Antigravity CLI
+pkg/approval/           工具审批、工作区判断与只读策略
+pkg/channel/            消息模型、收发接口、连接生命周期与轮询
+pkg/memory/             记忆候选、检索词、项目范围与上下文组装
+pkg/workflow/           工作流快照、步骤确认、并行汇合与重试
+pkg/scheduler/          FIFO 并发调度、定时节奏与上次运行结果判断
+pkg/note/               便签生命周期、逐项验收与返工
+pkg/goal/               目标轮次、暂停恢复与交付验收
+pkg/roles/              长期角色、临时分工和复核名额
 internal/node/          节点：worktree、审批策略、hook、与 hub 的链路（outbox）
 internal/work/          hub 侧编排：任务、节点注册、审批、消息转任务
 internal/api/           REST + SSE + 鉴权 + 静态资源

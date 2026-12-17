@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/extension"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type inboxModel struct {

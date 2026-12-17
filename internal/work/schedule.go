@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/scheduler"
 )
 
 // A timer has no IM context. Manual and message-driven runs are independent.
@@ -32,11 +33,10 @@ func (m *Manager) dueWorkflow(ctx context.Context, id string, now time.Time) err
 		if err != nil {
 			return err
 		}
-		switch prev.State {
-		case store.RunFailed, store.RunCancelled:
+		switch scheduler.AfterRun(prev.State) {
+		case scheduler.Pause:
 			return pause("上次定时运行失败或已取消，请检查运行记录后恢复")
-		case store.RunDone:
-		default:
+		case scheduler.Skip:
 			t.SkippedTicks++
 			return m.store.SaveTemplate(ctx, t)
 		}
@@ -52,13 +52,10 @@ func (m *Manager) dueWorkflow(ctx context.Context, id string, now time.Time) err
 		ID: rand.Text(), TemplateID: t.ID, Name: t.Name, Instruction: strings.TrimSpace(t.Prompt),
 		CreatedAt: now, ScheduledAt: deadline, Steps: steps, State: store.RunWaiting,
 	}
-	if !steps[0].Confirm {
-		r.State = store.RunRunning
-		reserveStep(&r.Steps[0])
-	}
+	dispatch := r.Prepare(reservedTaskID)
 	t.LastScheduledID, t.LastError = r.ID, ""
 	ok, err := m.store.CommitScheduledRun(ctx, t, &r)
-	if err != nil || !ok || r.State == store.RunWaiting {
+	if err != nil || !ok || !dispatch {
 		return err
 	}
 	return m.dispatchStep(ctx, &r)
@@ -68,7 +65,7 @@ func (m *Manager) dueWorkflow(ctx context.Context, id string, now time.Time) err
 // A long outage triggers a single run, never a burst of catch-up runs.
 func nextDeadline(t store.Template, now time.Time) *time.Time {
 	interval := time.Duration(t.IntervalMinutes) * time.Minute
-	return ptr(now.Add(interval - now.Sub(*t.NextAt)%interval))
+	return ptr(scheduler.NextDeadline(*t.NextAt, now, interval))
 }
 
 // A deliberate resume also acknowledges the last failed scheduled run.
@@ -81,7 +78,7 @@ func (m *Manager) acknowledgeScheduleFailure(ctx context.Context, t *store.Templ
 	if err != nil {
 		return err
 	}
-	if last.State == store.RunFailed || last.State == store.RunCancelled {
+	if scheduler.AfterRun(last.State) == scheduler.Pause {
 		t.LastScheduledID = ""
 	}
 	return nil

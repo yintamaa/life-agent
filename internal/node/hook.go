@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/approval"
 )
 
 // Environment passed to the agent CLI so the hook can find its node.
@@ -77,7 +79,7 @@ func RunHook(stdin io.Reader, stdout io.Writer, timeout time.Duration) (exitCode
 		timeout = d
 	}
 	if timeout <= 0 {
-		timeout = DefaultPolicy.Timeout
+		timeout = approval.DefaultPolicy.Timeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

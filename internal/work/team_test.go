@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // scriptRT answers each turn with reply(spec) and records every spec.

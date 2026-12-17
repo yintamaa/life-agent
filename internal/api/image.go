@@ -8,8 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 var downloads = make(chan struct{}, 4)
@@ -39,7 +38,7 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 	i, err := strconv.Atoi(r.PathValue("index"))
 	count := m.ImageCount
 	// Older archives have no resource metadata.
-	if count == 0 && (conv.Platform == model.PlatformFeishu && (m.Type == model.TypeVideo || m.Type == model.TypeText && m.Text == "") || m.Type == model.TypeImage && m.Text != "[表情]" || conv.Platform == model.PlatformDiscord && m.Type == model.TypeFile) {
+	if count == 0 && (conv.Platform == connector.PlatformFeishu && (m.Type == connector.TypeVideo || m.Type == connector.TypeText && m.Text == "") || m.Type == connector.TypeImage && m.Text != "[表情]" || conv.Platform == connector.PlatformDiscord && m.Type == connector.TypeFile) {
 		count = 1
 	}
 	if err != nil || i < 0 || i >= count {
@@ -93,7 +92,7 @@ func (s *Server) video(w http.ResponseWriter, r *http.Request) {
 		notFoundOr500(w, err)
 		return
 	}
-	if m.Type != model.TypeVideo {
+	if m.Type != connector.TypeVideo {
 		writeErr(w, 404, "没有这段视频")
 		return
 	}

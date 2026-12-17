@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/triage"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestTriageOpenItems(t *testing.T) {

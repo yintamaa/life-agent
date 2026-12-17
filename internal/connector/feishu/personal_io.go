@@ -11,9 +11,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	p "github.com/yintamaa/life-agent/internal/connector/feishu/persona"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func (c *Personal) message(ctx context.Context, id string) (p.MessagingMessage, error) {
@@ -117,7 +116,7 @@ func (c *Personal) media(ctx context.Context, id string, index int, video bool) 
 	}
 	return c.request(ctx, u.EscapedPath(), u.Query(), nil)
 }
-func (c *Personal) Image(ctx context.Context, _ string, m model.Message, index int) ([]byte, error) {
+func (c *Personal) Image(ctx context.Context, _ string, m connector.Message, index int) ([]byte, error) {
 	r, err := c.media(ctx, m.ID, index, false)
 	if err != nil {
 		return nil, err
@@ -125,7 +124,7 @@ func (c *Personal) Image(ctx context.Context, _ string, m model.Message, index i
 	defer r.Close()
 	return connector.ReadImage(r)
 }
-func (c *Personal) Video(ctx context.Context, _ string, m model.Message) (io.ReadSeekCloser, error) {
+func (c *Personal) Video(ctx context.Context, _ string, m connector.Message) (io.ReadSeekCloser, error) {
 	r, err := c.media(ctx, m.ID, 0, true)
 	if err != nil {
 		return nil, err

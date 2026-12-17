@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Persist a command with its message. Redelivery cannot create another run.

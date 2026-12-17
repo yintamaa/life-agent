@@ -34,7 +34,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // OutsideConfig: outside-session discovery (on unless disabled).

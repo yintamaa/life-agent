@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestContentRepair(t *testing.T) {

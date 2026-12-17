@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/note"
 )
 
 // Notes (便签) are the work items of the main session (小刺): one note is one
@@ -35,45 +37,17 @@ CREATE INDEX IF NOT EXISTS notes_state ON notes(state, updated_at DESC);
 CREATE INDEX IF NOT EXISTS notes_task ON notes(task_id);
 `
 
-// Note states.
 const (
-	NoteRunning   = "running"    // the agent is working on it (or waiting on an approval)
-	NoteReview    = "review"     // the agent finished a turn; 小刺 has to review it
-	NoteNeedsUser = "needs_user" // only the user can move it on
-	NoteClosed    = "closed"
+	NoteRunning      = note.Running
+	NoteReview       = note.Review
+	NoteNeedsUser    = note.NeedsUser
+	NoteClosed       = note.Closed
+	OutcomeAccepted  = note.Accepted
+	OutcomeCancelled = note.Cancelled
 )
 
-// Note outcomes (closed notes).
-const (
-	OutcomeAccepted  = "accepted"
-	OutcomeCancelled = "cancelled"
-)
-
-// Check is one acceptance criterion as 小刺 judged it in its last review.
-type Check struct {
-	Criterion string `json:"criterion"`
-	Met       bool   `json:"met"`
-	Evidence  string `json:"evidence,omitempty"`
-}
-
-// Note is one work item of the main session.
-type Note struct {
-	ID          string     `json:"id"`
-	MainID      string     `json:"main_id"`
-	TaskID      string     `json:"task_id"`
-	Title       string     `json:"title"`
-	Instruction string     `json:"instruction"`
-	DoneWhen    []string   `json:"done_when"`
-	Agent       string     `json:"agent"`
-	State       string     `json:"state"`
-	Outcome     string     `json:"outcome,omitempty"`
-	Round       int        `json:"round"` // reworks so far
-	Reason      string     `json:"reason,omitempty"`
-	Checks      []Check    `json:"checks"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	ClosedAt    *time.Time `json:"closed_at,omitempty"`
-}
+type Check = note.Check
+type Note = note.Note
 
 func (s *Store) migrateNotes() error {
 	_, err := s.db.Exec(noteSchema)
@@ -105,12 +79,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	return err
 }
 
-// NotePatch updates selected fields; nil means unchanged.
-type NotePatch struct {
-	MainID, TaskID, State, Outcome, Reason *string
-	Round                                  *int
-	Checks                                 *[]Check
-}
+type NotePatch = note.Patch
 
 // UpdateNote applies a patch. Moving to NoteClosed stamps closed_at.
 func (s *Store) UpdateNote(ctx context.Context, id string, p NotePatch) error {

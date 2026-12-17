@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 func TestWorkflowConditionalJoin(t *testing.T) {
@@ -132,7 +132,7 @@ func TestWorkflowRejectInvalidConditionsAndBranches(t *testing.T) {
 	}
 	c := store.Condition{From: 1, Op: "not_contains", Value: "danger"}
 	for _, result := range []store.RunStep{{Skipped: "skipped"}, {Output: ""}, {Output: "partial", Truncated: true}} {
-		if skipReason(&store.WorkflowRun{Current: 1, Steps: []store.RunStep{result}}, c) == "" {
+		if (&store.WorkflowRun{Current: 1, Steps: []store.RunStep{result}}).SkipReason(c) == "" {
 			t.Fatal("negative test on unavailable output")
 		}
 	}
@@ -153,7 +153,7 @@ func TestScheduledParallelRestoresPartialReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := store.WorkflowRun{ID: "interrupted", TemplateID: tmpl.ID, Name: tmpl.Name, Steps: steps, State: store.RunRunning, ScheduledAt: tmpl.NextAt, CreatedAt: time.Now()}
-	reserveStep(&run.Steps[0])
+	run.Steps[0].Reserve(reservedTaskID)
 	tmpl.LastScheduledID = run.ID
 	tmpl.NextAt = nextDeadline(tmpl, tmpl.NextAt.Add(2300*time.Millisecond))
 	if !tmpl.NextAt.Equal(run.ScheduledAt.Add(5 * time.Minute)) {
@@ -219,15 +219,15 @@ func TestConditionsIgnoreBranchLabelsAndIncompleteAnswers(t *testing.T) {
 		Branches: []store.BranchResult{{Done: true, Output: "waiting"}, {Done: true, Output: "ready"}},
 		Output:   "### 分支 1 · approved\nwaiting\n### 分支 2 · check\nready",
 	}}}
-	if skipReason(r, store.Condition{From: 1, Op: "contains", Value: "approved"}) == "" {
+	if r.SkipReason(store.Condition{From: 1, Op: "contains", Value: "approved"}) == "" {
 		t.Fatal("Agent name counted as approval")
 	}
-	if reason := skipReason(r, store.Condition{From: 1, Op: "equals", Value: "WAITING\nready"}); reason != "" {
+	if reason := r.SkipReason(store.Condition{From: 1, Op: "equals", Value: "WAITING\nready"}); reason != "" {
 		t.Fatal(reason)
 	}
 	r.Steps[0].Branches[1].Output = "  "
 	for _, op := range []string{"not_contains", "not_equals"} {
-		if skipReason(r, store.Condition{From: 1, Op: op, Value: "rejected"}) == "" {
+		if r.SkipReason(store.Condition{From: 1, Op: op, Value: "rejected"}) == "" {
 			t.Fatal("missing answer passed negative check")
 		}
 	}

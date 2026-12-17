@@ -1,6 +1,6 @@
-// Package model defines the platform-neutral data shapes every connector
+// Package channel defines the platform-neutral data shapes every connector
 // normalizes into. The hub, triage and API layers only ever see these types.
-package model
+package channel
 
 import "time"
 
@@ -18,7 +18,7 @@ const (
 	PlatformTelegram = "telegram"
 	PlatformSlack    = "slack"
 	PlatformIMessage = "imessage"
-	// Reported by the Android app (internal/connector/device).
+	// Reported by the Android app.
 	PlatformSMS          = "sms"
 	PlatformNotification = "notification"
 )

@@ -14,10 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
+	model "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
 // NodeLink is how the hub drives one node (in-process or remote).
@@ -658,7 +659,7 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 		}
 	}
 	if t.Team != nil && t.Team.RoleID != "" {
-		role, err := m.assignedRole(ctx, t.Team.RoleID, t.Agent, t.Team.ReviewOf)
+		role, err := m.assignedRole(ctx, t.Team.RoleID, roles.Request{Agent: t.Agent, ReviewOf: t.Team.ReviewOf})
 		if err != nil {
 			return err
 		}
@@ -694,8 +695,10 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 	// A note's task continued from anywhere (also 待办's input box) is running
 	// again: its next result must reach 小刺 instead of the old one.
 	if t.Team != nil && t.Team.Role == store.TeamNote {
-		if n, err := m.store.NoteByTask(ctx, t.ID); err == nil && n.State != store.NoteClosed && n.State != store.NoteRunning {
-			_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{State: ptr(store.NoteRunning), Reason: ptr("")})
+		if n, err := m.store.NoteByTask(ctx, t.ID); err == nil && n.State != store.NoteRunning {
+			if patch, err := n.Resume(); err == nil {
+				_ = m.store.UpdateNote(ctx, n.ID, patch)
+			}
 		}
 	}
 	return nil

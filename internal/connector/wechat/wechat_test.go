@@ -15,22 +15,21 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type memSink struct {
 	mu      sync.Mutex
-	convs   map[string]model.Conversation
-	msgs    []model.Message
+	convs   map[string]connector.Conversation
+	msgs    []connector.Message
 	cursors map[string]string
 }
 
-func (m *memSink) UpsertConversation(_ context.Context, c model.Conversation) error {
+func (m *memSink) UpsertConversation(_ context.Context, c connector.Conversation) error {
 	m.convs[c.ID] = c
 	return nil
 }
-func (m *memSink) IngestMessages(_ context.Context, ms []model.Message) error {
+func (m *memSink) IngestMessages(_ context.Context, ms []connector.Message) error {
 	m.msgs = append(m.msgs, ms...)
 	return nil
 }
@@ -115,20 +114,20 @@ func TestSyncDecryptedV4(t *testing.T) {
 	db.Close()
 
 	c := New(Config{DBDir: dir, SelfWxid: "wxid_me"})
-	sink := &memSink{convs: map[string]model.Conversation{}, cursors: map[string]string{}}
+	sink := &memSink{convs: map[string]connector.Conversation{}, cursors: map[string]string{}}
 	if err := c.sync(context.Background(), sink); err != nil {
 		t.Fatal(err)
 	}
 	if len(sink.convs) != 2 {
 		t.Fatalf("want 2 convs (gh_ skipped), got %v", sink.convs)
 	}
-	if sink.convs["wechat:"+room].Title != "家庭群" || sink.convs["wechat:"+room].Kind != model.KindGroup {
+	if sink.convs["wechat:"+room].Title != "家庭群" || sink.convs["wechat:"+room].Kind != connector.KindGroup {
 		t.Fatalf("room conv %+v", sink.convs["wechat:"+room])
 	}
 	if len(sink.msgs) != 4 {
 		t.Fatalf("want 4 msgs got %d: %+v", len(sink.msgs), sink.msgs)
 	}
-	byText := map[string]model.Message{}
+	byText := map[string]connector.Message{}
 	for _, m := range sink.msgs {
 		byText[m.Text] = m
 	}
@@ -138,7 +137,7 @@ func TestSyncDecryptedV4(t *testing.T) {
 	if m := byText["在的"]; !m.IsSelf {
 		t.Errorf("在的 should be self: %+v", m)
 	}
-	if m := byText["[文件] 报价单.xlsx"]; m.Type != model.TypeFile {
+	if m := byText["[文件] 报价单.xlsx"]; m.Type != connector.TypeFile {
 		t.Errorf("file msg missing: %+v", sink.msgs)
 	}
 	if m := byText["今晚吃什么 @小黎"]; m.SenderName != "鲍勃(群昵称)" || m.SenderID != "wxid_bob" {
