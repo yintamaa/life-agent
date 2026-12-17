@@ -41,6 +41,7 @@ export function initAppearance() {
 export function AppearancePicker() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(saved);
+  const [saveFailures, setSaveFailures] = useState(0);
   useEffect(() => {
     const element = dialog.current;
     return () => { if (element?.open) apply(saved); };
@@ -49,15 +50,21 @@ export function AppearancePicker() {
     setDraft(next);
     apply(next);
   }
-  function save() {
+  function acceptDraft() {
     saved = draft;
-    try { localStorage.setItem(key, JSON.stringify(saved)); }
-    catch { /* Keep this tab's preference. */ }
     dialog.current?.close();
+  }
+  function save() {
+    try { localStorage.setItem(key, JSON.stringify(draft)); }
+    catch {
+      setSaveFailures(count => count + 1);
+      return;
+    }
+    acceptDraft();
   }
   return <>
     <button className="appearance-open" aria-label="外观与主题" title="外观与主题" aria-haspopup="dialog"
-      onClick={() => { setDraft(saved); dialog.current?.showModal(); }}><Palette size={18}/></button>
+      onClick={() => { setDraft(saved); setSaveFailures(0); dialog.current?.showModal(); }}><Palette size={18}/></button>
     <dialog className="appearance" ref={dialog} aria-label="外观与主题" onClose={() => apply(saved)}
       onKeyDown={e => e.stopPropagation()}>
       <h2>外观与主题</h2>
@@ -75,10 +82,12 @@ export function AppearancePicker() {
             </span>{name}
           </button>)}</div>
       </fieldset>
-      <footer>
+      {saveFailures > 0 && <p key={saveFailures} role="alert">浏览器未能保存外观设置。当前设置仅本次有效，刷新后将恢复。</p>}
+      <footer style={{ flexWrap: "wrap" }}>
         <button onClick={() => preview(defaults)}>恢复默认</button>
+        {saveFailures > 0 && <button onClick={acceptDraft}>仅本次使用</button>}
         <button onClick={() => dialog.current?.close()}>取消</button>
-        <button onClick={save}>应用</button>
+        <button onClick={save}>{saveFailures > 0 ? "重试保存" : "应用"}</button>
       </footer>
     </dialog>
   </>;
