@@ -60,7 +60,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
  * One agent: status mark, title, what it is doing right now, and how long
  * this turn has been running (ticking) — or when it last changed.
  */
-export function AgentRow({ a, onOpen, selected, compact, subtitle }: { subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
+export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
   const timing = !!(a.inTurn && a.turnAt);
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
@@ -72,6 +72,7 @@ export function AgentRow({ a, onOpen, selected, compact, subtitle }: { subtitle?
       <span className="agent-row-main">
         <span className="agent-row-title">{a.title}</span>
         <span className="agent-row-sub">{subtitle || line}</span>
+        {project && <span className="agent-row-meta">{project}</span>}
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}
       </span>
       <span className="agent-row-time">{time}</span>

@@ -131,6 +131,11 @@ type MainSession struct {
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
+	Goal         *AssistantGoal `json:"goal,omitempty"`
+	ReviewResult int64          `json:"review_result,omitempty"`
+	RoleID       string         `json:"role_id,omitempty"`
+	RoleName     string         `json:"role_name,omitempty"`
+	ReviewOf     string         `json:"review_of,omitempty"`
 	// A lead reply was committed before its plan or summary was applied.
 	PendingOutcome bool      `json:"pending_outcome,omitempty"`
 	RoundSize      int       `json:"round_size,omitempty"` // number approved for the current round

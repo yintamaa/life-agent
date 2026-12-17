@@ -97,6 +97,9 @@ export const api = {
     call(() => post(`/api/conversations/${enc(id)}/done`, seenAt ? { seen_at: seenAt } : undefined), () => mock.done(id)),
   history: (id: string, before?: number) => postJSON<{ messages: Message[]; before: number }>(
     `/api/conversations/${enc(id)}/history`, { before }, admin),
+  readReceipt: (id: string, message_id: string, fingerprint: string) =>
+    postJSON<void>(`/api/conversations/${enc(id)}/read-receipt`, { message_id, fingerprint },
+      { ...admin, "Idempotency-Key": newOpKey() }),
   react: (id: string, message_id: string, key: string, active: boolean, fingerprint: string) =>
     postJSON<void>(`/api/conversations/${enc(id)}/reaction`, { message_id, key, active, fingerprint },
       { ...admin, "Idempotency-Key": newOpKey() }),
@@ -175,7 +178,8 @@ export const api = {
   // ---- 小刺 (main session) ----
   assistant: () => call(() => req<AssistantState>("/api/assistant"), mock.assistant),
   /** Talk to 小刺; queued while it is busy. */
-  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string}) => call(() => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }), () => mock.ask(text)),
+  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number}) => call(() => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }), () => mock.ask(text)),
+  controlGoal: (id: string, command: "pause" | "resume" | "end") => post(`/api/assistant/goals/${enc(id)}/${command}`, {}),
   handoff: () => call(() => postJSON<Task>("/api/assistant/handoff", {}), mock.handoff),
   noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>
     call(() => post(`/api/assistant/notes/${enc(id)}`, { action, text }), () => mock.noteAction(id, action, text)),

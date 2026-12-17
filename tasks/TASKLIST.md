@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-068 | 合并主目录和预览工作树 | in_progress | P1 | agent | 2026-12-17 | [context](context/TASK-068.md) | 核对历史、运行数据和工作区 |
+| TASK-068 | 合并主目录和预览工作树 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-068.md) | 单工作树、Go 全量测试、网页构建和 12 项测试通过，主目录重启后飞书同步正常 |
 | TASK-067 | 网页中文显示为问号 | in_progress | P1 | agent | 2026-12-15 | [context](context/TASK-067.md) | 内嵌网页已更新，资源与接口验证通过，待用户确认显示效果 |
 | TASK-001 | 团队模式与 node 单机并发上限 | completed | P1 | agent | 2026-12-03 | [context](context/TASK-001.md) | 2026-11-23 团队模式真机验证；2026-12-03 提交合入 main，全量 go test 通过 |
 | TASK-002 | 客户端方案：Android 原生采集端，iOS 继续 PWA | in_progress | P1 | agent | 2026-12-03 | [context](context/TASK-002.md) | 已实现，模拟器端到端通过；待真机验证 |
@@ -67,4 +67,8 @@
 | TASK-058 | 飞书通用日程消息 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-058.md) | 本机预览已更新，历史日程标题和时间已恢复，重复读取未增加消息及未读数 |
 | TASK-059 | 飞书低延迟收发、卡片和渠道核验 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-059.md) | 已更新本地预览，离线收发、真实历史只读、卡片和 Discord 模拟接口通过，插件 PR #2016 已合入 |
 | TASK-060 | Agent 会话整理和快速切换 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-060.md) | 已更新预览，目录分组、置顶、别名、隐藏恢复、快捷查找和原生会话只读验证通过 |
-| TASK-061 | 会话默认自动分组 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-061.md) | 最近活动默认按任务和项目分组，按组内最新时间排序，查找同步分组，历史独立折叠 |
+| TASK-061 | 会话按时间或项目浏览 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-061.md) | 侧栏和查找区分时间与项目，前端测试与构建通过，待界面试用 |
+| TASK-062 | Discord 聊天预览与实连 | blocked | P1 | agent | 2026-12-16 | [context](context/TASK-062.md) | 隔离预览和连接器测试通过，实连待 Bot 凭据 |
+| TASK-066 | 飞书已读回执开关 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-066.md) | 主预览已更新，默认关闭，模拟回执通过，待真实双账号验证 |
+| TASK-064 | 小刺按长期角色组织团队 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-064.md) | 模拟调度、只读复核、15 轮竞态与 Chrome 预览通过，待真实模型试用 |
+| TASK-065 | 小刺目标模式、团队复核与方案比选 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-065.md) | 构建、全量测试、模拟团队与控制操作、5 轮竞态和 Chrome 入口验证通过 |

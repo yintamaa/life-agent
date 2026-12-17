@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
 import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
+import { useNow } from "../lib/useNow";
 import { AgentRow } from "./AgentRow";
 import type { Sessions } from "./useSessions";
 
@@ -16,7 +17,10 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   const [actions, setActions] = useState<"menu" | "name" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
-  const location = [runtime, dirName(item.path || "")].filter(Boolean).join(" · ");
+  const project = dirName((item.projectRoot || item.path || "").replace(/\\/g, "/"));
+  const location = [project, runtime].filter(Boolean).join(" · ");
+  const showActivity = isLiveAgent(item.state) || item.state === "failed";
+  const meta = [item.meta, item.path].filter(Boolean).join(" · ");
   function close() {
     setActions(null);
     trigger.current?.focus({ preventScroll: true });
@@ -33,8 +37,9 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
       }
     }}>
     {!compact && item.pinned && <Pin className="session-pinned" size={13} aria-label="已置顶"/>}
-    <AgentRow a={item} onOpen={open} compact={compact} selected={selected === item.id}
-      subtitle={compact && !isLiveAgent(item.state) && item.state !== "failed" ? location : undefined} />
+    <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
+      project={compact && showActivity && sessions.view === "recent" ? project : undefined}
+      subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title="整理会话" aria-label={"整理会话 " + item.title}
       aria-expanded={!!actions} onClick={() => setActions(actions ? null : "menu")}>
       {actions ? <X size={15}/> : <Ellipsis size={16}/>}
@@ -105,7 +110,8 @@ function RailGroup({ group, first, ...props }: ListProps & { group: SessionGroup
 
 export function SessionRail({ search, ...props }: ListProps & { search: (filter: SessionFilter) => void }) {
   const { view, setView, entries, temporary } = props.sessions;
-  const groups = useMemo(() => groupSessions(entries, view), [entries, view]);
+  const now = useNow(view === "recent", 60000);
+  const groups = useMemo(() => groupSessions(entries, view, false, now), [entries, view, now]);
   const rail = useRef<HTMLElement>(null);
   const selectedGroup = groups.find(g => g.items.some(a => a.id === props.selected))?.key;
   useEffect(() => {
@@ -118,9 +124,9 @@ export function SessionRail({ search, ...props }: ListProps & { search: (filter:
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
       <select className="session-view" aria-label="会话排列方式" value={view}
-        title="最近活动按任务和项目自动分组，最近更新的组排在前面" onChange={e => setView(sessionView(e.target.value))}>
+        title="按会话更新时间或所属项目浏览" onChange={e => setView(sessionView(e.target.value))}>
         <option value="recent">最近活动</option>
-        <option value="folders">工作目录</option>
+        <option value="projects">按项目</option>
       </select>
     </div>
     {temporary && <small>偏好仅在本标签页生效</small>}
@@ -137,18 +143,19 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<Pick<SessionGroup, "key" | "name">>();
-  const { entries } = props.sessions;
-  const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "recent", true), [entries, filter]);
+  const { entries, view } = props.sessions;
+  const now = useNow(view === "recent", 60000);
+  const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "projects", true), [entries, filter]);
   const selectedGroup = groups.find(g => g.key === scope?.key);
   // Keep an empty scope when changing filters instead of showing unrelated projects.
   const headings = new Map<string, string>();
-  const matches = filter === "最近" && !scope
-    ? groups.flatMap(group => {
-        const rows = filterSessions(group.items, filter, query);
-        if (rows.length) headings.set(rows[0].id, group.name);
-        return rows;
+  const filtered = filterSessions(scope ? selectedGroup?.items ?? [] : entries, filter, query);
+  const matches = filter === "最近" && (view === "recent" || !scope)
+    ? groupSessions(filtered, view, true, now).flatMap(group => {
+        headings.set(group.items[0].id, group.name);
+        return group.items;
       })
-    : filterSessions(scope ? selectedGroup?.items ?? [] : entries, filter, query);
+    : filtered;
   const position = cursor ? matches.findIndex(a => a.id === cursor) : -1;
   const current = position < 0 || position >= limit ? 0 : position;
   function reset() {
@@ -166,11 +173,11 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
           setScope(group && { key: group.key, name: group.name });
           reset(); input.current?.focus();
         }}>
-        <option value="">所有分组</option>
+        <option value="">所有项目</option>
         {scope && !selectedGroup && <option value={scope.key}>{scope.name}</option>}
         {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
       </select> : <Search size={16} className="muted"/>}
-      <input autoFocus ref={input} type="search" aria-label="查找会话" placeholder="搜索标题、项目或 Agent"
+      <input autoFocus ref={input} type="search" aria-label="查找会话" placeholder="搜索标题、项目、路径或 Agent"
         value={query} onChange={e => { setQuery(e.target.value); reset(); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;

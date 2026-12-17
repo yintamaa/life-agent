@@ -49,6 +49,40 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, page)
 }
 
+func (s *Server) readReceipt(w http.ResponseWriter, r *http.Request) {
+	conv, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	ext, ok := s.Connectors[conv.Source].(*extension.Archive)
+	if !ok || conv.Source != extension.LarkxSource || !s.manualSend(conv.Source, r) {
+		writeErr(w, 403, "仅本机飞书会话可同步已读")
+		return
+	}
+	var body struct {
+		MessageID   string `json:"message_id"`
+		Fingerprint string `json:"fingerprint"`
+	}
+	op := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil || op == "" || len(op) > 256 || body.MessageID == "" || body.Fingerprint == "" {
+		writeErr(w, 400, "缺少已读消息或账号信息")
+		return
+	}
+	target, err := s.Store.MessageTarget(r.Context(), conv.Conversation, body.MessageID)
+	if err != nil || target.IsSelf || target.Type == model.TypeSystem {
+		writeErr(w, 400, "无法确认飞书来信")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := ext.MarkRead(ctx, conv.NativeID, target.ID, body.Fingerprint, op); err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) reaction(w http.ResponseWriter, r *http.Request) {
 	conv, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id"))
 	if err != nil {

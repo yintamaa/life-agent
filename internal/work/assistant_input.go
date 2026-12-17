@@ -10,6 +10,8 @@ import (
 )
 
 type AssistantInput struct {
+	GoalMode   string             `json:"goal_mode"`
+	GoalLimit  int                `json:"goal_limit"`
 	Text       string             `json:"text"`
 	Choice     *store.ModelChoice `json:"choice"`
 	Runtime    string             `json:"runtime"`
@@ -37,9 +39,9 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 		return store.Task{}, errors.New("说点什么吧")
 	}
 	if in.Mode == "" {
-		return m.askMessage(ctx, text, in.Choice, in.Runtime, in.SwitchFrom, in.Question)
+		return m.askMessage(ctx, text, in.Choice, in.Runtime, in.SwitchFrom, in.Question, in.GoalMode, in.GoalLimit)
 	}
-	if in.SwitchFrom != "" || in.Question != "" {
+	if in.SwitchFrom != "" || in.Question != "" || in.GoalMode != "" {
 		return store.Task{}, errors.New("请单独切换或回复问题")
 	}
 	main, ok := m.Main(ctx)
@@ -67,7 +69,7 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 		m.teamMu.Lock()
 		defer m.teamMu.Unlock()
 		cur, ok := m.Main(ctx)
-		if !ok || cur.ID != main.ID || cur.Runtime != main.Runtime || cur.Team.Retired {
+		if !ok || cur.ID != main.ID || cur.Runtime != main.Runtime || cur.Team.Retired || cur.Team.Goal.Open() {
 			return main, errors.New("会话已变化，请刷新")
 		}
 		p, ok := m.preset(cur.Agent)

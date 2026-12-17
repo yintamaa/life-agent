@@ -91,8 +91,8 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     {switching && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" :
       "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和便签。切回可继续原会话。"}</small>}
   </div>;
-  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string) =>
-    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, ticket: mode === "steer" ? state?.ticket : undefined, question }).then(task => {
+  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
+    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
       pick("");
       setDraft(undefined);
       setTyping(false);

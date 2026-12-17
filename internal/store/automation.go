@@ -82,6 +82,7 @@ type Step struct {
 }
 
 type TemplateSpec struct {
+	AssistantRole      string   `json:"assistant_role,omitempty"`
 	Notes              string   `json:"notes,omitempty"`
 	SingleConversation bool     `json:"single_conversation,omitempty"`
 	CostLimitUSD       float64  `json:"cost_limit_usd,omitempty"`

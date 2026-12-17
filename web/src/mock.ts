@@ -7,6 +7,7 @@ const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 
 export const mockSources: Source[] = [
+  { id: "discord", platform: "discord", name: "Discord（模拟）", state: "ok", last_sync_at: ago(0.1), error: "" },
   { id: "feishu", platform: "feishu", name: "飞书", state: "ok", last_sync_at: ago(0.15), error: "" },
 ];
 
@@ -50,12 +51,35 @@ const seeds: Seed[] = [
     tier: "fyi", triage_reason: "群聊动态", unread: 9, mentions: 0, needs_attention: false, is_alert: false,
     msgs: [["Rui", false, "有人试过把 MCP server 挂到家里的 Mac mini 上吗", 60 * 30]],
   },
+  {
+    source: "discord", platform: "discord", kind: "group", title: "#夜拍计划 · 星野社（模拟）", avatar: "",
+    last_message_at: ago(0.2), last_preview: "@你 周六七点，西门集合可以吗？", last_sender: "Luna",
+    tier: "action", unread: 1, mentions: 1, needs_attention: true, is_alert: false,
+    msgs: [
+      ["Luna", false, "周六去湖边拍星轨，谁能带三脚架？", 23],
+      ["小刺 Bot", true, "我带两副。拼车的安排放到话题里了。", 12],
+      ["Nova", false, "西门离湖边近，走过去只要五分钟。", 4],
+      ["Luna", false, "@你 周六七点，西门集合可以吗？", 0.2, { mentions_me: true }],
+    ],
+  },
+  {
+    source: "discord", platform: "discord", kind: "group", title: "#夜拍计划 › 拼车 · 星野社（模拟）", avatar: "",
+    last_message_at: ago(1), last_preview: "地铁口还有两个空位。", last_sender: "Nova",
+    tier: "fyi", unread: 1, mentions: 0, needs_attention: false, is_alert: false,
+    msgs: [["Nova", false, "地铁口还有两个空位。", 1]],
+  },
+  {
+    source: "discord", platform: "discord", kind: "p2p", title: "Luna（模拟私信）", avatar: "",
+    last_message_at: ago(1.5), last_preview: "能把集合地点再发我一次吗？", last_sender: "Luna",
+    tier: "action", unread: 1, mentions: 0, needs_attention: true, is_alert: false,
+    msgs: [["Luna", false, "能把集合地点再发我一次吗？", 1.5]],
+  },
 ];
 
 const convs: Conversation[] = seeds.map((s, i) => {
   const { msgs: _m, ...rest } = s;
   void _m;
-  return { ...rest, id: `${s.source}:c${i}`, can_send: false };
+  return { ...rest, id: `${s.source}:c${i}`, can_send: s.platform === "discord" };
 });
 
 const messages: Record<string, Message[]> = {};

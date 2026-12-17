@@ -34,12 +34,24 @@ func (s *Server) registerAssistant(mux *http.ServeMux) {
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/assistant/messages", s.assistantAsk)
+	mux.HandleFunc("POST /api/assistant/goals/{id}/{command}", func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		if err := s.Work.ControlGoal(r.Context(), r.PathValue("id"), r.PathValue("command")); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/assistant/handoff", s.assistantHandoff)
 	mux.HandleFunc("POST /api/assistant/notes/{id}", s.assistantNote)
 }
 
 // noteView adds what the note board needs from the note's task.
 type noteView struct {
+	RoleID   string `json:"role_id,omitempty"`
+	ReviewOf string `json:"review_of,omitempty"`
 	store.Note
 	TaskStatus       string     `json:"task_status"`
 	PendingApprovals int        `json:"pending_approvals"`
@@ -51,19 +63,20 @@ type noteView struct {
 }
 
 type assistantState struct {
-	Ticket         string            `json:"ticket,omitempty"`
-	Approvals      []store.Approval  `json:"approvals,omitempty"`
-	Runtime        string            `json:"runtime"`
-	Runtimes       []string          `json:"runtimes"`
-	Choice         store.ModelChoice `json:"choice"`
-	Main           *store.Task       `json:"main"`
-	Busy           bool              `json:"busy"`
-	Queued         int               `json:"queued"`
-	SuggestHandoff bool              `json:"suggest_handoff"`
-	Agent          string            `json:"agent"`
-	AgentReady     bool              `json:"agent_ready"`
-	AgentReason    string            `json:"agent_reason,omitempty"`
-	Notes          []noteView        `json:"notes"`
+	Roles          []work.AssistantRole `json:"roles,omitempty"`
+	Ticket         string               `json:"ticket,omitempty"`
+	Approvals      []store.Approval     `json:"approvals,omitempty"`
+	Runtime        string               `json:"runtime"`
+	Runtimes       []string             `json:"runtimes"`
+	Choice         store.ModelChoice    `json:"choice"`
+	Main           *store.Task          `json:"main"`
+	Busy           bool                 `json:"busy"`
+	Queued         int                  `json:"queued"`
+	SuggestHandoff bool                 `json:"suggest_handoff"`
+	Agent          string               `json:"agent"`
+	AgentReady     bool                 `json:"agent_ready"`
+	AgentReason    string               `json:"agent_reason,omitempty"`
+	Notes          []noteView           `json:"notes"`
 }
 
 func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +86,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	out := assistantState{Notes: []noteView{}}
 	agents := s.Work.Agents(ctx)
+	out.Roles = s.Work.AssistantRoles(ctx, agents)
 	titles := map[string]string{}
 	for _, a := range agents {
 		titles[a.Name] = a.Title
@@ -98,6 +112,9 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	for _, n := range notes {
 		v := noteView{Note: n, AgentTitle: titles[n.Agent]}
 		if t, err := s.Store.GetTask(ctx, n.TaskID); err == nil {
+			if t.Team != nil && t.Team.RoleID != "" {
+				v.RoleID, v.AgentTitle, v.ReviewOf = t.Team.RoleID, t.Team.RoleName, t.Team.ReviewOf
+			}
 			v.TaskStatus, v.PendingApprovals, v.Node = t.Status, t.PendingApprovals, t.Node
 			v.Activity, v.ActivityAt, v.TurnAt = t.Activity, t.ActivityAt, t.TurnAt
 		}

@@ -127,7 +127,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
             {t.kind === "resident" && <>
               <p>{display(t.agent)}{agent && ` · ${agent.node} / ${agent.workspace} · ${agent.runtime}`}</p>
               {t.single_conversation && <p>来源限制 · {t.usage?.closed || !t.bound_conversation_id ? "等待绑定首个聊天会话" : `已绑定「${t.usage?.bound_title || "原会话"}」`}</p>}
-              {t.notes && <details className="resident-notes"><summary>长期说明</summary><p>{t.notes}</p></details>}
+              {t.notes && <details className="resident-notes"><summary>长期说明{t.assistant_role && ` · 小刺团队 / ${t.assistant_role === "reviewer" ? "只读复核" : "执行"}`}</summary><p>{t.notes}</p></details>}
               {(t.usage || !!t.cost_limit_usd) && <p>
                 {t.usage?.closed ? "上次会话" : "本次会话"} · 已返回 {t.usage?.results ?? 0} 次结果
                 {t.usage && t.usage.priced > 0 && ` · 已上报 $${t.usage.cost_usd.toFixed(4)}`}

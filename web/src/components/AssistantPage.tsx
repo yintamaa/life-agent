@@ -11,7 +11,8 @@ import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from 
 import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
-import type { AssistantState, Note, TaskEvent } from "../types";
+import type { AssistantState, GoalMode, Note, TaskEvent } from "../types";
+import { GoalPanel, GoalPicker, VoiceDraft } from "./GoalPanel";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
 
@@ -230,12 +231,13 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
             const lines = (p.applied ?? []).filter((a) => ![...carded].some((id) => a.includes(`（${id}）`)));
             return (
               <div key={e.seq} className="chat-dispatch">
+                {p.goal && <GoalPanel goal={p.goal} notes={notes} busy={false} peek={onPeek}/>}
                 {cards.length > 0 && (
                   <div className="handoff-list">
                     {cards.map((n) => <HandoffCard key={n.id} n={n} onPeek={onPeek} selected={peek === n.task_id} />)}
                   </div>
                 )}
-                {(lines.length > 0 || (p.errors ?? []).length > 0) && (
+                {!p.goal && (lines.length > 0 || (p.errors ?? []).length > 0) && (
                   <ul className="chat-actions">
                     {lines.map((a, i) => <li key={i}><ClipboardList size={12} /> {a}</li>)}
                     {(p.errors ?? []).map((a, i) => <li key={`e${i}`} className="is-error"><AlertTriangle size={12} /> {a}</li>)}
@@ -312,8 +314,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
   const [text, setText] = useSessionDraft("assistant");
+  const [goalMode, chooseGoal] = useState<GoalMode | "">("");
+  const [limit, setLimit] = useState(12);
+  const goal = state?.main?.team?.goal;
+  const openGoal = goal?.state === "active" || goal?.state === "paused";
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useSessionDraft("assistant-reply");
+  const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall">("chat");
@@ -361,9 +368,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   }, [state]);
   const send = (mode?: "steer" | "background") => {
     const t = text.trim();
-    if (!t || sending || models.incomplete) return;
+    if (!t || sending || models.incomplete || goal?.state === "paused") return;
     setSending(true); setErr("");
-    models.send(t, mode, replyTo || undefined).then(() => { setText(""); setReplyTo(""); return load(); }).catch((e) => setErr((e as Error).message)).finally(() => setSending(false));
+    models.send(t, mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined).then(() => { setText(""); setReplyTo(""); chooseGoal(""); return load(); }).catch((e) => setErr((e as Error).message)).finally(() => setSending(false));
   };
   const handoff = () => {
     if (!confirm("让新的一代小刺接手？没关的便签会原样交给它，旧的对话归档。")) return;
@@ -389,7 +396,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
           <span className="page-title-actions">
             <Contribute />
             {state?.main && (
-              <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={state.busy}
+              <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={state.busy || openGoal}
                 title={state.suggest_handoff ? `已经跑了 ${state.main.team?.turns ?? 0} 轮，对话太长会变慢变糊涂，建议换代` : "让新的一代小刺接手"}>
                 <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? "该换代了" : "换代"}</span>
               </button>
@@ -407,6 +414,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
 
       <div className={`assistant-body show-${tab}`}>
         <section className="assistant-chat" aria-label="和小刺的对话">
+          {goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
           <div className="assistant-scroll" ref={scroller}>
             {state?.main ? <Timeline events={events} busy={state.busy} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
@@ -439,27 +447,51 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
               </button>
             </div>)}
           </div>}
+          {!isMock() && <div className="goal-tools goal-row">
+            {!openGoal && !replyTo && <GoalPicker mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
+            <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>
+          </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
             <textarea ref={draft} rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
               placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : "跟小刺说要办什么…"}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={() => send()} disabled={!text.trim() || sending || models.incomplete} aria-label="发送" title={state?.busy ? "排到下一轮" : "发送"}>
+            <button className="btn btn-primary" onClick={() => send()} disabled={!text.trim() || sending || models.incomplete || goal?.state === "paused"} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
               {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
             {models.picker}
-            {state?.main && !models.switching && !isMock() && !replyTo && <div className="assistant-dispatch">
+            {state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {state.ticket && <button type="button" disabled={sending || !text.trim()} onClick={() => send("steer")}
                 title="使用当前回合的模型，交由原生会话处理">追加到本轮</button>}
-              <button type="button" disabled={sending || !text.trim() || models.incomplete} onClick={() => send("background")}
-                title="独立建立便签，只发送输入框中的内容，结束后向小刺回报">交给后台</button>
+              {!openGoal && <button type="button" disabled={sending || !text.trim() || models.incomplete} onClick={() => send("background")}
+                title="独立建立便签，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
               {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : "回车排队"}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
             </div>}
             {replyTo && !questions[replyTo] && <button className="assistant-exit-reply" onClick={() => setReplyTo("")}>问题已处理，退出回复</button>}
           </div>
         </section>
         <aside className="assistant-wall" aria-label="便签墙">
+          <section className="role-board" aria-label="小刺团队">
+            <div className="wall-title">小刺团队 <span>{state?.roles?.length ?? 0}</span>
+              <a href="#/agents?tab=resident">管理角色</a>
+            </div>
+            {!state?.roles?.length && <p className="muted">在常驻 Agent 中添加执行和复核角色，小刺会按职责分工。</p>}
+            {state?.roles?.map((role) => {
+              const assigned = notes.filter((note) => note.role_id === role.id && note.state !== "closed");
+              return <div className="role-seat" key={role.id}>
+                <details><summary>{role.name} · {role.kind === "reviewer" ? "只读复核" : "执行"}
+                  <span>{!role.available ? "不可用" : assigned.length ? `${assigned.length} 项` : "待命"}</span>
+                </summary><p>{role.agent} · {role.brief}</p></details>
+                {assigned.map((note) => <button key={note.id} disabled={!note.task_id} onClick={() => onPeek(note.task_id)}>
+                  {AGENT_STATE[noteAgentState(note)].label} · {note.agent_title.startsWith(role.name + " · ") && `${note.agent_title.slice(role.name.length + 3)} · `}{note.title}
+                  {note.review_of && ` → ${notes.find((item) => item.id === note.review_of)?.title ?? note.review_of}`}
+                </button>)}
+              </div>;
+            })}
+            {!!state?.roles?.length && !openGoal && <button type="button" className="btn btn-ghost btn-sm" disabled={!!text || !!replyTo || sending || state.busy}
+              onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草团队任务</button>}
+          </section>
           <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
         </aside>
       </div>

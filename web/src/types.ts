@@ -126,7 +126,23 @@ export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | 
 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
+export type GoalMode = "focus" | "team" | "compare";
+export interface AssistantGoal {
+  id: string;
+  mode: GoalMode;
+  target: string;
+  state: "active" | "paused" | "done" | "ended";
+  turns: number;
+  limit: number;
+  reason?: string;
+  notes?: string[];
+  evidence?: string;
+  lesson?: string;
+  winner?: string;
+}
+
 export interface TeamState {
+  goal?: AssistantGoal;
   questions?: Record<string, string>;
   parked?: { runtime: string; choice: ModelChoice };
   sessions?: Record<string, {runtime: string; choice: ModelChoice}>;
@@ -151,6 +167,7 @@ export type TaskEventType =
   | "supervision" | "assistant_actions";
 
 export interface TaskEventPayload {
+  goal?: AssistantGoal;
   mode?: string;
   runtime?: string;
   text?: string;
@@ -238,6 +255,8 @@ export interface NoteCheck { criterion: string; met: boolean; evidence?: string 
 
 /** One work item 小刺 handed to an agent, reviewed against done_when. */
 export interface Note {
+  role_id?: string;
+  review_of?: string;
   id: string;
   main_id: string;
   task_id: string;
@@ -265,6 +284,7 @@ export interface Note {
 export type ModelChoice = { model: string; effort: string };
 
 export interface AssistantState {
+  roles?: { id: string; name: string; agent: string; brief: string; kind: "worker" | "reviewer"; available: boolean }[];
   ticket?: string;
   approvals?: Approval[];
   runtime?: string;
@@ -368,6 +388,7 @@ export interface Step {
   confirm?: boolean;
 }
 export interface TemplateSpec {
+  assistant_role?: "worker" | "reviewer" | "";
   notes?: string;
   single_conversation?: boolean;
   cost_limit_usd?: number;
