@@ -1,14 +1,4 @@
 /* Life Agent workspace */
-@media (prefers-color-scheme: light) {
-  :root {
-    --canvas: #fdfcf9;
-    --sidebar: #f5f2ec;
-    --muted: #766e65;
-    --border: #eae5dd;
-    --text: #29231f;
-  }
-}
-
 @media (min-width: 1101px) {
   .sidebar { width: clamp(244px, 18vw, 268px); }
 }
@@ -96,7 +86,7 @@
 .composer.assistant-composer { width: min(760px, 100% - 40px); margin: 0 auto 18px; }
 .assistant-composer textarea { min-width: 0; padding: 7px 0; line-height: 22px; }
 .chat { gap: 20px; }
-.chat-row.is-user .chat-bubble { color: white; background: #604431; padding: 11px 16px; }
+.chat-row.is-user .chat-bubble { color: white; background: var(--theme-ink, #604431); padding: 11px 16px; }
 .chat-queued { color: inherit; }
 .chat-row.is-xiaoci .chat-bubble { max-width: calc(100% - 42px); background: transparent; border: 0; padding: 6px 0; }
 
@@ -131,7 +121,7 @@
 .session-page .task-body { padding: 24px var(--gutter); gap: 12px; }
 .session-page :is(.tl-text, .tl-steps, .tl-tool, .tl-thinking) { max-width: 100%; }
 .session-page .tl-text { line-height: 1.75; }
-.session-page .tl-user .bubble { background: #604431; color: white; padding: 10px 15px; border-radius: 15px 15px 4px 15px; }
+.session-page .tl-user .bubble { background: var(--theme-ink, #604431); color: white; padding: 10px 15px; border-radius: 15px 15px 4px 15px; }
 .session-page .task-detail > :is(.composer, .outside-foot, .run-bar, .takeover),
 .session-page .outside-controls > :is(.outside-actions, .native-composer, .outside-question, .outside-foot, .tl-error, .composer-hint) {
   margin-inline: var(--gutter);
@@ -149,4 +139,14 @@
   .session-page .task-head { padding-inline: 42px 12px; }
   .session-page .task-workdir { padding-left: 14px; }
   .session-page .composer textarea { font-size: 16px; }
+}
+
+.home-greet .appearance-open { display: none; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .rail-top { margin-inline: 8px; }
+  .rail-top .brand { gap: 4px; padding-inline: 2px; }
+  .rail-top .brand-name { font-size: 15px; }
+}
+@media (max-width: 760px) {
+  .home-greet .appearance-open { display: grid; width: 40px; height: 40px; }
 }

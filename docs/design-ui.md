@@ -40,12 +40,12 @@
 
 ## 3. 视觉系统
 
-基础变量在 `web/src/styles.css` 顶部，工作台布局和浅色调整见 `web/src/workbench.css`（[TASK-047](../tasks/context/TASK-047.md)）。深色模式跟随系统。
+[外观包](../web/src/packages/appearance/index.tsx)依赖 React、lucide-react、原生 dialog 和 CSS color-mix。宿主从 `./packages/appearance` 导入 `initAppearance` 和 `AppearancePicker`，渲染前调用一次 `initAppearance()`，在桌面侧栏搜索旁和手机今天页问候栏放置 `<AppearancePicker />`。宿主负责入口布局、字体、圆角和使用颜色变量。包内样式提供根颜色变量，明暗与配色分开保存到浏览器本地。点选即预览，取消或 Esc 回退，应用后记住。默认栗子跟随系统，另有松林、海湾、紫藤和莓果。以下为栗子浅色。
 
 | 角色 | 浅色 | 用途 |
 | --- | --- | --- |
 | canvas / sidebar / surface | `#fdfcf9` / `#f5f2ec` / `#fff` | 主区、侧栏（比主区暗一档）、卡片 |
-| text / text-2 / muted | `#29231f` / `#5f554c` / `#766e65` | 正文、次要、提示 |
+| text / text-2 / muted | `#29231f` / `#5f554c` / `#6e655c` | 正文、次要、提示 |
 | accent | `#8a5a3c` | 取自刺猬的栗色，只用于 @我、链接、筛选提示等少量强调；主按钮用正文色 |
 | ok / warn / err / run | `#3f7d4e` / `#c28417` / `#c24a36` / `#2f6fb0` | 只表示状态 |
 

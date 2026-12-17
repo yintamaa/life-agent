@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-078 | 常驻 UX 设计师与工作台主题 | in_progress | P1 | agent | 2026-12-18 | [context](context/TASK-078.md) | 本机试用与主题交互验证中 |
 | TASK-077 | 首页常驻今日重点与飞书事项追踪 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-077.md) | 主预览已更新，空列表、决策分区、小刺交接与失败重试模拟通过 |
 | TASK-074 | 记忆检索、审批、工作流与渠道拆包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-074.md) | 9 包独立离线 race、宿主竞态回归、隔离全量测试与构建通过 |
 | TASK-072 | 便签生命周期、任务调度与运行时适配包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-072.md) | 三包独立离线 race、隔离全量测试、构建和宿主竞态回归通过 |

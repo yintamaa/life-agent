@@ -1,3 +1,4 @@
+import { AppearancePicker } from "../packages/appearance";
 import { BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -51,6 +52,7 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
           <Hedgehog mood={mood} size={32} animate={false} />
           <span className="brand-name">Life Agent</span>
         </button>
+        <AppearancePicker />
         <button className="rail-search" aria-label="搜索会话与消息" title="搜索会话与消息 (⌘K)" onClick={onSearch}><Search size={17}/></button>
       </div>
       <nav className="nav-scroll" aria-label="主导航">
