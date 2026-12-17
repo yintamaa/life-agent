@@ -1,4 +1,5 @@
 // Run from the repository root. Use a clean browser and mock data only.
+import { auditPages } from "./ux-pages.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -24,6 +25,8 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
       page.setDefaultTimeout(8000);
       await page.route("**/*", route => {
         const url = new URL(route.request().url());
+        if (url.origin === origin && url.pathname === "/api/personal-todos" && route.request().method() === "GET")
+          return route.fulfill({ json: [] });
         return url.origin === origin && !url.pathname.startsWith("/api/") ? route.continue() : route.abort();
       });
       page.on("pageerror", error => failures.push(width + " " + error.message.slice(0, 180)));
@@ -160,8 +163,13 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
         await activate("交给团队");
         if (!(await page.locator(".handoff textarea").inputValue()).startsWith("评审这次")) failures.push(width + " Esc 后未保留团队草稿");
         await page.locator(".handoff textarea").fill("模拟派活，验证重复提交");
-        await activate("生成计划");
-        await page.locator(".handoff textarea").press("Control+Enter");
+        const goal = page.locator(".handoff textarea");
+        await goal.press("Shift+Enter");
+        await goal.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+        if (!(await goal.inputValue()).endsWith("\n") || await page.evaluate(() => window.attempts.length))
+          failures.push(width + " 换行或选词误提交");
+        await goal.press("Enter");
+        await goal.press("Control+Enter");
         await page.keyboard.press("Escape");
         if (!await button("创建中…").isDisabled()) failures.push(width + " 提交中按钮仍可点击");
         await page.evaluate(() => window.failAttempt());
@@ -187,7 +195,21 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) failures.push(width + " 页面横向溢出");
       } catch (err) {
         failures.push(width + " " + err.message.slice(0, 250));
-      } finally { await page.close(); }
+      } finally {
+        await page.close();
+      }
+      // Do not reuse the injected failures or mock mutations from the previous checks.
+      const audit = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
+      audit.setDefaultTimeout(3000);
+      await audit.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin === origin && url.pathname === "/api/personal-todos" && route.request().method() === "GET")
+          return route.fulfill({ json: [] });
+        return url.origin === origin && !url.pathname.startsWith("/api/") ? route.continue() : route.abort();
+      });
+      audit.on("pageerror", e => failures.push(width + " " + e.message.slice(0, 180)));
+      try { await auditPages(audit, origin, out, width, failures); }
+      finally { await audit.close(); }
     }
     await writeFile(resolve(out, "checks.json"), JSON.stringify({ failures, checkStorage, contrast }, null, 2));
     return failures;

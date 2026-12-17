@@ -15,14 +15,26 @@ type GuideProps = {
 
 export function ChannelGuide({ initiallyOpen, sources, refresh, loginID, showLogin }: GuideProps & { initiallyOpen?: boolean }) {
   const [opened, setOpened] = useState(!!initiallyOpen);
+  useEffect(() => { if (initiallyOpen) setOpened(true); }, [initiallyOpen]);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function dismiss() {
+    setOpened(false);
+    if (initiallyOpen && location.hash.startsWith("#/messages?")) {
+      const params = new URLSearchParams(location.hash.split("?")[1]);
+      params.delete("channels");
+      history.replaceState(history.state, "", "#/messages" + (params.size ? "?" + params : ""));
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
+    requestAnimationFrame(() => { if (!document.querySelector("dialog[open]")) trigger.current?.focus(); });
+  }
   const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
   return <>
     {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
       <QrCode size={15} />飞书扫码登录
     </button>}
-    <button className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
+    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
     {opened && <Connections sources={sources} refresh={refresh} loginID={loginID}
-      showLogin={showLogin} close={() => setOpened(false)} />}
+      showLogin={showLogin} close={dismiss} />}
   </>;
 }
 

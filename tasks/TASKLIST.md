@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-089 | 工作台全站走查、输入交互与自动修复 | in_progress | P1 | agent | 2026-12-18 | [context](context/TASK-089.md) | 盘点功能与闭环验证 |
 | TASK-088 | 工作台前端配置入口 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-088.md) | 主服务已更新，17 项前端测试及三尺寸 Chrome 验证通过 |
 | TASK-087 | 分开手动与自动触发的任务和会话 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-087.md) | 迁移、全量 Go、专项 race、15 项前端测试、三尺寸及主预览通过 |
 | TASK-081 | 工作台交互质感与快速评审 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-081.md) | 逐笔历史、设计 skill、双人巡检、14 项测试与三尺寸本地验证通过 |

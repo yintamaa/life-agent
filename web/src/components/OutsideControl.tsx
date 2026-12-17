@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
@@ -157,10 +158,10 @@ export function OutsideControl({ session: o, queued, opened, refreshOutside }: {
             <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => setImages(images.filter((_, n) => i !== n))}>
               <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
             </button>)}</div>}
-          <textarea rows={2} aria-label="发给原会话" disabled={busy && !!c.lease} value={input}
+          <textarea rows={2} aria-label="发给原会话" title="Enter 发送，Shift+Enter 换行" disabled={busy && !!c.lease} value={input}
             placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => setInput(e.target.value)}
             onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
-            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }} />
+            onKeyDown={e => sendOnEnter(e, () => { if (canSend) e.currentTarget.form?.requestSubmit(); })} />
           <div className="native-buttons">
             {canImage && <>
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />

@@ -1,3 +1,4 @@
+import { sendOnEnter } from "../packages/composer";
 import { DueToday } from "./PersonalPage";
 import { AppearancePicker } from "../packages/appearance";
 import { useAssistantModels } from "./AssistantModels";
@@ -205,7 +206,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
           models.send(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
         }}>
           <Sparkles size={19} className="ask-spark" aria-hidden />
-          <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
+          <textarea rows={1} title="Enter 发送，Shift+Enter 换行"
+            onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
           <button className="btn btn-primary" disabled={!ask.trim() || asking || models.incomplete} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
           {models.picker}
         </form>

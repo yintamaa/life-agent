@@ -642,8 +642,8 @@ button.wall-title:hover { color: var(--text); }
 .note-err { font-size: 12px; color: var(--err); }
 
 .home-ask { display: flex; gap: 6px; margin-top: 12px; max-width: 520px; }
-.home-ask input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; }
-.home-ask input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.home-ask textarea { flex: 1; min-width: 0; field-sizing: content; resize: none; max-height: 8em; background: var(--surface); color: var(--text); font: inherit; }
+.home-ask textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .home-ask .btn { height: 36px; width: 40px; padding: 0; }
 
 @media (max-width: 1100px) {
@@ -1023,7 +1023,7 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .feishu-login .qr-wait { display: grid; place-items: center; background: var(--surface); }
 .feishu-login .connection-actions { justify-content: center; }
 .connection-options { display: grid; gap: 8px; }
-.task-scope { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.task-scope { min-height: 34px; display: flex; gap: 12px; align-items: center; margin-top: 12px; }
 @media (max-width: 420px) {
   .task-scope + .tabs { justify-content: space-between; }
   .task-scope + .tabs .tab { gap: 4px; padding-inline: 4px; }
