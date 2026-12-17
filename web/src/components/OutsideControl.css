@@ -1,0 +1,8 @@
+.outside-controls .native-composer { flex-direction: column; align-items: stretch; margin: 0 16px 8px; }
+.native-composer textarea { width: 100%; }
+.native-buttons, .native-images, .native-send { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.native-buttons select { max-width: min(13em, 45%); font: inherit; font-size: 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px; }
+.native-send { margin-left: auto; }
+.native-images button { display: flex; align-items: flex-start; background: transparent; color: var(--text-2); border: 0; padding: 0; cursor: pointer; }
+.native-images img { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; }
+.native-stream { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }

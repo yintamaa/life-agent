@@ -4,7 +4,7 @@
 > - 运行时：Claude Code + Codex；
 > - 执行位置：一开始就做 node 模式；
 > - 第一个入口：消息一键转任务；
-> - 放权取决于运行时和任务策略，见 3.2。
+> - 放权：执行但每步审批。
 >
 > 已在真实 CLI 上验证：Claude Code 的批准和拒绝两条路径、会话续接；Codex 两轮续接。
 
@@ -37,7 +37,7 @@ life-agent 是**个人工作平台**，由两块能力组成：
 2. **hub 只负责编排，执行留在节点上。** 代码、凭据和 CLI 都留在执行它的机器上。公司代码只在工作电脑上跑，hub 上只有任务元数据和事件流。
 3. **节点是统一概念。** 每台机器上跑同一个二进制的 `node` 模式，同时承载连接器（这台机器上的 IM，比如工作电脑上的飞书）和 Agent 运行时（这台机器上的 CLI 与代码仓库）。上一轮规划的"agent 模式"并入这里。
 4. **多端同步复用 v1 的机制**：变更序号、断线补齐、操作幂等、先到者生效。Agent 会话的事件流和收件箱走同一套。
-5. **控制执行权限。** Claude Code 按工具策略审批，Codex 通过沙箱限制执行范围。
+5. **默认需要你审批。** 有副作用的操作（发消息、写远程、执行危险命令）都要求批准；放权要显式配置。
 
 ## 3. 架构
 
@@ -68,26 +68,36 @@ life-agent 是**个人工作平台**，由两块能力组成：
 
 ### 3.2 运行时适配
 
-[小刺派活](../tasks/context/TASK-004.md)和手动新建的任务都由 node 按轮执行。每次调用 `Runtime.Run` 启动一个 CLI 进程。可以取消当前轮，续聊会用原会话 ID 启动下一轮。排队、执行或等待审批期间不能直接追加输入。自己在其他窗口开的会话见第 3.7 节。
+```go
+type Runtime interface {
+    Name() string                           // "claude-code" | "codex" | ...
+    Detect(ctx) (version string, ok bool)   // 在 PATH 里自动发现
+    Start(ctx, Spec) (Session, error)       // Spec: 工作目录、prompt、skills、权限模式
+}
+type Session interface {
+    Events() <-chan Event   // 文本增量、工具调用、审批请求、用量、结束
+    Send(input string) error
+    Cancel() error
+}
+```
 
-- **Claude Code** 以无交互模式运行，输出流式 JSON。node 通过每轮注册的 PreToolUse hook 按策略放行、拒绝或转交用户审批。
-- **Codex** 以 `codex exec --json` 运行，默认使用 `workspace-write` 沙箱，小刺主会话使用 `read-only`。不支持逐步审批。
-- **工作区隔离** 由工作区的 `worktree` 控制。开启时每个任务创建独立的 git worktree 和分支，关闭时直接使用配置的目录。
-
-2026-12-12 核对了 `internal/agent/{agent,claude,codex}.go`、`internal/node/node.go` 和 `internal/work/work.go`。
-
-- **单机并发上限**：node 配置 `max_concurrent`（0 或不填表示不限），超出的轮次在 node 本地按到达顺序排队，hub 上显示为"排队中"，取消会把它移出队列且不再启动。限制放在 node 而不是 hub：资源和订阅速率都属于那台机器，手动任务、团队子任务和续聊走同一个入口，hub 不需要额外的队列和持久化。代价是排队状态只在 node 内存里，node 重启后丢失，和正在运行的轮次一样。
+- **Claude Code**：以无交互模式运行，输出为流式 JSON；审批通过 PreToolUse hook 回调 node，node 再转给 hub，推送到手机。实现前要对照官方文档，确认参数和 hook 协议。
+- **Codex**：以 `codex exec` 的 JSON 输出模式运行。
+- **工作区隔离**：每个任务一个 git worktree，参照你常用的 `wt-*` 目录习惯，避免并行任务互相踩踏。
+- **后台并发上限**。小刺主会话另有一个专用名额。后台任务由 node 配置 `max_concurrent`（0 或不填表示不限），超出的轮次在 node 本地按到达顺序排队，hub 上显示为"排队中"，取消会把它移出队列且不再启动。限制放在 node 而不是 hub：资源和订阅速率都属于那台机器，手动任务、团队子任务和续聊走同一个入口，hub 不需要额外的队列和持久化。代价是排队状态只在 node 内存里，node 重启后丢失，和正在运行的轮次一样。
 - **skills**：直接复用 `~/project/skill-hub/skills/`。节点上的 CLI 本来就加载这些 skills，任务里只需要指明用哪个。
 
 ### 3.3 数据模型（hub）
 
 | 表 | 关键字段 |
 |---|---|
-| `tasks` | id、title、status、conversation_id、node、workspace、runtime、workdir、session_id（CLI 的会话 ID） |
-| `task_events` | (task_id, seq) 主键、type、payload、at |
-| `approvals` | id、task_id、tool、input、reason、status、decided_by、decided_at |
+| `tasks` | id、title、status（todo/running/waiting_approval/done/failed）、source_conversation_id、source_message_id、node、runtime、workdir、change_seq |
+| `agent_sessions` | id、task_id、node、runtime、native_session_id、status、started_at、usage |
+| `session_events` | (session_id, seq) 主键、type、payload；一律先落库再推送 |
+| `approvals` | id、session_id、request、status、decided_by、decided_at；先到者生效，后到者返回 `already` |
+| `nodes` | id、name、capabilities（连接器和运行时清单）、last_seen、version |
 
-平台任务一轮正常完成后进入 `idle`，手动关闭后为 `done`。节点连接和[外部会话](../tasks/context/TASK-006.md)快照由 hub 在内存中维护。外部会话不进任务表，读取其过程也不会写入 `task_events`。2026-12-12 核对了 `internal/store/tasks.go`、`internal/work/work.go` 和 `internal/work/outside.go`。
+`tasks` 也就是侧栏的「待办」模块。和收件箱一样带变更序号，所以多端同步机制直接复用。
 
 ### 3.4 调度的分阶段
 
@@ -113,7 +123,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
   - 不需要改 node 协议，也不需要 MCP；
   - Claude Code 和 Codex 都能当主 Agent；
   - 状态全在 hub 的 SQLite 里（`tasks.team` 和 `parent_id`），重启或节点离线后都能接上：节点重新连上时会补做没完成的状态转换。
-- **先确认再执行**：默认出计划后推送"计划待确认"，用户点「开始」才分派。这对应 Persona"改代码前先出计划卡"那一档。勾选 `auto_start` 则直接分派。子任务沿用各自运行时的权限策略。
+- **先确认再执行**：默认出计划后推送"计划待确认"，用户点「开始」才分派。这对应 Persona"改代码前先出计划卡"那一档。勾选 `auto_start` 则直接分派。子任务里的每一步照常审批。
 - **轮次**：同一轮内的子任务并行执行，互不依赖；有依赖的放到下一轮。本轮全部结束（完成、失败、取消或关闭都算）后，hub 把每个子任务的结果、状态、工作目录和错误交回主 Agent 的同一个会话。主 Agent 可以给出最终汇总，也可以输出下一轮计划。上限由 `team.max_rounds`（默认 3）和 `team.max_subtasks`（默认 6）控制。
 - **主 Agent 忙或离线**：结果先存为 `summary_pending`，等主 Agent 这一轮结束、它的节点重新连上，或者用户点「汇总」时再交过去。
 - **用户随时可以和主 Agent 对话**：在计划待确认或已完成时追问，主 Agent 的下一次回答可以修改计划；只是问个问题、没有给新计划时，原计划保留。
@@ -124,7 +134,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 ### 3.6 小刺：常驻主会话
 
-团队模式是“一个任务一个主 Agent”，任务结束它就没了。小刺是一直在的那一个：你只跟它说需求，它把事情拆成**便签**派给各台机器上的 Agent，盯进度、逐条验收，只有要你拍板的事才找你。参考 [agent-dock](https://github.com/coding-ax/agent-dock) 的主会话小猫（`3ac4c61`，`apps/server/src/assistant/`），实现按我们的架构调整。代码在 `internal/work/assistant.go`、`internal/store/notes.go`、`internal/api/assistant.go`，界面是 `#/xiaoci`。
+团队模式是“一个任务一个主 Agent”，任务结束它就没了。小刺是一直在的那一个：你只跟它说需求，它可以直接做简单工作，也可以把耗时工作拆成**便签**派给各台机器上的 Agent，盯进度、逐条验收，只有要你拍板的事才找你。参考 [agent-dock](https://github.com/coding-ax/agent-dock) 的主会话小猫（`3ac4c61`，`apps/server/src/assistant/`），实现按我们的架构调整。代码在 `internal/work/assistant.go`、`internal/store/notes.go`、`internal/api/assistant.go`，界面是 `#/xiaoci`。
 
 ```
 你 ─► 小刺一轮 ─► ```xiaoci``` start ─► 便签任务（某台机器上的 Agent）
@@ -136,38 +146,39 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **对象**：
   - 小刺本身是一个 `team.role = main` 的任务，当前那一代记在 `cursors(assistant, main)`；
   - 便签是 `notes` 表的一行，字段包括标题、指示、`done_when`（1～5 条完成标准）、Agent、状态（进行中 / 待验收 / 等用户 / 已关闭）、结果（通过 / 取消）、返工次数、最近一次逐条验收；
-  - 每张便签对应一个 `team.role = note` 的任务（`parent_id` 指向小刺），在待办里也能看到。派给预设的便签沿用普通任务的操作。派给已接管会话的便签在原会话面板查看过程和处理审批，见第 3.7 节。
+  - 每张便签对应一个 `team.role = note` 的普通任务（`parent_id` 指向小刺），所以过程、审批、续聊都和普通任务一样，在待办里也能看到；
   - 便签属于 hub，不属于某一代小刺。
 - **动作：结构化回答，不走工具调用**。小刺在回答最后输出一个 ```xiaoci 代码块（JSON 数组），hub 校验后执行：
   - `start`：派一张新便签；
   - `review`：带逐条 `checks` 的验收结论，`accepted` / `rework` / `needs_user` / `cancelled`；
   - `message`：给便签的 Agent 发话；
-  - `cancel`：取消便签。
+  - `cancel` 取消便签。
+  - `ask` 保存一个待用户答复的问题并结束本轮。对话页可随时选择「回复问题」，普通消息不会关闭问题。问题随主会话持久化，换代前先处理。
 
   不合法的动作不执行，问题带进下一轮让它改，最多连续 2 次。只认最后一个从行首开始的 xiaoci 块，块后面可以有文字：真实模型经常在动作块后面补一句话，“必须在回答末尾”的写法会把真动作丢掉（2026-12-04 实测）。不走工具调用的原因和团队模式一样：主会话每派一次活就调一次命令，会让你被审批淹没；Codex 的沙箱也不能联网回调 hub。
-- **只读，且不打扰你**：
-  - 发起小刺回合的所有入口（首轮、督办、普通续聊接口）都带 `TurnReq.ReadOnly`；
-  - 节点只放行固定的只读工具（Read、Grep、Glob 等，`node.DecideReadOnly`），shell 一律拒绝（`git`、`rg` 也有能调用外部程序的参数），不发审批，拒绝原因提示它“要执行就派便签”；
-  - Codex 用 `read-only` 沙箱；
-  - 节点在握手信息里声明 `read_only_turns`，旧版节点会忽略只读字段，hub 拒绝把小刺放到这样的节点上。
+- **原生执行和权限**。小刺可以在自己的工作目录内直接处理用户授权的工作。启用 `worktree` 时，每张便签在自己的分支执行。未启用时工作目录共享，并行写同一文件可能冲突。独立评审等显式只读任务仍由节点强制限制。
+  - 主会话每轮启动私有 Codex app-server，使用 `workspace-write` 和 `on-request`。命令和文件变更审批转成一次性卡片，不支持的请求不自动批准。普通 Codex 后台任务继续使用 `codex exec`。
+  - Claude Code 使用 stream-json 和现有 PreToolUse 权限策略。agy 保留 CLI 沙箱和本机权限设置。原生工具需要人批准时只挂起对应任务，用户可在对话页处理卡片，也可以直接派独立工作。
+  - 小刺主会话的模型提问与工具权限审批分开。回答问题不等于批准工具，审批按独立 ID 和有效期处理。后台任务结果由便签督办送达。
 
-  2026-12-04 真机发现 haiku 会跑无意义的 `echo` 并因此卡在审批上，之后才加了这条。
 - **验收的硬性规则**（hub 校验，不只靠提示词）：
   - 小刺判 `accepted` 必须给出和完成标准一条对一条的 `checks`，而且全部达标，否则退回让它改。对齐时先按原文匹配，原文对不上而条数一致时按顺序对齐。
   - 转给用户的便签被锁定，小刺不能再验收、发话或取消，只有用户能动。
   - 取消正在跑的便签，要等节点确认停止后才关闭。
 - **一轮的答案没处理完之前，小刺算忙**（`team.awaiting`）：防止用户恰好在一轮结束时发消息，新一轮抢先启动，上一轮的动作就丢了。
 - **消息不丢、动作不重放**：
-  - 送进一轮的消息和督办先移到 `inflight_inbox` / `inflight_signals`，这一轮真正答出来（有新的 `result` 事件且回到空闲）才清掉；没答出来（CLI 崩了、被中断）就退回排队，最多重试 2 次，之后丢弃并在时间线上写明；
+  - 送进一轮的消息和督办先移到 `inflight_inbox` / `inflight_signals`，这一轮真正答出来（有新的 `result` 事件且回到空闲）才清掉；未观测到工具调用或结果的启动失败最多重试 2 次。已出现工具调用、结果不确定、取消或 agy 运行失败时不自动重发，时间线保留错误；
   - 每次处理答案前先记下这条 `result` 事件的序号（`applied_result`），再执行动作。同一个答案被重复处理（重启恢复、并发触发）时直接跳过，动作最多执行一次。
 - **重启恢复**（每 30 秒检查一次）：
   - 便签任务已结束但便签状态没更新的，补做结束处理；
   - 进行中的便签超过 `stall_minutes` 没有事件的，先停掉任务、标为失败，再转给你；
-  - 小刺的回合运行中超过 `stall_minutes`、排队中超过 3 倍 `stall_minutes` 没有事件的，停掉并标为中断，消息按上一条退回排队；
+  - 小刺的回合运行中超过 `stall_minutes`、排队中超过 3 倍 `stall_minutes` 没有事件的，停掉并标为中断，按上述重试条件处理；
   - 已结束但答案没处理的回合，补做处理。
 - **督办**：便签任务一轮结束（完成、失败、被停、用户在待办里关掉）时，hub 把便签状态和一行督办存到小刺身上，10 秒内的变化合并成一轮交给它。小刺正在想事情时先存着，等这一轮结束再交。完成的便签把 Agent 的结果和完成标准一起交过去。
 - **每一轮都带“当前便签”快照**：重启、换代之后，小刺也不会按过时的状态行事。
-- **你说话时它在忙**：消息进排队（`team.inbox`），时间线上标“排队中”，它这一轮结束后和督办一起送达。
+- **忙碌时的输入**。回车进入主会话队列。对话页另有两个独立操作。
+  - 「追加到本轮」提交 `mode=steer`、主任务 ID 和当轮有效的 `ticket`。内置节点按活跃回合转发，Codex 使用 `turn/steer` 绑定原生 turn ID，Claude Code 写入当前进程的原生输入队列。提交不代表回复已经生成。无可用通道时隐藏，失败不自动改走别的路径。agy print 模式与远程节点使用逐轮排队。
+  - 「交给后台」提交 `mode=background`，以当前运行时和所选模型直接派发一张便签，不等待主会话空闲。独立任务只接收输入框里的指示和任务预设，不复制聊天记录。主会话等待工具审批时也可以派发。任务使用原有便签上限、工作区、回报和验收流程。
 - **什么时候找你**（推送 `assistant`）：
   - 小刺判 `needs_user`；
   - 打回超过 `assistant.max_rework` 次（默认 2）；
@@ -179,7 +190,18 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **先督办，后改状态**：便签一轮结束时先把督办存到小刺身上，再改便签状态。中间出错时，下一次检查看到便签仍是“进行中”会重做，不会出现状态变了、小刺却没收到的情况。
 - **换代**：小刺跑满 `assistant.handoff_turns`（默认 40）轮后，界面提示换代，必须你点。新一代收到交接说明（没关的便签、上一代最后对你说的话、没回复的消息和督办），先报个到，这一轮不派新活；旧一代标 `retired` 并关闭，便签改挂到新一代。比 agent-dock 简化的地方：只按轮数提示，没有按上下文占用、压缩次数算“年龄”，也没有交接仪式的逐步回滚。
 - **能看到正在执行的 Agent**（[TASK-005](../tasks/context/TASK-005.md)）：hub 把每个任务最近一步压成一句话存进 `tasks.activity`（`work/activity.go`：工具调用 → “改 work.go”“跑测试”“提交代码”，等审批时是“等你批准：…”，Agent 输出文字或这一轮结束就清空），`tasks.turn_at` 记这一轮开始的时间。同一句话没变时不写库。小刺的 `assistant_actions` 事件带上这次派出的便签 ID（`notes`），界面据此在对话里画实时卡片。界面见 [design-ui.md](design-ui.md) 第 2 节。
-- **配置**（`config.yaml` 的 `assistant:`）：`agent`（不填用 `team.lead`，再不填用第一个放在支持只读回合的节点上的预设；页面上显示选中的预设和不可用原因）、`max_open`（默认 8）、`max_rework`、`stall_minutes`、`handoff_turns`。
+- **配置**（`config.yaml` 的 `assistant:`）：`agent`（不填用 `team.lead`，再不填优先选可用的 Codex 预设，同类按配置顺序选择；页面上显示选中的预设和不可用原因）、`max_open`（默认 8）、`max_rework`、`stall_minutes`、`handoff_turns`。
+
+#### 小刺的模型选择
+
+「今天」和「小刺」输入框共用运行时、模型与推理强度选择器。选择在发送消息时生效。切换不修改全局 CLI 配置，也不改变节点、工作区或子任务的 Agent 预设。
+
+- `GET /api/assistant` 提供当前 `runtime` 和可选的 `runtimes`。在当前节点与工作区内列出已启用且能检测到的 Codex、Claude Code 和 agy。检测到 CLI 不代表账号已有调用权限。
+- 第一句可以直接指定 `runtime`。有对话后切换需同时提交 `switch_from`（当前主任务 ID）。运行中、还有排队消息或会话已换代时拒绝切换。只改模型继续使用同一原生会话。
+- 同一代共用时间线与便签，各运行时分别保存原生会话 ID、模型和推理强度。切回时恢复对应的原生会话。切换时随本轮上下文提供最近最多 6 条用户和答复事件（每条最多 1200 字，跳过错误、工具事件和答复中的动作块）以及当前便签快照。换代后沿用同一 Agent 的运行时与选模，重新建立原生会话。
+- `GET /api/assistant/models?runtime=…` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID。agy 调用 `agy models`，出现账号验证要求时只展示提示，不传递验证链接。远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
+- `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取匹配当前运行时的预设、节点配置、原生 CLI 默认值。主会话 Codex 在 `turn/start` 传 `model` 与 `effort`，Claude Code 和 agy 传 `--model` 与 `--effort`。
+- 进行中的一轮保持原设置，排队消息逐条保存选择，只合并相邻且选择相同的消息。失败重试沿用原选择。前端用 `GET /api/assistant` 的 `choice` 显示下一条消息的设置，任务的 `model` 字段保存当前运行时匹配的预设默认值。
 
 真机验证（2026-12-04）：hub 自带节点，两个 Claude Code（haiku）预设，一个临时仓库。让小刺“在 README 末尾加一行并提交”：
 - 小刺一轮就派出便签，写了 5 条可检查的完成标准；
@@ -190,38 +212,97 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 ### 3.7 你自己开的会话（外部会话）
 
-第一次使用可以先读[在手机上管理电脑里的 Agent](local-agent-control.md)。文中用同一次 `git push` 说明为什么能看到「等你」，却不一定能在手机上批准。
-
 你在终端、VS Code、桌面 App 里自己开的 Claude Code / Codex，也出现在侧栏的 Agent 列表里，点开能看到实时过程（[TASK-006](../tasks/context/TASK-006.md)，对齐 Persona 的做法）。
 
-- **发现阶段只读**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
-  - 2026-12-12 核对了 `internal/api/tasks.go` 与 `internal/node/outside.go`。列表和事件用 GET 读取。接管走下文单独的控制接口。扫描仅覆盖以下两种运行时。
-  - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 以 `sdk` 开头的无头会话不列出，包括我们 node 自己起的 `claude -p`。只接受 `kind` 为空、`interactive` 或 `bg` 且没有 `parkedJobId` 的登记。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
+- **只读发现，不装 hook**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
+  - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 为 `sdk-*` 的无头会话不列出，包括我们 node 自己起的 `claude -p`。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
   - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有，用 `lsof` 只读地查。macOS 的 `lsof` 在 `/usr/sbin`，LaunchAgent 的 PATH 里常常没有，所以找不到时会回退到系统目录（`deploy/` 两份 plist 也已补上）；`lsof` 跑不起来时不列 Codex 会话并记一条警告，不会当成“没有会话”。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
   - 两种格式都是 CLI 的内部实现，随版本可能变；解析一律宽松，读不懂的行直接跳过。
 - **摘要是增量的**：第一次看到一份记录时读末尾 4 MB，之后每次只读新追加的部分，所以一轮很长的回合不会因为开头滑出窗口而被当成空闲。第一次读的窗口里没有轮次边界时，Codex 会话按“文件 90 秒内还在写”判断在做。
+- **重启与历史会话**（[TASK-008](../tasks/context/TASK-008.md)）：节点启动、发现进程退出时以及每分钟，扫描 Claude Code 的 `projects/*/*.jsonl` 与 Codex 的 `sessions/*/*/*/rollout-*.jsonl`。各取最近 200 个可识别会话，按文件修改时间排序。活跃 ID 优先，历史记录不占 50 个实时名额。Codex 锁探测失败时也隐藏其历史，避免把运行中的会话误判为已停。
+- **索引**：节点在自己的 `data_dir/outside-index.json` 缓存路径、会话 ID、目录、来源、标题、时间和大小。临时文件权限 0600，同步后原子替换。索引缺失或损坏时从原生文件重建。只打开节点本地扫描发现的文件，正文仍由 CLI 保存。文件删除后下次扫描移出列表。未落盘的输出、末尾不完整的行、内存中的审批和执行进度无法恢复，不自动重跑。
 - **上报**：快照有变化，或者距上次上报满 1 分钟时，推给 hub（帧类型 `outside`）。快照不进 outbox，hub 只存在内存里；断线重连后先重发最新的一份再接受新快照，保证顺序。hub 只列当前连接报上来的快照：同名节点换了连接、或 node 离线，旧列表随即清掉。远端快照里格式不对的会话 ID 直接丢弃，界面拼 `resume` 命令时也会转义。“正在做什么”由 hub 用 `work.Activity` 从最近一步算出，措辞和任务一致。
 - **看过程**：面板按需请求 `outside_events`，第一次从会话记录末尾读最近约 1 MB、最多 400 条事件，不落库。事件序号是“(行的字节偏移 + 1) × 256 + 行内序号”，之后按序号增量读取，每次返回游标之后的第一页（最多 400 条），中间没有可展示内容的行和超过 8 MB 的行（内嵌图片）会被跳过。工具调用和结果按 `call_id` 配对，并行调用不会串。还没有记录文件的新会话返回空列表。node 只打开扫描时发现的文件，前端传来的 ID 只用来查表。
-- **默认只读**。没有控制通道时，在原窗口操作。空闲会话可复制 `claude --resume` 或 `codex resume` 命令，先退出旧进程再用，避免同时写入。
-- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）；`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
+- **连接原会话**（[TASK-026](../tasks/context/TASK-026.md)）。内置节点设置 `node.outside.control: true`，独立节点设置 `outside.control: true`，重启对应节点。默认关闭。仅在信任 hub 和能访问它的客户端时开启。原会话沿用原进程的目录、工具和权限，不受平台任务的工作区与并发限制。打开有控制通道的在线会话面板会自动连接一次，成功后可在同一会话发送消息或追加指令。只看列表不会连接，明确配置的 agy 历史详情见 3.8。手动断开或首次连接失败时显示「重新连接」。已连接的 Codex、Claude 与 agy ACP 通道意外断开时，节点会在 5 分钟内尝试恢复原连接，可点「停止重连」。不重发输入与审批。关面板保留连接，点「断开连接」或重启节点会释放连接。独立窗口继续运行，由节点启动的 ACP 进程退出。
+  - Codex 通过本机 Unix socket 上的 WebSocket 发送 JSON-RPC，只连接共享 app-server 中已加载的线程。Codex 和 Claude 直连均不走 ACP。连接时校验线程 ID，使用 `turn/start`、`turn/steer`、`turn/interrupt` 操作。可粘贴或选择图片（最多 4 张 PNG/JPEG，合计 4 MiB），也可点「技能」选取原目录的技能。执行中「立即追加」影响当前轮次，「排到下一轮」使用原生队列，入队不会自动改为插话。运行进度和生成中文字来自原生通知，完成后从会话记录读取。支持一次性命令与文件变更审批、非敏感提问。仅有记录时请回原窗口操作。不会自动创建分支。
+  - Claude Code 通过原进程的消息通道接收指令。「请求停止」会发送优先消息，不能保证立即生效。本人输入插件确认当前主轮次后，本机页面可用「中断」直接停止该轮次。审批与答题另需在启动该会话时加载 PermissionRequest hook，可用 `claude --settings "$(./bin/lifeagent outside-settings)"`。仅转发连接后产生的新请求，最多等 90 秒，超时交回原窗口。不会修改全局设置。
+  - Claude 可选本人输入。从仓库根目录执行 `sh integrations/claude-code/install.sh`，将插件副本装到 `$CLAUDE_CONFIG_DIR/skills/life-agent-input`（默认 `~/.claude/skills/life-agent-input`），新会话自动加载，已有目录不覆盖。用 `claude plugin list --json` 查看启用情况。要停用可执行 `claude plugin disable life-agent-input@skills-dir`。如果只想为一个新会话启用，用 `claude --plugin-dir "$PWD/integrations/claude-code"` 从仓库根目录启动一个会话，其他目录请改用插件的绝对路径。仅在本机直接打开网页，原会话已有 Peer 入口且插件握手成功后，主按钮为「本人输入」，「转达」保留跨会话来源。插件不加载审批 Hook，跳过 Life Agent 托管任务。仅使用信任的本机环境。未加载插件的旧会话和远端设备继续使用「转达」。详见[原生会话接入](knowledge/native-harness.md)。
+  - 控制请求走 `POST /api/outside/{node}/{id}/control`，要求 `Idempotency-Key`。hub 检查节点与连接编号，node 复查登记或持锁状态。发送时核对状态与轮次，审批按单次请求编号处理。超时后请先核对原窗口。
+- **创建分支**。在未连接的空闲会话上点「创建分支」，输入指令后点「创建分支并发送」。hub 根据 `outside_id` 和节点名查找会话，节点再次检查状态、目录和历史文件。要求节点支持 `fork_turns`，CLI 支持 `claude --resume … --fork-session` 或 `codex exec fork`。新任务沿用原会话历史，后续追问只续接新 ID。分支的消息与审批独立于原窗口。已停会话可在「历史会话」选择「从历史继续」，沿用同样的分支和工作区规则，执行前复查原生文件。要保留原 ID，可复制面板中的命令在原机器上恢复。
+- **分支工作目录**：在节点的 `workspaces` 中为原目录配置 `worktree: false` 的工作区，路径与面板显示的目录一致。可保留已有隔离工作区，另加一个不同名称的工作区。两个会话共享目录，请避免同时改同一批文件。手动恢复命令仅在会话已停后显示，在线直连不需要退出原进程。
+- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）。`live_only: true` 只上报实时列表，停止读写历史索引，已有索引不会自动删除。默认会向 hub 上报历史元数据，查看记录需要节点在线。`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
 - **已验证**（2026-12-11，本机 Claude Code 2.1.330、Codex 0.177.1）：5 个 Claude Code 和 2 个 Codex 会话都列了出来，状态、标题、当前步骤正确，面板能增量刷新。Codex 的“等你批准”靠 `*_approval_request` 事件判断，**未实测**。
 
-#### 接管已有会话
+### 3.8 Antigravity CLI
 
-2026-12-12，[TASK-008](../tasks/context/TASK-008.md)。控制实现见 `internal/node/control*.go`、`internal/work/outside*.go`、`internal/api/tasks.go`。
+- **调用边界**：按 [Google 官方 FAQ](https://antigravity.google/docs/faq/) 和 [Headless 文档](https://antigravity.google/docs/cli/headless/)，单用户可通过官方支持的接口运行未修改的 CLI。认证由 agy 自行处理。不要提取凭据、绕过官方运行时、将其用作裸模型代理或向多人共享个人额度。
+- **发现和回看**：随节点的外部会话发现启用，遵循 `outside.disabled` 和 `outside.live_only`。目录依次取 `outside.agy_dir`、`ANTIGRAVITY_CLI_CONFIG_DIR`、`~/.gemini/antigravity-cli`。使用 agy 自己的持久化索引 `conversation_summaries.db`，从最近 1000 个顶层候选中发现同时有会话数据库和可读日志的记录，最多展示 200 个已停会话。读取 `cache/conversation_metadata.json` 补标题和过滤内部记录，检查 `presence/*.lock` 和 `conversations/<id>.db` 的打开进程。独立 ACP 进程可能只打开数据库。只展示 `brain/<id>/.system_generated/logs/transcript.jsonl` 中用户明确输入和可见回复，跳过系统消息、思考字段和附加元数据。运行状态根据日志推断。这些本地格式在 1.5.30 上核对过，可能随版本变化。
+- **执行**：内置节点在 `node.agy` 下设置 `enabled: true` 和可执行文件 `path`，独立节点使用顶层 `agy`。默认不执行。使用官方 `--print`、`--output-format stream-json`、`--sandbox`、`--disable-slash-commands`。沿用本机权限设置，无逐步审批转发，不使用跳过权限的参数。支持小刺主会话，仍不接显式只读任务。
+- **连接在线终端**。开启 `outside.control` 后，在要使用的原目录运行 `lifeagent agy` 或 `./bin/lifeagent agy`，其他命令行参数原样传给 PATH 中的 agy。完成原终端的信任检查和首次对话后打开详情，可向原进程提交文字或请求中断。此路径由启动器显式配对，与历史恢复的目录列表独立。保留原权限，审批留在终端。断开网页不会终止终端。普通 `agy` 窗口、未配对进程和 Desktop 保持只读。不要同时用两个程序打开同一个 ID。
+- **原生 ACP 续聊**。在内置节点的 `node.outside` 或独立节点的 `outside` 下设置 `control: true` 和 `agy_acp_workspaces: [~/projects/example]`。默认列表为空。需要可用的 Node.js 22.13+ 和已登录的 agy，优先使用 `agy.path`。只允许一个本地工作目录且路径精确匹配的历史。打开详情时自动按原 ID 恢复，列表不启动进程。多个页面共享同一连接，断开会释放该进程。被其他程序占用时不启动第二个 ACP 进程。请先断开再从终端打开同一 ID。
+- **执行与审批**。复用 [Persona 的 ACP 客户端](../internal/node/agyacp) 调用 [官方 agy acp](https://antigravity.google/docs/cli/acp/)，启用沙箱。可发送文字、PNG、JPEG、轮中追加、取消、一次性权限请求、计划确认和原生选择题。计划确认要求展示完整计划，不能改变后续权限模式。只转发可识别的普通问题，遇到 URL、密码或不支持的表单会取消。CLI 自身权限设置仍然生效。审批只接受单次允许或拒绝，五分钟未处理时取消。不会开启常驻授权、接管外部终端、接入 Desktop 私有接口或自动重发。此设置独立于 `agy.enabled` 和普通任务工作区。
+- **终端与任务续聊**。可在终端用 `agy --conversation <ID>`。未配置 ACP 的工作目录沿用原来的无界面任务入口，要求用户明确选择「继续原会话」、原窗口已关闭、单个本地工作目录与节点配置的 `worktree: false` 工作区匹配。节点按会话 ID 互斥，执行前重新检查目录与占用。不要同时在终端打开同一会话。未验证真实模型调用。
 
-1. 仅在信任 hub 和所有可访问它的客户端时启用。内置节点设 `node.outside.control: true`，独立节点设 `outside.control: true`，重启对应节点。`disabled: true` 优先。接管的会话使用它原有的用户权限、目录和工具策略，不受平台任务工作区或并发限制约束。
-2. 在侧栏或首页打开会话，点“接管会话”。列表中的通道表示检测到本机 socket，连接时还要核对会话。关闭面板保留接管，点“断开接管”释放连接并撤销派活授权，不会结束原进程。节点进程重启后需要重新接管。
-3. 发送、追加、中断和答复走 `POST /api/outside/{node}/{id}/control`，要求 `Idempotency-Key`。hub 核对当前节点和接管编号，node 重查登记或持锁状态。审批和提问绑定一次性请求编号。支持的请求会触发设备提醒。不会模拟键盘输入或自动重发，遇到超时、审批已被处理或当前对话框不支持转发时，先检查原窗口。
-4. **Claude Code** 通过登记的本机 peer 消息通道发送，用新增的会话记录确认收取。消息来源是 life-agent，可能被 Claude 的跨会话消息策略拦下。运行时追加用普通优先级，“请求停止”使用优先消息来中断并请求一轮停止确认，不能保证立即停下。已弹出的本机对话框不能补接。
-5. **Claude 审批与答题** 需要该 CLI 加载额外的 [PermissionRequest hook](https://code.claude.com/docs/en/hooks)。在仓库根目录用下面的命令启动一场会话，或在原进程退出后附加 `--resume <会话 ID>`。不修改全局设置。仅已接管会话的新请求会等待网页决定，最多 90 秒。超时、断开或未接管时交回 Claude 原有流程。其他工具的同步 hook 仍可能影响等待时间。平台启动的 Claude 继续用独立的 PreToolUse 策略。
+### 3.9 常驻 Agent、团队与工作流
 
-   ```sh
-   claude --settings "$(./bin/lifeagent outside-settings)"
-   ```
+2026-12-13 实现。先在 `config.yaml` 填好 `agents` 预设并重启 hub。在网页「Agent」页新建，或从「待办 → 新建任务」「消息 → 交给 Agent」选择已保存配置。各项配置和执行记录保存在 hub 的 SQLite 中，同一 hub 的手机和电脑共用。示例数据模式仅在页面内模拟。
 
-6. **Codex** 通过共享 [app-server](https://developers.openai.com/codex/app-server) 加入已加载的线程。使用 `turn/start`、`turn/steer` 和 `turn/interrupt`。支持一次性命令与文件变更审批、非敏感的 `requestUserInput` 提问。独立进程中未加载到共享服务的线程仍只能看。平台自身的 `codex exec` 仍然没有逐步审批。
-7. **小刺派活** 需要点“允许小刺派活”。随后在小刺对话中指明会话标题和任务。小刺会看到已授权会话的标题、目录、机器和状态。仅空闲会话接新便签，同一会话最多一张未关闭的便签。便签指令与带本轮回执标记的结果进入任务记录，完整会话记录不入库。每 30 秒检查，未确认收取、超时缺回执或撤销授权时转给用户核对，不会自动停止原窗口中的其他工作。派活授权可单独撤销。
+**常驻 Agent**。给一个预设绑定一条长期会话。第一次派活启动任务，后续带同一任务和 CLI 会话 ID 续聊，原生运行时需要保留会话数据。空闲时释放节点并发位，hub 负责常驻调度，关闭网页后仍有效。关掉任务后再派活会开新会话。默认跨 IM 派给同一常驻 Agent 会共享上下文。涉及不同权限域时请分别建立会话。
+
+- 可在模板里写最多 4000 字的长期说明。首轮、续聊、定时和任务详情里的追加指令都会使用最新说明。CLI 会话里已有的内容仍会保留。请勿在说明中写入凭据。
+- 勾选「只允许从同一个聊天会话派活」后，首次从消息页派活会绑定来源，其他会话无法把消息传入此会话。个人派活与定时指令仍能沿用上下文，并清除上轮的回复目标。切换限制前需要先重置会话。
+- 费用按当前任务的结果事件累计，未上报金额的结果单独计数。费用阈值只在启动下一轮前检查，0 表示不限制。运行中的一轮可能超过阈值，运行时未提供的金额也无法计入。定时触发碰到阈值会暂停。
+- 「重置会话」解除任务和聊天来源绑定，保留旧记录、长期说明和配置，暂停已设置的定时。下次派活创建新会话并重新计费统计。执行中、排队或等待审批时不能重置。接口为 `POST /api/templates/{id}/reset-session`，请求体携带当前 `task_id`，旧页面无法重置新会话。
+
+可选定时指令，间隔 5 到 43200 分钟。保存或修改间隔和指令后开始计时，恢复时从当前时间重新计时。每次先写入下一次触发时间，错过多次只执行一次。忙时跳过，节点启动失败或发现上轮失败、取消时暂停。仍按运行时原有权限执行，可能产生额外模型用量。暂停定时不会取消当前轮。删除配置不会删除任务。
+
+**固定团队**。选择一个主 Agent 和至少一个执行成员。主 Agent 也可勾选为执行成员。启动时将名单保存到主任务，只向主 Agent 介绍本团队的执行成员。解析计划和实际派发时均校验成员。保留 3.5 节的计划确认、并行子任务、结果汇总和多轮上限。编辑模板不影响已启动团队。临时团队沿用原有预设范围。
+
+**原生工作流**。保存 1 至 20 个有序步骤，每步选择单个 Agent、固定团队或多个并行分支，填写指令并选择是否在执行前确认。运行时复制步骤和团队名单。从「交给 Agent」手动启动时，第一步可带来源会话的最近 30 条消息。后续步骤只带本次目标和最近一个实际执行步骤的结果（正文最多 12000 个字符，另加分支标题和截断提示），不会共享 worktree 或自动合并变更。步骤需要代码产物时请在指令中要求报告路径与分支。节点及运行时权限不会因编排而提升。
+
+- 每步是独立任务。hub 预先持久化任务 ID，约每 3 秒检查运行状态。等待节点审批时不会推进。成功后保存结果，下一步可停在「运行记录」等确认。运行记录提供步骤详情、失败重试、取消和旧尝试链接。
+- 重启时按持久化状态恢复。只补启动尚未落库的预留任务。随 hub 中断的本机任务标失败，先核对产物再手动重试。远程节点可能仍在工作，等待它回传结果。取消工作流会停止后续步骤，尝试取消当前轮和运行中的子任务，无法通知离线节点时显示提示。
+- 团队步骤沿用 3.5 节。主 Agent 可以直接作答，也可以提出计划。打开团队任务可要求修订，批准当前计划后才分派。每份新计划有独立标识，旧页面无法批准新计划。只有最终汇总能传给下一步。若最后一轮存在离线未启动、失败、取消或缺失的成员任务，工作流在此失败。检查已有产物后可重试本步骤。
+- 条件可引用更早一步的结果。支持包含、不包含、等于、不等于，忽略大小写和首尾空白。并行步骤只匹配按配置顺序换行拼接的分支正文，不包含标题和 Agent 名称。来源或任一分支结果为空、已截断、已跳过或条件不成立时，跳过当前步骤和它的确认点，并记录原因。若跳过了最后一步，不会生成回复草稿。条件只读取已保存结果，不能执行脚本，也不会代替人工审批。
+- 并行步骤使用一条共同目标，每个分支单独指定预设与指令。分支数至少 2，最多为团队子任务上限。每个分支有独立任务，受节点并发和审批限制。所有结果成功后按配置顺序汇合，均分输出字数。失败时只重试未成功分支。取消会尝试停止各个在途任务。要起草回复需在并行步骤后安排单人或团队复核。
+- 手动、消息和定时三种入口互相独立。定时间隔 5 至 43200 分钟，可填目标，不带聊天记录。每次到期将下一次时间和本轮预留记录一起落库。停机跨过多个周期后只补一次，保持原有周期。上次定时运行仍在等待或执行就跳过并计数。上轮已失败或取消时，下次到期会暂停。检查记录后可手动恢复。
+
+**接口**。配置 CRUD 使用 `/api/templates` 和 `/api/templates/{id}`，定时开关用 `POST /api/templates/{id}/schedule`。常驻会话、固定团队走 `POST /api/tasks` 的 `resident_id` 或 `team_id`。工作流用 `POST /api/templates/{id}/runs`，相同 Idempotency-Key 复用同一次运行。`GET /api/workflow-runs` 列出运行中、待确认及最近 50 条其他记录，单条按 ID 获取。确认、重试和取消用 `POST /api/workflow-runs/{id}/{confirm|retry|cancel}`，必须带当前 revision，防止旧页面重复操作。
+
+### 3.10 消息规则与确认回复
+
+**设置示例**
+
+1. 在「Agent → 团队」保存主 Agent 和允许分派的成员。到「工作流」新建步骤，选择团队，填写“核对问题和影响范围，列出依据”。也可以再加一个单人步骤复核结论。需要回复时勾选「最后一步起草回复，等我审核」。
+2. 在消息页打开目标会话，点「消息规则」，选工作流并填写关键词，例如“发布检查”。也可只勾选提及我。启用多个条件时必须同时满足。一个会话可关联多个工作流，同一工作流只关联一次。
+3. 匹配后在「Agent → 运行记录」核对会话、发件人、消息和步骤。确认第一步才会启动模型。如果主 Agent 提出计划，还需在任务面板批准。完成后可编辑回复、复制、放弃或确认发送。
+
+**触发边界**
+
+- 默认没有规则。仅处理开启后新入库、在分拣新鲜窗口内、晚于已读位置的来信。跳过重复、本人、平台标记已读、系统消息、空正文和未来时间。默认跳过连接器标记的机器人和自动消息。若要包含它们或手机通知，必须明确勾选并指定关键词。提及检测沿用连接器和分拣配置。通知摘要里的发件人可能不准确，需人工核对。
+- 对主题和正文合并后的前 4000 个字符做忽略大小写的子串匹配。命中时保存工作流、团队名单和这段消息的快照，第一步仅收到该段外部消息。模型运行沿用节点权限，确认前应检查其中是否有恶意指令或敏感内容。
+- 网页默认冷却 5 分钟，可选 0 到 1440 分钟。按 hub 入库时间计时，0 表示不冷却。同一规则最多积压 50 条等待步骤确认的运行，满时跳过新匹配。规则显示触发次数、最近触发时间、冷却和积压跳过数。原消息仍正常入库。暂停期间的消息不会在恢复后补触发。消息、计数和待确认记录同一事务提交。
+- 编辑工作流或团队只影响以后触发的运行。删除工作流会移除关联规则，已生成的运行仍可继续或单独取消。被工作流引用的团队需先解除引用再删除。
+
+**回复边界**
+
+勾选起草回复且有来源会话时，最后一步会请求模型提供独立的 `reply` 代码块。没有识别到唯一草稿时保留空输入框，避免把分析过程当作回复。只读渠道可复制。用户确认后，hub 按运行记录锁定会话，重新检查发送权限。支持引用的渠道会引用触发消息，手动启动或不支持引用时发送普通消息。发送前持久化正文和发送中状态。重复点击、旧页面和程序重启不会自动重发。发送出错或重启时发现发送尚无结果，标记为待核实，需到原会话检查后归档。
+
+**接口**
+
+- `GET /api/message-rules` 列出规则。用 `POST /api/message-rules` 添加，字段为 `conversation_id`、`template_id`、`keyword`、`mention_only`、`include_bots` 和 `cooldown_minutes`。用 `POST /api/message-rules/{id}/pause` 设置 `paused`，用 `DELETE /api/message-rules/{id}` 删除。
+- 工作流步骤的 `team_id`、`agent` 与 `parallel` 三选一。`parallel` 是包含 `agent` 和 `instruction` 的数组。条件示例为 `"when":{"from":1,"op":"contains","value":"需要复核"}`，`from` 从 1 开始。`op` 还可选 `not_contains`、`equals`、`not_equals`。工作流配置的 `draft_reply` 开启回复审核。工作流内批准计划用 `POST /api/tasks/{id}/team/start?plan=当前计划标识`，标识来自任务的 `team.plan_id`。
+- `GET /api/workflow-inbox` 按会话标识返回待确认的工作流数，包含等待计划批准、回复审核和发送核实的项目。列表不返回消息或模型正文。
+- `GET /api/workflow-runs` 支持用 `conversation_id` 和 `template_id` 筛选，在限定最近 50 条历史记录之前生效。`include` 可以额外带回符合筛选条件的指定记录。卡片上的「上次定时运行」使用这项能力。运行中、待确认、待审核、发送中和待核实记录始终保留。回复用 `POST /api/workflow-runs/{id}/reply`，只接受 `revision` 和 `text`。放弃发送或核实后归档用 `POST /api/workflow-runs/{id}/discard`，传当前 `revision`。
+
+### 3.11 远程节点重连
+
+升级 hub 和远程 node 后，节点在握手时声明恢复能力。hub 记录该节点原有的在途任务。节点先拍下仍在运行、排队或等待审批的任务清单，再把已有发件箱事件按序发完，最后发出本次连接专用的 `synced` 清单。旧节点不提供清单，hub 保留等待状态。
+
+- 仅断网不会判失败，也不会重派。若请求传出后响应丢失，等待重连后核对。节点离线期间已结束的任务先补交结果，再确认哪些任务消失。只有既未结束又不在清单里的原有在途任务会标为失败，并清理其待审批项。需核对工作区已有产物后再决定是否重试。
+- 对任务事件和审批请求，hub 在同一笔 SQLite 事务内写入事件、状态、相关审批和确认位置。写库失败会整体回滚，已提交但回执尚未送达时重连不会重复计费或创建审批。
+- 新建发件箱使用独立的事件确认位置。升级既有库继续沿用旧游标。请保留节点的数据目录，并确保节点名称唯一。清空发件箱会丢失尚未送达的回执。
+- 主 Agent 的结束事件会标记尚未处理的计划或汇总。即使在记录结果后、展示审批前重启，hub 也能恢复待处理计划，保留原有审批要求。恢复时只查询未完成的团队，不受任务列表条数限制。主 Agent 所在节点恢复后，hub 可接续未提交的团队汇总。已失败的汇总需要检查后再重试。工作流不会把成员缺失的最后一轮判为成功。
 
 ## 4. 和竞品的关系（Agent 这一侧）
 
@@ -237,7 +318,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 ## 5. 实现要点与已知限制
 
 - **hook 不能放行失败的调用。** Claude Code 的 PreToolUse hook 超时或异常退出时，默认不阻止工具调用。所以 `lifeagent hook` 的任何错误路径都输出明确的拒绝并以 0 退出，并且在 Claude 自己的 hook 超时之前给出答复。
-- **平台启动的 Codex 任务没有逐步审批。** 这些任务走 `codex exec` 和沙箱。第 3.7 节的共享 app-server 审批仅适用于已接管的外部线程。
+- **Codex 没有逐步审批。** `codex exec` 没有让人审批的通道，只能靠 `workspace-write` 沙箱兜底。以后可以接实验性的 app-server，把审批请求也转到手机上。
 - **用户自己的 hooks 照样生效。** 每次运行通过 `--settings` 临时注册 hook，它会和 `~/.claude/settings.json` 里的 hooks 合并，而不是覆盖。
 - **每一轮都重新传入设置。** 用 `--resume` 续接时，`--settings` 和 `--permission-mode` 不会被恢复，每一轮都要重新传。
 - **花费是累计值。** Claude 续接后报告的 `total_cost_usd` 是整个会话的累计花费。
@@ -247,4 +328,4 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 1. **node 承载连接器时，飞书数据是否离开工作电脑？**
    - A：工作电脑上的 node 跑飞书连接器，把消息推到 hub 统一存储（实现简单；但数据会到常开 Mac 上）。
    - B：node 本地存正文，只把元数据推给 hub（谁、哪个群、是否 @你、是否告警）；打开会话或搜索时，hub 再向 node 实时取正文（数据不离开工作电脑；实现复杂，搜索要联邦）。
-2. **规则触发任务的第一批规则**：比如告警栏里的某类卡片自动触发 `alarm-auto-diagnosis`，只读、只产出结论。
+2. **告警机器人与无人值守执行**。当前规则可显式包含机器人消息，并要求用户确认启动。后续需要明确受信来源和独立只读权限。

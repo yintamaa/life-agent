@@ -1,0 +1,5 @@
+{
+  "name": "life-agent-input",
+  "version": "0.2.1",
+  "description": "Receive manually submitted owner text and turn interrupts in this Claude Code session from the local Life Agent node."
+}

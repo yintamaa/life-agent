@@ -12,5 +12,57 @@
 | TASK-004 | 小刺主会话：便签派活、督办、逐条验收、换代 | completed | P1 | agent | 2026-12-04 | [context](context/TASK-004.md) | 模拟 Agent 端到端测试 + Claude Code（haiku）真机跑通派活 → 督办 → 验收；待用户试用 |
 | TASK-005 | 能看到正在执行的 Agent：常驻 Agent 列表、派活卡片、实时过程面板（参考 Persona） | completed | P1 | agent | 2026-12-05 | [context](context/TASK-005.md) | 单测 + 示例数据截图（1440/1280/1100/390）+ Claude Code（haiku）真机；Codex 评审 7 条已修；待用户试用 |
 | TASK-006 | 界面上看到本机自己开的 Claude Code / Codex 会话（对齐 Persona） | completed | P1 | agent | 2026-12-11 | [context](context/TASK-006.md) | 单测 + 真实 hub（5 个 Claude Code、2 个 Codex）+ 截图 1440/1280/1100/深色/手机；Codex 评审 17 条已修；待用户试用 |
-| TASK-007 | 知识库定期整理 | completed | P2 | agent | 2026-12-12 | [context](context/TASK-007.md) | 核对本地会话与任务控制范围，相关测试通过 |
-| TASK-008 | 外部会话接管、远程干预和小刺派活 | completed | P1 | agent | 2026-12-12 | [context](context/TASK-008.md) | 构建、全量测试、竞态和隔离接口通过，待真实交互验证 |
+| TASK-007 | 接管外部会话、IM 回复与图片 | in_progress | P1 | agent | 2026-12-12 | [context](context/TASK-007.md) | Go 全量测试、构建及 DOM 交互通过，QQ 模拟集成 race 20 次通过，待真实账号和 CLI 验证 |
+| TASK-008 | 外部会话重启恢复与历史回看 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-008.md) | 构建、全量测试、race、模拟强杀重启、DOM 交互和本机历史抽查通过 |
+| TASK-009 | Antigravity CLI 会话发现和续聊 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-009.md) | 本机只读发现、构建、全量测试、race、DOM 和模拟 CLI 重启续聊通过 |
+| TASK-010 | IM 渠道扩展与多源消息页 | in_progress | P1 | agent | 2026-12-13 | [context](context/TASK-010.md) | 五个新连接器、通知分流、多选收件箱、历史分页、可选 Slack 线程同步，待真实账号验证 |
+| TASK-011 | 常驻 Agent 和组建 AgentTeam | completed | P1 | agent | 2026-12-13 | [context](context/TASK-011.md) | Go 全量与 race、DOM、临时 hub 重启续聊和固定团队汇总通过 |
+| TASK-012 | 原生工作流 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-012.md) | 顺序步骤和确认点已实现，模拟 CLI、重启防重放、API 和 DOM 测试通过 |
+| TASK-013 | IM 消息触发工作流、团队步骤与确认回复 | completed | P0 | agent | 2026-12-13 | [context](context/TASK-013.md) | 会话规则、团队审批与原会话回复已打通，全量与 race、DOM 联调和独立 hub 四次重启验证通过 |
+| TASK-014 | 工作流定时触发 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-014.md) | 五分钟定时联调 20 次，覆盖跨周期等待、取消暂停、恢复与历史直达 |
+| TASK-015 | 工作流条件与并行汇合 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-015.md) | 条件只匹配正文，按定义顺序汇合结果，四次重启只重试失败分支 |
+| TASK-016 | 远程节点断线与团队恢复 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-016.md) | 102 轮独立进程长测，离线补交和继续执行各 34 轮，丢失现场 34 轮正确标记失败 |
+| TASK-017 | 常驻 Agent 会话与用量管理 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-017.md) | 长期说明、单会话隔离、用量阈值与重置通过三轮实时时钟测试 |
+| TASK-018 | 跨 IM 和 Agent 联合长时验证 | completed | P1 | agent | 2026-12-13 | [context](context/TASK-018.md) | 179 条消息各执行一次，11 次强制重启、102 轮远程故障与全量回归通过 |
+| TASK-019 | 精简消息渠道和导航，修复最近会话折叠 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-019.md) | 构建、DOM 边界用例与 Chrome 预览页验证通过 |
+| TASK-020 | 飞书实时收发与图片、视频预览 | in_progress | P1 | agent | 2026-12-14 | [context](context/TASK-020.md) | 真实同步、图片和视频通过，当前租户不允许本人发送授权，个人指令与 Messaging 适配器模拟验证通过，待获准服务实测 |
+| TASK-021 | 兼容 Persona 进程扩展（只读连接器） | completed | P1 | agent | 2026-12-14 | [context](context/TASK-021.md) | 原版 larkx 离线归档和图片、feishu-sidebar 工具调用、全量测试和扩展并发检测通过 |
+| TASK-022 | 页面管理扩展和飞书连接 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-022.md) | 本地页面管理、账号和审批测试通过，真实飞书同步正常，本人发送仍受限（TASK-020） |
+| TASK-023 | 消息页移除 CLI 依赖，飞书通过 Persona 扩展接入 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-023.md) | 预览仅加载 larkx，旧来源只读，保留任务 CLI。扩展未登录，真实收发仍属 TASK-020 |
+| TASK-024 | Persona 扩展消息收发验收 | blocked | P1 | agent | 2026-12-14 | [context](context/TASK-024.md) | 离线私聊与群聊文字收发、回执、防重、重启和页面交互通过。真实收发缺少获准的登录方式及测试账号 |
+| TASK-025 | 消息页插件扫码登录 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-025.md) | 主预览已启用只读扫码，真实插件返回二维码，取消通过。手机确认和真实同步待用户操作 |
+| TASK-026 | 预览版直连原会话，保留分支与历史恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-026.md) | 全量测试、race、临时 Codex 原线程及预览页面验证通过 |
+| TASK-027 | 多标签加载卡住与打开会话自动直连 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-027.md) | 多标签六连接回归、Chrome 五页、临时 Codex 自动连接和断开通过 |
+| TASK-028 | 飞书渠道窗口内直接扫码 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-028.md) | 主预览验证真实二维码内嵌、切换取消。离线验证刷新和登录后显示会话，全量测试通过 |
+| TASK-029 | 接入渠道目录与启停说明 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-029.md) | 主预览已验证飞书待登录和 11 个配置入口，离线验证停用、重新启用与历史去重 |
+| TASK-030 | 原会话立即可输入，主动确认连接状态 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-030.md) | 慢连接草稿、发送保护、临时 Codex 和预览恢复通过 |
+| TASK-031 | 飞书扫码后默认支持 Web 手动发送 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-031.md) | 主预览已加载发送能力，离线扫码、私聊与群聊、防重和拒绝测试通过。真实投递仍属 TASK-020 |
+| TASK-032 | 飞书登录态持久化与断线恢复 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-032.md) | 已更新主预览。离线验证刷新、重启、崩溃、断网恢复、账号过期及退出清除 |
+| TASK-033 | Persona 原会话控制与原生 Harness 方案评估 | completed | P1 | agent | 2026-12-14 | [context](context/TASK-033.md) | 源码对照、本机共享服务只读检查、协议 schema 与文档链接核对通过 |
+| TASK-034 | 飞书媒体显示与内容选项 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-034.md) | 5 项显示偏好，补齐表情包索引。主预览已验证自动恢复登录、三类图片和聊天页渲染 |
+| TASK-035 | 原生会话输入、队列、事件与 Claude 本人输入验证 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-035.md) | 已更新主预览。Codex 双线程、图片、技能、队列与增量通过。Claude 插件验证到本人输入记录，未验证模型回复 |
+| TASK-036 | 移除旧版飞书历史来源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-036.md) | 主预览仅保留 LarkAgentX，列表、搜索、统计、旧链接与重启登录验证通过 |
+| TASK-037 | 复用 Persona 原会话交互逻辑 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-037.md) | 已更新预览。共享查询、重连与取消、Codex 双线程和 Claude 精确中断通过 |
+| TASK-038 | 飞书消息回复 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-038.md) | 主预览手动发送和话题回复已取消二次确认。私聊、群聊模拟通过，真实会话仅预检和取消 |
+| TASK-039 | 小刺长期记忆、主动贡献知识与研发事件自动化 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-039.md) | 已更新主预览。隔离知识与事件测试、构建、全量测试和新增竞态测试通过 |
+| TASK-040 | 独立接入 Persona 的 agy 原生会话 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-040.md) | 本机预览已支持 ACP 恢复，真实隔离会话通过连接测试，模型回复受账号验证限制 |
+| TASK-041 | 默认使用 Codex 与消息本人指令开关 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-041.md) | 主预览已使用 Codex，消息指令改为按会话开关。配置、接口与模拟交互验证通过 |
+| TASK-042 | 链接知识源、定期同步和全库整理 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-042.md) | 主预览已更新，公开 Git、网页、隔离交互及只读归纳调度通过 |
+| TASK-043 | 原会话自动接入、重连与能力声明 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-043.md) | 预览已更新。Claude 自动加载、agy 终端配对、断线重连与 ACP 提问验证通过，真实模型回复待验证 |
+| TASK-044 | 飞书单篇与目录、Codebase 仓库前缀 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-044.md) | 已更新主预览。Codebase 示例实测、飞书目录模拟、迁移与隔离交互通过 |
+| TASK-045 | Meego 需求交付工作流 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-045.md) | 主预览已更新，隔离交付与恢复通过。真实业务发布需配置受保护仓库 |
+| TASK-047 | 小刺工作台视觉改版 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-047.md) | 前端构建、Go 全量、交互测试与 Chrome 实测 |
+| TASK-048 | LarkAgentX 飞书内置表情与回应 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-048.md) | 主预览已更新，消息正文与回应计数验证通过。上游 PR #2003 待合入 |
+| TASK-049 | 小刺对话模型和推理强度选择 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-049.md) | 主预览已更新，原生 Codex 参数、队列、换代和页面联动通过 |
+| TASK-050 | 参考 Persona 的消息三档分拣 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-050.md) | 主预览已更新。三档筛选、已读与处理、模型回退、竞态及全量测试通过，AI 默认关闭 |
+| TASK-051 | 飞书表情回应与上滑历史 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-051.md) | 预览已更新，真实飞书只读翻页、离线回应和话题回复验证通过。上游 PR #2006 |
+| TASK-052 | 小刺切换原生运行时 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-052.md) | 已更新主预览，Codex 与 Claude Code 切换、续聊及选模隔离通过 |
+| TASK-053 | 飞书消息交互与 Persona 消息源 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-053.md) | 离线收发、真实只读翻页、重启和协议校验通过，插件 PR #2009 已合入 |
+| TASK-054 | 小刺原生执行和并发调度 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-054.md) | 主预览已更新，真实 Codex 插话与隔离后台审批验证通过。agy 待账号验证 |
+| TASK-055 | Android 同步小刺新能力 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-055.md) | 新版预览已启用设备上报与提醒，签名 APK 模拟器及 USB 转发验证通过，实体机待接入 |
+| TASK-056 | 飞书 AI 分拣独立选模 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-056.md) | 主预览默认关闭，模型目录、保存与恢复、切换取消、模拟 CLI 及页面交互通过 |
+| TASK-057 | 主区会话和子任务预览 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-057.md) | 构建、Go 测试、DOM 回归、预览连接和主区会话只读验证 |
+| TASK-058 | 飞书通用日程消息 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-058.md) | 本机预览已更新，历史日程标题和时间已恢复，重复读取未增加消息及未读数 |
+| TASK-059 | 飞书低延迟收发、卡片和渠道核验 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-059.md) | 已更新本地预览，离线收发、真实历史只读、卡片和 Discord 模拟接口通过，插件 PR #2016 已合入 |
+| TASK-060 | Agent 会话整理和快速切换 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-060.md) | 已更新预览，目录分组、置顶、别名、隐藏恢复、快捷查找和原生会话只读验证通过 |
+| TASK-061 | 会话默认自动分组 | completed | P1 | agent | 2026-12-16 | [context](context/TASK-061.md) | 最近活动默认按任务和项目分组，按组内最新时间排序，查找同步分组，历史独立折叠 |

@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,6 +43,11 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE INDEX IF NOT EXISTS conv_last ON conversations(last_message_at DESC);
 CREATE INDEX IF NOT EXISTS conv_seq ON conversations(change_seq);
 
+-- The retired CLI used this exact source ID. Keep its underlying rows for
+-- existing task references; plugin and personal account IDs remain distinct.
+CREATE VIEW IF NOT EXISTS inbox_conversations AS
+  SELECT * FROM conversations WHERE source <> 'feishu';
+
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL,
@@ -54,6 +60,10 @@ CREATE TABLE IF NOT EXISTS messages (
   subject TEXT NOT NULL DEFAULT '',
   sent_at INTEGER NOT NULL,
   mentions_me INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS message_images (
+  message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  count INTEGER NOT NULL, keys_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS msg_conv_time ON messages(conversation_id, sent_at);
 
@@ -115,8 +125,14 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	s := &Store{db: db, tri: tri}
+	if err := s.migrateTriage(); err != nil {
+		return nil, fmt.Errorf("migrate triage: %w", err)
+	}
 	if err := s.migrateTasks(); err != nil {
 		return nil, fmt.Errorf("migrate tasks: %w", err)
+	}
+	if _, err := db.Exec(automationSchema + knowledgeSchema + devSchema + librarySchema); err != nil {
+		return nil, fmt.Errorf("migrate automation: %w", err)
 	}
 	if err := s.migratePush(); err != nil {
 		return nil, fmt.Errorf("migrate push: %w", err)
@@ -125,6 +141,7 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 		return nil, fmt.Errorf("migrate notes: %w", err)
 	}
 	// Additive column migrations (ignore "duplicate column" on existing DBs).
+	_, _ = db.Exec(`ALTER TABLE client_ops ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN team TEXT NOT NULL DEFAULT ''`)
@@ -215,9 +232,55 @@ WHERE conversations.kind != excluded.kind
 	return nil
 }
 
+// RepairContent only enriches messages already present in the same chat.
+// Do not change their text, ordering, read state or existing image bindings.
+func (s *Store) RepairContent(ctx context.Context, source string, rows []model.Message) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, row := range rows {
+		if row.Type != model.TypeText {
+			if _, err = tx.ExecContext(ctx, "UPDATE messages SET type=? WHERE source=? AND conversation_id=? AND id=? AND type='text'", row.Type, source, row.ConversationID, row.ID); err != nil {
+				return err
+			}
+		}
+		if len(row.ImageKeys) > 0 {
+			keys, err := json.Marshal(row.ImageKeys)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO message_images(message_id,count,keys_json) SELECT id,?,? FROM messages WHERE source=? AND conversation_id=? AND id=?", len(row.ImageKeys), string(keys), source, row.ConversationID, row.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.changed(source)
+	return nil
+}
+
 // IngestMessages stores messages idempotently and updates conversation
 // aggregates (last message, unread, mentions, needs-attention, alert).
 func (s *Store) IngestMessages(ctx context.Context, msgs []model.Message) error {
+	return s.storeMessages(ctx, msgs, false)
+}
+
+// CacheHistory makes earlier messages addressable for media, replies and
+// search without touching conversation state, commands or workflow rules.
+func (s *Store) CacheHistory(ctx context.Context, msgs []model.Message) error {
+	return s.storeMessages(ctx, msgs, true)
+}
+
+func (s *Store) storeMessages(ctx context.Context, msgs []model.Message, history bool) error {
 	if len(msgs) == 0 {
 		return nil
 	}
@@ -239,13 +302,52 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		if err != nil {
 			return fmt.Errorf("insert message %s: %w", m.ID, err)
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			continue // duplicate
+		if m.ImageCount > 0 {
+			keys, _ := json.Marshal(m.ImageKeys)
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO message_images(message_id,count,keys_json) VALUES(?,?,?)", m.ID, m.ImageCount, string(keys)); err != nil {
+				return err
+			}
+		}
+		n, _ := res.RowsAffected()
+		if history && n == 0 && m.Source == "extension:larkx:larkx" && m.Type == model.TypeCard &&
+			strings.HasPrefix(m.Text, "[卡片] ") && !strings.Contains(m.Text, `{"`) {
+			// Older SDK previews had a JSON suffix truncated after 2,000 characters.
+			// Repair only this card's old representation, never an ordinary text.
+			var old string
+			err = tx.QueryRowContext(ctx, `SELECT text FROM messages WHERE source=? AND conversation_id=? AND id=? AND sent_at=?
+AND type='card' AND text LIKE '[卡片]%' AND instr(text, '{"')>0`, m.Source, m.ConversationID, m.ID, ms(m.SentAt)).Scan(&old)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			m.HistoryPlaceholder = old
+		}
+		if history && n == 0 && m.HistoryPlaceholder != "" {
+			// Only upgrade this exact placeholder. Never replay a historical
+			// event through unread, triage, command or workflow handling.
+			updated, err := tx.ExecContext(ctx, `UPDATE messages SET text=?
+WHERE source=? AND conversation_id=? AND id=? AND sent_at=? AND type=? AND text=?`,
+				m.Text, m.Source, m.ConversationID, m.ID, ms(m.SentAt), m.Type, m.HistoryPlaceholder)
+			if err != nil {
+				return err
+			}
+			if changed, _ := updated.RowsAffected(); changed > 0 {
+				_, err = tx.ExecContext(ctx, `UPDATE conversations SET last_preview=substr(?,1,120), change_seq=?
+WHERE source=? AND id=? AND last_message_at=? AND last_preview=substr(?,1,120)`,
+					m.Text, s.nextSeq(), m.Source, m.ConversationID, ms(m.SentAt), m.HistoryPlaceholder)
+				if err != nil {
+					return err
+				}
+				sources[m.Source] = true
+			}
+		}
+		if history || n == 0 {
+			continue // historical or duplicate
 		}
 		var c model.Conversation
-		var lastAt, lastRead int64
-		err = tx.QueryRowContext(ctx, `SELECT id, source, platform, native_id, kind, title, last_message_at, last_read_at FROM conversations WHERE id = ?`, m.ConversationID).
-			Scan(&c.ID, &c.Source, &c.Platform, &c.NativeID, &c.Kind, &c.Title, &lastAt, &lastRead)
+		var lastAt, lastRead, start, due int64
+		var d triage.Decision
+		err = tx.QueryRowContext(ctx, `SELECT id, source, platform, native_id, kind, title, last_message_at, last_read_at, triage_tier, triage_mode, triage_reason, triage_start, triage_due FROM conversations WHERE id = ?`, m.ConversationID).
+			Scan(&c.ID, &c.Source, &c.Platform, &c.NativeID, &c.Kind, &c.Title, &lastAt, &lastRead, &d.Tier, &d.Mode, &d.Reason, &start, &due)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("message %s references unknown conversation %s (connector must upsert it first)", m.ID, m.ConversationID)
 		} else if err != nil {
@@ -255,15 +357,39 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 		sent := ms(m.SentAt)
 		fresh := s.tri.IsFresh(m, now) && sent > lastRead && !m.AlreadyRead
+		if m.Command != nil {
+			if err := queueOwnerCommand(ctx, tx, c, m, now); err != nil {
+				return fmt.Errorf("owner command: %w", err)
+			}
+		}
+		if fresh && !m.IsSelf && m.Type != model.TypeSystem && m.Source == c.Source && !m.SentAt.After(now) {
+			if err := matchMessageRules(ctx, tx, c, m, now); err != nil {
+				return fmt.Errorf("match message rules: %w", err)
+			}
+		}
 		incUnread := b2i(fresh && !m.IsSelf)
 		incMention := b2i(fresh && !m.IsSelf && m.MentionsMe)
 		isNewest := sent >= lastAt
-		// needs: -1 keep, 0 clear (you replied), 1 set
-		needs := -1
 		if isNewest && m.IsSelf {
-			needs = 0
-		} else if fresh && s.tri.NeedsAttention(c, m) {
-			needs = 1
+			d, start, due = triage.Decision{}, 0, 0
+		} else if fresh && !m.IsSelf {
+			next := s.tri.Classify(c, m)
+			if d.Tier != "action" && (d.Mode == "ai" || lastRead >= start || next.Tier == "action") {
+				start = sent
+			}
+			// An ordinary follow-up must not bury an unanswered request or VIP.
+			if d.Tier != "action" || next.Mode == "mute" || next.Mode == "vip" || (d.Mode != "vip" && next.Tier == "action") {
+				d = next
+			} else if d.Mode != "vip" {
+				d = triage.Decision{Tier: "action", Mode: "rule", Reason: "之前的请求仍待处理"}
+			}
+			if start == 0 || sent < start {
+				start = sent
+			}
+			due = 0
+			if d.Mode == "rule" && m.Source == c.Source && m.Type != model.TypeSystem && !m.SentAt.After(now) {
+				due = ms(now)
+			}
 		}
 		preview := m.Text
 		if m.Subject != "" {
@@ -280,7 +406,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 UPDATE conversations SET
   unread = unread + ?,
   mentions = mentions + ?,
-  needs_attention = CASE ? WHEN -1 THEN needs_attention ELSE ? END,
+  needs_attention = ?, triage_tier = ?, triage_mode = ?, triage_reason = ?, triage_start = ?, triage_due = ?,
   alert_hits = alert_hits + ?,
   msg_count = msg_count + 1,
   last_message_at = CASE WHEN ? THEN ? ELSE last_message_at END,
@@ -288,7 +414,7 @@ UPDATE conversations SET
   last_sender = CASE WHEN ? THEN ? ELSE last_sender END,
   change_seq = ?
 WHERE id = ?`,
-			incUnread, incMention, needs, needs, b2i(s.tri.MessageIsAlert(m)),
+			incUnread, incMention, b2i(d.Tier == "action"), d.Tier, d.Mode, d.Reason, start, due, b2i(s.tri.MessageIsAlert(m)),
 			isNewest, sent, isNewest, preview, isNewest, sender, s.nextSeq(), c.ID)
 		if err != nil {
 			return err
@@ -370,6 +496,9 @@ type ConversationRow struct {
 	Unread         int       `json:"unread"`
 	Mentions       int       `json:"mentions"`
 	NeedsAttention bool      `json:"needs_attention"`
+	Tier           string    `json:"tier,omitempty"`
+	TriageMode     string    `json:"triage_mode,omitempty"`
+	TriageReason   string    `json:"triage_reason,omitempty"`
 	IsAlert        bool      `json:"is_alert"`
 	CanSend        bool      `json:"can_send"`
 }
@@ -382,6 +511,8 @@ const isAlert = "(title_alert = 1 OR (alert_hits >= 3 AND alert_hits * 2 >= msg_
 // Views map tab name -> WHERE clause. Alerts are excluded everywhere except
 // their own lane.
 var Views = map[string]string{
+	"fyi":     "triage_tier='fyi' AND NOT " + isAlert,
+	"noise":   "triage_tier='noise' AND NOT " + isAlert,
 	"needs":   "needs_attention = 1 AND NOT " + isAlert,
 	"all":     "NOT " + isAlert,
 	"unread":  "unread > 0 AND NOT " + isAlert,
@@ -393,27 +524,62 @@ var Views = map[string]string{
 
 // ListConversations returns conversations for a view, newest first.
 func (s *Store) ListConversations(ctx context.Context, view, source string, before time.Time, limit int) ([]ConversationRow, error) {
+	var sources []string
+	if source != "" {
+		sources = []string{source}
+	}
+	return s.Inbox(ctx, view, sources, before, "", limit)
+}
+
+const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, triage_tier, triage_mode, triage_reason, ` + isAlert + ` FROM inbox_conversations `
+
+func (s *Store) ConversationDetail(ctx context.Context, id string) (ConversationRow, error) {
+	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE id=?", id)
+	if err != nil {
+		return ConversationRow{}, err
+	}
+	defer rows.Close()
+	out, err := scanConvRows(rows)
+	if err != nil {
+		return ConversationRow{}, err
+	}
+	if len(out) == 0 {
+		return ConversationRow{}, sql.ErrNoRows
+	}
+	return out[0], nil
+}
+
+// Inbox accepts multiple sources. The ID breaks ties when chats share a timestamp.
+func (s *Store) Inbox(ctx context.Context, view string, sources []string, before time.Time, beforeID string, limit int) ([]ConversationRow, error) {
 	where, ok := Views[view]
 	if !ok {
 		return nil, fmt.Errorf("unknown view %q", view)
 	}
 	conds := []string{where, "last_message_at > 0"}
 	var args []any
-	if source != "" {
-		conds = append(conds, "source = ?")
-		args = append(args, source)
+	if len(sources) > 0 {
+		if len(sources) > 200 {
+			return nil, errors.New("too many sources")
+		}
+		conds = append(conds, "source IN (?"+strings.Repeat(",?", len(sources)-1)+")")
+		for _, id := range sources {
+			args = append(args, id)
+		}
 	}
 	if !before.IsZero() {
-		conds = append(conds, "last_message_at < ?")
-		args = append(args, ms(before))
+		if beforeID != "" {
+			conds = append(conds, "(last_message_at < ? OR (last_message_at = ? AND id > ?))")
+			args = append(args, ms(before), ms(before), beforeID)
+		} else {
+			conds = append(conds, "last_message_at < ?")
+			args = append(args, ms(before))
+		}
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, `+isAlert+`
-FROM conversations WHERE `+strings.Join(conds, " AND ")+` ORDER BY last_message_at DESC LIMIT ?`, args...)
+	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE "+strings.Join(conds, " AND ")+" ORDER BY last_message_at DESC, id ASC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -427,8 +593,11 @@ func scanConvRows(rows *sql.Rows) ([]ConversationRow, error) {
 		var r ConversationRow
 		var last int64
 		var needs, alert int
-		if err := rows.Scan(&r.ID, &r.Source, &r.Platform, &r.NativeID, &r.Kind, &r.Title, &r.Avatar, &last, &r.LastPreview, &r.LastSender, &r.Unread, &r.Mentions, &needs, &alert); err != nil {
+		if err := rows.Scan(&r.ID, &r.Source, &r.Platform, &r.NativeID, &r.Kind, &r.Title, &r.Avatar, &last, &r.LastPreview, &r.LastSender, &r.Unread, &r.Mentions, &needs, &r.Tier, &r.TriageMode, &r.TriageReason, &alert); err != nil {
 			return nil, err
+		}
+		if alert == 1 {
+			r.Tier, r.TriageMode, r.TriageReason = "", "", ""
 		}
 		r.LastMessageAt, r.NeedsAttention, r.IsAlert = fromMS(last), needs == 1, alert == 1
 		out = append(out, r)
@@ -436,12 +605,43 @@ func scanConvRows(rows *sql.Rows) ([]ConversationRow, error) {
 	return out, rows.Err()
 }
 
+// SourceCounts uses the same predicates as Inbox, including the separate alert lane.
+func (s *Store) SourceCounts(ctx context.Context) (map[string]map[string]int, error) {
+	var names, cols []string
+	for name, where := range Views {
+		names = append(names, name)
+		cols = append(cols, "COUNT(*) FILTER (WHERE "+where+")")
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT source,"+strings.Join(cols, ",")+" FROM inbox_conversations WHERE last_message_at>0 GROUP BY source")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string]map[string]int{}
+	for rows.Next() {
+		var source string
+		values := make([]int, len(names))
+		dst := []any{&source}
+		for i := range values {
+			dst = append(dst, &values[i])
+		}
+		if err := rows.Scan(dst...); err != nil {
+			return nil, err
+		}
+		result[source] = map[string]int{}
+		for i, key := range names {
+			result[source][key] = values[i]
+		}
+	}
+	return result, rows.Err()
+}
+
 // Counts returns the badge number for every view.
 func (s *Store) Counts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
 	for name, where := range Views {
 		var n int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conversations WHERE last_message_at > 0 AND `+where).Scan(&n); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox_conversations WHERE last_message_at > 0 AND `+where).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[name] = n
@@ -457,13 +657,13 @@ func (s *Store) GetConversation(ctx context.Context, id string) (model.Conversat
 	return c, err
 }
 
-const msgCols = `m.id, m.conversation_id, m.sender_id, m.sender_name, m.is_self, m.type, m.text, m.subject, m.sent_at, m.mentions_me`
+const msgCols = `m.id, m.conversation_id, m.sender_id, m.sender_name, m.is_self, m.type, m.text, m.subject, m.sent_at, m.mentions_me, COALESCE((SELECT count FROM message_images WHERE message_id=m.id),0)`
 
 func scanMsg(sc interface{ Scan(...any) error }, extra ...any) (model.Message, error) {
 	var m model.Message
 	var self, mention int
 	var sent int64
-	dst := append([]any{&m.ID, &m.ConversationID, &m.SenderID, &m.SenderName, &self, &m.Type, &m.Text, &m.Subject, &sent, &mention}, extra...)
+	dst := append([]any{&m.ID, &m.ConversationID, &m.SenderID, &m.SenderName, &self, &m.Type, &m.Text, &m.Subject, &sent, &mention, &m.ImageCount}, extra...)
 	if err := sc.Scan(dst...); err != nil {
 		return m, err
 	}
@@ -471,8 +671,38 @@ func scanMsg(sc interface{ Scan(...any) error }, extra ...any) (model.Message, e
 	return m, nil
 }
 
+// MessageTarget binds a native reply or image lookup to the selected conversation.
+func (s *Store) MessageTarget(ctx context.Context, conv model.Conversation, id string) (model.Message, error) {
+	m, err := scanMsg(s.db.QueryRowContext(ctx, `SELECT `+msgCols+` FROM messages m WHERE m.id=? AND m.conversation_id=? AND m.source=?`, id, conv.ID, conv.Source))
+	if err != nil {
+		return m, err
+	}
+	native, ok := strings.CutPrefix(id, conv.Source+":")
+	if !ok || native == "" {
+		return m, sql.ErrNoRows
+	}
+	m.ID = native
+	if m.ImageCount > 0 {
+		var keys string
+		if err := s.db.QueryRowContext(ctx, "SELECT keys_json FROM message_images WHERE message_id=?", id).Scan(&keys); err != nil {
+			return m, err
+		}
+		if err := json.Unmarshal([]byte(keys), &m.ImageKeys); err != nil {
+			return m, err
+		}
+	}
+	return m, nil
+}
+
 // ListMessages returns up to limit messages before `before`, oldest first.
 func (s *Store) ListMessages(ctx context.Context, convID string, before time.Time, limit int) ([]model.Message, error) {
+	return s.MessagePage(ctx, convID, before, "", limit)
+}
+
+// MessagePage uses insertion order to break timestamp ties. An opaque
+// message ID is resolved only inside this conversation, even for a foreign
+// or stale cursor. The original timestamp-only API remains available.
+func (s *Store) MessagePage(ctx context.Context, convID string, before time.Time, beforeID string, limit int) ([]model.Message, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
@@ -480,7 +710,13 @@ func (s *Store) ListMessages(ctx context.Context, convID string, before time.Tim
 	if b == 0 {
 		b = 1<<62 - 1
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+msgCols+` FROM messages m WHERE m.conversation_id = ? AND m.sent_at < ? ORDER BY m.sent_at DESC LIMIT ?`, convID, b, limit)
+	where := "m.sent_at < ?"
+	args := []any{convID, b, limit}
+	if beforeID != "" {
+		where = `(m.sent_at,m.rowid) < (SELECT sent_at,rowid FROM messages WHERE conversation_id=? AND id=?)`
+		args = []any{convID, convID, beforeID, limit}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+msgCols+` FROM messages m WHERE m.conversation_id = ? AND `+where+` ORDER BY m.sent_at DESC,m.rowid DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +759,7 @@ func (s *Store) MarkRead(ctx context.Context, id string, seenAt time.Time) error
 // markReadTx returns how many non-self messages remain unread after seenAt.
 func (s *Store) markReadTx(ctx context.Context, tx *sql.Tx, id string, seenAt time.Time) (int, error) {
 	var lastAt, lastRead int64
-	err := tx.QueryRowContext(ctx, `SELECT last_message_at, last_read_at FROM conversations WHERE id = ?`, id).Scan(&lastAt, &lastRead)
+	err := tx.QueryRowContext(ctx, `SELECT last_message_at, last_read_at FROM inbox_conversations WHERE id = ?`, id).Scan(&lastAt, &lastRead)
 	if err != nil {
 		return 0, err
 	}
@@ -563,7 +799,7 @@ func (s *Store) MarkDone(ctx context.Context, id string, seenAt time.Time) error
 	}
 	stale := !seenAt.IsZero() && remaining > 0
 	if !stale {
-		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET needs_attention = 0 WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET needs_attention = 0, triage_tier='', triage_mode='', triage_reason='', triage_start=0, triage_due=0 WHERE id = ?`, id); err != nil {
 			return err
 		}
 	}
@@ -592,9 +828,7 @@ func (s *Store) Changes(ctx context.Context, since int64, limit int) (rows []Con
 	if since > cur { // hub DB was reset/replaced
 		return nil, cur, true, nil
 	}
-	r, err := s.db.QueryContext(ctx, `
-SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, `+isAlert+`
-FROM conversations WHERE change_seq > ? AND change_seq <= ? ORDER BY change_seq ASC LIMIT ?`, since, cur, limit+1)
+	r, err := s.db.QueryContext(ctx, conversationColumns+`WHERE change_seq > ? AND change_seq <= ? ORDER BY change_seq ASC LIMIT ?`, since, cur, limit+1)
 	if err != nil {
 		return nil, cur, false, err
 	}
@@ -618,9 +852,16 @@ type Op struct {
 // BeginOp claims an idempotency key. If the key was seen before, it returns
 // the stored receipt (Status 0 if the first request is still running).
 func (s *Store) BeginOp(ctx context.Context, key string) (*Op, error) {
+	return s.BeginBoundOp(ctx, key, "")
+}
+
+var ErrOpMismatch = errors.New("同一发送请求的正文或引用目标已变化")
+
+// BeginBoundOp prevents replaying a successful send against a different draft.
+func (s *Store) BeginBoundOp(ctx context.Context, key, fingerprint string) (*Op, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO client_ops (key, created_at) VALUES (?, ?)`, key, time.Now().UnixMilli())
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO client_ops (key, created_at, fingerprint) VALUES (?, ?, ?)`, key, time.Now().UnixMilli(), fingerprint)
 	if err != nil {
 		return nil, err
 	}
@@ -628,7 +869,11 @@ func (s *Store) BeginOp(ctx context.Context, key string) (*Op, error) {
 		return nil, nil
 	}
 	var op Op
-	err = s.db.QueryRowContext(ctx, `SELECT status, body FROM client_ops WHERE key = ?`, key).Scan(&op.Status, &op.Body)
+	var prior string
+	err = s.db.QueryRowContext(ctx, `SELECT status, body, fingerprint FROM client_ops WHERE key = ?`, key).Scan(&op.Status, &op.Body, &prior)
+	if err == nil && prior != "" && prior != fingerprint {
+		return nil, ErrOpMismatch
+	}
 	return &op, err
 }
 
@@ -663,12 +908,12 @@ func (s *Store) Search(ctx context.Context, q string, limit int) ([]SearchHit, e
 		phrase := `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
 		rows, err = s.db.QueryContext(ctx, `
 SELECT `+msgCols+`, c.title, c.platform FROM messages_fts f
-JOIN messages m ON m.rowid = f.rowid JOIN conversations c ON c.id = m.conversation_id
+JOIN messages m ON m.rowid = f.rowid JOIN inbox_conversations c ON c.id = m.conversation_id
 WHERE messages_fts MATCH ? ORDER BY m.sent_at DESC LIMIT ?`, phrase, limit)
 	} else {
 		like := "%" + strings.NewReplacer("%", `\%`, "_", `\_`).Replace(q) + "%"
 		rows, err = s.db.QueryContext(ctx, `
-SELECT `+msgCols+`, c.title, c.platform FROM messages m JOIN conversations c ON c.id = m.conversation_id
+SELECT `+msgCols+`, c.title, c.platform FROM messages m JOIN inbox_conversations c ON c.id = m.conversation_id
 WHERE m.text LIKE ? ESCAPE '\' OR m.subject LIKE ? ESCAPE '\' OR m.sender_name LIKE ? ESCAPE '\'
 ORDER BY m.sent_at DESC LIMIT ?`, like, like, like, limit)
 	}

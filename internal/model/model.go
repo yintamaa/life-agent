@@ -6,11 +6,18 @@ import "time"
 
 // Platform identifiers.
 const (
-	PlatformFeishu  = "feishu"
-	PlatformWeChat  = "wechat"
-	PlatformQQ      = "qq"
-	PlatformMail    = "mail"
-	PlatformDiscord = "discord"
+	PlatformExtension = "extension"
+
+	PlatformFeishu   = "feishu"
+	PlatformWeChat   = "wechat"
+	PlatformQQ       = "qq"
+	PlatformMail     = "mail"
+	PlatformWeCom    = "wecom"
+	PlatformDingTalk = "dingtalk"
+	PlatformDiscord  = "discord"
+	PlatformTelegram = "telegram"
+	PlatformSlack    = "slack"
+	PlatformIMessage = "imessage"
 	// Reported by the Android app (internal/connector/device).
 	PlatformSMS          = "sms"
 	PlatformNotification = "notification"
@@ -25,16 +32,17 @@ const (
 
 // Message types.
 const (
-	TypeText   = "text"
-	TypeImage  = "image"
-	TypeFile   = "file"
-	TypeCard   = "card"
-	TypeVoice  = "voice"
-	TypeVideo  = "video"
-	TypeLink   = "link"
-	TypeSystem = "system"
-	TypeMail   = "mail"
-	TypeOther  = "other"
+	TypeText    = "text"
+	TypeImage   = "image"
+	TypeSticker = "sticker"
+	TypeFile    = "file"
+	TypeCard    = "card"
+	TypeVoice   = "voice"
+	TypeVideo   = "video"
+	TypeLink    = "link"
+	TypeSystem  = "system"
+	TypeMail    = "mail"
+	TypeOther   = "other"
 )
 
 // Conversation is one chat / mail thread from one source.
@@ -49,9 +57,20 @@ type Conversation struct {
 	Avatar   string `json:"avatar"`
 }
 
+// OwnerCommand is trusted connector metadata, never deserialized from an API request.
+type OwnerCommand struct {
+	Agent, Request, ParentID, Quote string
+	Stop                            bool
+}
+
 // Message is one message inside a conversation.
 // ID is globally unique: "<source>:<native message id>".
 type Message struct {
+	Command            *OwnerCommand `json:"-"`
+	HistoryPlaceholder string        `json:"-"` // exact old text a typed connector history row may replace
+
+	ImageCount     int       `json:"image_count,omitempty"`
+	ImageKeys      []string  `json:"-"` // private provider references, never exposed to clients
 	ID             string    `json:"id"`
 	ConversationID string    `json:"conversation_id"`
 	Source         string    `json:"-"`
@@ -91,3 +110,5 @@ type SourceStatus struct {
 	LastSyncAt *time.Time `json:"last_sync_at"`
 	Error      string     `json:"error"`
 }
+
+const AIReplySuffix = "🤖 AI 代答，仅供参考"

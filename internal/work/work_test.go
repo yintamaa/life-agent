@@ -246,3 +246,30 @@ func TestPresetsAndNotices(t *testing.T) {
 		t.Fatalf("notices %+v", notices)
 	}
 }
+
+type presetLink struct{ NodeLink }
+
+func (presetLink) Info(context.Context) node.Info {
+	return node.Info{ReadOnlyTurns: true, Workspaces: []node.WorkspaceInfo{{Name: "repo"}},
+		Runtimes: []node.RuntimeInfo{{Name: "claude-code"}, {Name: "codex"}}}
+}
+
+func TestCodexFirst(t *testing.T) {
+	ctx := t.Context()
+	m := New(nil)
+	m.nodes["local"] = presetLink{}
+	m.Presets = []Preset{
+		{Name: "other", Node: "local", Workspace: "repo", Runtime: "claude-code"},
+		{Name: "offline", Node: "away", Workspace: "repo", Runtime: "codex"},
+		{Name: "first", Node: "local", Workspace: "repo", Runtime: "codex"},
+		{Name: "second", Node: "local", Workspace: "repo", Runtime: "codex"},
+	}
+	for _, want := range []string{"first", "other"} {
+		lead, err := m.defaultLead(ctx)
+		assistant, err2 := m.AssistantAgent(ctx)
+		if err != nil || err2 != nil || lead != want || assistant != want {
+			t.Fatalf("want %s, got %s, %s (%v, %v)", want, lead, assistant, err, err2)
+		}
+		m.Team.Lead = "other"
+	}
+}

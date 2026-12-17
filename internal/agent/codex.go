@@ -44,7 +44,12 @@ func (c *Codex) args(spec Spec) []string {
 	if spec.Model != "" {
 		a = append(a, "-m", spec.Model)
 	}
-	if spec.SessionID != "" {
+	if spec.Effort != "" {
+		a = append(a, "-c", fmt.Sprintf("model_reasoning_effort=%q", spec.Effort))
+	}
+	if spec.ForkFrom != "" {
+		a = append(a, "fork", spec.ForkFrom, "--")
+	} else if spec.SessionID != "" {
 		a = append(a, "resume", spec.SessionID)
 	}
 	return append(a, spec.Prompt)
@@ -52,6 +57,9 @@ func (c *Codex) args(spec Spec) []string {
 
 // Run implements Runtime.
 func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
+	if spec.PublishInput != nil && !spec.ReadOnly {
+		return c.runInteractive(ctx, spec, emit)
+	}
 	cmd := exec.CommandContext(ctx, c.path(), c.args(spec)...)
 	cmd.Dir = spec.Workdir
 	cmd.Env = append(os.Environ(), spec.Env...)

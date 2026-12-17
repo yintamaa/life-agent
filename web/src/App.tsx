@@ -1,6 +1,9 @@
-import { ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
+import { MemoryPage } from "./components/Knowledge";
+import { DeveloperPage } from "./components/DeveloperPage";
+import { AgentsPage } from "./components/AgentsPage";
 import { AgentPanel } from "./components/AgentPanel";
 import { AssistantPage } from "./components/AssistantPage";
 import { HandoffModal } from "./components/HandoffModal";
@@ -9,17 +12,10 @@ import { MessagesPage } from "./components/MessagesPage";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { TasksPage } from "./components/TasksPage";
-import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
-import { isAgentTask } from "./lib/agents";
-import type { Conversation, Counts, OutsideSession, Source, Task, TaskFilter } from "./types";
-
-const LABELS: Record<string, string> = {
-  today: "今天", xiaoci: "小刺", inbox: "收件箱", messages: "消息", todo: "待办", journal: "日记", footprints: "足迹", health: "健康",
-  subscriptions: "订阅", reimburse: "报销", bills: "账单", finance: "财务", home: "智能家居", camera: "摄像头",
-  overview: "概览", apps: "应用", network: "路由 · 代理", tailscale: "Tailscale", events: "事件 · 告警",
-  settings: "设置", shortcuts: "快捷键",
-};
+import { useSessions } from "./components/useSessions";
+import type { SessionFilter } from "./lib/sessionList";
+import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, TaskFilter, Template } from "./types";
 
 /** "#/todo?f=approvals&t=<id>" → { route: "todo", params } */
 const parseHash = () => {
@@ -34,35 +30,43 @@ const FILTERS: TaskFilter[] = ["active", "approvals", "done", "all"];
 
 export default function App() {
   const [hash, setHash] = useState(parseHash);
-  const route = hash.route;
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ conv?: Conversation } | null>(null);
-  const [agentReady, setAgentReady] = useState(false);
+  const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template; instruction?: string } | null>(null);
+  const [nodes, setNodes] = useState<NodeStatus[]>([]);
+  const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
-  // The agent whose live session is open in the side panel, on any page.
-  const [peek, setPeek] = useState<string | null>(() => parseHash().params.get("agent"));
+  const session = hash.route === "session" ? hash.params.get("id") : null;
+  const preview = hash.params.get("agent");
+  const peek = preview && preview !== session ? preview : null;
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
+  // An older periodic request must not overwrite a newly confirmed connection.
+  const outsideSeq = useRef(0);
+  const refreshOutside = useCallback(async () => {
+    const seq = ++outsideSeq.current;
+    try {
+      const list = await api.outside();
+      if (seq === outsideSeq.current) setOutside(list);
+    } catch { /* retain the last snapshot until the next refresh */ }
+  }, []);
   const loadWork = useCallback(() => {
-    api.outside().then(setOutside).catch(() => {});
+    void refreshOutside();
     return api.tasks("active")
       .then((tasks) => setTaskFeed({ tasks, state: "ok" }))
       .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
-  }, []);
+  }, [refreshOutside]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
     const load = () => api.counts().then(setCounts).catch(() => {});
-    const loadNodes = () => api.nodes()
-      .then((ns) => setAgentReady(ns.some((n) => n.online && (n.info?.workspaces.length ?? 0) > 0)))
-      .catch(() => setAgentReady(false));
+    const loadNodes = () => api.nodes().then(setNodes).catch(() => setNodes([]));
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
@@ -72,41 +76,63 @@ export default function App() {
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, 30_000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
-    const o = setInterval(() => { if (document.visibilityState === "visible") api.outside().then(setOutside).catch(() => {}); }, 10_000);
+    const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
-  }, [loadWork]);
+  }, [loadWork, refreshOutside]);
 
   useEffect(() => {
-    // Links like #/xiaoci?agent=<task id> open the live panel; dropping the
-    // parameter (back button) closes it.
-    let had = parseHash().params.has("agent");
-    const onHash = () => {
-      const h = parseHash();
-      setHash(h);
-      const a = h.params.get("agent");
-      if (a) setPeek(a);
-      else if (had) setPeek(null);
-      had = !!a;
-    };
+    const onHash = () => setHash(parseHash());
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearch(o => o ? null : parseHash().route === "messages" ? "消息" : "最近");
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
   }, []);
 
-  const navigate = (k: string) => { location.hash = `/${k}`; };
-  // Closing also drops ?agent= from the URL, so a reload doesn't reopen the panel.
-  const closePeek = useCallback(() => {
-    setPeek(null);
-    const h = parseHash();
-    if (h.params.has("agent")) {
-      h.params.delete("agent");
-      const q = h.params.toString();
-      history.replaceState(null, "", `#/${h.route}${q ? `?${q}` : ""}`);
+  const navigate = (k: string) => {
+    location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
+  };
+  // Push a distinct entry for each selection, including previews. Only go back
+  // from a page we pushed ourselves; pasted deep links must stay in the app.
+  const visit = (target: string) => {
+    if (target === location.hash) return;
+    history.pushState({ sessionFrom: location.hash }, "", target);
+    setHash(parseHash());
+  };
+  const openFull = (id: string) => visit(`#/session?id=${encodeURIComponent(id)}`);
+  const closeDetail = useCallback(() => {
+    const from = history.state?.sessionFrom;
+    const { route, params } = parseHash();
+    const panel = params.has("agent");
+    params.delete("agent");
+    if (typeof from === "string" && (!panel || !new URLSearchParams(from.split("?")[1]).has("agent"))) {
+      history.back();
+      return;
     }
+    const base = panel ? `#/${route}${params.size ? "?" + params : ""}` : "#/today";
+    history.replaceState(null, "", base);
+    setHash(parseHash());
   }, []);
+  const openPreview = (id: string) => {
+    if (id === session) {
+      if (peek) closeDetail();
+      return;
+    }
+    const { route, params } = parseHash();
+    params.set("agent", id);
+    visit(`#/${route}?${params}`);
+  };
+  // Rows in the rail and on Today mix independent sessions and delegated work.
+  const openRow = (id: string) => {
+    if (id === peek) return closeDetail();
+    const task = taskFeed.tasks.find(t => t.id === id);
+    if (task?.parent_id || task?.team?.role === "note" || task?.team?.role === "sub") openPreview(id);
+    else openFull(id);
+  };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const todoBadge = approvals || (counts?.tasks_active ?? 0);
@@ -115,6 +141,7 @@ export default function App() {
   const f = hash.params.get("f");
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
+  const sessions = useSessions(ts, outside, agentTitles, nodes);
   const mood = readMood({
     approvals,
     notes: notesNeeds,
@@ -131,41 +158,49 @@ export default function App() {
     { key: "today", label: "今天", icon: Sun, badge: homeBadge },
     { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
+    { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
     { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
+    { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
+    { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
   ];
 
+  const route = session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
+
+  const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
-      <Sidebar active={route} onNavigate={navigate} onSearch={() => setSearchOpen(true)} mood={mood}
-        agents={ts.filter(isAgentTask)} outside={outside ?? []} agentTitles={agentTitles} peek={peek} onPeek={setPeek}
-        homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
-      <main className="main">
+      <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
+        sessions={sessions} onSessions={setSearch} peek={peek ?? session} onPeek={openRow}
+        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} todoBadge={todoBadge} todoAlert={approvals > 0} />
+      {!session && <main className="main">
         {route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} outside={outside ?? []}
-            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={setPeek} agentTitles={agentTitles} onNavigate={navigate} />
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
+            onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} onNavigate={navigate} />
         ) : route === "xiaoci" ? (
-          <AssistantPage onPeek={setPeek} peek={peek}
+          <AssistantPage onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
-            agentReady={agentReady} onHandoff={(conv) => setHandoff({ conv })} />
-        ) : route === "todo" ? (
+            agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
+        ) : route === "memory" ? (
+          <MemoryPage />
+        ) : route === "dev" ? (
+          <DeveloperPage onPeek={openPreview} />
+        ) : route === "agents" ? (
+          <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={openPreview} section={hash.params.get("tab")} runID={hash.params.get("run")}
+            onLaunch={(template) => setHandoff({ template })} />
+        ) : (
           <TasksPage onCounts={onCounts} nav={hash.raw} onNewTask={() => setHandoff({})}
             initialFilter={f && (FILTERS as string[]).includes(f) ? (f as TaskFilter) : undefined}
             initialTask={hash.params.get("t") ?? undefined} />
-        ) : (
-          <div className="placeholder">
-            <Hedgehog mood="sleepy" size={96} />
-            <h2>{LABELS[route] ?? route}</h2>
-            <p>{route === "settings" ? "设置还在路上，目前改 config.yaml" : "还在路上，小刺先打个盹"}</p>
-          </div>
         )}
-      </main>
-      {peek && (
-        <AgentPanel taskId={peek} onClose={closePeek} onOpen={setPeek} agentTitles={agentTitles} outside={outside}
-          onOpenFull={(id) => { closePeek(); navigate(`todo?t=${encodeURIComponent(id)}`); }} />
-      )}
+      </main>}
+      {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
+      {[session, peek].map(id => id && (
+        <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
+          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
+      ))}
       <nav className="tabbar" aria-label="主导航">
         {tabs.map(({ key, label, icon: Icon, badge, alert }) => (
           <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}
@@ -177,18 +212,19 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className="tabbar-item" onClick={() => setSearchOpen(true)}>
+        <button className="tabbar-item" onClick={showSearch}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>搜索</span>
         </button>
       </nav>
-      <SearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onPick={(h) => { setSearchOpen(false); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
-      />
+      {search && <SearchModal mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+        onOpen={id => { setSearch(null); openRow(id); }}
+        onClose={() => setSearch(null)}
+        onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
+      />}
       {handoff && (
-        <HandoffModal conv={handoff.conv} onClose={() => setHandoff(null)}
+        <HandoffModal initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
+          onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => { setHandoff(null); navigate(`todo?t=${encodeURIComponent(t.id)}`); }} />
       )}
     </div>

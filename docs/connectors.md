@@ -4,22 +4,21 @@
 
 ---
 
-## 飞书（已在真实账号上验证）
+## 引用回复、图片和视频
 
-**方式**：驱动官方 `lark-cli`，以**你本人（user）身份**调用 OpenAPI。登录与 token 刷新由 lark-cli 负责，本项目不碰凭据。
+QQ、Discord 的发送开关分别为 `qq.send`、`discord.send`，修改后重启 hub。支持引用的会话可点消息旁的回复箭头。Discord 以 Bot 身份发送，QQ 需要 OneBot 支持消息段。
 
-```bash
-lark-cli auth login --scope "im:chat:read im:message:readonly im:message.p2p_msg:get_as_user im:message.group_msg:get_as_user im:chat.members:read contact:user.base:readonly"
-# 需要在平台内回复时再加 im:message，并把 feishu.send 设为 true
-```
+图片可点击放大，支持 PNG、JPEG、GIF、WebP，单张最多 12 MiB。hub 按需读取，不向浏览器返回平台凭据、资源键或临时地址。QQ 需要 `get_msg` 返回支持的 HTTPS 图片地址，Discord 需要 Bot 能读取原消息。
 
-**同步策略**：按活跃度列出前 `chat_limit` 个会话；每轮只拉头部 `hot_chats` 个和“排名上升”的会话（有新消息的会话会跳到顶部），每 `sweep_every` 轮全量扫一遍兜底。4 路并发。
+## 飞书
 
-遇到开启保密模式的群（错误码 `231203`）时，只跳过该群，其他会话继续同步。全量扫描时重试，恢复可读后清除跳过标记。见 [TASK-006](../tasks/context/TASK-006.md)，2026-12-12 核对了 `internal/connector/feishu/feishu.go`。
+消息页使用 Persona 的 `larkx` 扩展，显示为「飞书（LarkAgentX）」。在「消息 → 接入渠道」查看实际连接状态。[插件管理说明](extensions.md#页面管理)列出了启停和授权能力。插件启动成功后还需要账号登录。宿主支持标准设备授权和单独批准的扫码登录。登录后本机 Web 消息页默认检查当前会话能否以本人身份发送文字。登录信息在本机加密保存，服务重启后自动恢复有效会话。点击消息旁的「回复」可以在该消息的话题中回复，按 Esc 可取消。离线已验证归档、图片读取、[文字收发和话题回复](extensions.md#确认发送文字)。已验证真实账号登录和消息同步，真实发送尚未验证。
 
-**发送者名字**：先查通讯录；查不到（大租户里很常见）就拉群成员列表；大群成员接口只返回前 100 人，剩下的名字在后续从 @ 提及里学到后，会**回填到历史消息**上。如果额外授权 `im:message.reactions:read`，以后可以改用 `+messages-mget` 拿到全部名字。
+在聊天窗口右上角打开「飞书内容」，也可以在「接入渠道 → 飞书（LarkAgentX）→ 飞书内容」勾选图片、富文本配图、表情包、消息下方的表情回应、展开卡片正文和可点击链接。默认全部勾选，偏好保存在当前浏览器，修改后立即生效。关闭自动显示图片后仍可点开单张。卡片可展开标题、正文、字段、加粗文字与普通网页链接。回调按钮不会执行，只有标题的消息会提示正文不可用。旧版截断数据会尽量显示完整字段。当前插件归档只提供图片类资源引用，不能播放视频或语音，也不能下载文件。
 
-**刷新令牌**：refresh token 有效期 7 天，hub 常驻轮询期间会持续刷新；hub 停机超过 7 天就要重新 `lark-cli auth login`。
+旧 `feishu` 来源已从消息页移除。收件箱、搜索、未读与告警统计、增量同步和旧链接不再返回它的会话。原始记录仍保留在本地数据库中，供原有任务引用。新扩展使用独立的来源 ID、会话和游标，不按会话名合并历史。旧配置中的 `feishu.enabled` 单独打开不会启动消息连接器。已有获准的独立 Messaging v1 服务可显式配置 `feishu.personal`，详见[接入限制](feishu-personal.md)。
+
+任务执行环境可按授权继续使用 `lark-cli`。消息模块不调用它，也不读取、刷新或注销其登录态。
 
 > ⚠️ **合规**：如果是公司租户，把公司聊天记录同步到个人设备或服务器上存储，可能违反公司的数据安全规范。请先确认公司政策再启用；数据库默认只在本机 `data/` 下。
 
@@ -51,7 +50,9 @@ wechat:
 
 ## QQ
 
-**方式**：[NapCatQQ](https://github.com/NapNeko/NapCatQQ) 暴露 OneBot v11 正向 WebSocket，连接器订阅实时消息（私聊、群聊、自己发出的 `message_sent`）。
+**方式**：连接器依赖 OneBot v11 正向 WebSocket，订阅私聊、群聊、自己发出的消息。[NapCatQQ](https://github.com/NapNeko/NapCatQQ) 是一种第三方实现。单独打开官方 QQ 客户端不会自动给本项目提供这个接口。
+
+**账号风险**：[腾讯 QQ 软件许可及服务协议第 8.2、8.3 节](https://private-70457.njc.vod.tencent-cloud.com/902a63d1-8683-11f0-b83f-f69ce6aefb15#page=1) 限制未经授权通过第三方软件读取信息，违规处理包括封号。`send: false` 只关闭本项目的发送功能，不能消除接入风险。默认关闭 QQ 连接器。若只希望与机器人对话，可考虑[腾讯官方 QQ 机器人](https://github.com/tencent-connect/openclaw-qqbot/blob/main/README.zh.md)，需要另写适配器，不能直接替代个人收件箱。
 
 ```yaml
 qq:
@@ -63,15 +64,14 @@ qq:
 
 **必须知道的取舍**：
 
-1. **桌面端互斥**：NapCat 以桌面端身份登录，而 QQ 同一账号只允许一个桌面端在线，所以它会把你 Mac 上正在用的 QQ 挤下线。建议跑在常开的 Mac 或虚拟机上，日常用手机 QQ；或者用小号。
-2. **风控**：社区普遍反馈非官方客户端可能掉线、被要求重新扫码，严重时封号。只收不发风险最低：保持 `send: false`，出口 IP 固定，手机 QQ 保持在线。
-3. **没有历史回填**：OneBot 只推实时消息，hub 停机期间的 QQ 消息会缺失。如果需要历史，可以后续加一个类似微信的“读已解密本地库”的连接器。
+- **登录状态**：额外启动桌面端登录可能影响现有客户端，具体行为取决于版本与账号。
+- **没有历史回填**：OneBot 只推实时消息，hub 停机期间的 QQ 消息会缺失。如果需要历史，可以后续加一个类似微信的“读已解密本地库”的连接器。
 
 ---
 
 ## Discord
 
-**方式**：Bot 账号。通过 Gateway 实时接收消息，并用 REST 补拉每个可读频道和话题的历史消息。
+使用 Bot 账号通过 Gateway 实时接收消息。启动时分别读取可访问的频道、活跃话题，以及连接就绪事件中列出的机器人私信，按游标补拉历史。已归档话题和未列出的旧私信不保证回填。发送和引用回复都需要开启 `discord.send`，机器人还须具备对应的发言权限。
 
 **为什么不用个人账号**：用户 token 自动化（selfbot）违反 Discord 服务条款，会被封号，所以不做。因此：
 - 能拿到：Bot 所在服务器里、Bot 有权限的频道和话题（**包括历史消息**），以及别人发给 Bot 的私信。
@@ -128,8 +128,54 @@ mail:
 
 ---
 
-## 后续渠道（接口已就绪）
+---
 
-- **iMessage**：读 `~/Library/Messages/chat.db`（需要“完全磁盘访问”权限），用 AppleScript 发送。
-- **Telegram**：gotd/td 用户身份客户端，可读可发，官方允许。
-- **企业微信**：自建应用回调，或会话存档（需要管理员开通）。
+## Telegram Bot
+
+启用 `telegram.enabled`，在 hub 进程环境设置 `TELEGRAM_BOT_TOKEN`，变量名可由 `telegram.token_env` 指定。需要本人消息标识可填数字 `self_user_id`，识别群内提及可填个人 `username`。启用 `telegram.send` 后以 Bot 身份发送文字和引用，收到的单张照片支持按需预览。
+
+使用独立 Bot。连接器用 [getUpdates](https://core.telegram.org/bots/api#getupdates) 长轮询收取消息和频道帖子，入库成功才推进游标。请勿与 webhook、其他轮询程序共用。只能收 Bot 有权看到的消息，不能读取个人账号的聊天历史。暂未同步编辑、撤回及论坛话题结构。
+
+## Slack
+
+配置 `SLACK_TOKEN` 和下面的参数。把示例键换成实际会话 ID。授权需要对应会话类型的历史读取权限，发送还需 `chat:write`。使用哪种身份取决于 token。
+
+```yaml
+slack:
+  enabled: true
+  token_env: SLACK_TOKEN
+  self_user_id: ""      # 可选，用于识别本人和直接提及
+  channels:
+    CHANNEL_ID: 项目讨论
+    DIRECT_ID: 私聊
+  interval: 1m
+  thread_limit: 0
+  send: false
+```
+
+[主时间线](https://docs.slack.dev/reference/methods/conversations.history/)首次取最近一页并标为已读，之后分页补拉增量。翻页进度单独保存，限流或重启后从未完成的页继续。遇到 HTTP 429 时按服务端提供的等待时间和本地退避时间中较长的一项延迟轮询，不自动重发消息。点击引用时使用 [线程回复](https://docs.slack.dev/reference/methods/chat.postMessage/)。历史会话从清单移除后仍可看，服务端拒绝继续发送。
+
+可选开启 [线程同步](https://docs.slack.dev/reference/methods/conversations.replies/)。`thread_limit` 为 0 时关闭，1 至 50 表示每个指定会话跟踪的近期主消息数。候选来自本地最新 500 条消息。在主时间线轮询后，整个账号每轮额外检查一个讨论串，每次最多请求 15 项，按时间继续拉取。初次跟踪该会话前的回复按已读回填。消息页在回复上方显示已加载的原消息摘要。旧线程离开观察范围后将停止更新。授权不足或限流会在渠道状态中提示。
+
+## 企业微信和钉钉
+
+两者都用向外发起的 WebSocket 连接，不需要公开 hub。只接收机器人获准看到的消息，不能同步整个员工收件箱。文字以外的内容可能只显示占位，不补拉离线历史。仅在用户提交回复后尝试发送。
+
+- [企业微信智能机器人](https://github.com/WecomTeam/aibot-node-sdk) 选择长连接模式，配置环境变量 `WECOM_BOT_ID` 和 `WECOM_BOT_SECRET`，启用 `wecom.enabled`。单聊按发送人、群聊按群 ID 分开。打开 `wecom.send` 后使用机器人主动发送 Markdown 消息，等待平台回执。显示发送人 ID，暂不查通讯录。
+- [钉钉 Stream 机器人](https://github.com/open-dingtalk/dingtalk-stream-sdk-go) 启用 Stream 消息接收，设置 `DINGTALK_CLIENT_ID` 和 `DINGTALK_CLIENT_SECRET`，启用 `dingtalk.enabled`。打开 `dingtalk.send` 后只在回调给出的会话有效期内允许文字回复。临时地址只缓存在内存，重启后需要收到新消息才能继续回复。
+
+## iMessage 与手机通知
+
+Mac 上启用 `imessage.enabled`。默认只读 `~/Library/Messages/chat.db`，也可以用 `imessage.path` 指向自备副本。需要运行 hub 的进程有读取权限。首次导入最近 500 个行号范围内的消息并标为已读，之后按行号增量同步。只导入明文 text，无法读取的富文本和附件显示占位，暂不支持发送。默认每 15 秒同步一次。
+
+Android 上可手动选择 WhatsApp 等 App 的通知，再用 `device.im_apps` 把这些通知分别列成只读渠道。见 [Android 说明](android.md)。通知标题不保证能唯一标识会话。
+
+## 多渠道收件箱与验证范围
+
+消息页「接入渠道」的「已配置渠道」展示已登记的插件（含已停用）和当前配置的内置来源。「可接入渠道」仅列出已实现且尚未配置的渠道类型。展开查看读取范围、限制和配置步骤，参照 `config.example.yaml` 修改 `config.yaml` 后重启生效。目录中的说明不代表已用真实账号逐项验证，具体权限以接入方式和账号授权为准。仅保留历史消息的来源不会占用配置入口。
+
+多个来源的会话按时间混排，点击渠道可叠加或取消选择。未读数字统计会话数，告警仍有独立视图。停用的历史来源保持只读，发送目标由服务端按来源和会话再次核对。
+
+在目标会话点「消息规则」可将新来信关联到工作流。默认没有规则。命中后需要确认才能运行，起草回复后也需人工确认。QQ、Discord、Telegram 和 Slack 支持引用触发消息，仍须开启对应发送权限。飞书插件的话题回复仅供本机 Web 手动使用，不会自动启用工作流回复。[设置和限制](design-agents.md#310-消息规则与确认回复)。
+
+这些新渠道使用独立配置段，默认关闭。一个配置段只对应一个账号或机器人。同一数据库内不要直接把配置换成另一个账号，以免复用会话标识和游标。新增渠道已使用本地模拟 API、长连接帧或测试数据库验证，真实账号、授权、平台限流以及真机消息格式待验证。

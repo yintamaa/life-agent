@@ -41,9 +41,12 @@ import (
 type OutsideConfig struct {
 	Control  bool `yaml:"control"`
 	Disabled bool `yaml:"disabled"`
+	LiveOnly bool `yaml:"live_only"`
 	// Where the CLIs keep their files; default $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex.
-	ClaudeDir string `yaml:"claude_dir"`
-	CodexDir  string `yaml:"codex_dir"`
+	ClaudeDir        string   `yaml:"claude_dir"`
+	CodexDir         string   `yaml:"codex_dir"`
+	AgyDir           string   `yaml:"agy_dir"`
+	AgyACPWorkspaces []string `yaml:"agy_acp_workspaces"`
 }
 
 // Outside session states.
@@ -51,21 +54,24 @@ const (
 	OutsideWorking = "working"
 	OutsideNeeds   = "needs" // the CLI waits on a dialog of its own (permission, question)
 	OutsideIdle    = "idle"
+	OutsideStopped = "stopped"
 )
 
-// OutsideSession is one live session the user runs themselves.
+// OutsideSession is one live or stopped session the user runs themselves.
 type OutsideSession struct {
-	Control   *Control `json:"control,omitempty"`
-	peer      string
-	turnID    string
-	ID        string `json:"id"` // "claude:<session>" / "codex:<thread>"
-	Runtime   string `json:"runtime"`
-	SessionID string `json:"session_id"`
-	PID       int    `json:"pid,omitempty"`
-	Title     string `json:"title"`
-	Cwd       string `json:"cwd"`
-	Where     string `json:"where"` // 终端 / VS Code / 桌面 App / 后台
-	State     string `json:"state"`
+	ResumeOriginal bool     `json:"resume_original,omitempty"`
+	ID             string   `json:"id"` // "claude:<session>" / "codex:<thread>"
+	Runtime        string   `json:"runtime"`
+	SessionID      string   `json:"session_id"`
+	PID            int      `json:"pid,omitempty"`
+	Title          string   `json:"title"`
+	Cwd            string   `json:"cwd"`
+	ProjectRoot    string   `json:"project_root,omitempty"` // display grouping only, never used to run commands
+	Where          string   `json:"where"`                  // 终端 / VS Code / 桌面 App / 后台
+	State          string   `json:"state"`
+	Control        *Control `json:"control,omitempty"`
+	peer           string
+	turnID         string
 	// Tool / ToolInput: the latest step when nothing was said after it (the hub turns it into an activity line).
 	Tool      string `json:"tool,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
@@ -122,11 +128,13 @@ func (n *Node) WatchOutside(ctx context.Context) {
 		return
 	}
 	defer func() {
+		n.outside.recoveryWG.Wait()
 		n.outside.acting.Lock()
 		defer n.outside.acting.Unlock()
 		n.outside.mu.Lock()
 		defer n.outside.mu.Unlock()
 		n.outside.decorate(nil)
+		n.outside.retries = nil
 	}()
 	var last []byte
 	var sent time.Time
@@ -134,6 +142,8 @@ func (n *Node) WatchOutside(ctx context.Context) {
 	defer t.Stop()
 	for {
 		list := n.outside.scan(ctx)
+		setSessionProjects(list)
+		n.outside.rejoin(ctx, list)
 		b, _ := json.Marshal(list)
 		if r, ok := n.hub.(outsideReporter); ok && (!bytes.Equal(b, last) || time.Since(sent) > outsideHeartbeat) {
 			if err := r.OutsideSessions(ctx, n.cfg.Name, list); err != nil {
@@ -167,17 +177,25 @@ type procInfo struct {
 
 // outsideScanner finds outside sessions; the zero value uses the default directories.
 type outsideScanner struct {
-	control             bool
-	wake                chan struct{}
-	acting              sync.RWMutex
-	inflight            sync.Map
-	joined              map[string]*joinedSession
-	claudeDir, codexDir string
+	startACP                    func(context.Context, OutsideSession) (*joinedSession, error)
+	claudeDir, codexDir, agyDir string
+	agyWorkspaces               map[string]bool
+	agyACP                      map[string]string
+	control                     bool
+	wake                        chan struct{}
+	acting                      sync.RWMutex
+	inflight                    sync.Map
+	pool                        codexPool
+	retries                     map[string]*recovery
+	rejoining                   int
+	recoveryWG                  sync.WaitGroup
+	joined                      map[string]*joinedSession
 	// procs: the processes alive among pids.
 	procs func(ctx context.Context, pids []int) map[int]procInfo
 	// held: base names of the files some process holds open; an error means it could not tell.
 	held func(ctx context.Context, files []string) (map[string]bool, error)
 
+	history *outsideHistory
 	mu      sync.Mutex
 	files   map[string]outsideFile // session id → its transcript (only these are ever read)
 	sums    map[string]*outsideSum // transcript path → running summary
@@ -186,6 +204,7 @@ type outsideScanner struct {
 }
 
 type outsideFile struct {
+	stopped bool
 	path    string // "" while the session has no transcript yet
 	runtime string
 }
@@ -221,13 +240,16 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	defer s.mu.Unlock()
 	s.init()
 	files := map[string]outsideFile{}
-	var out []OutsideSession
+	out := []OutsideSession{}
 	out = append(out, s.scanClaude(ctx, files)...)
 	out = append(out, s.scanCodex(ctx, files)...)
-	s.files = files
+	agy, stopped := s.scanAgy(ctx, files)
+	out = append(out, agy...)
 	live := map[string]bool{}
 	for _, f := range files {
-		live[f.path] = true
+		if !f.stopped {
+			live[f.path] = true
+		}
 	}
 	for p := range s.sums { // forget sessions that ended
 		if !live[p] {
@@ -245,7 +267,16 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	if len(out) > outsideMaxRow {
 		out = out[:outsideMaxRow]
 	}
-	return out
+	if s.history != nil {
+		out = s.withHistory(ctx, out, files)
+	}
+	s.files = files
+	for _, o := range stopped {
+		if r := s.retries[o.ID]; r != nil && r.matches(o) {
+			o.Control.Reconnect = r.token
+		}
+	}
+	return append(out, stopped...)
 }
 
 type claudeEntry struct {
@@ -403,6 +434,7 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 		}
 	}
 	if len(cands) == 0 {
+		s.heldErr = false
 		return nil
 	}
 	held, err := s.held(ctx, cands)
@@ -446,6 +478,8 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 func codexWhere(m codexMeta) string {
 	src, org := strings.ToLower(m.Source), strings.ToLower(m.Originator)
 	switch {
+	case strings.Contains(src, "vscode") && strings.Contains(org, "tui"):
+		return "Codex"
 	case strings.Contains(src, "vscode"):
 		return "VS Code"
 	case strings.Contains(org, "desktop") || strings.Contains(org, "app"):
@@ -559,7 +593,7 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	if fi.ModTime().After(o.UpdatedAt) && o.Runtime == "codex" {
 		o.UpdatedAt = fi.ModTime()
 	}
-	if o.Runtime == "codex" {
+	if o.Runtime == "codex" || o.Runtime == "agy" {
 		inTurn := sum.inTurn
 		if !sum.boundary && sum.partial {
 			// Nothing in the window says whether a turn is open (one very long
@@ -666,6 +700,8 @@ func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) 
 	parse := agent.ParseClaudeTranscript
 	if f.runtime == "codex" {
 		parse = agent.ParseCodexRollout
+	} else if f.runtime == "agy" {
+		parse = agent.ParseAgyTranscript
 	}
 	file, err := os.Open(f.path)
 	if err != nil {

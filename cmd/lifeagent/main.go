@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -22,11 +23,17 @@ import (
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/connector/discord"
+	"github.com/yintamaa/life-agent/internal/connector/enterprise"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
+	"github.com/yintamaa/life-agent/internal/connector/imessage"
 	"github.com/yintamaa/life-agent/internal/connector/mail"
 	"github.com/yintamaa/life-agent/internal/connector/qq"
+	"github.com/yintamaa/life-agent/internal/connector/slack"
+	"github.com/yintamaa/life-agent/internal/connector/telegram"
 	"github.com/yintamaa/life-agent/internal/connector/wechat"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -35,6 +42,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "agy" {
+		if err := agyterminal.Run(os.Args[2:]); err != nil {
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				os.Exit(exit.ExitCode())
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "outside-settings" {
 		exe, err := os.Executable()
 		if err != nil {
@@ -63,6 +81,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "extension" {
+		if err := extension.Command(context.Background(), os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	cfgPath := flag.String("config", "config.yaml", "path to config file")
 	debug := flag.Bool("debug", false, "verbose logging")
 	flag.Parse()
@@ -78,6 +103,10 @@ func main() {
 }
 
 func run(cfgPath string) error {
+	githubToken := os.Getenv("LIFEAGENT_GITHUB_TOKEN")
+	if err := os.Unsetenv("LIFEAGENT_GITHUB_TOKEN"); err != nil {
+		return err
+	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
@@ -96,17 +125,49 @@ func run(cfgPath string) error {
 	defer st.Close()
 
 	var conns []connector.Connector
+	plugins, err := extension.Load(cfg.Extensions, filepath.Dir(cfgPath), cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("extensions: %w", err)
+	}
+	for _, plug := range plugins {
+		conns = append(conns, plug)
+	}
 	if cfg.WeChat.Enabled {
 		conns = append(conns, wechat.New(cfg.WeChat))
 	}
-	if cfg.Feishu.Enabled {
-		conns = append(conns, feishu.New(cfg.Feishu))
+	if cfg.Feishu.Enabled && cfg.Feishu.Personal != nil {
+		personal, err := feishu.NewPersonal(cfg.Feishu)
+		if err != nil {
+			return err
+		}
+		// Agent subprocesses must not inherit the hub's messaging credential.
+		if err := os.Unsetenv(feishu.PersonalTokenEnv); err != nil {
+			return err
+		}
+		conns = append(conns, personal)
+	} else if cfg.Feishu.Enabled {
+		slog.Warn("未启用旧版飞书消息源，请使用 extensions 配置 Persona 连接器")
 	}
 	if cfg.QQ.Enabled {
 		conns = append(conns, qq.New(cfg.QQ))
 	}
 	if cfg.Discord.Enabled {
 		conns = append(conns, discord.New(cfg.Discord))
+	}
+	if cfg.WeCom.Enabled {
+		conns = append(conns, enterprise.NewWeCom(cfg.WeCom, st))
+	}
+	if cfg.DingTalk.Enabled {
+		conns = append(conns, enterprise.NewDingTalk(cfg.DingTalk, st))
+	}
+	if cfg.Telegram.Enabled {
+		conns = append(conns, telegram.New(cfg.Telegram, st))
+	}
+	if cfg.Slack.Enabled {
+		conns = append(conns, slack.New(cfg.Slack, st))
+	}
+	if cfg.IMessage.Enabled {
+		conns = append(conns, imessage.New(cfg.IMessage))
 	}
 	for _, a := range cfg.Mail {
 		conns = append(conns, mail.New(a))
@@ -120,6 +181,7 @@ func run(cfgPath string) error {
 	byID := map[string]connector.Connector{}
 	stats := map[string]*connector.Status{}
 	srv := api.NewServer(st, byID, stats, web.Dist())
+	srv.GitHubToken = githubToken
 	srv.Auth = api.NewAuthenticator(cfg.Auth)
 	srv.Device = dev
 	if host, _, _ := net.SplitHostPort(cfg.Listen); host != "127.0.0.1" && host != "localhost" && host != "::1" && len(cfg.Auth.Tokens) == 0 {
@@ -138,6 +200,9 @@ func run(cfgPath string) error {
 	// Agent orchestration: the hub always has a task manager; remote nodes can
 	// attach later. The hub machine itself can also run agents (in-process node).
 	srv.Work = work.New(st)
+	if err := srv.Work.RecoverWorkflowReplies(ctx); err != nil {
+		return fmt.Errorf("recover workflow replies: %w", err)
+	}
 	srv.Work.Presets = cfg.Agents
 	srv.Work.Team = cfg.Team
 	srv.Work.Assistant = cfg.Assistant
@@ -174,10 +239,41 @@ func run(cfgPath string) error {
 				slog.Error("node hook server", "err", err)
 			}
 		}()
+		if err := srv.Work.RecoverLocalAutomation(ctx, n.Name()); err != nil {
+			return fmt.Errorf("recover local automation: %w", err)
+		}
 		srv.Work.Attach(work.LocalLink{N: n})
+		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, n.Info(ctx), cfg.Deliveries); err != nil {
+			return err
+		}
+		if cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
+			srv.RunInboxTriage(ctx, n, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
+		}
 		go n.WatchOutside(ctx)
 	}
+	go srv.Work.RunAutomation(ctx)
+	go srv.RunStudio(ctx)
+	defer func() {
+		stop()
+		for _, m := range srv.Controls {
+			m.Close()
+		}
+	}()
 	for _, c := range conns {
+		source, ok := c.(*extension.Archive)
+		if !ok {
+			continue
+		}
+		control, err := connector.Manage(ctx, c, stats[c.ID()], st, source.Enabled)
+		if err != nil {
+			return err
+		}
+		srv.Controls[c.ID()] = control
+	}
+	for _, c := range conns {
+		if srv.Controls[c.ID()] != nil {
+			continue
+		}
 		go func(c connector.Connector) {
 			slog.Info("connector start", "source", c.ID())
 			if err := c.Run(ctx, st, stats[c.ID()]); err != nil && !errors.Is(err, context.Canceled) {

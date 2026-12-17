@@ -1,12 +1,13 @@
-import { OutsideControl } from "./OutsideControl";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { supports } from "../lib/outsideControl";
+import { api, ApiError, newOpKey } from "../api";
 import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
-import type { OutsideSession, TaskEvent } from "../types";
+import type { NativeView, OutsideSession, TaskEvent } from "../types";
 import { outsideItem } from "./AgentRow";
+import { OutsideControl } from "./OutsideControl";
 import { StatusMark } from "./StatusMark";
 import { EventView, Steps, ToolRow, toItems, toRows } from "./TaskDetail";
 
@@ -16,8 +17,8 @@ const spaced = (w: string) => (/^[\x00-\x7f]+$/.test(w) ? ` ${w} ` : w);
 /** The command that continues the session in another terminal (after quitting the original). */
 function resumeCommand(o: OutsideSession): string {
   const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-  const cli = o.runtime === "codex" ? `codex resume ${q(o.session_id)}` : `claude --resume ${q(o.session_id)}`;
-  return `cd ${q(o.cwd)} && ${cli}`;
+  const cli = o.runtime === "agy" ? `agy --conversation ${q(o.session_id)}` : o.runtime === "codex" ? `codex resume ${q(o.session_id)}` : `claude --resume ${q(o.session_id)}`;
+  return o.cwd ? `cd ${q(o.cwd)} && ${cli}` : cli;
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -31,7 +32,13 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function OutsideDetail({ node, id, session, listed, version }: {
+/**
+ * Live view of a session started elsewhere. A takeover forks its history.
+ */
+export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, version, onOpen }: {
+  onOpen: (id: string) => void;
+  displayTitle?: string;
+  refreshOutside: () => Promise<void>;
   node: string;
   id: string;
   /** the latest listing (undefined once the session is gone) */
@@ -62,6 +69,38 @@ export function OutsideDetail({ node, id, session, listed, version }: {
     stick.current = true;
   }, [key]);
 
+  // Keep the one-shot join guard across temporary gaps in the node listing.
+  const opened = useRef(false);
+  const [native, setNative] = useState<NativeView>();
+  const agyACP = supports(session?.control, "resume");
+  const lease = supports(session?.control, "stream") ? session?.control?.lease : undefined;
+  const working = session?.state === "working";
+  useEffect(() => {
+    setNative(undefined);
+    if (!lease) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let turn: string | undefined;
+    const read = async () => {
+      let delay = 1800;
+      if (!document.hidden) {
+        try {
+          const next = await api.outsideNative(node, id, lease, false, controller.signal);
+          if (controller.signal.aborted) return;
+          if (turn !== next.turn) void refreshOutside();
+          turn = next.turn;
+          setNative(next);
+          if (working || turn) delay = 250;
+        } catch { if (!controller.signal.aborted) setNative(undefined); }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(read, delay);
+    };
+    void read();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [node, id, lease, working, refreshOutside]);
+
+  const stopped = session?.state === "stopped";
+  const revision = stopped && !err && !gone ? session.updated_at : version;
   useEffect(() => {
     const k = key;
     if (inflight.current === k) return;
@@ -79,13 +118,16 @@ export function OutsideDetail({ node, id, session, listed, version }: {
       if (e instanceof ApiError && e.status === 404) setGone(true);
       else setErr(String((e as Error).message ?? e));
     }).finally(() => { if (inflight.current === k) inflight.current = null; });
-  }, [key, node, id, version]);
+  }, [key, node, id, revision, native?.revision]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events]);
+  }, [events, native?.text, native?.tool]);
 
+  // agy can return an ACP reply before exporting it to the JSONL transcript.
+  const lastEvent = events[events.length - 1];
+  const exported = agyACP && !native?.turn && lastEvent?.type === "text" && lastEvent.payload.text?.trim() === native?.text?.trim();
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const o = session ?? last;
   // Listed again (a node that reconnected) wins over an earlier 404.
@@ -99,7 +141,7 @@ export function OutsideDetail({ node, id, session, listed, version }: {
     <section className="task-detail" aria-label={o?.title ?? "外部会话"}>
       <header className="thread-head task-head">
         <div className="thread-title">
-          <span className="thread-name">{item?.title ?? id}</span>
+          <span className="thread-name">{displayTitle ?? item?.title ?? id}</span>
           <span className="thread-meta task-meta">
             <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? "已结束" : AGENT_STATE[st].label}</span>
             {o && <span className="task-chip">{RUNTIME_LABEL[o.runtime] ?? o.runtime}</span>}
@@ -115,7 +157,7 @@ export function OutsideDetail({ node, id, session, listed, version }: {
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
         {err && <div className="tl-error">读不到这个会话的记录：{err}</div>}
-        {!err && rows.length === 0 && <div className="thread-empty">{loaded ? "这个会话还没有记录" : "加载中…"}</div>}
+        {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? "这个会话还没有记录" : "加载中…"}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && live} />
         ) : (
@@ -123,25 +165,29 @@ export function OutsideDetail({ node, id, session, listed, version }: {
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} /> : <EventView ev={r.it.ev} />}
           </Fragment>
         ))}
+        {native?.text && !exported && <div className="native-stream" key={native.item}>{native.text}</div>}
+        {native?.failure && <div role="alert" className="tl-error">{native.failure}</div>}
       </div>
 
       {live && o && (
         <div className={`run-bar is-${st}`} role="status">
           <StatusMark state={st} />
-          <span className="run-bar-what">{activityLine(st, item?.activity)}</span>
+          <span className="run-bar-what">{native?.tool || activityLine(st, item?.activity)}</span>
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control ? <OutsideControl key={session.control.lease} session={session} /> :
-      <div className="outside-foot">
+      {session?.control && (!stopped || agyACP) && <OutsideControl opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
+      {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
+      {(!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
-          {ended ? "这个会话已经结束。"
-            : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，到那里处理。这里只能看。`
-            : `这个会话在你的${spaced(o?.where ?? "终端")}里运行，这里只能看；要接着聊，回到那里。`}
-          {o && !live && " 想换个终端接着聊，先退出原来的进程，再执行："}
+          {ended ? "会话已移出列表或节点已离线。"
+            : stopped ? "仅显示已保存的记录。用下方命令可在原机器上继续原会话。"
+            : o?.runtime === "agy" ? "请在原窗口操作。下次用 lifeagent agy 启动，可从这里连接原终端。"
+            : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
+            : `暂时无法直连，请在${spaced(o?.where ?? "原窗口")}里继续，或检查节点的会话控制设置。`}
         </span>
-        {o && !live && (
+        {o && stopped && (
           <span className="outside-resume">
             <code>{resumeCommand(o)}</code>
             <CopyButton text={resumeCommand(o)} label="复制" />
@@ -149,5 +195,56 @@ export function OutsideDetail({ node, id, session, listed, version }: {
         )}
       </div>}
     </section>
+  );
+}
+
+function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const operation = useRef({ text: "", key: "" });
+  const stopped = session.state === "stopped";
+  const original = session.runtime === "agy";
+  const idle = original ? stopped && !!session.resume_original : session.state === "idle" || stopped;
+  if (!expanded) return idle ? (
+    <div className="takeover">
+      <button className={stopped ? "btn btn-primary" : "btn btn-quiet btn-sm"} onClick={() => setExpanded(true)}>{original ? "继续原会话" : stopped ? "从历史继续" : "创建分支"}</button>
+    </div>
+  ) : null;
+
+  async function submit() {
+    const instruction = text.trim();
+    if (!instruction || busy || !idle) return;
+    if (operation.current.text !== instruction) operation.current = { text: instruction, key: newOpKey() };
+    setBusy(true);
+    setError("");
+    try {
+      const task = await api.createTask({
+        node: session.node, outside_id: session.id, resume_original: original || undefined, instruction,
+        title: (original ? "续聊 · " : "分支 · ") + (session.title || instruction.slice(0, 32)),
+      }, operation.current.key);
+      onOpen(task.id);
+    } catch (e) {
+      if (e instanceof ApiError && e.status !== 409) operation.current.text = "";
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="takeover">
+      <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。"}</label>
+      <textarea id="fork-input" autoFocus rows={2} disabled={busy} value={text}
+        placeholder="接下来要做什么？" onChange={(e) => setText(e.target.value)} />
+      {error && <div role="alert" className="composer-err">{error}</div>}
+      <div>
+        <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>取消</button>
+        <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
+          {busy ? "提交中…" : idle ? (original ? "发送到原会话" : stopped ? "创建任务并继续" : "创建分支并发送") : "等待会话空闲"}
+        </button>
+      </div>
+    </div>
   );
 }

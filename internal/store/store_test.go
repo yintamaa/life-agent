@@ -246,3 +246,35 @@ func TestOps(t *testing.T) {
 		t.Fatalf("finished replay: %+v", op)
 	}
 }
+
+func TestMultiSourceInbox(t *testing.T) {
+	ctx := t.Context()
+	s := newStore(t)
+	now := time.Now()
+	for _, src := range []string{"a", "b", "c"} {
+		c := model.Conversation{ID: src + ":1", NativeID: "1", Source: src, Title: "same", Kind: model.KindP2P, Platform: "feishu"}
+		if err := s.UpsertConversation(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.IngestMessages(ctx, []model.Message{{ID: src + ":m1", ConversationID: c.ID, Source: src, Text: "hello", SentAt: now}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts, err := s.SourceCounts(ctx)
+	if err != nil || counts["b"]["unread"] != 1 || counts["a"]["group"] != 0 {
+		t.Fatalf("%v %v", counts, err)
+	}
+	var at time.Time
+	id := ""
+	for _, want := range []string{"a", "c"} {
+		list, err := s.Inbox(ctx, "unread", []string{"c", "a"}, at, id, 1)
+		if err != nil || len(list) != 1 || list[0].Source != want {
+			t.Fatalf("%v %v", list, err)
+		}
+		at, id = list[0].LastMessageAt, list[0].ID
+	}
+	detail, err := s.ConversationDetail(ctx, "b:1")
+	if err != nil || detail.LastPreview != "hello" {
+		t.Fatalf("%+v %v", detail, err)
+	}
+}

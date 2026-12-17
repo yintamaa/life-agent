@@ -1,4 +1,9 @@
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Send, ShieldAlert, X } from "lucide-react";
+import { useSessionDraft } from "../lib/useSessionDraft";
+import { ApprovalCard } from "./TaskDetail";
+import { RUNTIME_LABEL } from "../lib/task";
+import { useAssistantModels } from "./AssistantModels";
+import { Contribute } from "./Knowledge";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Activity, ArrowUp, ArrowUpRight, Code2, MessageSquareText, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -205,7 +210,7 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble">{p.text}{p.queued && <span className="chat-queued">排队中</span>}</div>
+                <div className="chat-bubble">{p.text}{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">已排队</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? "已追加" : "后台执行"}</span>}</div>
               </div>
             );
           case "result": {
@@ -214,7 +219,7 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
             return (
               <div key={e.seq} className="chat-row is-xiaoci">
                 <Hedgehog mood="idle" size={32} animate={false} className="chat-avatar" />
-                <div className="chat-bubble is-md"><Md text={text} /><span className="chat-time">{relTime(e.at)}</span></div>
+                <div className="chat-bubble is-md"><Md text={text} /><Contribute text={text} source={"小刺回复 · " + e.at} /><span className="chat-time">{relTime(e.at)}</span></div>
               </div>
             );
           }
@@ -306,12 +311,15 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [state, setState] = useState<AssistantState | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useSessionDraft("assistant");
   const [sending, setSending] = useState(false);
+  const [replyTo, setReplyTo] = useSessionDraft("assistant-reply");
+  const models = useAssistantModels(state, sending);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall">("chat");
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
+  const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => api.assistant().then((s) => {
@@ -345,11 +353,17 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
     if (el) el.scrollTop = el.scrollHeight;
   }, [events.length, state?.busy]);
 
-  const send = () => {
+  const questions = state?.main?.team?.questions ?? {};
+  useEffect(() => {
+    if (!state?.busy || state.ticket || state.runtime === "agy" || state.main?.pending_approvals) return;
+    const timer = setTimeout(() => refresh.current(), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const send = (mode?: "steer" | "background") => {
     const t = text.trim();
-    if (!t || sending) return;
+    if (!t || sending || models.incomplete) return;
     setSending(true); setErr("");
-    api.ask(t).then(() => { setText(""); load(); }).catch((e) => setErr((e as Error).message)).finally(() => setSending(false));
+    models.send(t, mode, replyTo || undefined).then(() => { setText(""); setReplyTo(""); return load(); }).catch((e) => setErr((e as Error).message)).finally(() => setSending(false));
   };
   const handoff = () => {
     if (!confirm("让新的一代小刺接手？没关的便签会原样交给它，旧的对话归档。")) return;
@@ -360,7 +374,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const m = mood(state);
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
-  const ready = state?.agent_ready ?? false;
+  const ready = models.available ?? false;
 
   return (
     <div className="page assistant">
@@ -373,6 +387,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
             <div className="assistant-line">{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
+            <Contribute />
             {state?.main && (
               <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={state.busy}
                 title={state.suggest_handoff ? `已经跑了 ${state.main.team?.turns ?? 0} 轮，对话太长会变慢变糊涂，建议换代` : "让新的一代小刺接手"}>
@@ -397,25 +412,51 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
               <div className="assistant-empty">
                 <Hedgehog mood="happy" size={96} />
                 <h2>你说需求，小刺去办</h2>
-                <p>它会把事情拆成便签，派给各台机器上的 Agent，做完逐条验收；只有要你拍板的事才来找你。</p>
+                <p>小刺会拆分任务，分派给 Agent，再逐条验收。</p>
                 <div className="assistant-examples">
-                  {["把今天群里 @我 的需求整理成便签，能办的先办", "给 life-agent 的任务列表加分页，前后端一起改", "查一下昨晚的计量告警是怎么回事"].map((ex) => (
-                    <button key={ex} className="fact" onClick={() => setText(ex)}>{ex}</button>
+                  {[
+                    { icon: MessageSquareText, text: "把今天群里 @我 的需求整理成便签" },
+                    { icon: Code2, text: "给 Life Agent 的任务列表加上分页" },
+                    { icon: Activity, text: "查一下昨晚的计量告警是怎么回事" },
+                  ].map(({ icon: Icon, text: example }) => (
+                    <button key={example} onClick={() => { setText(example); draft.current?.focus(); }}>
+                      <Icon size={16}/><span>{example}</span><ArrowUpRight size={15}/>
+                    </button>
                   ))}
                 </div>
               </div>
             )}
           </div>
           <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
+          {(!!state?.approvals?.length || !!Object.keys(questions).length) && <div className="assistant-decisions">
+            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} onDecided={changed}
+              ev={{ type: "approval", seq: 0, at: a.created_at, payload: { id: a.id, tool: a.tool, input: a.input, reason: a.reason, expires_at: a.expires_at } }} />)}
+            {Object.entries(questions).map(([id, q]) => <div className="assistant-question" key={id}>
+              <span>{q}</span>
+              <button type="button" className="btn btn-quiet" aria-pressed={replyTo === id}
+                onClick={() => { setReplyTo(replyTo === id ? "" : id); draft.current?.focus(); }}>
+                {replyTo === id ? "取消回复" : "回复问题"}
+              </button>
+            </div>)}
+          </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
-            <textarea rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
-              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : state?.busy ? "小刺在想事情，你说的会排在它想完之后" : "跟小刺说要办什么…"}
+            <textarea ref={draft} rows={1} value={text} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
+              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : "跟小刺说要办什么…"}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={send} disabled={!text.trim() || sending} aria-label="发送">
-              {state?.busy ? <CornerDownLeft size={14} /> : <Send size={14} />}
+            <button className="btn btn-primary" onClick={() => send()} disabled={!text.trim() || sending || models.incomplete} aria-label="发送" title={state?.busy ? "排到下一轮" : "发送"}>
+              {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
+            {models.picker}
+            {state?.main && !models.switching && !isMock() && !replyTo && <div className="assistant-dispatch">
+              {state.ticket && <button type="button" disabled={sending || !text.trim()} onClick={() => send("steer")}
+                title="使用当前回合的模型，交由原生会话处理">追加到本轮</button>}
+              <button type="button" disabled={sending || !text.trim() || models.incomplete} onClick={() => send("background")}
+                title="独立建立便签，只发送输入框中的内容，结束后向小刺回报">交给后台</button>
+              {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : "回车排队"}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
+            </div>}
+            {replyTo && !questions[replyTo] && <button className="assistant-exit-reply" onClick={() => setReplyTo("")}>问题已处理，退出回复</button>}
           </div>
         </section>
         <aside className="assistant-wall" aria-label="便签墙">

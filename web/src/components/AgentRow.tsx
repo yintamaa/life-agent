@@ -46,12 +46,12 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}): Age
 
 /** A session you run yourself: same row, its "where" and folder as meta. */
 export function outsideItem(o: OutsideSession): AgentItem {
-  const live = o.state !== "idle";
+  const live = o.state === "working" || o.state === "needs";
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
     activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
-    fallback: o.last_text || undefined,
-    meta: [RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean).join(" · "),
+    fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ") : o.last_text || undefined,
+    meta: [...new Set([RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean))].join(" · "),
     turnAt: live ? o.turn_at : undefined, inTurn: live && !!o.turn_at, updatedAt: o.updated_at,
   };
 }
@@ -60,18 +60,18 @@ export function outsideItem(o: OutsideSession): AgentItem {
  * One agent: status mark, title, what it is doing right now, and how long
  * this turn has been running (ticking) — or when it last changed.
  */
-export function AgentRow({ a, onOpen, selected, compact }: { a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
+export function AgentRow({ a, onOpen, selected, compact, subtitle }: { subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
   const timing = !!(a.inTurn && a.turnAt);
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
   return (
     <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`}
-      onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
+      title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
         <span className="agent-row-title">{a.title}</span>
-        <span className="agent-row-sub">{line}</span>
+        <span className="agent-row-sub">{subtitle || line}</span>
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}
       </span>
       <span className="agent-row-time">{time}</span>

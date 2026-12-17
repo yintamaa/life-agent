@@ -15,12 +15,16 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -30,6 +34,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
@@ -38,15 +43,19 @@ import (
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
-	Store      *store.Store
-	Connectors map[string]connector.Connector
-	Statuses   map[string]*connector.Status
-	Static     fs.FS // web/dist; may be nil
-	Auth       *Authenticator
-	Work       *work.Manager    // nil when agent orchestration is disabled
-	Push       *push.Service    // nil when push is disabled
-	Feed       *push.Feed       // notification stream for the Android app; nil when push is disabled
-	Device     *device.Receiver // SMS / notifications reported by phones; nil when disabled
+	inbox       inboxModel
+	GitHubToken string
+	manageMu    sync.Mutex
+	Controls    map[string]*connector.Control
+	Store       *store.Store
+	Connectors  map[string]connector.Connector
+	Statuses    map[string]*connector.Status
+	Static      fs.FS // web/dist; may be nil
+	Auth        *Authenticator
+	Work        *work.Manager    // nil when agent orchestration is disabled
+	Push        *push.Service    // nil when push is disabled
+	Feed        *push.Feed       // notification stream for the Android app; nil when push is disabled
+	Device      *device.Receiver // SMS / notifications reported by phones; nil when disabled
 
 	mu   sync.Mutex
 	subs map[*subscriber]struct{}
@@ -54,6 +63,7 @@ type Server struct {
 }
 
 type subscriber struct {
+	peer string // HTTP/1 only: browser connection slots are shared across tabs
 	ch   chan event
 	gone chan struct{} // closed when the hub drops a slow subscriber
 }
@@ -65,7 +75,7 @@ type event struct {
 
 // NewServer creates a server; call Notify on any data/status change.
 func NewServer(st *store.Store, conns map[string]connector.Connector, stats map[string]*connector.Status, static fs.FS) *Server {
-	s := &Server{Store: st, Connectors: conns, Statuses: stats, Static: static,
+	s := &Server{Controls: map[string]*connector.Control{}, Store: st, Connectors: conns, Statuses: stats, Static: static,
 		subs: map[*subscriber]struct{}{}, kick: make(chan string, 256)}
 	go s.fanout()
 	return s
@@ -120,8 +130,23 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/sources", s.sources)
 	mux.HandleFunc("GET /api/counts", s.counts)
+	mux.HandleFunc("GET /api/triage", s.triageSettings)
+	mux.HandleFunc("GET /api/triage/models", localManagement(s.triageModels))
+	mux.HandleFunc("POST /api/triage", localManagement(s.triageSettings))
 	mux.HandleFunc("GET /api/conversations", s.conversations)
+	mux.HandleFunc("GET /api/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id"))
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		c.CanSend = s.canSendTo(c.Conversation)
+		writeJSON(w, c)
+	})
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.messages)
+	mux.HandleFunc("GET /api/conversations/{id}/emotions", s.emotions)
+	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/images/{index}", s.image)
+	mux.HandleFunc("GET /api/conversations/{id}/messages/{message}/video", s.video)
 	mux.HandleFunc("POST /api/conversations/{id}/read", s.read)
 	mux.HandleFunc("POST /api/conversations/{id}/done", s.done)
 	mux.HandleFunc("POST /api/conversations/{id}/send", s.send)
@@ -129,10 +154,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/search", s.search)
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/whoami", s.whoami)
+	s.registerConnections(mux)
 	s.registerWork(mux)
+	s.registerAutomation(mux)
 	s.registerPush(mux)
 	s.registerDevice(mux)
 	s.registerAssistant(mux)
+	s.registerStudio(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if s.Static != nil {
 		mux.Handle("/", spa(s.Static))
@@ -162,13 +190,56 @@ func parseTime(s string) time.Time {
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
 
-func (s *Server) sources(w http.ResponseWriter, _ *http.Request) {
-	out := make([]model.SourceStatus, 0, len(s.Statuses))
-	for _, st := range s.Statuses {
-		out = append(out, st.Snapshot())
+func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
+	type source struct {
+		model.SourceStatus
+		CanSend     bool           `json:"can_send"`
+		ManualSend  bool           `json:"manual_send,omitempty"`
+		CanStart    bool           `json:"can_start,omitempty"`
+		CanLogin    bool           `json:"can_login,omitempty"`
+		SendBlocked string         `json:"send_blocked,omitempty"`
+		Counts      map[string]int `json:"counts,omitempty"`
 	}
-	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformMail: 4,
-		model.PlatformSMS: 5, model.PlatformNotification: 6}
+	var counts map[string]map[string]int
+	if r.URL.Query().Get("counts") == "1" {
+		var err error
+		counts, err = s.Store.SourceCounts(r.Context())
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	out := make([]source, 0, len(s.Statuses))
+	for _, st := range s.Statuses {
+		snap := st.Snapshot()
+		row := source{SourceStatus: snap, CanSend: s.canSend(snap.ID), Counts: counts[snap.ID]}
+		if s.manualSend(snap.ID, r) {
+			row.ManualSend, row.CanSend = true, true
+		}
+		if control := s.Controls[snap.ID]; control != nil && !control.Running() {
+			row.CanStart = directLocalRequest(r)
+		}
+		if ext, ok := s.Connectors[snap.ID].(*extension.Archive); ok && ext.LoginAvailable() && ext.NeedsLogin() {
+			row.CanLogin = directLocalRequest(r)
+		}
+		if gate, ok := s.Connectors[snap.ID].(interface{ SendBlockedReason() string }); ok && !row.CanSend {
+			row.SendBlocked = gate.SendBlockedReason()
+		}
+		out = append(out, row)
+		delete(counts, snap.ID)
+	}
+	// Disconnected archives remain browsable and never accept sends.
+	for id, c := range counts {
+		platform, _, _ := strings.Cut(id, ":")
+		name := id + " · 历史"
+		if id == extension.LarkxSource {
+			platform = model.PlatformFeishu
+			name = "飞书（LarkAgentX）· 历史"
+		}
+		out = append(out, source{SourceStatus: model.SourceStatus{ID: id, Name: name, Platform: platform, State: model.StateDisabled}, Counts: c})
+	}
+	order := map[string]int{model.PlatformWeChat: 0, model.PlatformFeishu: 1, model.PlatformQQ: 2, model.PlatformDiscord: 3, model.PlatformTelegram: 4, model.PlatformSlack: 5, model.PlatformIMessage: 6, model.PlatformMail: 7,
+		model.PlatformSMS: 8, model.PlatformNotification: 9, model.PlatformWeCom: 10, model.PlatformDingTalk: 11, model.PlatformExtension: 12}
 	sort.Slice(out, func(i, j int) bool {
 		if order[out[i].Platform] != order[out[j].Platform] {
 			return order[out[i].Platform] < order[out[j].Platform]
@@ -185,6 +256,14 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Work != nil {
+		if c["memory_pending"], c["dev_pending"], err = s.Store.StudioCounts(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if c["workflow_waiting"], err = s.Store.WaitingWorkflows(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 		if c["tasks_active"], c["approvals"], err = s.Store.WorkCounts(r.Context()); err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -203,7 +282,11 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 	if view == "" {
 		view = "all"
 	}
-	rows, err := s.Store.ListConversations(r.Context(), view, q.Get("source"), parseTime(q.Get("before")), atoi(q.Get("limit")))
+	sources := q["source"]
+	if len(sources) == 1 && sources[0] == "" {
+		sources = nil
+	}
+	rows, err := s.Store.Inbox(r.Context(), view, sources, parseTime(q.Get("before")), q.Get("before_id"), atoi(q.Get("limit")))
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
@@ -214,11 +297,24 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) fillCanSend(rows []store.ConversationRow) {
 	for i := range rows {
-		rows[i].CanSend = s.canSend(rows[i].Source)
+		rows[i].CanSend = s.canSendTo(rows[i].Conversation)
 	}
 }
 
+func (s *Server) canSendTo(conv model.Conversation) bool {
+	if m := s.Controls[conv.Source]; m != nil && !m.Running() {
+		return false
+	}
+	if g, ok := s.Connectors[conv.Source].(interface{ CanSendTo(string) bool }); ok {
+		return g.CanSendTo(conv.NativeID)
+	}
+	return s.canSend(conv.Source)
+}
+
 func (s *Server) canSend(source string) bool {
+	if m := s.Controls[source]; m != nil && !m.Running() {
+		return false
+	}
 	c, ok := s.Connectors[source]
 	if !ok {
 		return false
@@ -246,9 +342,36 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"seq": cur, "reset": reset, "conversations": rows})
 }
 
+// Keep optional remote lookups off the chat history loading path.
+func (s *Server) emotions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	conv, err := s.Store.ConversationDetail(ctx, r.PathValue("id"))
+	if err != nil {
+		notFoundOr500(w, err)
+		return
+	}
+	ext, ok := s.Connectors[conv.Source].(*extension.Archive)
+	if !ok || conv.Source != extension.LarkxSource {
+		writeJSON(w, struct{}{})
+		return
+	}
+	rows, err := s.Store.MessagePage(ctx, conv.ID, time.Time{}, r.URL.Query().Get("before_id"), 50)
+	if err != nil {
+		writeErr(w, 500, "无法读取消息")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, ext.Emotions(ctx, conv.Conversation, rows))
+}
+
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
+	// A saved deep link must follow the same visibility rules as the inbox.
+	if _, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id")); err != nil {
+		notFoundOr500(w, err)
+		return
+	}
 	q := r.URL.Query()
-	msgs, err := s.Store.ListMessages(r.Context(), r.PathValue("id"), parseTime(q.Get("before")), atoi(q.Get("limit")))
+	msgs, err := s.Store.MessagePage(r.Context(), r.PathValue("id"), parseTime(q.Get("before")), q.Get("before_id"), atoi(q.Get("limit")))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -295,7 +418,10 @@ func (s *Server) done(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		Receipt     bool   `json:"receipt"`
+		Fingerprint string `json:"fingerprint"`
+		ReplyTo     string `json:"reply_to"`
+		Text        string `json:"text"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
 		writeErr(w, 400, "text required")
@@ -310,17 +436,54 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snd, ok := s.Connectors[conv.Source].(connector.Sender)
-	if !ok || !s.canSend(conv.Source) {
+	manual := body.Fingerprint != ""
+	if manual && (!s.manualSend(conv.Source, r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
+		writeErr(w, http.StatusForbidden, "请在本机重新检查飞书发送权限")
+		return
+	}
+	if !ok || (!manual && !s.canSendTo(conv)) {
 		writeErr(w, http.StatusNotImplemented, connector.ErrSendUnsupported.Error())
 		return
+	}
+
+	send := snd.Send
+	var replyID string
+	if body.ReplyTo != "" {
+		replier, ok := snd.(connector.Replier)
+		if manual && !snd.(*extension.Archive).CanReplyManual(conv.NativeID) || !manual && !ok {
+			writeErr(w, 501, "该渠道不支持引用回复")
+			return
+		}
+		target, err := s.Store.MessageTarget(r.Context(), conv, body.ReplyTo)
+		if err != nil {
+			notFoundOr500(w, err)
+			return
+		}
+		if manual && target.Type == model.TypeSystem {
+			writeErr(w, 400, "不能回复系统消息")
+			return
+		}
+		replyID = target.ID
+		if !manual {
+			send = func(ctx context.Context, chat, text string) error { return replier.Reply(ctx, chat, target.ID, text) }
+		}
 	}
 
 	// Idempotency: the same key always yields the first request's outcome,
 	// so a client retrying after a network blip never double-sends.
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if _, ext := snd.(*extension.Archive); ext && key == "" {
+		writeErr(w, http.StatusBadRequest, "发送扩展消息需要 Idempotency-Key")
+		return
+	}
 	if key != "" {
 		key = conv.ID + "|" + key
-		prev, err := s.Store.BeginOp(r.Context(), key)
+		digest := sha256.Sum256([]byte(replyID + "\x00" + body.Text))
+		prev, err := s.Store.BeginBoundOp(r.Context(), key, hex.EncodeToString(digest[:]))
+		if errors.Is(err, store.ErrOpMismatch) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -342,14 +505,24 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
-	if err := snd.Send(ctx, conv.NativeID, body.Text); err != nil {
+	var ref string
+	if manual {
+		ref, err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, replyID, body.Text, key, body.Fingerprint)
+	} else if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
+		err = keyed.SendOnce(ctx, conv.NativeID, replyID, body.Text, key)
+	} else {
+		err = send(ctx, conv.NativeID, body.Text)
+	}
+	if err != nil {
 		status, msg = http.StatusBadGateway, err.Error()
-		if errors.Is(err, connector.ErrSendUnsupported) {
+		if errors.Is(err, extension.ErrDeliveryUnknown) {
+			status = http.StatusGatewayTimeout
+		} else if errors.Is(err, connector.ErrSendUnsupported) {
 			status = http.StatusNotImplemented
 		}
 	}
 	if key != "" {
-		if err := s.Store.FinishOp(ctx, key, status, msg); err != nil {
+		if err := s.Store.FinishOp(context.WithoutCancel(ctx), key, status, msg); err != nil {
 			slog.Warn("idempotency receipt", "err", err)
 		}
 	}
@@ -357,7 +530,11 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, status, msg)
 		return
 	}
-	// The sent message shows up on the connector's next sync.
+	// Match the eventual archive row by ID, even for consecutive identical texts.
+	if body.Receipt && manual && conv.Source == extension.LarkxSource && ref != "" && len(ref) <= 512 {
+		writeJSON(w, map[string]string{"message_id": model.ConvID(conv.ID, base64.RawURLEncoding.EncodeToString([]byte(ref)))})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -385,7 +562,32 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	sub := &subscriber{ch: make(chan event, 32), gone: make(chan struct{})}
+	// Old tabs can reconnect together after a hub restart. Reserve HTTP/1
+	// connections for normal API calls even before they reload the new UI.
+	if r.ProtoMajor == 1 {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			host = r.RemoteAddr
+		}
+		sub.peer = host + "\x00" + r.Host + "\x00" + r.UserAgent()
+	}
 	s.mu.Lock()
+	if sub.peer != "" {
+		active := 0
+		for other := range s.subs {
+			if other.peer == sub.peer {
+				active++
+			}
+		}
+		if active >= 4 {
+			s.mu.Unlock()
+			// After EOF, EventSource waits before reconnecting. The socket
+			// can serve regular requests in the meantime. Refresh even when
+			// only unsequenced state (such as agent status) has changed.
+			_, _ = w.Write([]byte("retry: 10000\nevent: changed\ndata: {}\n\n"))
+			return
+		}
+	}
 	s.subs[sub] = struct{}{}
 	s.mu.Unlock()
 	defer func() {

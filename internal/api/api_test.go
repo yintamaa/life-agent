@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -80,6 +81,9 @@ func TestIdempotentSend(t *testing.T) {
 	if n := fc.sends.Load(); n != 1 {
 		t.Fatalf("connector called %d times, want 1", n)
 	}
+	if w := do(h, "POST", "/api/conversations/x:c/send", `{"text":"changed"}`, hdr); w.Code != 409 || fc.sends.Load() != 1 {
+		t.Fatal("changed payload reused send receipt", w.Code)
+	}
 	// Failures are replayed too (a user-initiated retry uses a new key).
 	fc.fail = true
 	hdr = map[string]string{"Idempotency-Key": "def"}
@@ -102,6 +106,36 @@ func TestDoneConflict(t *testing.T) {
 	}
 	if w := do(h, "POST", "/api/conversations/x:nope/done", "", nil); w.Code != 404 {
 		t.Fatalf("want 404, got %d", w.Code)
+	}
+}
+
+func TestSSELeavesRoomForPageRequests(t *testing.T) {
+	srv, _, _ := setup(t)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	tr := &http.Transport{MaxConnsPerHost: 6}
+	t.Cleanup(tr.CloseIdleConnections)
+	client := &http.Client{Transport: tr, Timeout: 4 * time.Second}
+	for i := 0; i < 8; i++ {
+		resp, err := client.Get(ts.URL + "/api/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		if i >= 4 {
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || !strings.Contains(string(body), "retry: 10000") || !strings.Contains(string(body), "event: changed") {
+				t.Fatalf("expected short refresh on overflow: %q %v", body, err)
+			}
+		}
+	}
+	resp, err := client.Get(ts.URL + "/api/counts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.Status)
 	}
 }
 
@@ -261,5 +295,31 @@ func TestOutsideControlEndpoint(t *testing.T) {
 	}
 	if l.count != 1 {
 		t.Fatal(l.count)
+	}
+}
+
+func (l *testOutsideLink) NativeView(_ context.Context, q node.NativeQuery) (node.NativeView, error) {
+	return node.NativeView{Text: "stream"}, nil
+}
+func TestOutsideNativeScope(t *testing.T) {
+	srv, st, _ := setup(t)
+	srv.Work = work.New(st)
+	srv.Auth = NewAuthenticator(AuthConfig{Tokens: []string{"test-token"}})
+	l := &testOutsideLink{}
+	srv.Work.Attach(l)
+	srv.Work.SetOutside(l.Name(), l, []node.OutsideSession{{ID: "codex:deadbeef", Runtime: "codex", SessionID: "deadbeef", Control: &node.Control{Lease: "fresh"}}})
+	h := srv.Handler()
+	path := "/api/outside/local/codex%3Adeadbeef/"
+	for _, lease := range []string{"", "old", "fresh"} {
+		w := do(h, "GET", path+"native", "", map[string]string{"X-Outside-Lease": lease})
+		if (w.Code == 200 && strings.Contains(w.Body.String(), "stream")) != (lease == "fresh") {
+			t.Fatal(lease, w.Code, w.Body)
+		}
+	}
+	for _, origin := range []string{"", "http://other", "http://localhost"} {
+		w := do(h, "POST", "http://localhost"+path+"control", `{"action":"owner","text":"继续","lease":"fresh"}`, map[string]string{"Authorization": "Bearer test-token", "Idempotency-Key": "owner", "Sec-Fetch-Site": "same-origin", "Origin": origin, "X-Lifeagent-Admin": "1"})
+		if w.Code != 403 || l.count != 0 {
+			t.Fatal(w.Code, w.Body)
+		}
 	}
 }

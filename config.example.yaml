@@ -2,6 +2,19 @@
 listen: 127.0.0.1:7788      # 只监听本机；跨设备访问建议走 Tailscale
 data_dir: data              # SQLite 数据库位置
 
+# 只启动显式启用且已审核的本地 Persona 扩展，详见 docs/extensions.md
+# extensions:
+#   - enabled: false
+#     managed: true              # 允许在本机页面启用，启停状态会保留
+#     dir: ./extensions/example   # 相对本配置文件
+#     connector: example          # 需同时声明 status 和 archive
+#     settings: {}                # 仅非敏感配置
+#     editable_settings: []       # 允许在页面调整的布尔或枚举字段
+#     structured_qr: true        # 仅对已认可的插件开启扫码登录
+#     # LarkAgentX 省略下项时默认允许在本机网页确认发送文字。空映射保持只读。
+#     outbound_bindings: {}      # 可限定到已授权的原生会话 ID 和对应发送选项
+#     login_hosts: []             # 仅已批准的 HTTPS 设备授权站点，填精确主机名
+
 triage:
   fresh_window: 24h         # 早于此时间的历史消息（首次回填）不计未读/需要看
   self_names: ["你的微信昵称", "你的QQ群名片"]   # 文本里 "@名字" 视为 @我（微信/QQ 文本兜底）
@@ -13,15 +26,18 @@ triage:
     sender_patterns: []
     text_patterns: ['\[FIRING\]', '\bP[01]\b', "告警"]   # 仅对机器人消息生效
 
-feishu:
-  enabled: true
-  cli_path: lark-cli        # 用你本人身份（user）同步，需先 lark-cli auth login
-  poll_interval: 30s
-  chat_limit: 100           # 跟踪最活跃的 N 个会话
-  hot_chats: 10             # 每轮必拉的头部会话数
-  sweep_every: 10           # 每 N 轮全量扫一遍
-  backfill: 72h             # 首次同步回填时长
-  send: false               # 打开后可在平台内以你本人身份回复
+# 飞书消息通过已审核的 Persona 扩展登记。具体登录限制见 docs/extensions.md。
+# 仅有独立 Messaging v1 服务时，另可显式配置以下来源。
+# feishu:
+#   enabled: true
+#   poll_interval: 30s
+#   chat_limit: 100
+#   send: false
+#   personal:
+#     endpoint: https://messaging.example.invalid
+#     account: "<服务账号>"
+#     user_id: "<本人用户 ID>"
+#     send_chats: ["<会话原始 ID>"]
 
 wechat:
   enabled: false
@@ -66,15 +82,21 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
   enabled: false
   name: mac-mini
   claude_code: { enabled: true, path: claude }   # 推荐原生安装（~/.local/bin/claude）；也可写绝对路径或 ~/ 开头的路径
-  codex: { enabled: true, path: codex }    # Codex 无交互模式不能逐步审批，靠 workspace-write 沙箱兜底
+  codex: { enabled: true, path: codex }    # 小刺通过 app-server 审批，普通任务使用 exec 和 workspace-write 沙箱
+  agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后小刺可选，也可派活或继续原会话，使用本机 CLI 权限设置
   workspaces:                 # Agent 只能在这些目录里干活
+    # 从空闲会话创建分支时，另配一个与原会话目录完全一致的工作区，两个会话共享文件
+    # - { name: local-app, path: ~/project/life-agent, worktree: false }
     - name: life-agent
       path: ~/Project/life-agent
       worktree: true          # 每个任务一个 git worktree + 分支 life-agent/<任务ID>
-  max_concurrent: 2           # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
-  outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex 会话（默认只读，见 docs/design-agents.md 3.7）
-    control: false             # 设为 true 后，可在网页逐个接管会话。仅对可信 hub 开启
+  max_concurrent: 2           # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
+  outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（默认只读，见 docs/design-agents.md 3.7）
+    control: false             # 设为 true 后，可在网页逐个连接原会话。仅对可信 hub 开启
     disabled: false
+    live_only: false          # 设为 true 只列活跃会话，停止扫描和更新历史索引
+    # agy_acp_workspaces: [~/projects/example]  # 仅允许这些原目录的 agy 会话通过 ACP 恢复，需 control 和 Node.js 22.13+
+    # agy_dir: ~/.gemini/antigravity-cli  # 发现与执行使用同一配置目录
     # claude_dir: ~/.claude     # 默认 $CLAUDE_CONFIG_DIR 或 ~/.claude
     # codex_dir: ~/.codex       # 默认 $CODEX_HOME 或 ~/.codex
   approval:                   # 默认：执行但每步审批（只读工具、工作区内改文件、白名单命令自动放行）
@@ -91,33 +113,81 @@ discord:                      # Bot 接入（不使用用户 token：selfbot 违
   backfill: 72h
   send: false
 
+# 以下渠道都需要手动启用。环境变量应设置在运行 hub 的进程中。
+telegram:                     # 专用 Telegram Bot，不能与 webhook 或其他轮询器共用
+  enabled: false
+  token_env: TELEGRAM_BOT_TOKEN
+  self_user_id: 0             # 可选，个人用户的数字 ID
+  username: ""                # 可选，识别 @我
+  send: false
+
+slack:                        # 默认只收指定会话的主时间线
+  thread_limit: 0             # 可选 1 到 50，轮询每个会话最近的主消息回复
+  enabled: false
+  token_env: SLACK_TOKEN
+  self_user_id: ""
+  channels: {}                # 会话 ID 到显示名的映射，例如 { CHANNEL_ID: "项目群" }
+  interval: 1m
+  send: false
+
+imessage:                     # macOS 信息库，纯文本只读
+  enabled: false
+  path: ~/Library/Messages/chat.db
+  interval: 15s
+
+wecom:                        # 企业微信智能机器人，长连接模式
+  enabled: false
+  bot_id_env: WECOM_BOT_ID
+  secret_env: WECOM_BOT_SECRET
+  send: false
+
+dingtalk:                     # 钉钉应用机器人，Stream 模式
+  enabled: false
+  client_id_env: DINGTALK_CLIENT_ID
+  secret_env: DINGTALK_CLIENT_SECRET
+  send: false
+
 agents:                       # Agent 预设：手机上派活只需选一个名字（需要对应 node 在线）
   - name: life-agent-dev
     title: life-agent 开发
     node: mac-mini
     workspace: life-agent
-    runtime: claude-code
+    runtime: codex          # 省略 runtime 时也使用 Codex
     instructions: |
       你在维护 life-agent 仓库。改动前先读 README 和相关 docs；保持实现精简，不引入不必要的依赖；完成后跑 make test。
   # - name: client-dev
   #   title: client 开发
   #   node: work-laptop       # 公司代码只在工作电脑上读写
   #   workspace: client
-  #   runtime: claude-code
+  #   runtime: codex
+
+# 单仓库 Meego 交付。未配置时，启用 worktree 的本机 Go 项目仅本地验证。
+# 请先阅读 docs/knowledge/meego-delivery.md，确认源分支独占与平台审批保护。
+# deliveries:
+#   - agent: life-agent-dev
+#     project: demo
+#     origin_host: code.example.invalid
+#     repo: org/demo
+#     target: main
+#     exclusive_source: true
+#     test: [go, test, ./...]
 
 team:                         # 团队模式：主 Agent 拆解任务，分派给上面的多个预设（可以在不同机器上）并行执行，再汇总
-  # lead: life-agent-dev      # 默认的主 Agent；不填则用第一个可用的预设
+  # lead: life-agent-dev      # 默认的主 Agent；不填优先用可用的 Codex 预设
   max_subtasks: 6             # 每轮最多几个子任务
   max_rounds: 3               # 最多几轮（每轮结束后主 Agent 可以根据结果再派下一轮）
 
-assistant:                    # 小刺：常驻主会话，你说需求，它拆成便签派给上面的 Agent、逐条验收，有事才找你（见 docs/design-agents.md 3.6）
-  # agent: life-agent-dev     # 小刺用哪个预设；不填用 team.lead，再不填用第一个可用的
+assistant:                    # 小刺：常驻主会话，直接执行或拆成后台便签并逐条验收（见 docs/design-agents.md 3.6）
+  # agent: life-agent-dev     # 小刺用哪个预设；不填用 team.lead，再不填优先用可用的 Codex 预设
   max_open: 8                 # 同时最多几张没关的便签
   max_rework: 2               # 同一张便签最多打回几次，再不达标转给你
   stall_minutes: 20           # 进行中的便签多少分钟没动静算卡住，转给你
   handoff_turns: 40           # 小刺跑了这么多轮后提示换代（交接给新的一代，便签保留）
 
 device:                       # Android App 上报短信和手机通知（见 docs/android.md）
+  # 手机端先选中要采集的 App。按包名单列通知摘要，只读，不能补拉聊天记录。
+  # im_apps:
+  #   com.whatsapp: WhatsApp
   enabled: false
   # keep_otp: false           # 默认不存验证码短信和通知；设为 true 才保留
 

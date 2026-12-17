@@ -1,10 +1,16 @@
 import type { Platform, SourceState } from "./types";
 
 export const PLATFORM: Record<Platform, { label: string; color: string; glyph: string }> = {
+  extension: { label: "扩展", color: "#406B78", glyph: "扩" },
   wechat: { label: "微信", color: "#07C160", glyph: "微" },
   feishu: { label: "飞书", color: "#3370FF", glyph: "飞" },
   qq: { label: "QQ", color: "#12B7F5", glyph: "Q" },
   discord: { label: "Discord", color: "#5865F2", glyph: "D" },
+  wecom: { label: "企业微信", color: "#1976d2", glyph: "企" },
+  dingtalk: { label: "钉钉", color: "#1677ff", glyph: "钉" },
+  telegram: { label: "Telegram", color: "#168ACD", glyph: "T" },
+  slack: { label: "Slack", color: "#611F69", glyph: "S" },
+  imessage: { label: "iMessage", color: "#2581EA", glyph: "i" },
   mail: { label: "邮件", color: "#E8890C", glyph: "@" },
   sms: { label: "短信", color: "#34A853", glyph: "信" },
   notification: { label: "手机通知", color: "#6B7280", glyph: "通" },

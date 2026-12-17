@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -99,7 +98,7 @@ func TestOutsideOverLink(t *testing.T) {
 
 	nodeDir := t.TempDir()
 	n, err := node.New(node.Config{Name: "laptop", DataDir: nodeDir,
-		Outside: node.OutsideConfig{ClaudeDir: t.TempDir(), CodexDir: cx}}, nil, "/bin/true")
+		Outside: node.OutsideConfig{AgyDir: t.TempDir(), ClaudeDir: t.TempDir(), CodexDir: cx}}, nil, "/bin/true")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,83 +138,101 @@ func TestOutsideOverLink(t *testing.T) {
 	}
 }
 
-type liveNoteLink struct {
-	NodeLink
-	sent   []node.ControlRequest
-	events []node.OutsideEvent
+type forkLink struct {
+	*remoteLink
+	turns []node.TurnReq
 }
 
-func (l *liveNoteLink) Name() string                   { return "desk" }
-func (l *liveNoteLink) Info(context.Context) node.Info { return node.Info{} }
-func (l *liveNoteLink) ControlOutside(_ context.Context, r node.ControlRequest) error {
-	l.sent = append(l.sent, r)
+func (l *forkLink) RunTurn(_ context.Context, r node.TurnReq) error {
+	l.turns = append(l.turns, r)
 	return nil
 }
-func (l *liveNoteLink) OutsideEvents(context.Context, string, int64) ([]node.OutsideEvent, error) {
-	return l.events, nil
+
+func TestTakeover(t *testing.T) {
+	for _, state := range []string{node.OutsideIdle, node.OutsideStopped} {
+		t.Run(state, func(t *testing.T) { testTakeover(t, state) })
+	}
 }
 
-func TestOutsideNoteWorkflow(t *testing.T) {
+func testTakeover(t *testing.T, sourceState string) {
 	ctx := context.Background()
-	m, st, _ := assistantRig(t, func(sp agent.Spec) string { return "知道了" })
-	l := &liveNoteLink{}
-	m.Attach(l)
-	session := node.OutsideSession{ID: "codex:11111111", Runtime: "codex", SessionID: "11111111", State: node.OutsideIdle, Title: "本机项目", Control: &node.Control{Lease: "first"}}
-	m.SetOutside(l.Name(), l, []node.OutsideSession{session})
-	if strings.Contains(m.snapshot(ctx), session.Title) {
-		t.Fatal("ungranted target leaked")
-	}
-	session.Control = &node.Control{Lease: "first", Delegate: true}
-	m.SetOutside(l.Name(), l, []node.OutsideSession{session})
-	name := outsideAgent(m.Outside()[0])
-	if !strings.Contains(m.snapshot(ctx), name) {
-		t.Fatal("missing delegated session")
-	}
-	main, err := m.Ask(ctx, "test")
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "main idle", func() bool { v, _ := st.GetTask(ctx, main.ID); return v.Status == store.TaskIdle })
-	act := action{Agent: name, Title: "复用原会话", Instruction: "检查接口", DoneWhen: []string{"报告结果"}}
-	_, nid, err := m.startNote(ctx, main, act)
+	defer st.Close()
+	m := New(st)
+	l := &forkLink{remoteLink: &remoteLink{name: "mac", info: node.Info{Runtimes: []node.RuntimeInfo{{Name: "codex"}}, Workspaces: []node.WorkspaceInfo{{Name: "here", Path: "/src"}}}}}
+	m.replace(l)
+	o := node.OutsideSession{ID: "codex:abcd1234", SessionID: "abcd1234", State: node.OutsideIdle, Cwd: "/src", Runtime: "codex"}
+	req := CreateReq{Node: "mac", OutsideID: o.ID, Instruction: "next", Runtime: "wrong", Workspace: "wrong"}
+	reject := func() {
+		t.Helper()
+		if _, err := m.Create(ctx, req); err == nil || len(l.turns) > 0 {
+			t.Fatal("unexpected dispatch")
+		}
+	}
+	reject()
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	reject() // legacy node
+	l.info.ForkTurns = true
+	l.info.Workspaces[0].Worktree = true
+	reject()
+	l.info.Workspaces[0].Worktree = false
+	for _, state := range []string{node.OutsideWorking, node.OutsideNeeds} {
+		o.State = state
+		m.SetOutside("mac", l, []node.OutsideSession{o})
+		reject()
+	}
+	o.State = sourceState
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	task, err := m.Create(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.sent) != 1 || l.sent[0].ID != session.ID || l.sent[0].Action != "dispatch" {
-		t.Fatal(l.sent)
+	if r := l.turns[0]; r.ForkFrom != o.SessionID || r.Runtime != "codex" || r.Workspace != "here" || r.SessionID != "" || r.Prompt != "next" {
+		t.Fatal(r)
 	}
-	if _, _, err = m.startNote(ctx, main, act); err == nil {
-		t.Fatal("duplicate note")
-	}
-	note, _ := st.GetNote(ctx, nid)
-	task, _ := st.GetTask(ctx, note.TaskID)
-	if task.Team == nil || task.Team.Receipt == "" || !strings.Contains(l.sent[0].Text, task.Team.Receipt) {
-		t.Fatal(task)
-	}
-	l.events = []node.OutsideEvent{{Event: agent.Event{Type: agent.EvText, Text: "无关回答"}}}
-	m.assistantTick(ctx)
-	if v, _ := st.GetNote(ctx, nid); v.State != store.NoteRunning {
-		t.Fatal(v)
-	}
-	l.events = append(l.events, node.OutsideEvent{Event: agent.Event{Type: agent.EvText, Text: "检查通过\n" + task.Team.Receipt}})
-	m.assistantTick(ctx)
-	if v, _ := st.GetNote(ctx, nid); v.State != store.NoteReview {
-		t.Fatal(v)
-	}
-	if v, _ := st.GetTask(ctx, note.TaskID); v.Result != "检查通过" {
-		t.Fatal(v)
-	}
-	if err = m.Continue(ctx, task.ID, "复查"); err != nil {
+	idle, child := store.TaskIdle, "child"
+	if err := st.UpdateTask(ctx, task.ID, store.TaskPatch{Status: &idle, SessionID: &child}); err != nil {
 		t.Fatal(err)
 	}
-	m.assistantTick(ctx)
-	if v, _ := st.GetNote(ctx, nid); v.State != store.NoteRunning {
-		t.Fatal("stale result", v)
+	if err := m.Continue(ctx, task.ID, "again"); err != nil {
+		t.Fatal(err)
 	}
-	session.Control = &node.Control{Lease: "different", Delegate: true}
-	m.SetOutside(l.Name(), l, []node.OutsideSession{session})
-	if _, ok := m.outsideTarget(name); ok {
-		t.Fatal("grant survived rejoin")
+	if r := l.turns[1]; r.ForkFrom != "" || r.SessionID != child {
+		t.Fatal(r)
 	}
-	time.Sleep(100 * time.Millisecond)
+}
+
+func TestAgyResumeOriginal(t *testing.T) {
+	ctx := context.Background()
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := New(st)
+	l := &forkLink{remoteLink: &remoteLink{name: "mac", info: node.Info{Runtimes: []node.RuntimeInfo{{Name: "agy"}}, Workspaces: []node.WorkspaceInfo{{Name: "here", Path: "/src"}}}}}
+	m.replace(l)
+	id := "11111111-1111-1111-1111-111111111111"
+	o := node.OutsideSession{ID: "agy:" + id, SessionID: id, State: node.OutsideStopped, Cwd: "/src", Runtime: "agy", ResumeOriginal: true}
+	req := CreateReq{Node: "mac", OutsideID: o.ID, Instruction: "next"}
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	if _, err := m.Create(ctx, req); err == nil {
+		t.Fatal("missing explicit consent")
+	}
+	req.ResumeOriginal = true
+	o.State = node.OutsideIdle
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	if _, err := m.Create(ctx, req); err == nil {
+		t.Fatal("open session")
+	}
+	o.State = node.OutsideStopped
+	m.SetOutside("mac", l, []node.OutsideSession{o})
+	if _, err := m.Create(ctx, req); err != nil || len(l.turns) != 1 || l.turns[0].ForkFrom != "" || l.turns[0].SessionID != id {
+		t.Fatal(l.turns, err)
+	}
 }

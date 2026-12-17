@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { isMock } from "./api";
 import "./styles.css";
+import "./workbench.css";
+import "./components/SessionList.css";
 
 // Service worker = Web Push only (approvals / task results on any device).
 if ("serviceWorker" in navigator && !isMock()) {
