@@ -62,6 +62,7 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
           {row({ key: "xiaoci", label: "和小刺对话", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
           {row({ key: "personal", label: "待办", icon: ListTodo })}
           {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
+          {row({ key: "settings", label: "设置", icon: Settings })}
         </div>
         <div className="rail-quick">
           {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
@@ -71,7 +72,6 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
         </div>
         <SessionRail pageSize={groupSize} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
       </nav>
-      <div className="settings-nav">{row({ key: "settings", label: "设置", icon: Settings })}</div>
     </aside>
   );
 }
