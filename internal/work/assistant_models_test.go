@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // Fail the first dispatch while two differently configured messages queue.

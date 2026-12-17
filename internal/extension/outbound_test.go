@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yintamaa/life-agent/internal/connector"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestOutboundSelection(t *testing.T) {

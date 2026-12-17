@@ -16,9 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	p "github.com/yintamaa/life-agent/internal/connector/feishu/persona"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 const PersonalTokenEnv = "LIFEAGENT_FEISHU_PERSONAL_TOKEN"
@@ -75,7 +74,7 @@ func (c *Personal) Name() string {
 	}
 	return "飞书"
 }
-func (c *Personal) Platform() string { return model.PlatformFeishu }
+func (c *Personal) Platform() string { return connector.PlatformFeishu }
 func (c *Personal) CanSend() bool    { c.mu.RLock(); defer c.mu.RUnlock(); return len(c.writable) > 0 }
 func (c *Personal) CanSendTo(chat string) bool {
 	c.mu.RLock()
@@ -210,11 +209,11 @@ func (c *Personal) sync(ctx context.Context, sink connector.Sink) (err error) {
 			if !validSegment(ch.ID) {
 				return errors.New("飞书会话标识无效")
 			}
-			kind := model.KindGroup
+			kind := connector.KindGroup
 			if ch.Kind == "direct" || ch.Kind == "bot" {
-				kind = model.KindP2P
+				kind = connector.KindP2P
 			}
-			conv := model.Conversation{Source: c.id, ID: model.ConvID(c.id, ch.ID), NativeID: ch.ID, Title: ch.Name, Platform: c.Platform(), Kind: kind}
+			conv := connector.Conversation{Source: c.id, ID: connector.ConvID(c.id, ch.ID), NativeID: ch.ID, Title: ch.Name, Platform: c.Platform(), Kind: kind}
 			if err := sink.UpsertConversation(ctx, conv); err != nil {
 				return err
 			}
@@ -239,7 +238,7 @@ func (c *Personal) sync(ctx context.Context, sink connector.Sink) (err error) {
 	return nil
 }
 
-func (c *Personal) syncChat(ctx context.Context, sink connector.Sink, conv model.Conversation) (bool, error) {
+func (c *Personal) syncChat(ctx context.Context, sink connector.Sink, conv connector.Conversation) (bool, error) {
 	key := "position:" + conv.NativeID
 	after, err := sink.Cursor(ctx, c.id, key)
 	if err != nil {
@@ -262,7 +261,7 @@ func (c *Personal) syncChat(ctx context.Context, sink connector.Sink, conv model
 			return false, errIdentity
 		}
 		topic = topic || page.Topic
-		var batch []model.Message
+		var batch []connector.Message
 		pending := false
 		next := after
 		for _, item := range page.Messages {
@@ -303,11 +302,11 @@ func (c *Personal) syncChat(ctx context.Context, sink connector.Sink, conv model
 	return topic, nil
 }
 
-func (c *Personal) normalize(conv model.Conversation, item p.MessagingMessage, initial bool) model.Message {
-	m := model.Message{
-		ID: model.ConvID(c.id, item.ID), Source: c.id, ConversationID: conv.ID,
+func (c *Personal) normalize(conv connector.Conversation, item p.MessagingMessage, initial bool) connector.Message {
+	m := connector.Message{
+		ID: connector.ConvID(c.id, item.ID), Source: c.id, ConversationID: conv.ID,
 		SenderID: item.Sender.ID, SenderName: item.Sender.Name, IsSelf: item.Mine,
-		IsBot: item.Sender.Kind == "bot", Type: model.TypeText, Text: item.Text,
+		IsBot: item.Sender.Kind == "bot", Type: connector.TypeText, Text: item.Text,
 		SentAt: item.CreatedAt, AlreadyRead: initial,
 	}
 	plain := len(item.Parts) > 0
@@ -317,12 +316,12 @@ func (c *Personal) normalize(conv model.Conversation, item p.MessagingMessage, i
 		}
 		switch part.Kind {
 		case "image":
-			if m.Type != model.TypeVideo {
-				m.Type = model.TypeImage
+			if m.Type != connector.TypeVideo {
+				m.Type = connector.TypeImage
 			}
 			m.ImageCount++
 		case "video":
-			m.Type = model.TypeVideo
+			m.Type = connector.TypeVideo
 			if part.Poster != nil {
 				m.ImageCount++
 			}
@@ -331,7 +330,7 @@ func (c *Personal) normalize(conv model.Conversation, item p.MessagingMessage, i
 		}
 	}
 	if item.Sender.Kind == "system" {
-		m.Type = model.TypeSystem
+		m.Type = connector.TypeSystem
 	}
 	if !initial && plain && item.Sender.Kind == "user" && item.Sender.ID == c.service.UserID && !item.Edited && item.ClientID == "" {
 		var parent, quote string

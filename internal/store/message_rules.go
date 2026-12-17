@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type MessageRuleSpec struct {

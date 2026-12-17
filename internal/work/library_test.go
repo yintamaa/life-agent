@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	kb "github.com/yintamaa/life-agent/internal/knowledge"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 func TestLibraryOrganizer(t *testing.T) {

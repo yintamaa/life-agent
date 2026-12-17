@@ -13,9 +13,9 @@ import (
 	"time"
 
 	p "github.com/yintamaa/life-agent/internal/connector/feishu/persona"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestPersonalCommand(t *testing.T) {

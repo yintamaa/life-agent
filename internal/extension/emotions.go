@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // MessageEmotions contains display metadata only. Never expose reacting accounts.

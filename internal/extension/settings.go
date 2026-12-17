@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/yintamaa/life-agent/internal/connector"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Only explicitly published, finite choices are editable from the browser.

@@ -7,15 +7,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/extension"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/work"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type connection struct {
 	Settings []extension.Setting `json:"settings,omitempty"`
-	model.SourceStatus
+	connector.SourceStatus
 	Enabled      bool     `json:"enabled"`
 	CanSend      bool     `json:"can_send"`
 	Version      string   `json:"version,omitempty"`

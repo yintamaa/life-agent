@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestTemplateAndWorkflowHTTP(t *testing.T) {
@@ -93,11 +92,11 @@ func TestSourcesAndChatGates(t *testing.T) {
 	srv.Connectors["x"] = &restrictedConn{fc}
 	srv.Statuses["x"] = connector.NewStatus(fc, nil)
 	ctx := t.Context()
-	c := model.Conversation{ID: "mail:old:1", NativeID: "1", Source: "mail:old", Platform: "mail", Title: "old", Kind: model.KindMail}
+	c := connector.Conversation{ID: "mail:old:1", NativeID: "1", Source: "mail:old", Platform: "mail", Title: "old", Kind: connector.KindMail}
 	if err := db.UpsertConversation(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.IngestMessages(ctx, []model.Message{{ID: "mail:old:m", ConversationID: c.ID, Source: c.Source, SentAt: time.Now(), Text: "past"}}); err != nil {
+	if err := db.IngestMessages(ctx, []connector.Message{{ID: "mail:old:m", ConversationID: c.ID, Source: c.Source, SentAt: time.Now(), Text: "past"}}); err != nil {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
@@ -119,7 +118,7 @@ func TestSourcesAndChatGates(t *testing.T) {
 		t.Fatal(status)
 	}
 	get("sources?counts=1", &status)
-	if len(status) != 2 || status[0].Counts["unread"] != 1 || status[1].State != model.StateDisabled {
+	if len(status) != 2 || status[0].Counts["unread"] != 1 || status[1].State != connector.StateDisabled {
 		t.Fatal(status)
 	}
 	var rows []store.ConversationRow

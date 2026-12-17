@@ -33,8 +33,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	_ "modernc.org/sqlite"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Config for the WeChat connector.
@@ -74,7 +73,7 @@ func New(cfg Config) *Connector {
 }
 
 func (c *Connector) ID() string       { return "wechat" }
-func (c *Connector) Platform() string { return model.PlatformWeChat }
+func (c *Connector) Platform() string { return connector.PlatformWeChat }
 func (c *Connector) Name() string     { return c.cfg.Name }
 
 // Run implements connector.Connector.
@@ -179,12 +178,12 @@ func (c *Connector) sync(ctx context.Context, sink connector.Sink) error {
 	maxTS := since
 	var errs []error
 	for _, s := range sessions {
-		kind := model.KindP2P
+		kind := connector.KindP2P
 		if strings.HasSuffix(s.user, "@chatroom") {
-			kind = model.KindGroup
+			kind = connector.KindGroup
 		}
-		conv := model.Conversation{
-			ID: model.ConvID(c.ID(), s.user), Source: c.ID(), Platform: c.Platform(),
+		conv := connector.Conversation{
+			ID: connector.ConvID(c.ID(), s.user), Source: c.ID(), Platform: c.Platform(),
 			NativeID: s.user, Kind: kind, Title: c.displayName(s.user),
 		}
 		if err := sink.UpsertConversation(ctx, conv); err != nil {
@@ -216,7 +215,7 @@ func (c *Connector) skip(user string) bool {
 	return false
 }
 
-func (c *Connector) syncTalker(ctx context.Context, sink connector.Sink, dbs []*sql.DB, conv model.Conversation, backfill bool) error {
+func (c *Connector) syncTalker(ctx context.Context, sink connector.Sink, dbs []*sql.DB, conv connector.Conversation, backfill bool) error {
 	talker := conv.NativeID
 	key := "seq:" + talker
 	cur, err := sink.Cursor(ctx, c.ID(), key)
@@ -230,7 +229,7 @@ func (c *Connector) syncTalker(ctx context.Context, sink connector.Sink, dbs []*
 	sum := md5.Sum([]byte(talker))
 	table := "Msg_" + hex.EncodeToString(sum[:])
 	maxSeq := seq
-	var msgs []model.Message
+	var msgs []connector.Message
 	for _, db := range dbs {
 		var one int
 		if err := db.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&one); err != nil {
@@ -274,7 +273,7 @@ type rawMsg struct {
 
 var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 
-func (c *Connector) normalize(conv model.Conversation, r rawMsg) model.Message {
+func (c *Connector) normalize(conv connector.Conversation, r rawMsg) connector.Message {
 	content := r.content
 	if bytes.HasPrefix(content, zstdMagic) {
 		if b, err := c.zd.DecodeAll(content, nil); err == nil {
@@ -283,7 +282,7 @@ func (c *Connector) normalize(conv model.Conversation, r rawMsg) model.Message {
 	}
 	text := string(content)
 	sender := r.sender
-	if conv.Kind == model.KindGroup {
+	if conv.Kind == connector.KindGroup {
 		if i := strings.Index(text, ":\n"); i > 0 && !strings.ContainsAny(text[:i], " <\n") {
 			sender, text = text[:i], text[i+2:]
 		}
@@ -292,8 +291,8 @@ func (c *Connector) normalize(conv model.Conversation, r rawMsg) model.Message {
 	if c.cfg.SelfWxid != "" && sender != "" {
 		isSelf = sender == c.cfg.SelfWxid
 	}
-	m := model.Message{
-		ID:             model.ConvID(c.ID(), conv.NativeID+"/"+strconv.FormatInt(r.seq, 10)),
+	m := connector.Message{
+		ID:             connector.ConvID(c.ID(), conv.NativeID+"/"+strconv.FormatInt(r.seq, 10)),
 		ConversationID: conv.ID,
 		Source:         c.ID(),
 		SenderID:       sender,
@@ -301,7 +300,7 @@ func (c *Connector) normalize(conv model.Conversation, r rawMsg) model.Message {
 		IsSelf:         isSelf,
 		SentAt:         time.Unix(r.createTime, 0),
 	}
-	if conv.Kind == model.KindP2P && !isSelf && m.SenderName == "" {
+	if conv.Kind == connector.KindP2P && !isSelf && m.SenderName == "" {
 		m.SenderName = conv.Title
 	}
 	m.Type, m.Text = render(r.localType&0xFFFFFFFF, text)
@@ -317,21 +316,21 @@ var (
 func render(t int64, s string) (string, string) {
 	switch t {
 	case 1:
-		return model.TypeText, s
+		return connector.TypeText, s
 	case 3:
-		return model.TypeImage, "[图片]"
+		return connector.TypeImage, "[图片]"
 	case 34:
-		return model.TypeVoice, "[语音]"
+		return connector.TypeVoice, "[语音]"
 	case 42:
-		return model.TypeLink, "[名片]"
+		return connector.TypeLink, "[名片]"
 	case 43:
-		return model.TypeVideo, "[视频]"
+		return connector.TypeVideo, "[视频]"
 	case 47:
-		return model.TypeImage, "[表情]"
+		return connector.TypeImage, "[表情]"
 	case 48:
-		return model.TypeLink, "[位置]"
+		return connector.TypeLink, "[位置]"
 	case 50:
-		return model.TypeSystem, "[语音/视频通话]"
+		return connector.TypeSystem, "[语音/视频通话]"
 	case 49:
 		title := ""
 		if mm := titleRe.FindStringSubmatch(s); mm != nil {
@@ -343,26 +342,26 @@ func render(t int64, s string) (string, string) {
 		}
 		switch sub {
 		case "6":
-			return model.TypeFile, "[文件] " + title
+			return connector.TypeFile, "[文件] " + title
 		case "57":
-			return model.TypeText, title // 引用回复：title 是回复内容
+			return connector.TypeText, title // 引用回复：title 是回复内容
 		case "19":
-			return model.TypeOther, "[聊天记录] " + title
+			return connector.TypeOther, "[聊天记录] " + title
 		case "2000":
-			return model.TypeOther, "[转账]"
+			return connector.TypeOther, "[转账]"
 		case "2001":
-			return model.TypeOther, "[红包] " + title
+			return connector.TypeOther, "[红包] " + title
 		case "33", "36":
-			return model.TypeLink, "[小程序] " + title
+			return connector.TypeLink, "[小程序] " + title
 		}
-		return model.TypeLink, "[链接] " + title
+		return connector.TypeLink, "[链接] " + title
 	case 10000, 10002:
-		return model.TypeSystem, strings.TrimSpace(html.UnescapeString(tagRe.ReplaceAllString(s, "")))
+		return connector.TypeSystem, strings.TrimSpace(html.UnescapeString(tagRe.ReplaceAllString(s, "")))
 	}
 	if strings.HasPrefix(strings.TrimSpace(s), "<") {
-		return model.TypeOther, "[消息]"
+		return connector.TypeOther, "[消息]"
 	}
-	return model.TypeOther, s
+	return connector.TypeOther, s
 }
 
 func (c *Connector) displayName(user string) string {

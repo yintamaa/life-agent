@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node/agyterminal"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // agy maintains its own persistent index. Never open its OAuth files or the

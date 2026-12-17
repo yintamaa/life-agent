@@ -15,9 +15,9 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 var upgrader = websocket.Upgrader{

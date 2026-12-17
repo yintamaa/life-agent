@@ -1,0 +1,195 @@
+package goal
+
+import (
+	"errors"
+	"strings"
+)
+
+type Goal struct {
+	ID       string   `json:"id"`
+	Mode     string   `json:"mode"`
+	Target   string   `json:"target"`
+	State    string   `json:"state"`
+	Reason   string   `json:"reason,omitempty"`
+	Turns    int      `json:"turns"`
+	Limit    int      `json:"limit"`
+	Idle     int      `json:"idle,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
+	Evidence string   `json:"evidence,omitempty"`
+	Lesson   string   `json:"lesson,omitempty"`
+	Winner   string   `json:"winner,omitempty"`
+}
+
+func (goal *Goal) Open() bool {
+	return goal != nil && (goal.State == "active" || goal.State == "paused")
+}
+
+func (goal *Goal) RequiresReview() bool {
+	return goal.Open() && goal.Mode != "focus"
+}
+
+func New(id, target, mode string, limit int) (*Goal, error) {
+	if limit == 0 {
+		limit = 12
+	}
+	if limit < 3 || limit > 30 || (mode != "focus" && mode != "team" && mode != "compare") {
+		return nil, errors.New("请选择目标模式及 3 到 30 轮的上限")
+	}
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(target) == "" {
+		return nil, errors.New("目标和 ID 不能为空")
+	}
+	return &Goal{ID: id, Mode: mode, Target: target, State: "active", Limit: limit}, nil
+}
+
+func (goal *Goal) Pause(reason string) {
+	if goal.State == "active" {
+		goal.State, goal.Reason = "paused", reason
+	}
+}
+
+func (goal *Goal) Control(command string, busy bool) error {
+	if !goal.Open() {
+		return errors.New("目标已变化，请刷新")
+	}
+	switch command {
+	case "pause":
+		goal.Pause("已暂停调度，已启动的回合仍会运行")
+	case "resume":
+		if goal.State != "paused" || busy {
+			return errors.New("请等当前回合结束后再恢复")
+		}
+		if goal.Turns >= goal.Limit {
+			goal.Limit += 6
+		}
+		goal.State, goal.Reason, goal.Idle = "active", "", 0
+	case "end":
+		if busy {
+			return errors.New("请先暂停调度，等本轮结束再退出")
+		}
+		goal.State, goal.Reason = "ended", "已退出目标模式，已有便签仍可单独处理"
+	default:
+		return errors.New("未知操作")
+	}
+	return nil
+}
+
+func (goal *Goal) available() bool {
+	if goal.Turns >= goal.Limit {
+		goal.Pause("本次轮次已用完")
+	}
+	return goal.State == "active"
+}
+
+func (goal *Goal) BeginTurn() bool {
+	if !goal.available() {
+		return false
+	}
+	goal.Turns++
+	return true
+}
+
+type Progress struct {
+	Started     []string
+	Applied     bool
+	Waiting     bool
+	Unavailable bool
+	Problem     string
+}
+
+func (goal *Goal) Advance(progress Progress) bool {
+	if goal.State != "active" {
+		return false
+	}
+	goal.Notes = append(goal.Notes, progress.Started...)
+	if !goal.available() {
+		return false
+	}
+	if progress.Applied {
+		goal.Idle = 0
+	}
+	if progress.Unavailable {
+		goal.Pause("无法读取便签状态")
+		return false
+	}
+	if progress.Waiting {
+		return false
+	}
+	if !progress.Applied {
+		goal.Idle++
+	}
+	if goal.Idle >= 2 {
+		goal.Pause("连续两轮没有可执行动作，请核对进度")
+		if progress.Problem != "" {
+			goal.Reason += "：" + progress.Problem
+		}
+		return false
+	}
+	return true
+}
+
+type Result struct {
+	ID, RoleID, ReviewOf   string
+	Version, ReviewVersion int64
+	Accepted               bool
+}
+
+func Reviewed(results []Result, id string, version int64) bool {
+	for _, result := range results {
+		if result.Accepted && result.ID != id && result.ReviewOf == id && version > 0 && result.ReviewVersion == version {
+			return true
+		}
+	}
+	return false
+}
+
+type Delivery struct {
+	Evidence, Lesson, Winner, Feedback string
+	Results                            []Result
+	Pending, OpenWork                  bool
+}
+
+func (goal *Goal) Finish(delivery Delivery) error {
+	if goal.State != "active" {
+		return errors.New("目标未在执行")
+	}
+	if delivery.Pending {
+		return errors.New("先处理待答问题、新要求和督办回报")
+	}
+	if delivery.OpenWork {
+		return errors.New("还有未关闭的便签，请先验收")
+	}
+	if strings.TrimSpace(delivery.Evidence) == "" || strings.TrimSpace(delivery.Lesson) == "" {
+		return errors.New("交付需要 evidence 和 lesson")
+	}
+	if goal.RequiresReview() {
+		owned := make(map[string]bool)
+		for _, id := range goal.Notes {
+			owned[id] = true
+		}
+		var results []Result
+		for _, result := range delivery.Results {
+			if owned[result.ID] && result.ID != "" && result.Accepted {
+				results = append(results, result)
+			}
+		}
+		candidates := make(map[string]bool)
+		for _, result := range results {
+			if result.RoleID != "" && result.ReviewOf == "" && Reviewed(results, result.ID, result.Version) {
+				candidates[result.ID] = true
+			}
+		}
+		if !candidates[delivery.Winner] {
+			return errors.New("winner 必须是本目标中已独立复核并验收的执行便签")
+		}
+		if goal.Mode == "compare" {
+			if len(candidates) < 2 || strings.TrimSpace(delivery.Feedback) == "" {
+				return errors.New("比选需要两份独立复核通过的交付和 feedback 取舍理由")
+			}
+			delivery.Evidence += "\n取舍依据：" + delivery.Feedback
+		}
+		goal.Winner = delivery.Winner
+	}
+	goal.State, goal.Reason = "done", ""
+	goal.Evidence, goal.Lesson = delivery.Evidence, delivery.Lesson
+	return nil
+}

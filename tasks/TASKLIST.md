@@ -7,6 +7,8 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-077 | 首页常驻今日重点与飞书事项追踪 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-077.md) | 主预览已更新，空列表、决策分区、小刺交接与失败重试模拟通过 |
+| TASK-074 | 记忆检索、审批、工作流与渠道拆包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-074.md) | 9 包独立离线 race、宿主竞态回归、隔离全量测试与构建通过 |
+| TASK-072 | 便签生命周期、任务调度与运行时适配包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-072.md) | 三包独立离线 race、隔离全量测试、构建和宿主竞态回归通过 |
 | TASK-068 | 合并主目录和预览工作树 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-068.md) | 单工作树、Go 全量测试、网页构建和 12 项测试通过，主目录重启后飞书同步正常 |
 | TASK-067 | 网页中文显示为问号 | in_progress | P1 | agent | 2026-12-15 | [context](context/TASK-067.md) | 内嵌网页已更新，资源与接口验证通过，待用户确认显示效果 |
 | TASK-001 | 团队模式与 node 单机并发上限 | completed | P1 | agent | 2026-12-03 | [context](context/TASK-001.md) | 2026-11-23 团队模式真机验证；2026-12-03 提交合入 main，全量 go test 通过 |

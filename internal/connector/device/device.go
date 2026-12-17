@@ -20,8 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Config is the `device:` section of config.yaml.
@@ -105,7 +104,7 @@ func (r *Receiver) Connectors() []connector.Connector {
 	sources := []connector.Connector{&source{r: r, id: SourceSMS}, &source{r: r, id: SourceNotification}}
 	for pkg, name := range r.cfg.IMApps {
 		if pkg != "" && name != "" {
-			sources = append(sources, &source{r: r, id: model.ConvID(SourceNotification, pkg), name: name + " · 通知"})
+			sources = append(sources, &source{r: r, id: connector.ConvID(SourceNotification, pkg), name: name + " · 通知"})
 		}
 	}
 	return sources
@@ -122,9 +121,9 @@ type source struct {
 func (s *source) ID() string { return s.id }
 func (s *source) Platform() string {
 	if s.id == SourceSMS {
-		return model.PlatformSMS
+		return connector.PlatformSMS
 	}
-	return model.PlatformNotification
+	return connector.PlatformNotification
 }
 func (s *source) Name() string {
 	if s.id == SourceSMS {
@@ -179,8 +178,8 @@ func (r *Receiver) Ingest(ctx context.Context, b Batch) (Result, error) {
 		return Result{}, ErrTooMany
 	}
 	var res Result
-	convs := map[string]model.Conversation{}
-	var msgs []model.Message
+	convs := map[string]connector.Conversation{}
+	var msgs []connector.Message
 	for _, it := range b.Items {
 		c, m, ok := r.convert(it)
 		if !ok {
@@ -209,7 +208,7 @@ func (r *Receiver) Ingest(ctx context.Context, b Batch) (Result, error) {
 	return res, nil
 }
 
-func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
+func (r *Receiver) convert(it Item) (connector.Conversation, connector.Message, bool) {
 	// A missing or far-future timestamp is shown as "now", but ids are always
 	// derived from the raw value: a retry of the same item must map to the
 	// same id even though "now" has moved on.
@@ -223,10 +222,10 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 		body := clip(strings.TrimSpace(it.Body), 8000)
 		addr := normalizeAddress(it.Address)
 		if body == "" || addr == "" {
-			return model.Conversation{}, model.Message{}, false
+			return connector.Conversation{}, connector.Message{}, false
 		}
 		if !r.cfg.KeepOTP && IsOTP(body) {
-			return model.Conversation{}, model.Message{}, false
+			return connector.Conversation{}, connector.Message{}, false
 		}
 		title := strings.TrimSpace(it.Contact)
 		if title == "" {
@@ -236,11 +235,11 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 				title = addr
 			}
 		}
-		c := model.Conversation{ID: model.ConvID(SourceSMS, addr), Source: SourceSMS, Platform: model.PlatformSMS,
-			NativeID: addr, Kind: model.KindP2P, Title: title}
-		m := model.Message{
-			ID:             model.ConvID(SourceSMS, hash(addr, raw, body)),
-			ConversationID: c.ID, Source: SourceSMS, Type: model.TypeText, Text: body, SentAt: at,
+		c := connector.Conversation{ID: connector.ConvID(SourceSMS, addr), Source: SourceSMS, Platform: connector.PlatformSMS,
+			NativeID: addr, Kind: connector.KindP2P, Title: title}
+		m := connector.Message{
+			ID:             connector.ConvID(SourceSMS, hash(addr, raw, body)),
+			ConversationID: c.ID, Source: SourceSMS, Type: connector.TypeText, Text: body, SentAt: at,
 			IsSelf: it.Sent, IsBot: !it.Sent && it.Contact == "" && !IsPersonalNumber(addr),
 		}
 		if m.IsSelf {
@@ -254,31 +253,31 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 		title := clip(strings.TrimSpace(it.Title), 200)
 		text := clip(strings.TrimSpace(it.Text), 8000)
 		if pkg == "" || (title == "" && text == "") {
-			return model.Conversation{}, model.Message{}, false
+			return connector.Conversation{}, connector.Message{}, false
 		}
 		if !r.cfg.KeepOTP && IsOTP(title+" "+text) {
-			return model.Conversation{}, model.Message{}, false
+			return connector.Conversation{}, connector.Message{}, false
 		}
 		app := strings.TrimSpace(it.App)
 		if app == "" {
 			app = pkg
 		}
-		c := model.Conversation{ID: model.ConvID(SourceNotification, pkg), Source: SourceNotification,
-			Platform: model.PlatformNotification, NativeID: pkg, Kind: model.KindP2P, Title: app}
+		c := connector.Conversation{ID: connector.ConvID(SourceNotification, pkg), Source: SourceNotification,
+			Platform: connector.PlatformNotification, NativeID: pkg, Kind: connector.KindP2P, Title: app}
 		// Same app + title + text within the same minute is one notification
 		// (apps re-post while updating), as in Persona's Handle Notification.
 		minute := strconv.FormatInt(it.At/60000, 10)
-		m := model.Message{
-			ID:             model.ConvID(SourceNotification, hash(pkg, title, text, minute)),
-			ConversationID: c.ID, Source: SourceNotification, Type: model.TypeText,
+		m := connector.Message{
+			ID:             connector.ConvID(SourceNotification, hash(pkg, title, text, minute)),
+			ConversationID: c.ID, Source: SourceNotification, Type: connector.TypeText,
 			SenderID: pkg, SenderName: title, Text: text, SentAt: at, IsBot: true,
 		}
 		if label := r.cfg.IMApps[pkg]; label != "" {
 			// A notification title is a best-effort conversation key. Never merge
 			// this unverified identity into a native chat or enable sending to it.
-			c.Source = model.ConvID(SourceNotification, pkg)
+			c.Source = connector.ConvID(SourceNotification, pkg)
 			c.NativeID = hash(pkg, title)
-			c.ID = model.ConvID(c.Source, c.NativeID)
+			c.ID = connector.ConvID(c.Source, c.NativeID)
 			c.Title = label
 			if title != "" {
 				c.Title = title + " · " + label
@@ -291,7 +290,7 @@ func (r *Receiver) convert(it Item) (model.Conversation, model.Message, bool) {
 		}
 		return c, m, true
 	}
-	return model.Conversation{}, model.Message{}, false
+	return connector.Conversation{}, connector.Message{}, false
 }
 
 var (

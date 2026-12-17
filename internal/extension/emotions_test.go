@@ -3,7 +3,7 @@ package extension
 import (
 	"testing"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestFilterEmotions(t *testing.T) {

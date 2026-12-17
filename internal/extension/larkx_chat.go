@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 var ErrNoHistory = errors.New("当前插件未提供飞书历史记录")

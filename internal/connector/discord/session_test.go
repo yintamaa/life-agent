@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type offlineTransport func(*http.Request) (*http.Response, error)

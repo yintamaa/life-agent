@@ -1,6 +1,6 @@
 # 渠道接入说明
 
-每个连接器只负责“把消息搬进来 / 把回复发出去”，实现 `internal/connector.Connector`。新增渠道 = 新写一个连接器，UI 和分拣不用动。
+每个连接器只负责“把消息搬进来 / 把回复发出去”，实现 `pkg/channel` 的 `Connector`。按需实现 `Sender`、`Replier` 或 `KeyedSender`。平台适配放在 `internal/connector/` 或已有渠道插件，宿主通过 `channel.Sink` 接收数据和保存游标。
 
 ---
 

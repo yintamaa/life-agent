@@ -12,8 +12,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 var client = http.Client{
@@ -100,9 +99,9 @@ func ingest(ctx context.Context, sink connector.Sink, src string, in incoming) e
 	if in.name == "" {
 		in.name = in.sender
 	}
-	c := model.Conversation{ID: model.ConvID(src, in.chat), NativeID: in.chat, Source: src, Platform: src, Title: in.title, Kind: model.KindP2P}
+	c := connector.Conversation{ID: connector.ConvID(src, in.chat), NativeID: in.chat, Source: src, Platform: src, Title: in.title, Kind: connector.KindP2P}
 	if in.group {
-		c.Kind = model.KindGroup
+		c.Kind = connector.KindGroup
 	}
 	if err := sink.UpsertConversation(ctx, c); err != nil {
 		return err
@@ -113,19 +112,19 @@ func ingest(ctx context.Context, sink connector.Sink, src string, in incoming) e
 	} else if in.at > 0 {
 		at = time.Unix(in.at, 0)
 	}
-	msg := model.Message{ID: model.ConvID(src, in.id), ConversationID: c.ID, Source: src, SenderID: in.sender, SenderName: in.name, Text: in.text, Type: model.TypeText, SentAt: at, MentionsMe: in.mention}
+	msg := connector.Message{ID: connector.ConvID(src, in.id), ConversationID: c.ID, Source: src, SenderID: in.sender, SenderName: in.name, Text: in.text, Type: connector.TypeText, SentAt: at, MentionsMe: in.mention}
 	if msg.Text == "" {
 		msg.Text = "[非文本消息]"
-		msg.Type = model.TypeOther
+		msg.Type = connector.TypeOther
 	}
-	if err := sink.IngestMessages(ctx, []model.Message{msg}); err != nil {
+	if err := sink.IngestMessages(ctx, []connector.Message{msg}); err != nil {
 		return fmt.Errorf("保存机器人消息失败: %w", err)
 	}
 	return nil
 }
 
 func echo(ctx context.Context, sink connector.Sink, src, chat, text string) {
-	_ = sink.IngestMessages(ctx, []model.Message{{
-		ID: model.ConvID(src, "sent:"+rand.Text()), ConversationID: model.ConvID(src, chat), Source: src, IsSelf: true, SenderName: "我", Type: model.TypeText, Text: text, SentAt: time.Now(),
+	_ = sink.IngestMessages(ctx, []connector.Message{{
+		ID: connector.ConvID(src, "sent:"+rand.Text()), ConversationID: connector.ConvID(src, chat), Source: src, IsSelf: true, SenderName: "我", Type: connector.TypeText, Text: text, SentAt: time.Now(),
 	}})
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // A ticket is issued only after the native runtime can accept input. It

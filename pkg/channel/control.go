@@ -1,12 +1,10 @@
-package connector
+package channel
 
 import (
 	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
-
-	"github.com/yintamaa/life-agent/internal/model"
 )
 
 // Control serializes connector lifetimes. A restart always joins the old
@@ -84,7 +82,7 @@ func (m *Control) Change(ctx context.Context, action string) error {
 			return nil
 		}
 	case "refresh":
-		if !m.Running() || m.Status.Snapshot().State == model.StateDisabled {
+		if !m.Running() || m.Status.Snapshot().State == StateDisabled {
 			return errors.New("请先启用来源并检查依赖")
 		}
 	default:

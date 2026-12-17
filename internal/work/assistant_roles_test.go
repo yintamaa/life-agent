@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yintamaa/life-agent/internal/agent"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
 func TestAssistantRoleTeam(t *testing.T) {
@@ -45,7 +46,7 @@ func TestAssistantRoleTeam(t *testing.T) {
 		t.Fatal("missing worker instructions")
 	}
 	for _, invalid := range []action{{RoleID: private.ID}, {RoleID: reviewer.ID}, {RoleID: worker.ID, Agent: "xiaoci"}, {RoleID: worker.ID, ReviewOf: original.ID}} {
-		if _, err := manager.assignedRole(ctx, invalid.RoleID, invalid.Agent, invalid.ReviewOf); err == nil {
+		if _, err := manager.assignedRole(ctx, invalid.RoleID, roles.Request{Agent: invalid.Agent, ReviewOf: invalid.ReviewOf}); err == nil {
 			t.Fatal("invalid role accepted")
 		}
 	}
@@ -65,7 +66,7 @@ func TestAssistantRoleTeam(t *testing.T) {
 		return note
 	}
 	review := waitReview()
-	if _, err := manager.reviewContext(ctx, original.ID, "dev"); err == nil {
+	if _, _, err := manager.reviewContext(ctx, original.ID, "dev"); err == nil {
 		t.Fatal("duplicate review")
 	}
 	pass := func(note store.Note, evidence string) error {

@@ -11,8 +11,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type WeComConfig struct {
@@ -46,8 +45,8 @@ func NewWeCom(cfg WeComConfig, sink connector.Sink) *WeCom {
 	return &WeCom{cfg: cfg, endpoint: "wss://openws.work.weixin.qq.com", sink: sink, out: make(chan sendRequest)}
 }
 
-func (*WeCom) ID() string       { return model.PlatformWeCom }
-func (*WeCom) Platform() string { return model.PlatformWeCom }
+func (*WeCom) ID() string       { return connector.PlatformWeCom }
+func (*WeCom) Platform() string { return connector.PlatformWeCom }
 func (*WeCom) Name() string     { return "企业微信" }
 func (b *WeCom) CanSend() bool  { return b.cfg.Send && b.online.Load() }
 

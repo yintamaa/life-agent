@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func TestResidentIsolationNotesAndReset(t *testing.T) {

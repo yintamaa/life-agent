@@ -1,5 +1,84 @@
 # 技术选型与轻量约束
 
+## 能力包的移植与验收
+
+2026-12-17 起按 `AGENTS.md` 的 package 约束交付。先确定最小可复用单元和依赖方向，再编写宿主适配。可以直接复制整个目录或从公开入口导入，无需先建独立仓库、发布包或引入框架。
+
+以下 Go 包位于 `github.com/yintamaa/life-agent/pkg/`，可分别移植。它们的 Go 依赖只有标准库。将单个目录连同测试复制到临时目录，运行 `go mod init example.com/check` 和 `GOPROXY=off go test -race ./...` 即可验证独立性。使用项目指定的 Go 工具链。
+
+运行 `make test-packages` 会将每个 Go 能力包分别复制到临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
+
+**记忆与知识检索**用 `plan := memory.Plan(text)` 从当前用户消息提取项目范围和二、三字检索词。宿主负责权限、索引查询和排序，将按相关性排列的 `[]memory.Hit` 交给 `plan.Format(hits)`，再次过滤项目和状态，去重、限制长度并标注外部出处。`entry.ReviewCandidate()` 筛选候选，`entry.Fingerprint()` 提供去重键。宿主决定可参与回顾的数据来源并保存待确认记录。
+
+**工具审批**用 `policy := approval.Policy{}.WithDefaults()` 初始化，通过 `policy.Decide(tool, input, workdir)` 取得决定和原因。显式空名单保留为空。只读任务单独调用 `approval.DecideReadOnly(tool, input)`。节点处理人工审批、超时和执行，路径判断仅做词法检查。
+
+**工作流**用 `workflow.Run[Delivery, Trigger]` 保存快照。两个类型参数由宿主提供，不需要附加信息时都可用 `struct{}`。宿主生成唯一任务 ID，先持久化预留结果再派发。`Action` 检查版本与操作，宿主负责鉴权、递增版本、事务和取消实际任务。串行结果用 `Complete` 冻结，并行用 `CompleteBranch` 写入各分支，`Join` 成功后再调用 `Prepare`。
+
+```go
+run := workflow.Run[struct{}, struct{}]{
+    Steps: []workflow.RunStep{{Step: workflow.Step{Agent: "reviewer", Confirm: true}}},
+}
+run.Prepare(nextID)
+effect, err := run.Action("confirm", run.Revision, nextID)
+```
+
+**消息渠道**实现 `channel.Connector` 和宿主侧 `channel.Sink`。用 `status := channel.NewStatus(source, onChange)` 建立状态，再用 `channel.Manage(ctx, source, status, sink, enabled)` 管理启停，退出时调用 `Close()`。轮询渠道可使用 `channel.PollLoop(ctx, status, interval, round)`。平台协议、登录和真实收发由原适配器或插件实现，宿主控制授权和发送时机。
+
+**便签生命周期**由 `note.New` 创建，`AfterTurn` 根据任务回报生成变更，`Decide` 处理验收、返工、转交用户及取消，`Resume` 处理继续执行。`Verified` 区分有完整证据的交付与用户直接关闭。`Patch` 的空指针表示保留原字段，方法不会直接修改便签。
+
+```go
+current, err := note.New(note.Draft{
+    ID: "page", Title: "分页", Instruction: "给列表分页", DoneWhen: []string{"能翻页"},
+})
+if err != nil {
+    return err
+}
+patch, changed := current.AfterTurn("idle", "")
+```
+
+宿主保留任务和便签之间的关联、锁、权限检查、通知与持久化。回合结束先写督办再保存变更，取消运行中的任务先确认节点已接收停止请求。`Decision.User` 只由已验证的用户操作设置，角色验收传入 `RequireEvidence` 和真实的 `Successful`，返工上限通过 `MaxRework` 传入。`internal/store/notes.go` 保留类型别名和原有 JSON、SQLite 字段。
+
+**任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
+
+```go
+ticket, immediate := pool.Reserve()
+defer ticket.Release()
+if !immediate {
+    if err := ticket.Wait(ctx); err != nil {
+        return err
+    }
+}
+```
+
+定时运行使用 `scheduler.NextDeadline(due, now, interval)`，周期必须为正。保留原节奏并跳过错过的周期。工作流有上次定时记录时，`scheduler.AfterRun` 对已完成、失败或取消、仍未结束的运行分别返回 `Start`、`Pause`、`Skip`。宿主负责数据库事务、防重、派发和暂停后的人工恢复。
+
+**执行适配器**从 `pkg/agent` 导入。`agent.Runtime` 的 `Name`、`Detect`、`Run` 统一 CLI 调用及 `agent.Event` 事件。`var runtime agent.Runtime = &agent.Codex{}` 可替换为 `&agent.ClaudeCode{}` 或 `&agent.Agy{}`。执行单轮用 `runtime.Run(ctx, spec, emit)`。实际执行依赖已安装、已登录的对应 CLI。移植时宿主须提供工作目录、权限策略、审批通道和取消上下文，尤其是 Claude Code 的 `Spec.HookCommand`。原生外部会话接管仍由节点负责。
+
+**目标调度**用 `github.com/yintamaa/life-agent/pkg/goal`，仅依赖 Go 标准库。以下代码在返回 `error` 的函数中完成一次提交。
+
+```go
+current, err := goal.New("report", "生成周报", "focus", 12)
+if err != nil {
+    return err
+}
+if !current.BeginTurn() {
+    return errors.New(current.Reason)
+}
+return current.Finish(goal.Delivery{Evidence: "周报已生成并核对总数", Lesson: "先按事件 ID 去重，再汇总"})
+```
+
+宿主负责串行化、加载和保存状态、执行任务与核验原始证据。每轮执行前调用 `BeginTurn`，未交付时以 `Advance(goal.Progress{...})` 的返回值决定是否立即安排下一轮。等待、暂停或结束时不自动续跑。用 `Control` 暂停、恢复或退出。`team` 和 `compare` 模式下，宿主将已验收的执行和复核记录转换为 `Result`，提交当前版本、复核指向和复核版本。包检查目标归属、复核版本、选中项和比选数量。接入参考 `internal/work/assistant_goal.go`，存储用类型别名兼容原 JSON。
+
+**长期角色与临时分工**用 `github.com/yintamaa/life-agent/pkg/roles`，只依赖标准库。宿主筛掉不可用的角色后，用 `roles.Ready(available, limit)` 检查同节点和工作区是否有执行、复核两类成员。每次派活都从原角色生成副本。
+
+```go
+worker := roles.Role{ID: "dev", Kind: roles.Worker, Name: "开发", Agent: "local"}
+request := roles.Request{Specialty: "分页"}
+assigned, err := worker.Assign(request)
+```
+
+`assigned` 带临时分工，原角色不变。复核用 `roles.Request{ReviewOf: targetID}`。派活前在宿主锁内执行 `request.CheckCapacity(open, limit, requireReview)`，团队目标的执行任务要留一个复核名额。宿主负责加载最新角色、检查审批和运行环境、核对原任务状态、强制只读及持久化。`pkg/goal` 负责判断目标是否要求复核和验收结果版本，两包不相互引用。
+
 > 2026-12-03 整理，来源：[TASK-002](../../tasks/context/TASK-002.md) 的讨论。
 
 ## 1. 后端语言：继续用 Go，不改 Rust

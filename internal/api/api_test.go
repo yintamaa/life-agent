@@ -13,12 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type fakeConn struct {
@@ -53,8 +52,8 @@ func setup(t *testing.T) (*Server, *store.Store, *fakeConn) {
 	srv := NewServer(st, map[string]connector.Connector{"x": fc}, map[string]*connector.Status{}, nil)
 	st.OnChange = srv.Notify
 	ctx := context.Background()
-	_ = st.UpsertConversation(ctx, model.Conversation{ID: "x:c", Source: "x", Platform: "feishu", NativeID: "c", Kind: "p2p", Title: "C"})
-	_ = st.IngestMessages(ctx, []model.Message{{ID: "x:1", ConversationID: "x:c", Source: "x", Text: "hi", Type: "text", SentAt: time.Now()}})
+	_ = st.UpsertConversation(ctx, connector.Conversation{ID: "x:c", Source: "x", Platform: "feishu", NativeID: "c", Kind: "p2p", Title: "C"})
+	_ = st.IngestMessages(ctx, []connector.Message{{ID: "x:1", ConversationID: "x:c", Source: "x", Text: "hi", Type: "text", SentAt: time.Now()}})
 	return srv, st, fc
 }
 
@@ -189,7 +188,7 @@ func TestSSEResume(t *testing.T) {
 	// An up-to-date client gets the next live change with a new id.
 	br := open(itoa(cur))
 	time.Sleep(100 * time.Millisecond)
-	_ = st.IngestMessages(context.Background(), []model.Message{{ID: "x:2", ConversationID: "x:c", Source: "x", Text: "yo", Type: "text", SentAt: time.Now()}})
+	_ = st.IngestMessages(context.Background(), []connector.Message{{ID: "x:2", ConversationID: "x:c", Source: "x", Text: "yo", Type: "text", SentAt: time.Now()}})
 	ev := readEvent(br)
 	if !strings.Contains(ev, "id: "+itoa(cur+1)+"\nevent: changed") {
 		t.Fatalf("expected live event with newer id, got %q", ev)

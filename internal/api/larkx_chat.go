@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yintamaa/life-agent/internal/extension"
-	"github.com/yintamaa/life-agent/internal/model"
+	model "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

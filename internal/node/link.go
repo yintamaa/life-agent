@@ -18,7 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	_ "modernc.org/sqlite"
 
-	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // Node link protocol (JSON text frames over one WebSocket, node dials hub):

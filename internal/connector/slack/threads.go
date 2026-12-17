@@ -8,13 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/internal/botapi"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type historyReader interface {
-	ListMessages(context.Context, string, time.Time, int) ([]model.Message, error)
+	ListMessages(context.Context, string, time.Time, int) ([]connector.Message, error)
 }
 type watch struct {
 	Since  int64
@@ -30,7 +29,7 @@ func (c *Client) syncThread(ctx context.Context, sink connector.Sink, channel st
 	if !ok {
 		return errors.New("无法读取本地 Slack 消息")
 	}
-	conv := model.ConvID(c.ID(), channel)
+	conv := connector.ConvID(c.ID(), channel)
 	rows, err := reader.ListMessages(ctx, conv, time.Time{}, 500)
 	if err != nil {
 		return err
@@ -95,7 +94,7 @@ func (c *Client) syncThread(ctx context.Context, sink connector.Sink, channel st
 		}
 		return err
 	}
-	var batch []model.Message
+	var batch []connector.Message
 	last, _ := time.ParseDuration(seen[root] + "s")
 	for _, m := range reply.Messages {
 		if m.Type != "message" || m.TS == root {

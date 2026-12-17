@@ -1,10 +1,10 @@
-// Package connector defines the contract every IM adapter implements.
+// Package channel defines the contract every IM adapter implements.
 //
 // A connector only moves data: it pulls (or receives) conversations and
 // messages from one account on one platform, normalizes them into model
 // types and hands them to a Sink. Everything else — storage, unread counts,
 // triage, alert routing, search — lives in the hub.
-package connector
+package channel
 
 import (
 	"context"
@@ -12,16 +12,14 @@ import (
 	"io"
 	"sync"
 	"time"
-
-	"github.com/yintamaa/life-agent/internal/model"
 )
 
 // Sink is what the hub exposes to connectors.
 type Sink interface {
 	// UpsertConversation creates or refreshes conversation metadata.
-	UpsertConversation(ctx context.Context, c model.Conversation) error
+	UpsertConversation(ctx context.Context, c Conversation) error
 	// IngestMessages stores messages (idempotent on Message.ID) and runs triage.
-	IngestMessages(ctx context.Context, msgs []model.Message) error
+	IngestMessages(ctx context.Context, msgs []Message) error
 	// Cursor / SetCursor persist per-connector sync positions.
 	Cursor(ctx context.Context, source, key string) (string, error)
 	SetCursor(ctx context.Context, source, key, value string) error
@@ -33,7 +31,7 @@ type Sink interface {
 // Connector is one account on one platform.
 type Connector interface {
 	ID() string       // unique source id, e.g. "feishu", "mail:work"
-	Platform() string // model.Platform*
+	Platform() string // Platform*
 	Name() string     // display name
 	// Run blocks until ctx is cancelled. It should retry transient errors
 	// itself and report health through st.
@@ -57,12 +55,12 @@ type Replier interface {
 
 // ImageSource resolves a stored message, never an arbitrary client URL.
 type ImageSource interface {
-	Image(ctx context.Context, conversation string, message model.Message, index int) ([]byte, error)
+	Image(ctx context.Context, conversation string, message Message, index int) ([]byte, error)
 }
 
 // VideoSource opens a seekable copy for byte range requests. The caller closes it.
 type VideoSource interface {
-	Video(ctx context.Context, conversation string, message model.Message) (io.ReadSeekCloser, error)
+	Video(ctx context.Context, conversation string, message Message) (io.ReadSeekCloser, error)
 }
 
 // ErrSendUnsupported is returned when a source cannot send.
@@ -71,18 +69,18 @@ var ErrSendUnsupported = errors.New("该渠道暂不支持发送")
 // Status is a concurrency-safe health record for one connector.
 type Status struct {
 	mu       sync.RWMutex
-	s        model.SourceStatus
+	s        SourceStatus
 	onChange func()
 }
 
 // NewStatus creates a status in the connecting state.
 func NewStatus(c Connector, onChange func()) *Status {
-	return &Status{s: model.SourceStatus{
-		ID: c.ID(), Platform: c.Platform(), Name: c.Name(), State: model.StateConnecting,
+	return &Status{s: SourceStatus{
+		ID: c.ID(), Platform: c.Platform(), Name: c.Name(), State: StateConnecting,
 	}, onChange: onChange}
 }
 
-func (s *Status) set(f func(*model.SourceStatus)) {
+func (s *Status) set(f func(*SourceStatus)) {
 	s.mu.Lock()
 	f(&s.s)
 	s.mu.Unlock()
@@ -92,29 +90,29 @@ func (s *Status) set(f func(*model.SourceStatus)) {
 }
 
 // Syncing marks a sync round as in progress (keeps last_sync_at).
-func (s *Status) Syncing() { s.set(func(x *model.SourceStatus) { x.State = model.StateSyncing }) }
+func (s *Status) Syncing() { s.set(func(x *SourceStatus) { x.State = StateSyncing }) }
 
 // OK marks a successful sync round.
 func (s *Status) OK() {
 	now := time.Now()
-	s.set(func(x *model.SourceStatus) { x.State, x.Error, x.LastSyncAt = model.StateOK, "", &now })
+	s.set(func(x *SourceStatus) { x.State, x.Error, x.LastSyncAt = StateOK, "", &now })
 }
 
 // Fail records an error; the connector keeps retrying.
 func (s *Status) Fail(err error) {
-	s.set(func(x *model.SourceStatus) { x.State, x.Error = model.StateError, err.Error() })
+	s.set(func(x *SourceStatus) { x.State, x.Error = StateError, err.Error() })
 }
 
 // Connecting marks a (re)connect in progress.
-func (s *Status) Connecting() { s.set(func(x *model.SourceStatus) { x.State = model.StateConnecting }) }
+func (s *Status) Connecting() { s.set(func(x *SourceStatus) { x.State = StateConnecting }) }
 
 // Disabled marks a connector that will not run.
 func (s *Status) Disabled(reason string) {
-	s.set(func(x *model.SourceStatus) { x.State, x.Error = model.StateDisabled, reason })
+	s.set(func(x *SourceStatus) { x.State, x.Error = StateDisabled, reason })
 }
 
 // Snapshot returns a copy.
-func (s *Status) Snapshot() model.SourceStatus {
+func (s *Status) Snapshot() SourceStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.s

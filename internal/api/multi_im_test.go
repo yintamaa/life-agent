@@ -9,11 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/connector/device"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Even the same room label, text and timestamp on two IM apps must not let
@@ -86,14 +85,14 @@ func TestMultiIMSameTitleAndWorkflow(t *testing.T) {
 	if len(pending) != 1 || pending[rows[0].ID] != 1 {
 		t.Fatal(pending)
 	}
-	var hits []model.Message
+	var hits []connector.Message
 	read("search?q=fixture", &hits)
 	if len(hits) != 2 || hits[0].ConversationID == hits[1].ConversationID {
 		t.Fatal(hits)
 	}
 	for i, row := range rows {
 		path := "conversations/" + url.PathEscape(row.ID)
-		var msgs []model.Message
+		var msgs []connector.Message
 		read(path+"/messages", &msgs)
 		if len(msgs) != 2 || msgs[1].Text != "fixture" {
 			t.Fatal(msgs)

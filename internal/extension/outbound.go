@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yintamaa/life-agent/internal/connector"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // The provider must change its option key if the account, chat or scope changes.

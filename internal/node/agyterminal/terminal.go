@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/agent"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 const Channel = "agy-terminal"

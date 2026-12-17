@@ -5,24 +5,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type memSink struct {
-	convs map[string]model.Conversation
-	msgs  map[string]model.Message
+	convs map[string]connector.Conversation
+	msgs  map[string]connector.Message
 }
 
 func newMemSink() *memSink {
-	return &memSink{convs: map[string]model.Conversation{}, msgs: map[string]model.Message{}}
+	return &memSink{convs: map[string]connector.Conversation{}, msgs: map[string]connector.Message{}}
 }
 
-func (s *memSink) UpsertConversation(_ context.Context, c model.Conversation) error {
+func (s *memSink) UpsertConversation(_ context.Context, c connector.Conversation) error {
 	s.convs[c.ID] = c
 	return nil
 }
-func (s *memSink) IngestMessages(_ context.Context, ms []model.Message) error {
+func (s *memSink) IngestMessages(_ context.Context, ms []connector.Message) error {
 	for _, m := range ms {
 		if _, dup := s.msgs[m.ID]; !dup { // like the store: idempotent on id, first write wins
 			s.msgs[m.ID] = m
@@ -80,7 +79,7 @@ func TestIngestSMSAndNotification(t *testing.T) {
 		t.Fatalf("result = %+v, want stored 5 skipped 3", res)
 	}
 	bank := sink.convs["sms:95555"]
-	if bank.Title != "招商银行（95555）" || bank.Platform != model.PlatformSMS || bank.Kind != model.KindP2P {
+	if bank.Title != "招商银行（95555）" || bank.Platform != connector.PlatformSMS || bank.Kind != connector.KindP2P {
 		t.Fatalf("bank conversation = %+v", bank)
 	}
 	person := sink.convs["sms:+8613800138000"]

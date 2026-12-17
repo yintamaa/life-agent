@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
 	"github.com/yintamaa/life-agent/internal/store"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func (s *Server) registerAutomation(mux *http.ServeMux) {

@@ -14,10 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 func database(t *testing.T) *store.Store {
@@ -288,7 +287,7 @@ func TestArchiveRestart(t *testing.T) {
 		ready := make(chan struct{}, 1)
 		var st *connector.Status
 		st = connector.NewStatus(a, func() {
-			if st.Snapshot().State == model.StateOK {
+			if st.Snapshot().State == connector.StateOK {
 				select {
 				case ready <- struct{}{}:
 				default:

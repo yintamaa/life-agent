@@ -100,7 +100,7 @@ func (s *Store) FinishDigest(ctx context.Context, id, result string, ok bool) er
 				k := &ideas[i]
 				k.Source = "模型复盘 · " + id
 				k.Project = ""
-				if k.normalize() != nil {
+				if k.Normalize() != nil {
 					ideas = nil
 					break
 				}

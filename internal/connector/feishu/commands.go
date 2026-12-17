@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yintamaa/life-agent/internal/connector"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type CommandConfig = connector.CommandConfig

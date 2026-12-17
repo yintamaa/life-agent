@@ -11,8 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 	_ "modernc.org/sqlite"
 )
 
@@ -32,8 +31,8 @@ func New(cfg Config) *Reader {
 	}
 	return &Reader{cfg}
 }
-func (*Reader) ID() string       { return model.PlatformIMessage }
-func (*Reader) Platform() string { return model.PlatformIMessage }
+func (*Reader) ID() string       { return connector.PlatformIMessage }
+func (*Reader) Platform() string { return connector.PlatformIMessage }
 func (*Reader) Name() string     { return "iMessage" }
 func (r *Reader) Run(ctx context.Context, sink connector.Sink, st *connector.Status) error {
 	path := r.cfg.Path
@@ -84,18 +83,18 @@ func (r *Reader) sync(ctx context.Context, sink connector.Sink, db *sql.DB) erro
 		return err
 	}
 	defer rows.Close()
-	var batch []model.Message
+	var batch []connector.Message
 	seen := map[string]bool{}
 	for rows.Next() {
-		var m model.Message
-		var c model.Conversation
+		var m connector.Message
+		var c connector.Conversation
 		var date, style int64
 		if err := rows.Scan(&after, &m.ID, &date, &m.IsSelf, &m.AlreadyRead, &m.Text, &m.SenderID, &c.NativeID, &c.Title, &style); err != nil {
 			return err
 		}
-		c.ID, c.Source, c.Platform, c.Kind = model.ConvID(r.ID(), c.NativeID), r.ID(), r.Platform(), model.KindP2P
+		c.ID, c.Source, c.Platform, c.Kind = connector.ConvID(r.ID(), c.NativeID), r.ID(), r.Platform(), connector.KindP2P
 		if style == 43 {
-			c.Kind = model.KindGroup
+			c.Kind = connector.KindGroup
 		}
 		if !seen[c.ID] {
 			if err := sink.UpsertConversation(ctx, c); err != nil {
@@ -103,10 +102,10 @@ func (r *Reader) sync(ctx context.Context, sink connector.Sink, db *sql.DB) erro
 			}
 			seen[c.ID] = true
 		}
-		m.ID, m.ConversationID, m.Source, m.SenderName, m.Type = model.ConvID(c.ID, m.ID), c.ID, r.ID(), m.SenderID, model.TypeText
+		m.ID, m.ConversationID, m.Source, m.SenderName, m.Type = connector.ConvID(c.ID, m.ID), c.ID, r.ID(), m.SenderID, connector.TypeText
 		if m.Text == "" || m.Text == "\ufffc" {
 			m.Text = "[富文本或附件]"
-			m.Type = model.TypeOther
+			m.Type = connector.TypeOther
 		}
 		if date < 1e12 {
 			date *= 1e9

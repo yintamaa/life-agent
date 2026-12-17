@@ -17,8 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/yintamaa/life-agent/internal/connector"
-	"github.com/yintamaa/life-agent/internal/model"
+	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
 // Config for the QQ connector.
@@ -57,7 +56,7 @@ func New(cfg Config) *Connector {
 }
 
 func (c *Connector) ID() string       { return "qq" }
-func (c *Connector) Platform() string { return model.PlatformQQ }
+func (c *Connector) Platform() string { return connector.PlatformQQ }
 func (c *Connector) Name() string     { return c.cfg.Name }
 
 type actionResp struct {
@@ -267,7 +266,7 @@ func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) e
 	var native, title, kind string
 	switch ev.MessageType {
 	case "group":
-		native, kind = "group:"+strconv.FormatInt(ev.GroupID, 10), model.KindGroup
+		native, kind = "group:"+strconv.FormatInt(ev.GroupID, 10), connector.KindGroup
 		if n, ok := c.groups.Load(ev.GroupID); ok {
 			title = n.(string)
 		} else {
@@ -278,7 +277,7 @@ func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) e
 		if self && ev.TargetID != 0 {
 			peer = ev.TargetID
 		}
-		native, kind = "private:"+strconv.FormatInt(peer, 10), model.KindP2P
+		native, kind = "private:"+strconv.FormatInt(peer, 10), connector.KindP2P
 		if n, ok := c.friends.Load(peer); ok {
 			title = n.(string)
 		} else if !self {
@@ -287,8 +286,8 @@ func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) e
 	default:
 		return nil
 	}
-	conv := model.Conversation{
-		ID: model.ConvID(c.ID(), native), Source: c.ID(), Platform: c.Platform(),
+	conv := connector.Conversation{
+		ID: connector.ConvID(c.ID(), native), Source: c.ID(), Platform: c.Platform(),
 		NativeID: native, Kind: kind, Title: title,
 	}
 	if err := sink.UpsertConversation(ctx, conv); err != nil {
@@ -306,8 +305,8 @@ func (c *Connector) ingest(ctx context.Context, sink connector.Sink, ev event) e
 	if ev.Time == 0 {
 		ts = time.Now()
 	}
-	return sink.IngestMessages(ctx, []model.Message{{
-		ID:             model.ConvID(c.ID(), ev.MessageID.String()),
+	return sink.IngestMessages(ctx, []connector.Message{{
+		ID:             connector.ConvID(c.ID(), ev.MessageID.String()),
 		ConversationID: conv.ID,
 		ImageCount:     len(imageURLs(ev.Message)),
 		Source:         c.ID(),
@@ -329,9 +328,9 @@ type segment struct {
 func (c *Connector) render(ev event) (text, typ string, mention bool) {
 	var segs []segment
 	if err := json.Unmarshal(ev.Message, &segs); err != nil {
-		return ev.RawMessage, model.TypeText, false // string post format
+		return ev.RawMessage, connector.TypeText, false // string post format
 	}
-	typ = model.TypeText
+	typ = connector.TypeText
 	var b strings.Builder
 	self := strconv.FormatInt(ev.SelfID, 10)
 	for _, s := range segs {
@@ -356,22 +355,22 @@ func (c *Connector) render(ev event) (text, typ string, mention bool) {
 		case "image":
 			b.WriteString("[图片]")
 			if len(segs) == 1 {
-				typ = model.TypeImage
+				typ = connector.TypeImage
 			}
 		case "record":
 			b.WriteString("[语音]")
-			typ = model.TypeVoice
+			typ = connector.TypeVoice
 		case "video":
 			b.WriteString("[视频]")
-			typ = model.TypeVideo
+			typ = connector.TypeVideo
 		case "file":
 			b.WriteString("[文件] " + str("name"))
-			typ = model.TypeFile
+			typ = connector.TypeFile
 		case "forward":
 			b.WriteString("[聊天记录]")
 		case "json":
 			b.WriteString("[卡片]")
-			typ = model.TypeCard
+			typ = connector.TypeCard
 		case "reply":
 			// quoted message; skip
 		default:
@@ -429,7 +428,7 @@ func imageURLs(raw json.RawMessage) []string {
 	}
 	return urls
 }
-func (c *Connector) Image(ctx context.Context, _ string, m model.Message, i int) ([]byte, error) {
+func (c *Connector) Image(ctx context.Context, _ string, m connector.Message, i int) ([]byte, error) {
 	id, err := strconv.ParseInt(m.ID, 10, 64)
 	if err != nil {
 		return nil, err
