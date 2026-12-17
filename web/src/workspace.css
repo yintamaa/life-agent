@@ -90,3 +90,6 @@
 .more-pages nav button[aria-current], .more-pages nav button:active { color: var(--accent); background: var(--accent-soft); }
 .more-pages .rail-create { height: 46px; margin-top: 14px; }
 .memory-retry { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--err-soft); gap: 10px; }
+
+.app .task-body .tl-tool-head { min-height: 40px; }
+.app .task-body .tl-steps-head { min-height: 40px; }

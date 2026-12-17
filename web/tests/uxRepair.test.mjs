@@ -1,24 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { consensus, improved } from "../scripts/ux-repair.mjs";
+import { improved } from "../scripts/ux-repair.mjs";
+import { approvedStyle, proposal } from "../scripts/ux-style.mjs";
 
-test("automatic repair requires two completed matching votes", () => {
-  const lead = { agent: "ux-codex", runtime: "codex", status: "idle", team: { phase: "done" }, result: "UX_FIX=ask" };
-  const peer = { agent: "ux-agy", runtime: "agy", status: "idle", result: "独立复核\nUX_FIX=ask" };
-  assert.equal(consensus(lead, [peer]), "ask");
-  assert.equal(consensus(lead, []), null);
-  for (const override of [{ runtime: "codex" }, { status: "failed" }, { result: "UX_FIX=search" },
-    { result: "UX_FIX=ask\nUX_FIX=none" }, { result: "UX_FIX=ask && echo" }])
-    assert.equal(consensus(lead, [{ ...peer, ...override }]), null);
-  assert.equal(consensus({ ...lead, team: { phase: "planning" } }, [peer]), null);
+const result = 'UX_STYLE={".example button":{"min-height":40,"border-radius":10},".example a":{"min-height":36}}';
+test("only allow agreed numeric style decisions from a completed team", () => {
+  const lead = { agent: "ux-codex", runtime: "codex", status: "idle", team: { phase: "done" }, result };
+  const peer = { agent: "ux-agy", runtime: "agy", status: "idle", result };
+  assert.ok(approvedStyle(lead, [peer])?.includes("40px"));
+  assert.equal(approvedStyle(lead, []), undefined);
+  for (const override of [{ runtime: "codex" }, { status: "failed" }, { result: result.replace("40", "42") }])
+    assert.equal(approvedStyle(lead, [{ ...peer, ...override }]), undefined);
+  for (const invalid of [result + "\n" + result, result.replace("40", "999"), result.replace(".example", "body{}"),
+    result.replace("40", '"url(x)"'), result.replace("min-height", "opacity")])
+    assert.equal(proposal(invalid), undefined);
 });
-
-test("a repair must eliminate its own finding without losing coverage or adding warnings", () => {
-  const row = { name: "today", controls: 2, small: ["· 示例"], overflow: 0, unnamed: 0, alerts: [] };
-  const fixed = { ...row, small: [] };
-  assert.equal(improved([row], [fixed], "ask"), true);
-  assert.equal(improved([row], [fixed], "wall"), false);
-  for (const candidate of [[], [row], [{ ...fixed, controls: 1 }], [{ ...fixed, overflow: 4 }],
-    [{ ...fixed, small: ["另一个"] }], [{ ...fixed, alerts: ["错误"] }]])
-    assert.equal(improved([row], candidate, "ask"), false);
+test("must improve two states without losing coverage or introducing warnings", () => {
+  const row = { name: "today", controls: 2, compact: [{}], small: [], overflow: 0, unnamed: 0, alerts: [] };
+  const fixed = { ...row, compact: [] };
+  assert.equal(improved([row, row], [fixed, fixed]), true);
+  assert.equal(improved([row], [fixed]), false);
+  for (const candidate of [row, { ...fixed, controls: 1 }, { ...fixed, overflow: 4 },
+    { ...fixed, small: ["另一个"] }, { ...fixed, alerts: ["错误"] }])
+    assert.equal(improved([row, row], [candidate, fixed]), false);
 });
