@@ -10,6 +10,7 @@
 
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
+| [ux-iteration.md](ux-iteration.md) | 设计变更历史、决策和可复用工作台 skill | 评审界面、整理设计经验或追溯交互变化 |
 | [inbox-triage.md](inbox-triage.md) | 消息三档分拣、飞书 AI 开关与数据范围 | 排查需要看、知悉、噪音或分拣失败时 |
 | [meego-delivery.md](meego-delivery.md) | Meego 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
 | [memory-dev.md](memory-dev.md) | 贡献知识、飞书目录与 Codebase 前缀同步、归纳、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |

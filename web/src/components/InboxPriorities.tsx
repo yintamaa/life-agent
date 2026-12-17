@@ -1,3 +1,4 @@
+import { collect } from "./PersonalPage";
 import { useState } from "react";
 import { InboxTriage } from "./InboxTriage";
 import { isMock, postJSON, req } from "../api";
@@ -23,5 +24,5 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
   const status = sourceStatus || (source.state === "syncing" ? "正在同步" : source.state === "ok" ? "" : "未连接，显示已保存事项");
   const sync = [status, synced].filter(Boolean).join(" · ") || "等待首次同步";
   const settings = home && <InboxTriage onChange={() => setRevision(value => value + 1)} />;
-  return <PriorityBrief {...{ compact, home, load, change, sync, onExpand, onChat, onBrief, onDelegate, settings }} version={version + revision} />;
+  return <PriorityBrief onCollect={item => collect("message:" + item.id, item.title, item.conversation, item.chat, item.due)} {...{ compact, home, load, change, sync, onExpand, onChat, onBrief, onDelegate, settings }} version={version + revision} />;
 }

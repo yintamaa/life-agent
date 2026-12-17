@@ -129,7 +129,7 @@ export function TasksPage({ onCounts, initialFilter, initialTask, nav, onNewTask
     <div className={`page${selected ? " has-detail" : ""}`}>
       <header className="page-head">
         <div className="page-title-row">
-          <h1 title="交给 Agent 的任务；需要你批准的操作会推到这里，任何设备上先点的那一下生效">待办</h1>
+          <h1 title="交给 Agent 的任务；需要你批准的操作会推到这里，任何设备上先点的那一下生效">任务</h1>
           {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <span className="page-title-actions">
             <StatusPill health={nodeHealth.health} label={nodeHealth.label}>

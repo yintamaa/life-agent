@@ -1,0 +1,26 @@
+.pt-list { width: min(100%, 800px); margin: auto; padding: 28px clamp(16px, 4vw, 40px) 80px; color: var(--text, #232323); }
+.pt-list h1 { margin: 0 0 20px; font-size: 22px; }
+.pt-list :is(button,input) { font: inherit; color: inherit; background: transparent; border: none; min-width: 0; }
+.pt-list button { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; padding: 0; min-height: 32px; overflow-wrap: anywhere; text-align: left; }
+.pt-list button:disabled { opacity: .5; cursor: default; }
+.pt-list :is(form,nav,footer,article) { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--border,#ddd); }
+.pt-list form { flex-wrap: wrap; padding: 12px; border: 1px solid var(--border,#ddd); border-radius: 12px; gap: 10px; }
+.pt-list form:focus-within { border-color: var(--focus,#777); }
+.pt-list input[type=text] { flex: 1 1 210px; font-size: 16px; padding: 5px; }
+.pt-list label { font-size: 12px; color: var(--text-2,#555); margin-right: auto; }
+.pt-list .pt-submit { padding: 0 12px; border-radius: 8px; background: var(--text,#222); color: var(--canvas,white); }
+.pt-list nav { margin-top: 20px; gap: 24px; color: var(--muted,#666); }
+.pt-list nav button { padding: 8px 0; border-bottom: 2px solid transparent; }
+.pt-list [aria-pressed=true] { border-color: currentColor; color: var(--text,#222); font-weight: 600; }
+.pt-list nav span { font: 12px var(--mono,monospace); }
+.pt-list article { align-items: flex-start; padding: 18px 0 12px; gap: 10px; }
+.pt-list article div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pt-list strong { font-size: 16px; font-weight: 500; }
+.pt-list .pt-check { min-height: 0; width: 19px; height: 19px; justify-content: center; margin: 3px; border-radius: 50%; border: 1.5px solid var(--muted,#666); }
+.pt-list [aria-checked=true] + div strong { text-decoration: line-through; color: var(--muted,#666); }
+.pt-list footer { flex-wrap: wrap; gap: 0 16px; border: 0; font-size: 13px; }
+.pt-list :is(footer,small,p) { color: var(--muted,#666); }
+.pt-list :is(.pt-late,[role=alert]) { color: var(--warn,#963500); }
+.pt-list :is(footer button:hover,.pt-task:hover) { color: var(--text,#222); text-decoration: underline; }
+.pt-list .pt-task { display: block; font-size: 13px; }
+.pt-list .pt-task svg { vertical-align: middle; }

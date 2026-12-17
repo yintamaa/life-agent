@@ -1,0 +1,43 @@
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { MoreHorizontal } from "lucide-react";
+import "./controls.css";
+
+export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const id = useId();
+  function close(restore: boolean) {
+    if (!ref.current?.open) return;
+    ref.current.open = false;
+    if (restore) ref.current.querySelector("summary")?.focus();
+  }
+  useLayoutEffect(() => {
+    function outside(event: PointerEvent) {
+      if (!ref.current?.contains(event.target as Node)) close(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, []);
+  return <details ref={ref} className="action-menu"
+    onKeyDown={e => { if (e.key === "Escape" && ref.current?.open) { e.stopPropagation(); close(true); } }}
+    onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close(false); }}>
+    <summary aria-label={label} aria-controls={id} title={label}><MoreHorizontal size={18}/></summary>
+    <div id={id} onClick={e => { if ((e.target as Element).closest("button")) close(true); }}>{children}</div>
+  </details>;
+}
+
+export function ActionDialog({ title, busy, onDismiss, children, className = "" }: {
+  title: string; busy: boolean; onDismiss: () => void; children: ReactNode; className?: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+    return () => dialog.close();
+  }, []);
+  return <dialog className={"action-dialog " + className} ref={ref} aria-label={title} aria-busy={busy}
+    onKeyDown={e => e.stopPropagation()}
+    onCancel={e => { e.preventDefault(); if (!busy) onDismiss(); }}>
+    {children}
+  </dialog>;
+}

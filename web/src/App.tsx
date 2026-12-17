@@ -1,4 +1,4 @@
-import { BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
@@ -7,6 +7,7 @@ import { AgentsPage } from "./components/AgentsPage";
 import { AgentPanel } from "./components/AgentPanel";
 import { AssistantPage } from "./components/AssistantPage";
 import { HandoffModal } from "./components/HandoffModal";
+import { PersonalPage } from "./components/PersonalPage";
 import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
 import { SearchModal } from "./components/SearchModal";
@@ -34,7 +35,7 @@ export default function App() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ conv?: Conversation; template?: Template; instruction?: string } | null>(null);
+  const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
@@ -157,9 +158,10 @@ export default function App() {
   const tabs = [
     { key: "today", label: "今天", icon: Sun, badge: homeBadge },
     { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
+    { key: "personal", label: "待办", icon: ListTodo, badge: 0 },
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
     { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
-    { key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: approvals > 0 },
+    { key: "todo", label: "任务", icon: ListChecks, badge: todoBadge, alert: approvals > 0 },
     { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
     { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
   ];
@@ -177,6 +179,10 @@ export default function App() {
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={(id) => navigate(`todo?t=${encodeURIComponent(id)}`)} onPeek={openRow} onNavigate={navigate} />
+        ) : route === "personal" ? (
+          <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
+            openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
+            openTask={id => navigate(`todo?f=all&t=${encodeURIComponent(id)}`)} />
         ) : route === "xiaoci" ? (
           <AssistantPage onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
@@ -223,7 +229,7 @@ export default function App() {
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />}
       {handoff && (
-        <HandoffModal initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
+        <HandoffModal personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => { setHandoff(null); navigate(`todo?t=${encodeURIComponent(t.id)}`); }} />
       )}

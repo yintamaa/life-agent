@@ -1,5 +1,5 @@
 import { AppearancePicker } from "../packages/appearance";
-import { BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { BookOpen, GitPullRequest, Bot, ListChecks, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { SessionRail } from "./SessionList";
@@ -59,11 +59,12 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
         <div className="rail-primary">
           {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: todoAlert })}
           {row({ key: "xiaoci", label: "和小刺对话", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
+          {row({ key: "personal", label: "待办", icon: ListTodo })}
           {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
         </div>
         <div className="rail-quick">
           {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
-          {row({ key: "todo", label: "待办", icon: ListTodo, badge: todoBadge, alert: todoAlert })}
+          {row({ key: "todo", label: "任务", icon: ListChecks, badge: todoBadge, alert: todoAlert })}
           {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
           {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
         </div>

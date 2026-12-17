@@ -1,11 +1,13 @@
 # 任务清单
 
-`tasks/TASKLIST.md` 是本仓库任务状态唯一事实源。TASK 按功能点拆分。
+`tasks/TASKLIST.md` 是本仓库任务状态唯一事实源。TASK 按功能点拆分。历史提交对应关系见[逐笔索引](HISTORY.md)。
 
 状态取值：`pending`、`in_progress`、`blocked`、`completed`、`archived`。
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-081 | 工作台交互质感与快速评审 | in_progress | P1 | agent | 2026-12-18 | [context](context/TASK-081.md) | 设计走查与交互实现 |
+| TASK-080 | 个人待办与 Agent 任务分离 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-080.md) | 主预览已更新，Go 全量、前端 14 项、双尺寸 Chrome 与模拟消息回归通过 |
 | TASK-079 | 常驻 UX 巡检与团队验收 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-079.md) | Codex 和 agy 真实团队讨论、变更触发和去重、20 组对比度及失败恢复通过 |
 | TASK-078 | 常驻 UX 设计师与工作台主题 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-078.md) | 真实常驻续聊、主题包类型检查、构建、13 项测试和 Chrome 交互通过 |
 | TASK-077 | 首页常驻今日重点与飞书事项追踪 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-077.md) | 主预览已更新，空列表、决策分区、小刺交接与失败重试模拟通过 |
@@ -77,3 +79,8 @@
 | TASK-066 | 飞书已读回执开关 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-066.md) | 主预览已更新，默认关闭，模拟回执通过，待真实双账号验证 |
 | TASK-064 | 小刺按长期角色组织团队 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-064.md) | 模拟调度、只读复核、15 轮竞态与 Chrome 预览通过，待真实模型试用 |
 | TASK-065 | 小刺目标模式、团队复核与方案比选 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-065.md) | 构建、全量测试、模拟团队与控制操作、5 轮竞态和 Chrome 入口验证通过 |
+| TASK-082 | 仓库初始化与历史追溯 | archived | P2 | agent | 2026-12-18 | [context](context/TASK-082.md) | 历史补录，已核对提交范围 |
+| TASK-083 | 消息聚合与多设备同步 | archived | P2 | agent | 2026-12-18 | [context](context/TASK-083.md) | 历史补录，已核对提交范围 |
+| TASK-084 | 平台定位与竞品调研 | archived | P2 | agent | 2026-12-18 | [context](context/TASK-084.md) | 历史补录，已核对提交范围 |
+| TASK-085 | 任务执行、远程节点与审批 | archived | P2 | agent | 2026-12-18 | [context](context/TASK-085.md) | 历史补录，已核对提交范围 |
+| TASK-086 | 跨设备 Agent 预设与通知 | archived | P2 | agent | 2026-12-18 | [context](context/TASK-086.md) | 历史补录，已核对提交范围 |

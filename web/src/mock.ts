@@ -308,7 +308,7 @@ const notesM: Note[] = [
   pushEv(m, "result", { text: "好，拆成三张便签：告警交给 TOS 开发（要在工作电脑上跑 kubectl，可能会找你批准），风险项和评测集交给 life-agent 开发。做完我逐条验收，有需要你定的再找你。\n```xiaoci\n[]\n```" }, 69);
   pushEv(m, "assistant_actions", { applied: ["派出便签「排查计量异动告警」（n1204-a1）给 tos-dev", "派出便签「补计量方案的风险项」（n1204-b2）给 life-agent-dev", "派出便签「补 eat 技能评测集」（n1204-c3）给 life-agent-dev"], errors: [], notes: ["n1204-a1", "n1204-b2", "n1204-c3"] }, 69);
   pushEv(m, "supervision", { lines: ["- `n1204-b2`「补计量方案的风险项」做完一轮，待你验收。", "- `n1204-c3`「补 eat 技能评测集」失败了：codex 退出：sandbox denied network access。"] }, 22);
-  pushEv(m, "result", { text: "风险项那张验收通过：四类风险和缓解方案都在 docs/billing-risk.md，给群里的回复也起草好了，你在待办里点发送就行。\n\n评测集那张失败了：Codex 的沙箱不让联网，拉不到线上样本。这个得你定：换成 Claude Code 跑，还是给 Codex 放开网络？" }, 21);
+  pushEv(m, "result", { text: "风险项那张验收通过：四类风险和缓解方案都在 docs/billing-risk.md，给群里的回复也起草好了，你在任务里点发送就行。\n\n评测集那张失败了：Codex 的沙箱不让联网，拉不到线上样本。这个得你定：换成 Claude Code 跑，还是给 Codex 放开网络？" }, 21);
   pushEv(m, "assistant_actions", { applied: ["小刺验收通过「补计量方案的风险项」", "「补 eat 技能评测集」转给用户：要换运行时还是放开网络"], errors: [] }, 21);
 }
 const findTask = (id: string) => tasksM.find((t) => t.id === id);

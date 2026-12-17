@@ -1,4 +1,4 @@
-import { Check, Copy, Ellipsis, Reply, Smile, SmilePlus, Sparkles, TextQuote } from "lucide-react";
+import { ListPlus, Check, Copy, Ellipsis, Reply, Smile, SmilePlus, Sparkles, TextQuote } from "lucide-react";
 import { createPortal } from "react-dom";
 import { clockTime } from "../lib/time";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -133,9 +133,9 @@ function positionMenu(dock: HTMLElement) {
   dock.classList.toggle("open-down", rect.top - bounds.top < bounds.bottom - rect.bottom);
 }
 
-export function FeishuReactions({ children, message, value, keys, onReact, onReply, onAgent }: {
+export function FeishuReactions({ onCollect, children, message, value, keys, onReact, onReply, onAgent }: {
   children: ReactNode;
-  message: Message; keys?: string[]; onReply?: () => void; onAgent?: (prompt: string) => void;
+  onCollect: () => void; message: Message; keys?: string[]; onReply?: () => void; onAgent?: (prompt: string) => void;
   value?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -168,10 +168,10 @@ export function FeishuReactions({ children, message, value, keys, onReact, onRep
       {children}
       <div className="chat-side">
         <div className="chat-dock" onFocus={e => positionMenu(e.currentTarget)} onMouseEnter={e => positionMenu(e.currentTarget)}>
-          {(onReact || onReply || text || onAgent) && <button className="chat-touch icon-btn" aria-label="显示消息操作"
+          <button className="chat-touch icon-btn" aria-label="显示消息操作"
             onClick={e => e.currentTarget.parentElement?.querySelector<HTMLElement>(".chat-tools")?.focus({ preventScroll: true })}>
             <Ellipsis size={18} />
-          </button>}
+          </button>
           <div className="chat-strip">
             <div className="chat-tools" tabIndex={-1} role="group" aria-label="消息操作">
               {onReact && <>
@@ -183,18 +183,19 @@ export function FeishuReactions({ children, message, value, keys, onReact, onRep
               {onReply && <button className="im-reply im-reply-topic" aria-label="回复到话题" title="回复到话题" onClick={onReply}><Reply size={16} /></button>}
               {text && <button type="button" aria-label={copied ? "已复制" : "复制消息"} title={copied ? "已复制" : "复制消息"} onClick={copy}>
                 {copied ? <Check size={16} /> : <Copy size={15} />}</button>}
-              {(text || onAgent) && <details ref={menu} onBlur={e => {
+              <details ref={menu} onBlur={e => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false;
               }} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
                 <summary aria-label="更多操作" title="更多操作"><Ellipsis size={17} /></summary>
                 <div className="chat-more" onClick={() => { if (menu.current) menu.current.open = false; }}>
+                  <button onClick={onCollect}><ListPlus size={15}/>加入待办</button>
                   {text && <Contribute text={text} source={("消息 · " + message.sender_name + " · " + message.id).slice(0, 300)} />}
                   {onAgent && <>
                     {text && <button onClick={() => onAgent("结合会话上下文，为下面这条消息拟一条简短回复。只给出草稿，不发送。\n\n" + text.slice(0, 2000))}><Sparkles size={15} />起草回复</button>}
                     <button onClick={() => onAgent("总结这段会话的主要结论和待办事项，标明尚未确认的问题。")}><TextQuote size={15} />总结会话</button>
                   </>}
                 </div>
-              </details>}
+              </details>
             </div>
             <time className="msg-time" dateTime={message.sent_at}>{clockTime(message.sent_at)}</time>
           </div>

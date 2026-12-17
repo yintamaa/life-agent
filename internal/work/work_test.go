@@ -16,6 +16,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/pkg/agent"
 	model "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/todo"
 )
 
 type fakeRT struct {
@@ -109,7 +110,10 @@ func TestMessageToTaskFlow(t *testing.T) {
 	if _, err := m.Create(ctx, CreateReq{Instruction: "排查一下", Node: "mac", Workspace: "repo", Runtime: "codex"}); err == nil {
 		t.Fatal("runtime not on node must be rejected")
 	}
-	task, err := m.Create(ctx, CreateReq{Instruction: "排查这个 500", ConversationID: "feishu:oc1", Node: "mac", Workspace: "repo", Runtime: "claude-code"})
+	if err := st.SavePersonal(ctx, todo.Change{ID: "personal", Title: "跟进告警"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := m.Create(ctx, CreateReq{PersonalID: "personal", Instruction: "排查这个 500", ConversationID: "feishu:oc1", Node: "mac", Workspace: "repo", Runtime: "claude-code"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +138,10 @@ func TestMessageToTaskFlow(t *testing.T) {
 		t.Fatalf("second decision: %+v %v", a, err)
 	}
 	tk := waitStatus(t, st, task.ID, store.TaskIdle)
+	items, err := st.PersonalTodos(ctx)
+	if err != nil || len(items) != 1 || items[0].Done || len(items[0].Tasks) != 1 || items[0].Tasks[0].ID != task.ID || items[0].Tasks[0].Status != store.TaskIdle {
+		t.Fatal(items, err)
+	}
 	if tk.SessionID != "sess-1" || !strings.Contains(tk.Result, "```reply") || tk.CostUSD != 0.01 {
 		t.Fatalf("task after turn: %+v", tk)
 	}

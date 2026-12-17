@@ -232,6 +232,7 @@ func (m *Manager) notice(n Notice) {
 
 // CreateReq creates a task.
 type CreateReq struct {
+	PersonalID      string `json:"personal_id,omitempty"`
 	ResumeOriginal  bool   `json:"resume_original,omitempty"`
 	OutsideID       string `json:"outside_id,omitempty"`
 	Agent           string `json:"agent"` // preset name; fills node/workspace/runtime/model
@@ -442,7 +443,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			t.Team.Name, t.Team.Members = req.roster.Name, req.roster.Members
 		}
 	}
-	if err := m.store.CreateTask(ctx, t); err != nil {
+	if err := m.store.CreateLinkedTask(ctx, t, req.PersonalID); err != nil {
 		return t, err
 	}
 	event := map[string]string{"text": req.Instruction}
@@ -692,7 +693,7 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 		_ = m.store.UpdateTask(context.WithoutCancel(ctx), t.ID, rollback)
 		return err
 	}
-	// A note's task continued from anywhere (also 待办's input box) is running
+	// A note's task continued from anywhere (also the task page input box) is running
 	// again: its next result must reach 小刺 instead of the old one.
 	if t.Team != nil && t.Team.Role == store.TeamNote {
 		if n, err := m.store.NoteByTask(ctx, t.ID); err == nil && n.State != store.NoteRunning {

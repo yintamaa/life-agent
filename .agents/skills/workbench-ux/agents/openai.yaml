@@ -1,0 +1,4 @@
+interface:
+  display_name: "工作台 UX 设计与验收"
+  short_description: "走查 Agent 工作台的主次层级、交互反馈、错误恢复与移动体验"
+  default_prompt: "用 $workbench-ux 走查这条操作路径，比较两种方案并给出可复验的改进。"

@@ -8,6 +8,10 @@
 
 运行 `make test-packages` 会将每个 Go 能力包分别复制到临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
 
+**个人待办**使用标准库包 `pkg/todo`，例如 `c, err := (todo.Change{ID: "a", Title: "提交报销"}).Normalize()`。版本 0 创建，后续提交携带原版本。宿主负责鉴权、去重、版本检查和 SQLite 持久化。创建任务可选传 `personal_id`，在派发前同一事务写入任务及关联，个人完成状态单独维护。
+
+前端从 `web/src/packages/todo` 导入 `Checklist` 和 `Entry`，依赖 React、lucide-react 与包内 CSS。最小用法为 `<Checklist items={items} today="2026-12-18" newID={newID} save={save} delegate={delegate} openChat={openChat} openTask={openTask} />`。宿主提供本地日期、唯一 ID、按截止日期排序的列表、任务状态文案、保存与刷新、委托弹窗及导航。独立验收在 web 下执行 `pnpm exec tsc --strict --noEmit --target ES2020 --module ESNext --moduleResolution bundler --jsx react-jsx --skipLibCheck src/packages/todo/index.tsx`。
+
 **记忆与知识检索**用 `plan := memory.Plan(text)` 从当前用户消息提取项目范围和二、三字检索词。宿主负责权限、索引查询和排序，将按相关性排列的 `[]memory.Hit` 交给 `plan.Format(hits)`，再次过滤项目和状态，去重、限制长度并标注外部出处。`entry.ReviewCandidate()` 筛选候选，`entry.Fingerprint()` 提供去重键。宿主决定可参与回顾的数据来源并保存待确认记录。
 
 **工具审批**用 `policy := approval.Policy{}.WithDefaults()` 初始化，通过 `policy.Decide(tool, input, workdir)` 取得决定和原因。显式空名单保留为空。只读任务单独调用 `approval.DecideReadOnly(tool, input)`。节点处理人工审批、超时和执行，路径判断仅做词法检查。

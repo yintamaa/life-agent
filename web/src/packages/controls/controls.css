@@ -1,0 +1,31 @@
+.action-dialog {
+  color: var(--text); background: var(--surface); margin: auto; padding: 0;
+  width: min(540px, calc(100vw - 32px)); max-height: 90dvh;
+  border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-pop);
+}
+.action-dialog::backdrop { background: rgb(15 17 23 / 32%); backdrop-filter: blur(3px); }
+.action-menu { position: relative; }
+.action-menu summary {
+  list-style: none; display: grid; place-items: center; cursor: pointer; color: var(--text-2);
+  width: 34px; height: 34px; border-radius: 9px;
+}
+.action-menu summary::-webkit-details-marker { display: none; }
+.action-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.action-menu summary:hover, .action-menu[open] summary { background: var(--hover); }
+.action-menu > div {
+  display: grid; position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
+  padding: 5px; width: 148px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-pop);
+}
+.action-menu > div > button { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 36px; border-radius: 7px; }
+.action-menu > div > button:hover { background: var(--hover); }
+.action-menu .destructive { color: var(--err); }
+.action-menu .destructive:hover { background: var(--err-soft); }
+@media (max-width: 760px) {
+  .action-menu summary { height: 44px; width: 44px; }
+  .action-menu > div > button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .action-dialog[open], .action-menu[open] > div { animation: action-enter 150ms ease-out; }
+  @keyframes action-enter { from { opacity: 0; transform: translateY(4px); } }
+}

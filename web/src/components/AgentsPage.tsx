@@ -1,3 +1,4 @@
+import { ActionMenu } from "../packages/controls";
 import { Bot, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
@@ -11,7 +12,7 @@ import { TemplateEditor, templateLabel } from "./TemplateEditor";
 
 const tabs = [
   { key: "resident", icon: Bot, label: templateLabel.resident, hint: "给常用的 Agent 留一个固定会话，随时续聊，也可以让它定时执行指令。" },
-  { key: "team", icon: Users, label: "团队", hint: "选一位主 Agent 和执行成员。主 Agent 拆解目标，你确认计划后再并行派活。" },
+  { key: "team", icon: Users, label: "团队", hint: "选择团队，写下目标。确认计划后，成员才会开始执行。" },
   { key: "workflow", icon: Workflow, label: "工作流", hint: "按步骤安排 Agent 和团队接力。要用新消息触发，请在对应会话打开「消息规则」。" },
   { key: "runs", icon: History, label: "运行记录", hint: "查看工作流的每一步，确认下一步或重试失败的步骤。" },
 ] as const;
@@ -83,12 +84,21 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         <h1>Agent</h1>
         {isMock() && <span className="mock-tag">示例数据</span>}
         <div className="page-title-actions">
-          {kind !== "runs" && <button className="btn btn-primary" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />新建{tab.label}</button>}
+          {kind !== "runs" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />新建{tab.label}</button>}
         </div>
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(({ key, icon: Icon, label }) => <button key={key} role="tab" aria-selected={kind === key}
-          className={`tab${kind === key ? " is-active" : ""}`} onClick={() => select(key)}>
+          className={`tab${kind === key ? " is-active" : ""}`} tabIndex={kind === key ? 0 : -1} onKeyDown={e => {
+            const index = tabs.findIndex(t => t.key === key);
+            const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
+              : e.key === "ArrowRight" ? (index + 1) % tabs.length
+              : e.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : -1;
+            if (next < 0) return;
+            e.preventDefault();
+            (e.currentTarget.parentElement!.children[next] as HTMLElement).focus();
+            select(tabs[next].key);
+          }} onClick={() => select(key)}>
           <Icon size={15} />{label}{key === "runs" && waiting > 0 && <span className="tab-count">{waiting}</span>}
         </button>)}
       </div>
@@ -107,22 +117,25 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
           <Hedgehog mood="idle" size={64} />
           <strong>还没有{tab.label}</strong>
           <span>{data.presets.length} 个预设，{data.presets.filter((p) => p.available).length} 个在线</span>
-          <button className="btn btn-ghost" onClick={() => setEdit({ kind })}><Plus size={14} />创建第一个{tab.label}</button>
+          <button className="btn btn-primary" onClick={() => setEdit({ kind })}><Plus size={14} />创建第一个{tab.label}</button>
         </div>}
         {templates.map((t) => {
           const task = tasks.find((x) => x.id === t.task_id);
           const agent = data.presets.find((p) => p.name === t.agent);
           const status = task && STATUS[task.status];
-          return <article className="library-item" key={t.id}>
+          return <article className={`library-item library-${t.kind}`} key={t.id}>
             <div className="library-heading">
+              <span className="library-symbol" aria-hidden="true"><tab.icon size={20} /></span>
               <h2>{t.name}</h2>
               {status && <span className={`task-pill tone-${status.tone}`}>{status.label}</span>}
               {agent && !agent.available && <span className="task-pill tone-warn" title={agent.reason}>离线</span>}
               <div className="library-controls">
-                <button className="btn btn-ghost btn-sm" title="编辑" aria-label={`编辑${t.name}`} onClick={() => setEdit({ kind: t.kind, initial: t })}><Pencil size={14} /></button>
-                <button className="btn btn-ghost btn-sm" disabled={busy} title="删除" aria-label={`删除${t.name}`} onClick={() => {
+                <ActionMenu label={`管理${t.name}`}>
+                <button title="编辑" aria-label={`编辑${t.name}`} onClick={() => setEdit({ kind: t.kind, initial: t })}><Pencil size={15} />编辑</button>
+                <button className="destructive" disabled={busy} title="删除" aria-label={`删除${t.name}`} onClick={() => {
                   if (confirm(`删除「${t.name}」？${t.kind === "workflow" ? "关联消息规则会一同删除。" : ""}已启动的任务和运行记录会保留。`)) act(() => api.deleteTemplate(t.id));
-                }}><Trash2 size={14} /></button>
+                }}><Trash2 size={15} />删除</button>
+                </ActionMenu>
               </div>
             </div>
             {t.kind === "resident" && <>
@@ -145,7 +158,16 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
               </div>
               {t.last_error && <p className="composer-err">{t.last_error}</p>}
             </>}
-            {t.kind === "team" && <p>主 Agent · {display(t.agent)}　执行成员 · {t.members?.map(display).join("、")}</p>}
+            {t.kind === "team" && <dl className="team-roster">
+              {[t.agent, ...(t.members ?? [])].map((id, i) => {
+                const person = data.presets.find(a => a.name === id);
+                return <div key={i}><dt>{i ? "执行" : "主持"}</dt>
+                  <dd>{display(id)}{person && <small>{person.runtime}</small>}
+                    {!person?.available && <span className="task-pill tone-warn" title={person?.reason}>离线</span>}
+                  </dd>
+                </div>;
+              })}
+            </dl>}
             {t.steps && <ol className="library-steps">{t.steps.map((s, i) => <li key={i}><StepSummary step={s} teams={teams} display={display} /></li>)}</ol>}
             {t.draft_reply && <p>从会话启动时，最后一步会起草回复供你审核。</p>}
             {t.kind === "workflow" && data.rules.filter((rule) => rule.template_id === t.id).map((rule) =>
@@ -164,7 +186,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
                   location.hash = "/agents?template=" + encodeURIComponent(t.id) + "&run=" + encodeURIComponent(t.last_scheduled_id!);
                 }}>上次定时运行</button>}
               </>}
-              {t.kind === "resident" && t.task_id && <button className="btn btn-ghost" disabled={busy || (!!task && isLive(task.status))}
+              {t.kind === "resident" && t.task_id && <button className="btn btn-quiet" disabled={busy || (!!task && isLive(task.status))}
                 onClick={() => {
                   if (confirm(`重置「${t.name}」的会话？会保留旧任务和长期说明，解除来源绑定，下次派活新开会话并重新统计费用。${t.interval_minutes ? "定时执行会暂停。" : ""}`)) {
                     setResetting(t.id);
