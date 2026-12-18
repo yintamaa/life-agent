@@ -5,13 +5,16 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export function summarize(decisions, log) {
-  const adopted = new Map();
+  const adopted = new Map(), declined = new Map();
   for (const commit of log.split("\x1e")) {
     const [revision, ...body] = commit.trim().split("\n");
     if (!/^[a-f0-9]{40}$/.test(revision)) continue;
     for (const line of body) {
-      const hash = /^UX-Candidate: ([a-f0-9]{64})$/.exec(line)?.[1];
-      if (hash && !adopted.has(hash)) adopted.set(hash, revision);
+      const match = /^UX-(Candidate|Declined): ([a-f0-9]{64})$/.exec(line);
+      if (!match) continue;
+      const [, kind, hash] = match;
+      if (adopted.has(hash) || declined.has(hash)) continue;
+      (kind === "Candidate" ? adopted : declined).set(hash, revision);
     }
   }
   const candidates = new Map();
@@ -24,14 +27,15 @@ export function summarize(decisions, log) {
     const c = row.candidate;
     if (!c || !/^[a-f0-9]{64}$/.test(c.hash)) continue;
     candidates.set(c.hash, { cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
-      typed: c.typed, peerReplied: c.peerReplied, revision: adopted.get(c.hash) });
+      typed: c.typed, peerReplied: c.peerReplied, revision: adopted.get(c.hash), declinedAt: declined.get(c.hash) });
   }
   durations.sort((a, b) => a - b);
   const all = [...candidates.values()].sort((a, b) => b.cycle - a.cycle);
   return { attempts: decisions.length, automatic, durationSamples: durations.length,
     medianMinutes: durations.length ? Math.round((durations[(durations.length - 1) >> 1] +
       durations[durations.length >> 1]) / 12000) / 10 : null,
-    integrated: all.filter(c => c.revision), pending: all.filter(c => !c.revision) };
+    integrated: all.filter(c => c.revision), declined: all.filter(c => c.declinedAt),
+    pending: all.filter(c => !c.revision && !c.declinedAt) };
 }
 
 export async function history(root) {
@@ -46,7 +50,7 @@ export async function history(root) {
       }
     }
   }
-  const log = execFileSync("git", ["log", "--format=%x1e%H%n%B", "--grep=^UX-Candidate: ", "HEAD"], { encoding: "utf8" });
+  const log = execFileSync("git", ["log", "--format=%x1e%H%n%B", "--grep=^UX-Candidate: ", "--grep=^UX-Declined: ", "HEAD"], { encoding: "utf8" });
   return summarize(decisions, log);
 }
 

@@ -84,3 +84,14 @@ test("same probes must recover without losing coverage or moving targets", async
   for (const sample of [[], [fixed], [fixed, fixed], [fixed, { ...stable, expected: 4 }]])
     assert.equal(compareMeasures([lost, stable], sample).verdict, "incomplete");
 });
+
+test("declined candidates leave the queue without counting as adopted", async () => {
+  const { summarize } = await import("../scripts/ux-history.mjs");
+  const hash = "a".repeat(64), revision = "b".repeat(40);
+  const rows = [{ candidate: { hash, typed: true } }];
+  const decision = revision + "\nUX-Declined: " + hash;
+  const result = summarize(rows, decision);
+  assert.equal(result.declined[0].declinedAt, revision);
+  assert.equal(result.pending.length + result.integrated.length, 0);
+  assert.equal(summarize(rows, "c".repeat(40) + "\nUX-Candidate: " + hash + "\x1e" + decision).integrated.length, 1);
+});
