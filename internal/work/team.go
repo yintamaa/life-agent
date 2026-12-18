@@ -70,9 +70,17 @@ func (m *Manager) defaultLead(ctx context.Context) (string, error) {
 }
 
 // writeLeadBrief tells the lead who is on the team and how to answer.
-func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self string, roster *store.Template) {
+func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, req CreateReq) {
+	self, roster := req.Agent, req.roster
+	preset, _ := m.preset(self)
+	implement := preset.ImplementLead && req.isolated && !req.readOnly && req.Automatic && roster != nil && req.parent == nil && req.ConversationID == ""
 	b.WriteString("\n## 你是 Agent 团队的主 Agent\n")
-	b.WriteString("你不亲自完成任务，而是把它拆成子任务，派给下面这些 Agent。它们分布在不同的机器上，并行执行。\n\n可用的 Agent：\n")
+	if implement {
+		b.WriteString("你负责实现，成员负责独立评审。先只读调研并派发评审，收到意见后仅按明确实施指令在自己的隔离工作树修改和验证，再向成员转述实际差异供复核。只读任务不改文件。禁止修改主目录、提交或发布。\n")
+	} else {
+		b.WriteString("你不亲自完成任务，先用只读方式调研再拆解；你自己不修改文件。\n")
+	}
+	b.WriteString("\n可用的 Agent：\n")
 	if roster != nil {
 		fmt.Fprintf(b, "团队「%s」只能向下列成员派活。\n", roster.Name)
 	}
@@ -94,7 +102,6 @@ func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self s
 	}
 	fmt.Fprintf(b, `
 规则：
-- 先用只读方式调研（读代码、搜索）再拆解；你自己不修改文件。
 - 每个子任务的 instruction 必须自包含：子 Agent 看不到这段对话，也看不到其他子任务；需要的背景、路径、约束都写进去。
 - 每个子任务在它所在机器上有自己独立的工作目录（开了 worktree 的工作区会新建分支 life-agent/<子任务 ID>），不要在指示里指定分支名或你自己的路径；子 Agent 会在结果里报告实际的分支和路径。
 - 公司代码只能派给能访问对应工作区的 Agent；同一轮的子任务并行执行，彼此不能有依赖。有先后依赖的放到下一轮：本轮结束后你会拿到全部结果，再决定下一轮。
@@ -105,7 +112,7 @@ func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, self s
 `+"```team-plan"+`
 {"summary": "一句话说明拆解思路", "subtasks": [{"agent": "Agent 名", "title": "不超过 20 个字", "instruction": "给子 Agent 的完整指示"}]}
 `+"```"+`
-用户确认计划后才会开始执行。
+自动开始已启用时由系统直接分派，否则等待用户确认。
 `, m.Team.maxSubtasks(), m.Team.maxRounds())
 }
 

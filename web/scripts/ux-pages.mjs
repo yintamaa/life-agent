@@ -277,10 +277,37 @@ export async function auditPages(page, origin, out, width, failures) {
     await record("lost-receipt", ".outside-controls .tl-error");
     if (await input.inputValue() !== "确认单次发送" || await page.evaluate(() => window.postKeys.length !== 1))
       throw Error("回执丢失后重发或丢稿");
+    const reopen = async () => {
+      await go("today");
+      await main.locator(".home").waitFor();
+      await go("session?id=" + encodeURIComponent(codex));
+      await input.waitFor();
+    };
+    await reopen();
+    if (await input.inputValue() !== "确认单次发送") throw Error("切页后未找回草稿");
     await input.press("Enter");
     await page.waitForFunction(() => window.postKeys.length === 2);
     if (!await page.evaluate(() => window.postKeys.every(p => p.action === "send" && p.key === window.postKeys[0].key)))
-      throw Error("原文重试改变了请求编号或发送动作");
+      failures.push(width + " 切页后重试没有复用请求编号");
+    await page.evaluate(async () => {
+      const { api } = await import("/src/api.ts");
+      api.outsideControl = () => {
+        window.sendCount = (window.sendCount || 0) + 1;
+        return new Promise(done => { window.ack = done; });
+      };
+    });
+    await input.fill("同文新意图");
+    await input.press("Enter");
+    await page.waitForFunction(() => !!window.ack);
+    await reopen();
+    await input.fill("新草稿");
+    await input.press("Enter");
+    if (await page.evaluate(() => window.sendCount !== 1)) failures.push(width + " 切页丢失发送锁");
+    await input.fill("同文新意图");
+    await page.evaluate(() => window.ack());
+    await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+    if (await input.inputValue() !== "同文新意图") throw Error("迟到回执误清新草稿");
+    await record("draft-after-ack", ".native-composer");
   }, "codex");
   await writeFile(resolve(out, width + "-inventory.json"), JSON.stringify(report, null, 2));
 }

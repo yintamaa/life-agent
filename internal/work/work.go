@@ -38,13 +38,14 @@ const DefaultRuntime = "codex"
 // Preset is a named agent: where it runs, with which CLI, plus standing
 // instructions. Defined in config.yaml (no DB, no CRUD UI — keep it small).
 type Preset struct {
-	Name         string `yaml:"name" json:"name"`   // slug, e.g. "client-dev"
-	Title        string `yaml:"title" json:"title"` // display, e.g. "client 开发"
-	Node         string `yaml:"node" json:"node"`
-	Workspace    string `yaml:"workspace" json:"workspace"`
-	Runtime      string `yaml:"runtime" json:"runtime"`
-	Model        string `yaml:"model" json:"model,omitempty"`
-	Instructions string `yaml:"instructions" json:"instructions,omitempty"`
+	ImplementLead bool   `yaml:"implement_lead" json:"-"` // opt in to implementing explicitly assigned work in isolated automatic teams
+	Name          string `yaml:"name" json:"name"`        // slug, e.g. "client-dev"
+	Title         string `yaml:"title" json:"title"`      // display, e.g. "client 开发"
+	Node          string `yaml:"node" json:"node"`
+	Workspace     string `yaml:"workspace" json:"workspace"`
+	Runtime       string `yaml:"runtime" json:"runtime"`
+	Model         string `yaml:"model" json:"model,omitempty"`
+	Instructions  string `yaml:"instructions" json:"instructions,omitempty"`
 }
 
 // Notice is something devices should be told about (push notifications).
@@ -250,6 +251,7 @@ type CreateReq struct {
 	TeamID          string `json:"team_id,omitempty"`
 	ResidentID      string `json:"resident_id,omitempty"`
 	roster          *store.Template
+	isolated        bool
 	residentNotes   string
 	roleID          string
 	goal            *store.AssistantGoal
@@ -407,6 +409,12 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if !hasWorkspace(info, req.Workspace) {
 		return store.Task{}, fmt.Errorf("节点 %s 上没有工作区 %s", req.Node, req.Workspace)
 	}
+	for _, ws := range info.Workspaces {
+		if ws.Name == req.Workspace {
+			req.isolated = ws.Worktree
+			break
+		}
+	}
 	prompt, convTitle := req.mainPrompt, ""
 	if source.ID != "" {
 		prompt = req.Instruction
@@ -537,7 +545,7 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 		return b.String(), "", nil
 	}
 	if req.Team {
-		m.writeLeadBrief(ctx, &b, req.Agent, req.roster)
+		m.writeLeadBrief(ctx, &b, req)
 	}
 	title := ""
 	if req.ConversationID != "" {

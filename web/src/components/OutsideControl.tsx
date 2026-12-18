@@ -1,12 +1,19 @@
 import { deliveryState, retryDelay, sendOnEnter, type Delivery } from "../packages/composer";
-import { useSessionDraft } from "../lib/useSessionDraft";
-import { useEffect, useRef, useState } from "react";
+import { createOutbox } from "../packages/composer/outbox";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
 import { outsideKey } from "../lib/agents";
 import { supports } from "../lib/outsideControl";
 import { api, ApiError, newOpKey } from "../api";
 import "./OutsideControl.css";
 import type { NativeSkill, OutsideSession } from "../types";
+
+const outboxes = new Map<string, ReturnType<typeof createOutbox>>();
+function forSession(key: string) {
+  let box = outboxes.get(key);
+  if (!box) { box = createOutbox(); outboxes.set(key, box); }
+  return box;
+}
 
 function readImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -19,12 +26,13 @@ function readImage(file: File): Promise<string> {
 
 export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside }: { opened: { current: { manual: boolean; attempts: number; channel: string } }; sequence: number; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
   const c = o.control!;
-  const [input, setInput] = useSessionDraft(outsideKey(o));
+  const box = forSession(JSON.stringify([outsideKey(o), o.session_id, o.cwd, c.channel]));
+  const draft = useSyncExternalStore(box.subscribe, box.snapshot);
+  const { text: input, images, skill, unknown } = draft;
+  const canRetry = unknown && !draft.conflict && unknown.revision === draft.revision;
   const file = useRef<HTMLInputElement>(null);
-  const [images, setImages] = useState<{ url: string; size: number }[]>([]);
   const [reading, setReading] = useState(false);
   const [skills, setSkills] = useState<NativeSkill[]>();
-  const [skill, setSkill] = useState("");
   const [loading, setLoading] = useState(false);
   const addImages = async (files: File[]) => {
     if (reading || !files.length) return;
@@ -34,9 +42,13 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       return;
     }
     setReading(true); setError("");
+    box.edit({});
+    const revision = box.snapshot().revision;
     try {
       const added = await Promise.all(files.map(async (f) => ({ url: await readImage(f), size: f.size })));
-      setImages((prev) => [...prev, ...added]);
+      const current = box.snapshot();
+      if (current.revision === revision && !current.pending) box.edit({ images: [...current.images, ...added] });
+      else setError("草稿已变更，请重新添加图片。");
     } catch (e) { setError((e as Error).message); }
     finally { setReading(false); }
   };
@@ -60,7 +72,6 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   useEffect(() => { setAnswers({}); setInfo(""); setError(""); }, [question?.id]);
   const [intent, setIntent] = useState<Delivery>();
   const posting = useRef(false);
-  const receipt = useRef<{ signature: string; key: string }>();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [retry, setRetry] = useState(0);
   const join = opened.current;
@@ -110,12 +121,16 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const owner = peer && c.owner_input;
   const preciseStop = owner && !!c.turn_id;
   const active = o.state === "working" || o.state === "needs";
-  const hasDraft = !reading && !!(input.trim() || images.length || skill);
+  const hasDraft = !draft.pending && !reading && !!(input.trim() || images.length || skill);
   const canSend = !!c.lease && !pending && !busy && hasDraft;
   const canSubmit = hasDraft && !intent && pending !== "detach" && (!busy || pending === "attach");
   const primary = owner ? "owner" : "send";
   function submit() {
     if (!canSubmit) return;
+    if (unknown && (!canRetry || unknown.action !== primary)) {
+      setError("请核对上一条消息后再发送。");
+      return;
+    }
     if (canSend) { void send(primary); return; }
     if (manual) { setError("已手动断开，请先重新连接。草稿已保留。"); return; }
     setIntent({ target, text: input, until: Date.now() + 3000 });
@@ -127,6 +142,8 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     if (posting.current || busy || (!cancelRetry && action !== "attach" && (!c.lease || pending))) return;
     const message = action === "queue" || action === "send" || action === "owner";
     if (message && !canSend) return;
+    const ticket = message ? box.begin(action, newOpKey) : undefined;
+    if (message && !ticket) { setError("请核对上一条消息后再发送。"); return; }
     const transition = action === "attach" || action === "detach";
     posting.current = true;
     if (transition) {
@@ -139,9 +156,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
     setBusy(true); setError(""); setInfo("");
-    const signature = message ? JSON.stringify([action, input, images.map(i => i.url), skill]) : "";
-    const key = message && receipt.current?.signature === signature ? receipt.current.key : newOpKey();
-    if (message) receipt.current = { signature, key };
+    const key = ticket?.key ?? newOpKey();
     try {
       await api.outsideControl(o.node, o.id, {
         action, channel: c.channel, lease: c.lease, state: o.state, turn_at: o.turn_at,
@@ -150,7 +165,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
         skill: message && skill ? skill : undefined,
         request: cancelRetry ? c.reconnect : question?.id, answers: action === "answer" ? answers : undefined,
       }, key, controller.signal);
-      if (message) { receipt.current = undefined; setInput(""); setImages([]); setSkill(""); }
+      if (ticket) box.finish(ticket, "ok");
       void refreshOutside();
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
       if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? "已加入原生队列" : action === "owner" ? "Claude 已接收本人输入" :
@@ -159,8 +174,10 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       setPending(null);
       if (action === "detach") join.manual = false;
       if (action === "attach") setRetry(n => n + 1);
-      if (message && e instanceof ApiError && e.status < 500 && !e.message.includes("该操作已提交")) receipt.current = undefined;
-      setError(message && receipt.current ? "未确认送达，请先核对会话。原文重试将复用同一请求。" : controller.signal.aborted ? "请求超时，请核对原会话状态。" : (e as Error).message);
+      const rejected = e instanceof ApiError && e.status < 500;
+      const conflict = e instanceof ApiError && e.status === 409 && e.message.includes("该操作已提交");
+      if (ticket) box.finish(ticket, conflict ? "conflict" : rejected ? "rejected" : "unknown");
+      setError(ticket && (!rejected || conflict) ? "" : controller.signal.aborted ? "请求超时，请核对原会话状态。" : (e as Error).message);
       void refreshOutside();
     } finally {
       clearTimeout(timer); posting.current = false; setBusy(false);
@@ -222,11 +239,11 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       </section> : waiting && c.lease ? <div className="outside-foot">当前弹窗未转发，请在原窗口处理。{peer && "转发新审批需要启用 PermissionRequest hook。"}</div> :
         <form className="composer native-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           {!!images.length && <div className="native-images">{images.map((img, i) =>
-            <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => setImages(images.filter((_, n) => i !== n))}>
+            <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => box.edit({ images: images.filter((_, n) => i !== n) })}>
               <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
             </button>)}</div>}
-          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title="Enter 发送，Shift+Enter 换行" disabled={busy && !!c.lease} value={input}
-            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => { if (intent) cancel("已取消等待，修改后可重新发送"); setInput(e.target.value); }}
+          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title="Enter 发送，Shift+Enter 换行" value={input}
+            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => { if (intent) cancel("已取消等待，修改后可重新发送"); box.edit({ text: e.target.value }); setError(""); setInfo(""); }}
             onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
             onKeyDown={e => { if (intent && e.key === "Escape") { e.preventDefault(); cancel("已取消发送"); } else sendOnEnter(e, submit); }} />
           {intent && <div className="delivery-wait" role="status">3 秒内恢复将发送 · 编辑即取消<button type="button" onClick={() => cancel("已取消发送")}>取消发送</button></div>}
@@ -235,7 +252,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button className="icon-btn" type="button" title="添加图片" aria-label="添加图片" disabled={reading || (busy && !!c.lease)} onClick={() => file.current?.click()}><ImagePlus size={16} /></button>
             </>}
-            {canSkill && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => setSkill(e.target.value)}>
+            {canSkill && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => box.edit({ skill: e.target.value })}>
                 <option value="">技能</option>
                 {skills.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.scope}</option>)}
               </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? "读取中…" : "技能"}</button>)}
@@ -243,10 +260,16 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             <div className="native-send">
               {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("queue")}>排到下一轮</button>}
               {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend} onClick={() => send("send")}>转达</button>}
-              <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease)}><SendHorizontal size={16} />{intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>
+              <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || (!!unknown && (!canRetry || unknown.action !== primary))}><SendHorizontal size={16} />{draft.pending ? "发送中" : canRetry && unknown.action === primary ? "原号重试" : intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>
             </div>
           </div>
         </form>}
+    {unknown && <div role="status" className="tl-error receipt-note">
+      <span>{draft.conflict ? "请求已登记，请先核对原会话，避免重复发送。" :
+        canRetry ? "未确认送达。原文重试沿用同一请求编号。" : "上一条送达情况未知。已保留新草稿，请先核对原会话。"}</span>
+      <button className="btn btn-quiet" onClick={() => { box.acknowledge(); setError(""); setInfo("已核对，下次发送将使用新编号"); editor.current?.focus(); }}>已核对</button>
+    </div>}
+    {draft.pending && !busy && <div role="status" className="composer-hint">上一条正在发送，可继续起草。</div>}
     {!pending && (busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
   </div>;
 }
