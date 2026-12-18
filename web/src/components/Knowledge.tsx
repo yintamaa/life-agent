@@ -1,3 +1,4 @@
+import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, Search, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -64,37 +65,19 @@ export function Contribute({ text = "", source = "", compact = false, project = 
   </>;
 }
 
+const readMemory = (url: string, signal: AbortSignal) => req<Library>(url, { signal });
+
 export function MemoryPage() {
   const [state, select] = useState(location.hash.includes("tab=library") ? "library" : "active");
   const [reviewing, setReviewing] = useState(false);
   const [attach, show] = useState(false);
   const [q, search] = useState("");
-  const [data, set] = useState<Library>();
   const [edit, open] = useState<Entry>();
   const [error, fail] = useState("");
   const [msg, say] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [rev, reload] = useState(0);
-  function refresh() { reload(n => n + 1); }
-  useEffect(() => {
-    setLoadError("");
-    if (state === "library") return;
-    setLoading(true);
-    set(undefined);
-    let live = true;
-    const id = setTimeout(() => {
-      req<Library>("/api/knowledge?" + new URLSearchParams({ state, q })).then(v => { if (live) set(v); })
-        .catch(e => { if (live) setLoadError(e.message); })
-        .finally(() => { if (live) setLoading(false); });
-    }, q ? 180 : 0);
-    return () => { live = false; clearTimeout(id); };
-  }, [state, q, rev]);
-  useEffect(() => {
-    if (data?.digest?.state !== "running") return;
-    const id = setInterval(() => reload(n => n + 1), 6000);
-    return () => clearInterval(id);
-  }, [data?.digest?.state]);
+  const query = useQueryRecovery(state === "library" ? null : "/api/knowledge?" + new URLSearchParams({ state, q }),
+    readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : 0);
+  const { data, refresh } = query;
   async function act(action: string, value: Partial<Entry>) {
     try {
       const result = await postJSON<Review>("/api/knowledge/" + action, value, admin);
@@ -116,12 +99,9 @@ export function MemoryPage() {
     </header>
     {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
-        <label className="studio-find"><Search size={16}/><input aria-label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={e => search(e.target.value)}/></label>
+        <label className="studio-find"><Search size={16}/><input ref={query.input} aria-label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={e => search(e.target.value)}/></label>
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
-        {loading && <p role="status" className="muted">正在查找…</p>}
-        {loadError && <div className="memory-retry" role="alert">未能读取知识 · {loadError}
-          <button className="btn btn-ghost" disabled={loading} onClick={() => { setLoading(true); refresh(); }}>重试</button>
-        </div>}
+        <QueryFeedback query={query} label="知识"/>
         {data && !data.items.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? "没有匹配的知识" : state === "active" ? "让小刺记住第一件事" : state === "pending" ? "没有待审核的建议" : "暂无归档"}</h2>
           <p>{q ? "换个关键词，或切换分类查看。" : state === "active" ? "写下偏好、项目决策或排查经验，也可以挂上飞书文档或 Codebase 仓库链接。" : state === "pending" ? "复盘建议经你确认后，才会进入小刺的记忆。" : "归档内容不会再自动引用。"}</p>
           {state === "active" && !q && <button className="btn btn-ghost" onClick={() => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" })}>写下我的偏好</button>}
