@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { statfs, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { lowSpace, collect, strategy, nextStreak, waitMs } from "./ux-cycle.mjs";
+import { history } from "./ux-history.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -103,7 +104,9 @@ async function review() {
   await writeFile(resolve(out, "changes.txt"), changes);
   await writeFile(resolve(out, "previous.txt"), state.lesson || "暂无上一轮结论");
   const stalled = changed && !follow ? 0 : state.stalled || 0;
-  const plan = strategy(stalled, failures);
+  const ledger = await history(root);
+  await writeFile(resolve(out, "history.json"), JSON.stringify(ledger, null, 2));
+  const plan = strategy(stalled, failures, ledger.pending);
   const instruction = brief(head, out, (state.outcome || "首次扫描") + "，连续未合入 " + stalled + " 轮", plan);
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },

@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 // Leave all approvals, deliveries, external sends and account actions untouched.
 export async function auditPages(page, origin, out, width, failures) {
   const report = [];
+  const thumbnails = [];
   const flows = [];
   const main = page.locator("main.main");
   const go = async route => {
@@ -34,7 +35,11 @@ export async function auditPages(page, origin, out, width, failures) {
     if (summary.alerts.length && name !== "knowledge-error") failures.push(width + " " + name + " 出现异常提示");
     if (summary.overflow > 2) failures.push(width + " " + name + " 横向溢出 " + summary.overflow);
     report.push({ name, ...summary });
-    if (screenshot) await page.screenshot({ path: resolve(out, width + "-" + name + ".png"), animations: "disabled" });
+    if (screenshot) {
+      const png = await page.screenshot({ path: resolve(out, width + "-" + name + ".png"), animations: "disabled" });
+      if (["today", "search", "xiaoci", "personal", "messages", "agents", "memory", "dev", "settings", "session", "native", "codex"].includes(name))
+        thumbnails.push({ name, png: png.toString("base64") });
+    }
   };
   async function visit(route, selector, action, name = route.split("?")[0]) {
     const start = failures.length;
@@ -55,6 +60,7 @@ export async function auditPages(page, origin, out, width, failures) {
       count = await page.evaluate(() => window.actionCount || 0);
     } catch (error) {
       failures.push(width + " " + name + " " + error.message.slice(0, 180));
+      if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
     }
     flows.push({ name, actions: count, passed: failures.length === start, failures: failures.slice(start) });
   }
@@ -92,6 +98,41 @@ export async function auditPages(page, origin, out, width, failures) {
         throw Error("侧栏与搜索来源不同步");
     }
     await page.keyboard.press("Escape");
+  });
+  await visit("today", ".home", async () => {
+    await page.evaluate(async () => {
+      const { mock } = await import("/src/mock.ts");
+      const { api } = await import("/src/api.ts");
+      const original = mock.outside();
+      const items = ["A", "B"].map((id, i) => ({ ...original[0], id: "cursor-" + id,
+        title: "定位样本" + id, state: "idle", updated_at: new Date(Date.now() - i * 1000).toISOString() }));
+      window.replaceRows = n => {
+        api.outside = async () => structuredClone([...original, ...items.slice(0, n)]);
+        window.dispatchEvent(new Event("audit-refresh"));
+      };
+      window.replaceRows(2);
+    });
+    await page.keyboard.press("Control+k");
+    const search = page.getByLabel("查找会话", { exact: true });
+    await search.fill("定位样本");
+    const rows = page.locator(".session-results .agent-row");
+    await rows.nth(1).waitFor();
+    await search.press("ArrowDown");
+    await page.locator(".is-cursor .agent-row").filter({ hasText: "定位样本B" }).waitFor();
+    await page.evaluate(() => window.replaceRows(1));
+    await rows.nth(1).waitFor({ state: "detached" });
+    await search.press("Enter");
+    if (page.url().includes("session?") || !await search.isVisible()) throw Error("目标移除后回车误开其他会话");
+    await record("search-removed", ".session-target");
+    await search.press("ArrowDown");
+    await search.press("Enter");
+    await page.waitForURL(/cursor-A/);
+  }, "search-refresh");
+  await page.evaluate(async () => {
+    const { api } = await import("/src/api.ts");
+    const { mock } = await import("/src/mock.ts");
+    api.outside = async () => structuredClone(mock.outside());
+    window.dispatchEvent(new Event("audit-refresh"));
   });
   await visit("xiaoci", ".assistant", async () => {
     if (width < 761) await tabs("assistant");
@@ -165,6 +206,19 @@ export async function auditPages(page, origin, out, width, failures) {
     await query.fill("");
     await tabs("memory");
   });
+  await visit("memory?tab=library", ".memory-page", async () => {
+    await main.locator(".page-head .tabs button.tab").filter({ hasText: "知识库" }).click();
+    const input = main.getByLabel("搜索全库");
+    await input.fill("重试样本");
+    const retry = main.getByRole("button", { name: "重试", exact: true });
+    await retry.click({ timeout: 2500 });
+    await main.getByText(/第2次失败/).waitFor();
+    await retry.click();
+    await main.locator(".memory-retry").waitFor({ state: "detached" });
+    if (await input.inputValue() !== "重试样本" || !await input.evaluate(e => e === document.activeElement))
+      throw Error("知识库重试丢失条件或焦点 ");
+    await record("library-recovered", ".library-find");
+  }, "library-retry");
   await visit("dev", ".studio", async () => {
     await main.getByText("查看事件内容").first().click();
     await record("dev-detail", ".studio-card details[open]");
@@ -203,7 +257,7 @@ export async function auditPages(page, origin, out, width, failures) {
     o.control = { channel: "peer", lease: "mock", owner_input: true };
     window.sends = [];
     api.outsideControl = async (_, __, body) => { window.sends.push(body); };
-    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("audit-refresh"));
     return "x:" + encodeURIComponent(o.node) + ":" + o.id;
   });
   await visit("session?id=" + encodeURIComponent(outside), ".native-composer", async () => {
@@ -284,7 +338,7 @@ export async function auditPages(page, origin, out, width, failures) {
       window.postKeys.push({ key, action: body.action });
       if (window.postKeys.length === 1) throw Error("回执丢失");
     };
-    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("audit-refresh"));
     return "x:" + encodeURIComponent(o.node) + ":" + o.id;
   });
   await visit("session?id=" + encodeURIComponent(codex), ".native-composer [aria-label=添加图片]", async () => {
@@ -325,7 +379,51 @@ export async function auditPages(page, origin, out, width, failures) {
     await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
     if (await input.inputValue() !== "同文新意图") throw Error("迟到回执误清新草稿");
     await record("draft-after-ack", ".native-composer");
+    await page.evaluate(async () => {
+      const { api } = await import("/src/api.ts");
+      const { mock } = await import("/src/mock.ts");
+      window.lostPosts = 0;
+      api.outsideControl = async () => { window.lostPosts++; throw Error("模拟回执丢失"); };
+      window.changeTurn = () => {
+        mock.outside().find(o => o.id === "codex:mock-session").state = "working";
+        window.dispatchEvent(new Event("online"));
+      };
+    });
+    await input.press("Enter");
+    await page.locator(".receipt-note").waitFor();
+    await page.evaluate(() => window.changeTurn());
+    await page.getByRole("button", { name: "排到下一轮", exact: true }).waitFor();
+    await input.press("Enter");
+    if (await page.evaluate(() => window.lostPosts !== 1)) throw Error("轮次变化后误重试");
+    await record("receipt-changed", ".receipt-note");
   }, "codex");
+  // Use this capture's PNGs, never stale files from a retried directory.
+  if (thumbnails.length) {
+    const jpeg = await page.evaluate(async ({ thumbnails, width }) => {
+      const canvas = document.createElement("canvas");
+      const columns = width < 760 ? 4 : 3;
+      const w = width < 760 ? 252 : 496;
+      const h = Math.round(w * innerHeight / width);
+      canvas.width = columns * w;
+      canvas.height = Math.ceil(thumbnails.length / columns) * (h + 28);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#232528";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = "15px sans-serif";
+      ctx.fillStyle = "#fff";
+      for (const [index, { name, png }] of thumbnails.entries()) {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const x = index % columns * w;
+        const y = Math.floor(index / columns) * (h + 28);
+        ctx.fillText(name, x + 8, y + 19);
+        ctx.drawImage(image, x, y + 28, w, h);
+      }
+      return canvas.toDataURL("image/jpeg", 0.84).split(",")[1];
+    }, { thumbnails, width });
+    await writeFile(resolve(out, width + "-overview.jpg"), Buffer.from(jpeg, "base64"));
+  }
   await writeFile(resolve(out, width + "-flows.json"), JSON.stringify(flows, null, 2));
   await writeFile(resolve(out, width + "-inventory.json"), JSON.stringify(report, null, 2));
 }

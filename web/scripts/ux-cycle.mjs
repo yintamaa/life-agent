@@ -5,9 +5,12 @@ import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 
 const controls = ["发送与回执", "会话搜索与定位", "知识检索与失败恢复", "待办与派活", "消息阅读与回复", "研发与设置"];
-export function strategy(stalled, failures) {
+export function strategy(stalled, failures, pending = []) {
   if (failures.length) return { focus: "修复失败路径", mode: "regression" };
-  return { focus: controls[stalled % controls.length], mode: stalled >= 2 ? "implementation" : "mixed" };
+  const covered = new Set(pending.filter(c => c.typed).map(c => c.focus));
+  const start = stalled % controls.length;
+  const focus = [...controls.slice(start), ...controls.slice(0, start)].find(f => !covered.has(f)) ?? controls[start];
+  return { focus, mode: stalled >= 2 ? "implementation" : "mixed" };
 }
 export function nextStreak(stalled, outcome) {
   return outcome.startsWith("已合入 ") ? 0 : stalled + 1;

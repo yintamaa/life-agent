@@ -23,12 +23,13 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
     await Promise.all([[1366, 900, "light"], [390, 844, "dark"]].map(async ([width, height, colorScheme]) => {
       const page = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
       page.setDefaultTimeout(8000);
+      let attemptsForSetup = 0;
       await page.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin === origin && route.request().method() === "GET") {
           const reply = json => route.fulfill({ json });
           if (url.pathname === "/api/knowledge") {
-            if (url.searchParams.get("q") === "恢复" && ++attempts === 1)
+            if (url.searchParams.get("q") === "恢复" && ++attemptsForSetup === 1)
               return route.fulfill({ status: 503, json: { error: "模拟连接中断" } });
             return reply({ last: {}, items: [{ id: "sample", title: "会话恢复", project: "示例", kind: "经验",
               body: "切换会话保留草稿。", source: "示例", state: url.searchParams.get("state"), updated: Date.now() }] });
@@ -220,8 +221,16 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
       // Do not reuse the injected failures or mock mutations from the previous checks.
       const audit = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
       audit.setDefaultTimeout(3000);
+      // Drive the normal periodic refresh deterministically in the mock browser.
+      await audit.addInitScript(() => {
+        const interval = window.setInterval.bind(window);
+        window.setInterval = (fn, delay, ...args) => {
+          if (delay === 10000) window.addEventListener("audit-refresh", () => fn(...args));
+          return interval(fn, delay, ...args);
+        };
+      });
       const todos = new Map();
-      let attempts = 0;
+      let attempts = 0, libraryAttempts = 0;
       await audit.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin === origin && route.request().method() === "GET") {
@@ -232,6 +241,8 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
             return reply({ last: {}, items: [{ id: "sample", title: "会话恢复", project: "示例", kind: "经验",
               body: "切换会话保留草稿。", source: "示例", state: url.searchParams.get("state"), updated: Date.now() }] });
           }
+          if (url.pathname === "/api/library" && url.searchParams.get("q") === "重试样本" && ++libraryAttempts < 3)
+            return route.fulfill({ status: 503, json: { error: "模拟中断" } });
           if (url.pathname === "/api/library") return reply({ items: [], total: 0, sources: [], groups: [] });
           if (url.pathname === "/api/dev/deliveries") return reply({ profiles: [], runs: [] });
           if (url.pathname === "/api/dev") return reply({ sources: [{ repo: "demo/ui", mode: "notify" }],
@@ -250,13 +261,16 @@ export async function capture(out, checkStorage = true, source = resolve("web"))
       audit.on("pageerror", e => failures.push(width + " " + e.message.slice(0, 180)));
       try { await auditPages(audit, origin, out, width, failures); }
       finally { await audit.close(); }
+      if (libraryAttempts !== 3) failures.push(width + " 知识库连续失败重试请求次数 " + libraryAttempts);
       if (attempts !== 2) failures.push(width + " 知识检索首败重试请求次数 " + attempts);
     }));
     await writeFile(resolve(out, "checks.json"), JSON.stringify({ failures, checkStorage, contrast }, null, 2));
     return failures;
   } finally {
-    server.httpServer?.closeAllConnections();
-    await browser?.close();
-    await server.close();
+    try { await browser?.close(); }
+    finally {
+      server.httpServer?.closeAllConnections();
+      await server.close();
+    }
   }
 }
