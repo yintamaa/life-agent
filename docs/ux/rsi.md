@@ -62,3 +62,5 @@
 `web/scripts/ux-compare.mjs` 导出 `auditRevision(root, head, out)`、`replay(root, head, out)` 和 `compareReports(before, after)`。宿主提供可信主线提交、本地已安装的前端依赖、Chrome 与 Playwright。先用 auditRevision 创建当前报告，再调用 replay。若页面发生变化，最近一次主线页面提交带采纳摘要且版本间依赖清单相同，则用同一套探针检查其第一父提交。每次使用独立 Vite 缓存，结束后随快照清除。没有运行团队工作树或候选脚本。网页或巡检脚本有未提交改动时等待，防止旧版页面与新版检查组合触发重复派活。
 
 comparison.json 保留提交号、采纳摘要和逐项变化，history.json 携带结果。只对有读数的指标判定改善。两端均无失败、测项与目标一致、至少一项从未达标变为达标才记录 improved。缺测、重复测项或目标漂移记录 incomplete，未观察到改善记 unchanged。时序可能影响单次读数，比较不证明因果或真实送达，也不自动发布。后续其他功能需独立增加相应探针。
+
+独立评审决定不采纳时，在任务上下文记录原因，在提交正文单列 `UX-Declined: <完整 SHA-256>`。历史工具使用最近的明确决定，declined 不进入待审队列，也不算采纳或触发采纳回放。
