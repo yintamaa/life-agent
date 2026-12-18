@@ -67,3 +67,7 @@
 .library-members small { display:block; }
 .library-origin details { margin:3px 0; }
 .library-selected { max-width:100%; overflow-wrap:anywhere; white-space:normal; margin-bottom:10px; }
+
+.studio-dialog .btn.btn-primary[aria-disabled="true"]:not(:disabled) {
+  background:var(--active); color:var(--text-2); box-shadow:none; cursor:not-allowed; transform:none;
+}

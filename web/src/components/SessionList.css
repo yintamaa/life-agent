@@ -94,6 +94,18 @@
   font-size: 13px;
 }
 .session-target .btn { min-height: 40px; flex-shrink: 0; }
+@media (max-width: 420px) {
+  /* Keep the results below the same touch position when Locate disappears. */
+  .session-target {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: 1.5em minmax(40px, auto);
+    row-gap: 2px;
+  }
+  .session-target strong { grid-area: 1 / 1 / 2 / -1; }
+  .session-target [role="status"] { grid-area: 1 / 1 / -1 / -1; }
+  .session-target [role="status"]:empty { display: none; }
+}
 .session-target strong {
   flex: 1;
   min-width: 0;

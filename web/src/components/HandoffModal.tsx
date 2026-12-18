@@ -1,5 +1,5 @@
 import { sendOnEnter } from "../packages/composer";
-import { ActionDialog } from "../packages/controls";
+import { ActionDialog, useQueryRecovery } from "../packages/controls";
 import { Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
@@ -7,7 +7,7 @@ import { api, ApiError, isMock, newOpKey, req } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
-import type { AgentPreset, Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
+import type { Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
 
 type Attempt = { intent: string; key: string };
 // Tab memory only. Do not mix message, personal or changed team contexts.
@@ -34,7 +34,13 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const selected = saved.find((s) => s.id === selectedID);
   const flow = selected?.kind === "workflow";
   const [nodes, setNodes] = useState<NodeStatus[] | null>(null);
-  const [presets, setPresets] = useState<AgentPreset[] | null>(null);
+  const presetQuery = useQueryRecovery(newSession ? null : "agents", api.agents, 0, () => 0);
+  // A late retry must not insert target cards above a workspace being touched.
+  const [collapsed, setCollapsed] = useState(false);
+  const presets = collapsed ? undefined : presetQuery.data;
+  const goal = useRef<HTMLTextAreaElement>(null);
+  const workspaceSelect = useRef<HTMLSelectElement>(null);
+  const presetList = useRef<HTMLDivElement>(null);
   const [loadErr, setLoadErr] = useState("");
   const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
     ? JSON.stringify([template.id, template.agent, template.members]) : "";
@@ -46,7 +52,9 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const [runtime, setRuntime] = useState<RuntimeName>("codex");
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
-  const [autoStart, setAutoStart] = useState(false);
+  // Comparing leads must not transfer auto-start or change an unchanged retry.
+  const [autoStartLead, setAutoStartLead] = useState<string | null>(null);
+  const autoStart = team && !selected && autoStartLead === choice;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const attempt = useRef<Attempt | null>(draft?.attempt ?? null);
@@ -76,12 +84,11 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     if (!newSession && (!template || template.kind === "workflow")) {
       api.templates().then((items) => setSaved(personalID ? items.filter(item => item.kind === "team") : template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
     }
-    if (!newSession) api.agents().then(setPresets).catch(() => setPresets([]));
   }, [template, personalID, newSession]);
 
-  // Default: first available preset, otherwise custom.
+  // Only a successful list may supply a default. Keep an explicit fallback on retry.
   useEffect(() => {
-    if (choice || presets === null) return;
+    if (choice || !presets) return;
     setChoice(presets.find((p) => p.available)?.name ?? CUSTOM);
   }, [presets, choice]);
 
@@ -106,6 +113,14 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   }, [team, choice, presets]);
   const custom = choice === CUSTOM && !team;
   const preset = presets?.find((p) => p.name === choice);
+  useLayoutEffect(() => {
+    if (selected || newSession || !choice) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== submitButton.current?.closest("dialog")) return;
+    const workspace = workspaceSelect.current;
+    const checked = presetList.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled');
+    (custom && workspace && !workspace.disabled ? workspace : checked ?? goal.current)?.focus();
+  }, [choice, custom, selected, newSession, presets]);
   const effRuntime = custom ? runtime : preset?.runtime;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const ready = selected ? !wrongSource : custom ? !!chosen && runtimes.some(r => r.name === runtime) : !!preset?.available;
@@ -156,7 +171,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const title = newSession ? "新建会话" : template ? template.name : conv ? "交给 Agent" : "新建任务";
   const recipient = selected?.name || (custom ? [RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
-  const display = (id?: string) => presets?.find(p => p.name === id)?.title || id;
+  const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   return (
     <ActionDialog className="handoff" title={title} busy={busy} onDismiss={dismiss}>
         <div className="handoff-head">
@@ -166,13 +181,16 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         </div>
         <div className="handoff-body">
           {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
-          <textarea data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
+          <textarea ref={goal} data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
             placeholder={newSession ? "输入第一条消息…" : selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
             title={flow ? undefined : "Enter 提交，Shift+Enter 换行"}
             onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
 
           {!template && saved.length > 0 && <label className="template-field">派给
-            <select disabled={busy} value={selectedID} onChange={(e) => setSelectedID(e.target.value)}>
+            <select disabled={busy} value={selectedID} onChange={(e) => {
+              setAutoStartLead(null);
+              setSelectedID(e.target.value);
+            }}>
               <option value="">临时任务</option>
               {saved.map((s) => <option key={s.id} value={s.id}>{templateLabel[s.kind]} · {s.name}</option>)}
             </select>
@@ -189,25 +207,39 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
                   : "各次派活共享上下文，跨渠道派活前请确认信息可以共享。"}</>
               : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}><StepSummary step={s} teams={saved} /></li>)}</ol>}
           </div>}
+          {!newSession && !selected && !presets && (
+            <div>
+              <span role="status">{presetQuery.slow ? "读取预设时间较长，可重试或改用自定义" : presetQuery.busy ? "正在读取 Agent 预设…" :
+                presetQuery.data ? (presetQuery.data.length ? "预设已恢复，仍用自定义" : "暂无预设，仍用自定义") :
+                `预设读取失败（第 ${presetQuery.failures} 次）${custom ? "，仍用自定义" : ""}`}</span>
+              {(presetQuery.error || presetQuery.slow || collapsed) && <div>
+                {presetQuery.data ? <button type="button" className="btn btn-ghost" disabled={busy || !presetQuery.data.length}
+                  onClick={() => setCollapsed(false)}>展开预设</button> :
+                <button type="button" className="btn btn-ghost" disabled={busy}
+                  aria-disabled={presetQuery.busy && !presetQuery.slow} onClick={() => void presetQuery.retry()}>
+                  {presetQuery.busy && !presetQuery.slow ? "重试中…" : "重试预设"}
+                </button>}
+                {!custom && <button type="button" className="btn btn-quiet" disabled={busy || noNode}
+                  onClick={() => { setCollapsed(true); setChoice(CUSTOM); }}>改用自定义</button>}
+              </div>}
+            </div>
+          )}
           {!newSession && !selected && presets && presets.length > 1 && (
             <div className="team-toggle">
               <label className="team-switch">
-                <input type="checkbox" disabled={busy} checked={team} onChange={(e) => setTeam(e.target.checked)} />
+                <input type="checkbox" disabled={busy} checked={team} onChange={(e) => {
+                  setTeam(e.target.checked);
+                  if (!e.target.checked) setAutoStartLead(null);
+                }} />
                 <Users size={14} /> <span>团队模式</span>
                 <span className="muted">主 Agent 先拆解，再分派给多台机器上的 Agent 并行做</span>
               </label>
-              {team && (
-                <label className="team-switch team-sub">
-                  <input type="checkbox" disabled={busy} checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
-                  <span>计划出来后直接开始（不等我确认）</span>
-                </label>
-              )}
             </div>
           )}
 
           {!selected && presets && presets.length > 0 && team && <div className="preset-caption">谁来当主 Agent（在它的机器上调研、拆解）</div>}
           {!selected && presets && presets.length > 0 && (
-            <div className="preset-list" role="radiogroup" aria-label="Agent">
+            <div ref={presetList} className="preset-list" role="radiogroup" aria-label="Agent">
               {presets.map((p) => (
                 <button key={p.name} role="radio" aria-checked={choice === p.name} disabled={busy || !p.available}
                   className={`preset${choice === p.name ? " is-on" : ""}`} onClick={() => setChoice(p.name)}
@@ -227,13 +259,20 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             </div>
           )}
 
+          {team && !selected && (
+            <label className="team-switch">
+              <input type="checkbox" disabled={busy || !preset?.available} checked={autoStart}
+                onChange={(e) => setAutoStartLead(e.target.checked ? choice : null)} />
+              <span>计划出来后直接开始（不等我确认）</span>
+            </label>
+          )}
           {!flow && ((!selected && custom) || conv) && (
             <div className={`handoff-grid${conv ? "" : " no-ctx"}${custom ? "" : " ctx-only"}`}>
               {!selected && custom && (
                 <>
                   <label>
                     <span>节点 / 工作区</span>
-                    <select value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
+                    <select ref={workspaceSelect} value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
                       {noNode && <option>没有在线节点</option>}
                       {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
                     </select>
@@ -258,7 +297,13 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             </div>
           )}
           <p className="handoff-hint">
-            {!selected && team ? (autoStart ? "主 Agent 出计划后立即分派；" : "主 Agent 出计划后推送给你，确认后才分派；") + "子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。" : ""}
+            {!selected && team && <>
+              <span role="status" style={{ overflowWrap: "anywhere" }}>
+                {autoStart ? `${display(choice)} 出计划后将直接分派。` : "计划推送给你，确认后才分派。"}
+                {autoStartLead && !autoStart && `切回 ${display(autoStartLead)} 会恢复直接开始。`}
+              </span>
+              子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。
+            </>}
             {selected ? "执行沿用各节点的权限设置。" : effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
               ? "Codex 在 workspace-write 沙箱里运行（只能写任务工作区、默认不联网），不逐步审批。"
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
@@ -276,7 +321,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
             title={!ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
-            {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
+            {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? (autoStart ? "生成计划并执行" : "生成计划待确认") : conv ? "交给 Agent" : "创建"}
           </button>
         </div>
     </ActionDialog>

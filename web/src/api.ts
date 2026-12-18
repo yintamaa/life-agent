@@ -113,7 +113,10 @@ export const api = {
     fingerprint ? postJSON<{ message_id: string } | undefined>(`/api/conversations/${enc(id)}/send`, { text, reply_to, fingerprint, receipt: true },
       { "Idempotency-Key": opKey, ...admin }) :
       call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }), () => mock.send(id, text)),
-  search: (q: string) => call(() => req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`), () => mock.search(q)),
+  // Cancelling a search must never switch the whole app to mock data.
+  search: async (q: string, signal?: AbortSignal) => useMock
+    ? mock.search(q)
+    : req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`, { signal }),
 
   workflowInbox: () => call(() => req<Record<string, number>>("/api/workflow-inbox"), mock.workflowInbox),
   messageRules: () => call(() => req<MessageRule[]>("/api/message-rules"), mock.messageRules),

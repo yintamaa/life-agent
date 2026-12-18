@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-type Snapshot<T> = { key: string | null; data?: T; error?: string; failures?: number; busy: boolean };
+type Snapshot<T> = {
+  key: string | null; data?: T; error?: string; failures?: number; busy: boolean;
+  slow?: AbortSignal; retrying?: boolean;
+};
 
 // The key includes every filter and the page. A stable reader receives that exact key.
 export function useQueryRecovery<T>(key: string | null, read: (key: string, signal: AbortSignal) => Promise<T>,
@@ -11,12 +14,26 @@ export function useQueryRecovery<T>(key: string | null, read: (key: string, sign
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const active = useRef<AbortController>();
-  const run = useCallback(async (replace = false) => {
+  const run = useCallback(async ({ replace = false, retrying = false, poll = false } = {}) => {
     if (key === null || (active.current && !replace)) return;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    set(old => ({ ...old, busy: true }));
+    set(old => ({ ...old, busy: true, slow: undefined, retrying }));
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      if (active.current !== controller) return;
+      if (!poll) {
+        set(old => ({ ...old, slow: signal }));
+        return;
+      }
+      // Keep stale results readable, but require a successful retry before library writes.
+      controller.abort();
+      active.current = undefined;
+      set(old => ({ ...old, busy: false, error: "后台刷新超时", failures: 1 }));
+    }, poll ? 20000 : 4000);
+    const stopTimer = () => clearTimeout(timer);
+    signal.addEventListener("abort", stopTimer, { once: true });
     try {
       const data = await read(key, controller.signal);
       if (controller.signal.aborted) return;
@@ -24,10 +41,12 @@ export function useQueryRecovery<T>(key: string | null, read: (key: string, sign
       remember(data);
       set({ key, data, busy: false });
     } catch (e) {
-      if (!controller.signal.aborted) set(old => ({ ...old, busy: false,
+      if (!controller.signal.aborted) set(old => ({ ...old, busy: false, slow: undefined, retrying: false,
         failures: (old.failures ?? 0) + 1,
         error: (e instanceof Error && e.message) || "请检查连接" }));
     } finally {
+      stopTimer();
+      signal.removeEventListener("abort", stopTimer);
       if (active.current === controller) active.current = undefined;
     }
   }, [key, read]);
@@ -37,7 +56,7 @@ export function useQueryRecovery<T>(key: string | null, read: (key: string, sign
     set({ key, busy: true });
     if (key === null) return;
     const timer = setTimeout(() => void run(), delay);
-    refresh.current = () => { clearTimeout(timer); void run(true); };
+    refresh.current = () => { clearTimeout(timer); void run({ replace: true }); };
     return () => {
       clearTimeout(timer);
       refresh.current = undefined;
@@ -49,9 +68,14 @@ export function useQueryRecovery<T>(key: string | null, read: (key: string, sign
   const interval = state.data && !state.busy && !state.error ? pollDelay(state.data) : 0;
   useEffect(() => {
     if (!interval) return;
-    const timer = setInterval(() => { if (!document.hidden) void run(); }, interval);
+    const timer = setInterval(() => { if (!document.hidden) void run({ poll: true }); }, interval);
     return () => clearInterval(timer);
   }, [interval, run]);
 
-  return { ...state, last, input, button, retry: () => run(), refresh: () => refresh.current?.() };
+  function retry() {
+    // A delayed second click must never replace the new request.
+    if (state.slow && active.current?.signal === state.slow) return run({ replace: true, retrying: true });
+    if (!state.busy) return run({ retrying: true });
+  }
+  return { ...state, last, input, button, retry, refresh: () => refresh.current?.() };
 }

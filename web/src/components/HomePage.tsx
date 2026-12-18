@@ -1,11 +1,12 @@
+import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendOnEnter } from "../packages/composer";
 import { DueToday } from "./PersonalPage";
 import { AppearancePicker } from "../packages/appearance";
-import { useAssistantModels } from "./AssistantModels";
+import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import type { Brief, Item } from "../packages/priority";
 import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
@@ -21,6 +22,8 @@ import type { SessionFilter } from "../lib/sessionList";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
 import type { AssistantState, Approval, Conversation, Counts, Note, Source, Task } from "../types";
+
+const submission = assistantSubmissions.today;
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
@@ -44,14 +47,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
-  const [ask, setAsk] = useState("");
+  const [ask, setAsk] = useSessionDraft("today-ask");
+  const pending = useSyncExternalStore(submission.subscribe, submission.pending);
+  const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [brief, setBrief] = useState<Brief>();
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>();
-  const models = useAssistantModels(assistant, asking);
+  const models = useAssistantModels(assistant, pending, "today");
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -176,13 +181,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
             event.preventDefault();
-            if (!draft.trim() || asking || models.incomplete) return;
+            if (pending || !draft.trim() || asking || models.incomplete) return;
             setAsking(true);
             setDraftError("");
-            models.send(draft.trim()).then(() => {
+            void assistantSubmissions.priority.run(() => models.send(draft.trim()), () => {
               dialog.current?.close();
               setNote("已交给小刺，可在「小刺」查看进展。事项仍保留在今日重点。");
-            }).catch(reason => setDraftError((reason as Error).message)).finally(() => setAsking(false));
+            }).finally(() => {
+              setDraftError(assistantSubmissions.priority.snapshot().error);
+              setAsking(false);
+            });
           }}>
             <header className="handoff-head">交给小刺</header>
             <div className="handoff-body">
@@ -190,28 +198,39 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                 <textarea rows={6} value={draft} disabled={asking} onChange={event => setDraft(event.target.value)} />
               </label>
               {models.incomplete && <p>请先在首页输入框下方补全小刺模型设置。</p>}
+              {pending && !asking && <div role="status">正在给小刺发送消息，请稍候。</div>}
               {draftError && <div role="alert">{draftError}</div>}
             </div>
             <footer className="handoff-foot">
               <button className="btn btn-quiet" type="button" disabled={asking} onClick={() => dialog.current?.close()}>取消</button>
-              <button className="btn btn-primary" disabled={asking || !draft.trim() || models.incomplete}>{asking ? "发送中…" : "确认交给小刺"}</button>
+              <button className="btn btn-primary" disabled={pending || asking || !draft.trim() || models.incomplete}>{asking ? "发送中…" : "确认交给小刺"}</button>
             </footer>
           </form>
         </dialog>
         <form className="home-ask" onSubmit={(e) => {
           e.preventDefault();
           const t = ask.trim();
-          if (!t || asking || models.incomplete) return;
-          setAsking(true);
-          models.send(t).then(() => { setAsk(""); onNavigate("xiaoci"); }).catch((err) => setNote(`小刺没收到：${(err as Error).message}`)).finally(() => setAsking(false));
+          if (!t || pending || asking || models.incomplete) return;
+          const form = e.currentTarget;
+          void submission.run(() => models.send(t), () => {
+            setAsk("");
+            if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
+              submission.dismiss();
+              onNavigate("xiaoci");
+            }
+          });
         }}>
           <Sparkles size={19} className="ask-spark" aria-hidden />
           <textarea rows={1} title="Enter 发送，Shift+Enter 换行"
-            onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
-          <button className="btn btn-primary" disabled={!ask.trim() || asking || models.incomplete} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
+            onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} readOnly={pending}
+            onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
+          <button className="btn btn-primary" aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || models.incomplete)} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
           {models.picker}
         </form>
 
+        {accepted && <div className="notice home-note" role="status">已交给小刺，可在「小刺」查看进展。<button type="button" className="btn btn-quiet" onClick={submission.dismiss}>知道了</button></div>}
+        {pending && <div className="notice home-note" role="status">正在交给小刺…</div>}
+        {sendError && <div className="notice home-note" role="alert">发送未确认，草稿已保留。请先查看小刺对话再重试。{sendError}</div>}
         {note && <div className="notice home-note" role="status">{note}</div>}
 
         <div className="home-grid">
