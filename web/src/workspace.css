@@ -126,3 +126,6 @@
 
 .desk-section button { min-height: 40px; padding-inline: 8px; }
 .session-filters button { min-height: 40px; padding-inline: 10px; }
+
+.session-search .session-tabs button { min-height: 40px; padding-inline: 12px; }
+.studio-grid .studio-card summary { min-height: 40px; padding-block: 8px; }
