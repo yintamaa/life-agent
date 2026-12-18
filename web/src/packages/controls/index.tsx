@@ -41,3 +41,19 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
     {children}
   </dialog>;
 }
+
+export { useQueryRecovery } from "./useQueryRecovery";
+
+export function QueryFeedback({ query, label }: {
+  query: ReturnType<typeof import("./useQueryRecovery").useQueryRecovery>;
+  label: string;
+}) {
+  if (!query.error) return query.busy && !query.data ? <p role="status" className="muted">正在查找…</p> : null;
+  return <div className="memory-retry">
+    <span role="alert" aria-atomic="true">{query.data ? "刷新失败，仍显示上次结果" : "未能读取" + label} · {query.error}
+      {query.failures && query.failures > 1 && `（第${query.failures}次失败）`}
+    </span>
+    <button type="button" ref={query.button} className="btn btn-ghost" aria-disabled={query.busy}
+      onClick={() => { if (!query.busy) void query.retry(); }}>{query.busy ? "重试中…" : "重试"}</button>
+  </div>;
+}
