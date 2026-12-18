@@ -1,3 +1,4 @@
+import { checkHandoff } from "./ux-handoff.mjs";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -7,6 +8,8 @@ export async function auditPages(page, origin, out, width, failures) {
   const report = [];
   const thumbnails = [];
   const flows = [];
+  const measures = [];
+  const measure = (id, value, expected) => measures.push({ id, value, expected });
   const main = page.locator("main.main");
   const go = async route => {
     await page.goto(origin + "/#/" + route);
@@ -87,7 +90,7 @@ export async function auditPages(page, origin, out, width, failures) {
       await page.locator(".rail-create").click();
     }
     await record("new-session", "dialog.handoff");
-    await page.keyboard.press("Escape");
+    await checkHandoff(page, width, "new", failures, record, measure);
     await page.keyboard.press("Control+k");
     await record("search", "dialog.session-search[open]");
     const sources = page.getByRole("group", { name: "搜索来源" });
@@ -174,10 +177,14 @@ export async function auditPages(page, origin, out, width, failures) {
     await item.waitFor({ state: "detached" });
     await list.getByRole("button", { name: /待处理/ }).click();
     await item.waitFor();
+    await list.getByText("交给 Agent", { exact: true }).click();
+    await checkHandoff(page, width, "todo", failures, record, measure);
   });
   await visit("messages", ".inbox-sources", async () => {
     await main.locator(".conv-row").first().click();
     await record("message-thread", ".thread-head");
+    await main.locator(".thread-head .btn-agent").click();
+    await checkHandoff(page, width, "message", failures, record, measure);
     if (width < 761) {
       await go("today");
       await main.locator(".home").waitFor();
@@ -424,6 +431,7 @@ export async function auditPages(page, origin, out, width, failures) {
     }, { thumbnails, width });
     await writeFile(resolve(out, width + "-overview.jpg"), Buffer.from(jpeg, "base64"));
   }
+  await writeFile(resolve(out, width + "-measures.json"), JSON.stringify(measures, null, 2));
   await writeFile(resolve(out, width + "-flows.json"), JSON.stringify(flows, null, 2));
   await writeFile(resolve(out, width + "-inventory.json"), JSON.stringify(report, null, 2));
 }
