@@ -123,3 +123,6 @@
 
 .assistant-chat .chat-bubble .btn-sm { min-height: 40px; padding-inline: 10px; }
 .session-filters .origin-switch button { min-height: 40px; }
+
+.desk-section button { min-height: 40px; padding-inline: 8px; }
+.session-filters button { min-height: 40px; padding-inline: 10px; }
