@@ -1,8 +1,11 @@
 // Exercise actual entry points with the mock API only. Never resolve a real task.
 export async function checkHandoff(page, width, entry, failures, record, measure) {
-  const dialog = page.locator("dialog.handoff[open]");
-  const goal = dialog.getByLabel("任务目标");
-  const submit = dialog.locator(".handoff-foot .btn-primary");
+  const fresh = entry === "new";
+  const root = fresh ? ".new-session" : "dialog.handoff[open]";
+  const pending = root + "[aria-busy=true]";
+  const dialog = page.locator(root);
+  const goal = dialog.getByLabel(fresh ? "第一条消息" : "任务目标");
+  const submit = dialog.locator(fresh ? ".first-tools .btn-primary" : ".handoff-foot .btn-primary");
   const mock = await page.evaluate(async () => {
     const { api, isMock } = await import("/src/api.ts");
     if (!isMock()) return false;
@@ -19,6 +22,8 @@ export async function checkHandoff(page, width, entry, failures, record, measure
   const fail = message => failures.push(width + " " + entry + " " + message);
   try {
     if (entry === "new") {
+      if (!await goal.evaluate(el => el === document.activeElement && !el.value)) fail("首条消息未直接就绪");
+      await dialog.locator("summary").click();
       await dialog.locator(".session-model-picker select").selectOption("@custom");
       await dialog.locator(".session-model-picker input").fill("sample-a");
     } else {
@@ -43,11 +48,10 @@ export async function checkHandoff(page, width, entry, failures, record, measure
       await team.uncheck();
     }
     await goal.fill("模拟派活 " + entry);
-    await dialog.locator(".handoff-foot .btn-primary:enabled").waitFor();
+    await submit.waitFor();
     if (width < 760) await submit.tap();
-    else if (entry === "new") await submit.press("Enter");
     else await goal.press("Enter");
-    await page.locator("dialog.handoff[aria-busy=true]").waitFor();
+    await page.locator(pending).waitFor();
     const editable = await dialog.locator("select:enabled, input:enabled, [role=radio]:enabled, textarea:read-write").count();
     measure(entry + ".editableWhileSending", editable, 0);
     if (editable) fail("等待时仍有 " + editable + " 个可改控件");
@@ -67,7 +71,7 @@ export async function checkHandoff(page, width, entry, failures, record, measure
     await page.keyboard.press("Enter");
     if (await page.evaluate(() => window.submissions.length !== 1)) fail("重复回车产生多个请求");
     await page.keyboard.press("Escape");
-    await record("handoff-" + entry + "-pending", "dialog.handoff[aria-busy=true]");
+    await record("handoff-" + entry + "-pending", pending);
     async function reject() {
       await page.evaluate(() => window.rejectCreate());
       await dialog.getByRole("alert").filter({ hasText: "模拟派活中断" }).waitFor();
@@ -95,7 +99,8 @@ export async function checkHandoff(page, width, entry, failures, record, measure
     if (entry === "todo" && (!a.body.personal_id || a.body.agent === c.body.agent)) fail("待办对象不一致");
   } finally {
     await page.evaluate(() => { window.rejectCreate?.(); window.restoreCreate(); });
-    await page.keyboard.press("Escape");
+    if (fresh) await dialog.getByLabel("返回").click();
+    else await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
   }
 }

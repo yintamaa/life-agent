@@ -1,8 +1,9 @@
+import { due, ready } from "./ux-team.mjs";
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
 import { statfs, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { lowSpace, collect, strategy, nextStreak, waitMs } from "./ux-cycle.mjs";
+import { lowSpace, collect, strategy, nextStreak } from "./ux-cycle.mjs";
 import { history } from "./ux-history.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
@@ -71,23 +72,19 @@ async function review() {
     await writeFile(resolve(out, "decision-" + (state.retry || 0) + ".json"), JSON.stringify(state, null, 2));
     if (retry) state.retryPending = true;
     await save(state);
-    if (!changed && !retry) return outcome;
+    if (!due(state)) return outcome;
   }
   retry = state.retryPending && !changed ? 1 : 0;
   // Every actual dispatch gets a fresh audit. Allow quiet repositories to improve too.
-  if (!changed && !retry && Date.now() - (state.finished || 0) < waitMs(state.stalled || 0)) return "等待下轮";
+  if (!due(state)) return "等待每小时巡检";
   if (lowSpace(await statfs(root))) return "剩余不足 2 GiB，暂缓新巡检";
   if (changing()) return "网页或巡检脚本编辑中，等待稳定版本";
   const cycle = (state.cycle || 0) + 1;
-  // Back off on missed integrations. A new external baseline gets an immediate audit.
   const follow = !changed || state.outcome === "已合入 " + head;
   let round = retry ? state.round || 0 : follow ? (state.round || 0) + 1 : 0;
   if (round > 2) round = 0;
   const template = (await api("templates")).find(t => t.id === process.env.UX_TEAM_ID && t.kind === "team");
-  if (template?.agent !== "ux-codex" || template.members?.length !== 1 || template.members[0] !== "ux-agy") return "团队已变更，暂停";
-  const agents = await api("agents");
-  if (![["ux-codex", "codex"], ["ux-agy", "agy"]].every(([name, runtime]) =>
-    agents.some(a => a.name === name && a.runtime === runtime && a.available))) return "团队离线，暂缓";
+  if (!ready(template, await api("agents"))) return "团队或模型已变更，或成员离线，暂缓";
   const out = resolve(root, head, "cycle-" + cycle);
   // Capture exactly the committed UI even when the main checkout has work in progress.
   const failures = await auditRevision(root, head, out);

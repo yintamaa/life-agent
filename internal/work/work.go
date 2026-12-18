@@ -38,6 +38,7 @@ const DefaultRuntime = "codex"
 // Preset is a named agent: where it runs, with which CLI, plus standing
 // instructions. Defined in config.yaml (no DB, no CRUD UI — keep it small).
 type Preset struct {
+	SingleReview  bool   `yaml:"single_review" json:"-"`  // limit automatic fixed teams to one review round
 	ImplementLead bool   `yaml:"implement_lead" json:"-"` // opt in to implementing explicitly assigned work in isolated automatic teams
 	Name          string `yaml:"name" json:"name"`        // slug, e.g. "client-dev"
 	Title         string `yaml:"title" json:"title"`      // display, e.g. "client 开发"
@@ -450,7 +451,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	case req.mainGen > 0:
 		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Selection: req.mainChoice, Awaiting: true, InFlightInbox: req.mainInbox, Goal: req.goal}
 	case req.Team:
-		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.Team.maxRounds(), AutoStart: req.AutoStart}
+		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.leadRounds(req), AutoStart: req.AutoStart}
 		if req.roster != nil {
 			t.Team.Name, t.Team.Members = req.roster.Name, req.roster.Members
 		}

@@ -57,7 +57,7 @@ export default function App() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ newSession?: boolean; personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
+  const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
@@ -109,7 +109,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (handoff) return;
+        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
     };
@@ -178,13 +178,13 @@ export default function App() {
 
   const [more, setMore] = useState(false);
   const tabs = navigationTabs(counts, homeBadge, notesNeeds);
-  const route = !hash.route ? preferences.start : session ? "session" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
+  const route = !hash.route ? preferences.start : session ? "session" : hash.route === "new" ? "new" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
   const primary = ["today", "xiaoci", "messages"];
   const extra = tabs.filter(tab => !primary.includes(tab.key));
   const currentExtra = extra.find(tab => tab.key === route);
   const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
-  const newSession = () => { setSearch(null); setMore(false); setHandoff({ newSession: true }); };
+  const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
@@ -192,7 +192,15 @@ export default function App() {
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
-        {route === "settings" ? (
+        {route === "new" ? (
+          <HandoffModal newSession onClose={closeDetail} onRun={() => {}} onCreated={t => {
+            loadWork();
+            if (location.hash !== "#/new") return;
+            sessions.setOrigin("manual");
+            history.replaceState(history.state, "", "#/session?id=" + encodeURIComponent(t.id));
+            setHash(parseHash());
+          }} />
+        ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
@@ -233,7 +241,7 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session ? " is-active" : ""}`} onClick={() => setSearch("最近")}>
+        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => setSearch("最近")}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
@@ -258,7 +266,7 @@ export default function App() {
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />}
       {handoff && (
-        <HandoffModal newSession={handoff.newSession} personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
+        <HandoffModal personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => {
             setHandoff(null);

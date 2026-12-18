@@ -1,3 +1,4 @@
+import { lead, reviewer } from "./ux-team.mjs";
 import { copyFile, mkdir, readFile, rename } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -33,8 +34,8 @@ export function proposal(text) {
 }
 
 export function approvedStyle(task, children) {
-  if (task.status !== "idle" || task.team?.phase !== "done" || task.agent !== "ux-codex" || task.runtime !== "codex" ||
-      !children.length || !children.every(c => c.agent === "ux-agy" && c.runtime === "agy" && c.status === "idle" && c.result)) return;
+  if (task.status !== "idle" || task.team?.phase !== "done" || !lead(task) ||
+      !children.length || !children.every(c => reviewer(c) && c.status === "idle" && c.result)) return;
   const css = proposal(task.result);
   const reviews = children.filter(c => c.result.includes("UX_STYLE="));
   if (css && reviews.length && reviews.every(c => proposal(c.result) === css)) return css;
