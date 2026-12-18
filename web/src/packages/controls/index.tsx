@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { MoreHorizontal, Search, X } from "lucide-react";
 import "./controls.css";
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
@@ -44,16 +44,33 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 
 export { useQueryRecovery } from "./useQueryRecovery";
 
+export function QueryField({ input, label, placeholder, value, onChange, className }: {
+  input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;
+  onChange: (value: string) => void; className?: string;
+}) {
+  return <div className={`query-field ${className ?? ""}`}>
+    <label className="query-input"><Search size={16} aria-hidden="true"/>
+      <input ref={input} aria-label={label} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}/>
+    </label>
+    {value && <button type="button" className="query-clear" aria-label="清除搜索" title="清除搜索"
+      onClick={() => { onChange(""); input.current?.focus(); }}><X size={16} aria-hidden="true"/></button>}
+  </div>;
+}
+
 export function QueryFeedback({ query, label }: {
   query: ReturnType<typeof import("./useQueryRecovery").useQueryRecovery>;
   label: string;
 }) {
-  if (!query.error) return query.busy && !query.data ? <p role="status" className="muted">正在查找…</p> : null;
-  return <div className="memory-retry">
-    <span role="alert" aria-atomic="true">{query.data ? "刷新失败，仍显示上次结果" : "未能读取" + label} · {query.error}
+  if (!query.error && !query.slow && !query.retrying)
+    return query.busy && !query.data ? <p role="status" className="muted">正在查找…</p> : null;
+  const waiting = query.busy && !query.slow;
+  return <div className={query.busy ? "query-wait" : "memory-retry"}>
+    {query.busy ? <span role="status" aria-atomic="true">
+      {waiting ? "正在重新查找" : "仍在查找"}{label}…{!!query.data && " 仍显示上次结果"}
+    </span> : <span role="alert" aria-atomic="true">{query.data ? "刷新失败，仍显示上次结果" : "未能读取" + label} · {query.error}
       {query.failures && query.failures > 1 && `（第${query.failures}次失败）`}
-    </span>
-    <button type="button" ref={query.button} className="btn btn-ghost" aria-disabled={query.busy}
-      onClick={() => { if (!query.busy) void query.retry(); }}>{query.busy ? "重试中…" : "重试"}</button>
+    </span>}
+    <button type="button" ref={query.button} className="btn btn-ghost" aria-disabled={waiting}
+      onClick={() => { if (!waiting) void query.retry(); }}>{waiting ? "重试中…" : query.slow ? "中止并重试" : "重试"}</button>
   </div>;
 }

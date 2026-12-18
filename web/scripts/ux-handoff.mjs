@@ -25,6 +25,23 @@ export async function checkHandoff(page, width, entry, failures, record, measure
       await dialog.locator(".preset[aria-checked=true]").waitFor();
       if (entry === "message") await dialog.locator("input[type=number]").fill("12");
     }
+    if (entry === "todo") {
+      const team = dialog.getByRole("checkbox", { name: /团队模式/ });
+      await team.check();
+      const auto = dialog.getByRole("checkbox", { name: /计划出来后直接开始/ });
+      await auto.check();
+      const leads = dialog.locator(".preset:enabled");
+      await leads.nth(1).click();
+      const transferred = await auto.isChecked();
+      measure("todo.transferredAutoStart", Number(transferred), 0);
+      if (transferred) fail("切换主持人后误继承自动分派");
+      await leads.first().click();
+      if (!await auto.isChecked()) fail("切回主持人后未恢复原选择");
+      await team.uncheck();
+      await team.check();
+      if (await auto.isChecked()) fail("退出团队模式后仍保留自动分派");
+      await team.uncheck();
+    }
     await goal.fill("模拟派活 " + entry);
     await dialog.locator(".handoff-foot .btn-primary:enabled").waitFor();
     if (width < 760) await submit.tap();

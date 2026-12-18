@@ -147,3 +147,8 @@ body .emoji-menu button { overflow: hidden; }
 .im-card p { margin: 0; overflow-wrap: anywhere; }
 .im-card p + p { margin-top: 5px; }
 .im-card small { color: var(--muted); }
+
+.im-quote.quote-review { flex-wrap: wrap; }
+.im-quote.quote-review span { flex: 1 0 100%; white-space: normal; }
+.quote-review .btn { min-height: 44px; }
+.quote-review:focus { outline: 2px solid var(--accent); outline-offset: 2px; }

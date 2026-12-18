@@ -31,25 +31,54 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const { text: input, images, skill, unknown } = draft;
   const file = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
+  const imageRead = useRef<number>();
+  const [imageCancelled, setImageCancelled] = useState(false);
+  const [imageError, setImageError] = useState("");
+  function clearImageFeedback() {
+    setImageCancelled(false);
+    setImageError("");
+  }
+  function resetImageEdit() {
+    imageRead.current = undefined;
+    setReading(false);
+    clearImageFeedback();
+  }
+  function beginImageEdit() {
+    if (!intent) return;
+    cancel();
+    setImageCancelled(true);
+  }
   const [skills, setSkills] = useState<NativeSkill[]>();
   const [loading, setLoading] = useState(false);
   const addImages = async (files: File[]) => {
-    if (reading || !files.length) return;
+    if (!files.length) return;
+    beginImageEdit();
+    if (imageRead.current !== undefined) return;
     if (files.length + images.length > 4 || files.some((f) => !["image/png", "image/jpeg"].includes(f.type)) ||
         [...images, ...files].reduce((size, f) => size + f.size, 0) > 4 * 1024 * 1024) {
-      setError("最多 4 张 PNG 或 JPEG 图片，合计不超过 4 MiB。");
+      setImageError("未添加图片。最多 4 张 PNG 或 JPEG，合计不超过 4 MiB。");
       return;
     }
     setReading(true); setError("");
+    setImageError("");
     box.edit({});
     const revision = box.snapshot().revision;
+    imageRead.current = revision;
     try {
       const added = await Promise.all(files.map(async (f) => ({ url: await readImage(f), size: f.size })));
+      if (imageRead.current !== revision) return;
       const current = box.snapshot();
-      if (current.revision === revision && !current.pending) box.edit({ images: [...current.images, ...added] });
-      else setError("草稿已变更，请重新添加图片。");
-    } catch (e) { setError((e as Error).message); }
-    finally { setReading(false); }
+      if (current.revision === revision && !current.pending) {
+        box.edit({ images: [...current.images, ...added] });
+      } else setImageError("草稿已变更，请重新添加图片。");
+    } catch (e) {
+      if (imageRead.current === revision) setImageError((e as Error).message + "，请重新添加图片。");
+    } finally {
+      if (imageRead.current === revision) {
+        imageRead.current = undefined;
+        setReading(false);
+      }
+    }
   };
   const loadSkills = async () => {
     if (!c.lease || loading) return;
@@ -68,7 +97,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState("");
   const question = c.pending?.[0];
-  useEffect(() => { setAnswers({}); setInfo(""); setError(""); }, [question?.id]);
+  useEffect(() => { setAnswers({}); setInfo(""); setError(""); resetImageEdit(); }, [question?.id, box]);
   const [intent, setIntent] = useState<Delivery>();
   const posting = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -76,7 +105,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const join = opened.current;
   const manual = join.manual;
   const target = JSON.stringify([o.node, o.id, o.session_id, o.started_at, o.cwd, o.pid, c.channel,
-    o.state, o.turn_at, c.turn_id, sequence, !!c.owner_input, !!question, images.map(i => i.url), skill]);
+    o.state, o.turn_at, c.turn_id, sequence, !!c.owner_input, !!question, draft.revision]);
   const cancel = (message = "") => { setIntent(undefined); setInfo(message); };
   useEffect(() => {
     const refresh = () => { if (!document.hidden) void refreshOutside(); };
@@ -135,6 +164,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const enterHint = unknown ? enterRetry ? "Enter 原号重试" : "请先处理下方回执" : "Enter 发送";
   function submit() {
     if (!canSubmit) return;
+    clearImageFeedback();
     if (unknown && (!enterRetry || !canSend)) {
       setError(canRetry ? "请在回执中选择原号重试。" : "请核对上一条消息后再发送。");
       return;
@@ -152,12 +182,13 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     if (message && !canSend) return;
     const ticket = message ? box.begin(action, newOpKey, retryTarget) : undefined;
     if (message && !ticket) { setError("请核对上一条消息后再发送。"); return; }
+    if (message) clearImageFeedback();
     const transition = action === "attach" || action === "detach";
     posting.current = true;
     if (transition) {
       join.manual = action === "detach";
       join.channel = c.channel;
-      if (join.manual) cancel();
+      if (join.manual) { cancel(); resetImageEdit(); }
       setPending(action);
     }
     const restoreFocus = message && document.activeElement === editor.current;
@@ -251,14 +282,24 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
               <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
             </button>)}</div>}
           <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title={enterHint + "，Shift+Enter 换行"} value={input}
-            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => { if (intent) cancel("已取消等待，修改后可重新发送"); box.edit({ text: e.target.value }); setError(""); setInfo(""); }}
+            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => {
+              clearImageFeedback();
+              if (intent) cancel("已取消等待，修改后可重新发送");
+              else setInfo("");
+              box.edit({ text: e.target.value });
+              setError("");
+             }}
             onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
             onKeyDown={e => { if (intent && e.key === "Escape") { e.preventDefault(); cancel("已取消发送"); } else sendOnEnter(e, submit); }} />
           {intent && <div className="delivery-wait" role="status">3 秒内恢复将发送 · 编辑即取消<button type="button" onClick={() => cancel("已取消发送")}>取消发送</button></div>}
           <div className="native-buttons">
             {canImage && <>
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-              <button className="icon-btn" type="button" title="添加图片" aria-label="添加图片" disabled={reading || (busy && !!c.lease)} onClick={() => file.current?.click()}><ImagePlus size={16} /></button>
+              <button className="icon-btn" type="button" title="添加图片" aria-label="添加图片" disabled={reading || (busy && !!c.lease)} onClick={() => {
+                // Reconnection can finish while the native picker is still open.
+                beginImageEdit();
+                file.current?.click();
+              }}><ImagePlus size={16} /></button>
             </>}
             {canSkill && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => box.edit({ skill: e.target.value })}>
                 <option value="">技能</option>
@@ -272,6 +313,9 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             </div>
           </div>
         </form>}
+    {!question && (imageCancelled || imageError) && <div role="status" className={imageError ? "tl-error" : "composer-hint"}>
+      {imageCancelled && "已取消待发。"}{imageError || "确认草稿后请重新发送。"}
+    </div>}
     {unknown && <div role="status" className="tl-error receipt-note">
       <span>{draft.conflict ? "请求已登记，请先核对原会话，避免重复发送。" :
         !unchanged ? "上一条送达情况未知。已保留新草稿，请先核对原会话。" :

@@ -1,6 +1,6 @@
-import { QueryFeedback, useQueryRecovery } from "../packages/controls";
+import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { useEffect, useState } from "react";
-import { BookOpen, FileText, GitBranch, Link2, Search } from "lucide-react";
+import { BookOpen, FileText, GitBranch, Link2 } from "lucide-react";
 import { postJSON, req } from "../api";
 import { admin, Contribute, stamp, StudioDialog } from "./Knowledge";
 
@@ -119,6 +119,8 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
   }
   const groups = last?.groups ?? [];
   const count = groups.reduce((v,g) => v + g.count, 0);
+  const scoped = !!(source || key || conflicts);
+  const noMatch = count > 0 && (!!q.trim() || scoped);
   const dup = groups.reduce((v,g) => v + g.duplicates, 0);
   const disputed = groups.reduce((v,g) => v + g.conflicts, 0);
   return <div className="studio-scroll">
@@ -130,7 +132,8 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         </div>
         {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>已筛选 · {last?.sources.find(s => s.id === source)?.link} ×</button>}
         <div className="library-find">
-          <label className="studio-find"><Search size={16}/><input ref={query.input} aria-label="搜索全库" placeholder="搜索正文、标题或出处" value={q} onChange={e => { search(e.target.value); page(0); }}/></label>
+          <QueryField className="studio-find" input={query.input} label="搜索全库" placeholder="搜索正文、标题或出处"
+            value={q} onChange={value => { search(value); page(0); }}/>
           <select aria-label="选择主题" value={key} onChange={e => { select(e.target.value); page(0); }}>
             <option value="">全部主题</option>{groups.map(g => <option value={groupKey(g)} key={groupKey(g)}>{groupName(g)} ({g.count})</option>)}
           </select>
@@ -145,9 +148,12 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
             {r.result && <><div className="studio-body">{r.result}</div><Contribute project={g.project} title={g.topic + " · 归纳"} text={r.result} source={"归纳任务 " + r.task} onSaved={refresh}/></>}
           </div>)}
         </details> : null)}
-        {data && !data.items.length && <div className="studio-empty"><BookOpen size={28}/><h2>{count ? "未找到匹配的知识" : pending ? "正在同步知识来源" : "把仓库和文档放在一起"}</h2>
-          <p>{count ? "试试其他关键词或主题。" : "小刺会按项目和主题整理已确认知识与链接正文，相同内容合并，保留各处来源。"}</p>
-          {!pending && <footer><button className="btn btn-ghost" onClick={() => count ? reset() : show(true)}>{count ? "清除筛选" : "添加知识来源"}</button></footer>}
+        {data && !data.items.length && <div className="studio-empty"><BookOpen size={28}/>
+          <h2>{noMatch ? "未找到匹配的知识" : pending ? "正在同步知识来源" : count ? "暂无可显示的知识" : "知识库暂无内容"}</h2>
+          <p>{noMatch ? "换个关键词，或调整筛选条件。" : !pending && !count ? "添加知识来源，或在长期记忆中确认知识后再搜索。" : null}
+            {pending && (noMatch ? "部分来源正在同步，结果会自动更新。" : "同步完成后会自动更新结果。")}</p>
+          {scoped && <button type="button" className="btn btn-ghost" onClick={() => { reset(); query.input.current?.focus(); }}>清除全部筛选</button>}
+          {!count && !pending && <footer><button type="button" className="btn btn-ghost" onClick={() => show(true)}>添加知识来源</button></footer>}
         </div>}
         {data?.items.map(a => <article key={a.id} className="studio-card">
           <div className="studio-meta"><span>{a.state === "active" ? "已确认" : "外部资料"}</span>{a.project && <b>#{a.project}</b>}{a.kind}{a.conflict && <b>同名内容有差异</b>}</div>

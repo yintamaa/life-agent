@@ -221,10 +221,16 @@ export async function auditPages(page, origin, out, width, failures) {
     await retry.click({ timeout: 2500 });
     await main.getByText(/第2次失败/).waitFor();
     await retry.click();
-    await main.locator(".memory-retry").waitFor({ state: "detached" });
+    await main.locator(".memory-retry, .query-wait").waitFor({ state: "detached" });
     if (await input.inputValue() !== "重试样本" || !await input.evaluate(e => e === document.activeElement))
       throw Error("知识库重试丢失条件或焦点 ");
     await record("library-recovered", ".library-find");
+    const clear = main.getByRole("button", { name: "清除搜索", exact: true });
+    if (await clear.count()) {
+      await clear.click();
+      if (await input.inputValue() || !await input.evaluate(e => e === document.activeElement))
+        throw Error("清除搜索后未回到输入框");
+    }
   }, "library-retry");
   await visit("dev", ".studio", async () => {
     await main.getByText("查看事件内容").first().click();
