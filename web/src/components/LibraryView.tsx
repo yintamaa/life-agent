@@ -1,3 +1,4 @@
+import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { useEffect, useState } from "react";
 import { BookOpen, FileText, GitBranch, Link2, Search } from "lucide-react";
 import { postJSON, req } from "../api";
@@ -84,47 +85,39 @@ function Address({ link }: { link:string }) {
   return link.startsWith("https://") ? <a href={link} target="_blank" rel="noreferrer">{link}</a> : <span>{link}</span>;
 }
 
+const readLibrary = (url: string, signal: AbortSignal) => req<Catalogue>(url, { signal });
+const syncing = (s:Source) => !s.disabled && (s.due <= Date.now() || !!s.pending);
+
 export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)=>void }) {
-  const [data, set] = useState<Catalogue>();
   const [source, filter] = useState("");
   const [key, select] = useState("");
   const [q, search] = useState("");
   const [conflicts, flag] = useState(false);
   const [offset, page] = useState(0);
   const [error, fail] = useState("");
-  const [rev, load] = useState(0);
   const [busy, lock] = useState(false);
-  const refresh = () => load(n => n + 1);
   const reset = () => { filter(""); select(""); search(""); page(0); flag(false); };
+  const [project, topic] = key ? JSON.parse(key) : ["",""];
+  const params = new URLSearchParams({ source, project, topic, q, conflicts: conflicts ? "1" : "", offset: String(offset) });
+  const query = useQueryRecovery("/api/library?" + params, readLibrary, q ? 220 : 0,
+    v => v.sources.some(syncing) ? 2400 : v.auto ? 12000 : 60000);
+  const { data, refresh, last } = query;
+  const pending = last?.sources.some(syncing);
   useEffect(() => {
-    let live = true;
-    const [project, topic] = key ? JSON.parse(key) : ["",""];
-    const params = new URLSearchParams({ source, project, topic, q, conflicts: conflicts ? "1" : "", offset: String(offset) });
-    const timer = setTimeout(() => {
-      req<Catalogue>("/api/library?" + params).then(v => {
-        if (!live) return;
-        if (source && !v.sources.some(s => s.id === source)) filter("");
-        if (key && !v.groups.some(g => groupKey(g) === key)) { select(""); page(0); }
-        if (offset && v.total <= offset) page(0);
-        set(v);
-      }).catch(e => { if (live) fail(e.message); });
-    }, q ? 220 : 0);
-    return () => { live = false; clearTimeout(timer); };
-  }, [source, key, q, offset, conflicts, rev]);
-  const syncing = (s:Source) => !s.disabled && (s.due <= Date.now() || !!s.pending);
-  const pending = data?.sources.some(syncing);
-  useEffect(() => {
-    const t = setInterval(() => { if (!document.hidden) refresh(); }, pending ? 2400 : data?.auto ? 12000 : 60000);
-    return () => clearInterval(t);
-  }, [pending, data?.auto]);
+    if (!data) return;
+    if (source && !data.sources.some(s => s.id === source)) { filter(""); page(0); }
+    if (key && !data.groups.some(g => groupKey(g) === key)) { select(""); page(0); }
+    if (offset && data.total <= offset) page(0);
+  }, [data, source, key, offset]);
+  const locked = busy || !data || query.busy || !!query.error;
   async function act(action:string, id = "", enabled = false) {
-    if (busy) return;
+    if (locked) return;
     lock(true); fail("");
     try { await change(action, { id, enabled }); refresh(); }
     catch (e) { fail((e as Error).message); }
     finally { lock(false); }
   }
-  const groups = data?.groups ?? [];
+  const groups = last?.groups ?? [];
   const count = groups.reduce((v,g) => v + g.count, 0);
   const dup = groups.reduce((v,g) => v + g.duplicates, 0);
   const disputed = groups.reduce((v,g) => v + g.conflicts, 0);
@@ -135,19 +128,20 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         <div className="studio-meta library-stats"><b>{count} 条知识</b> · {groups.length} 个主题 · 已合并 {dup} 处重复
           {!!disputed && <button className="btn btn-ghost btn-sm" aria-pressed={conflicts} onClick={() => { select(""); flag(!conflicts); page(0); }}>{conflicts ? "取消筛选" : disputed + " 条同名待核对"}</button>}
         </div>
-        {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>已筛选 · {data?.sources.find(s => s.id === source)?.link} ×</button>}
+        {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>已筛选 · {last?.sources.find(s => s.id === source)?.link} ×</button>}
         <div className="library-find">
-          <label className="studio-find"><Search size={16}/><input aria-label="搜索全库" placeholder="搜索正文、标题或出处" value={q} onChange={e => { search(e.target.value); page(0); }}/></label>
+          <label className="studio-find"><Search size={16}/><input ref={query.input} aria-label="搜索全库" placeholder="搜索正文、标题或出处" value={q} onChange={e => { search(e.target.value); page(0); }}/></label>
           <select aria-label="选择主题" value={key} onChange={e => { select(e.target.value); page(0); }}>
             <option value="">全部主题</option>{groups.map(g => <option value={groupKey(g)} key={groupKey(g)}>{groupName(g)} ({g.count})</option>)}
           </select>
         </div>
         {error && <p role="alert">{error}</p>}
-        {!q && !conflicts && !offset && groups.map(g => g.reports?.length ? <details className="studio-card library-report" key={groupKey(g)} open={!!key}>
+        <QueryFeedback query={query} label="知识库"/>
+        {data && !q && !conflicts && !offset && data.groups.map(g => g.reports?.length ? <details className="studio-card library-report" key={groupKey(g)} open={!!key}>
           <summary>{groupName(g)} · 已归纳 {g.reports.filter(r => r.state === "done").length}/{g.reports.length}</summary>
           {g.reports.map((r,i) => <div key={r.id}>
             <small>第 {i+1} 批 · {({running:"整理中",queued:"排队中",failed:"整理失败",done:"模型归纳，请核对原文"} as Record<string,string>)[r.state]} {r.task && <a href={"#/session?id=" + encodeURIComponent(r.task)}>查看会话</a>}</small>
-            {r.state === "failed" && data?.auto && <button className="btn btn-quiet btn-sm" onClick={() => act("retry",r.id)}>重试</button>}
+            {r.state === "failed" && data?.auto && <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => act("retry",r.id)}>重试</button>}
             {r.result && <><div className="studio-body">{r.result}</div><Contribute project={g.project} title={g.topic + " · 归纳"} text={r.result} source={"归纳任务 " + r.task} onSaved={refresh}/></>}
           </div>)}
         </details> : null)}
@@ -184,16 +178,16 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
             {!s.disabled && s.due > Date.now() && <small>下次同步 {stamp(s.due)}</small>}
             {s.problem && <p role="alert">{s.problem}{s.parts ? "。保留上次成功版本。" : ""}</p>}
             <footer>
-              <button disabled={busy || syncing(s)} className="btn btn-ghost btn-sm" onClick={() => act("sync",s.id)}>{s.disabled ? "恢复同步" : "立即同步"}</button>
-              {!s.disabled && <button disabled={busy} className="btn btn-quiet btn-sm" onClick={() => act("pause",s.id)}>暂停</button>}
-              <button disabled={busy} className="btn btn-quiet btn-sm" onClick={() => confirm("移除此来源及其独有的资料？手动保存的知识和历史任务会保留。") && act("remove",s.id)}>移除</button>
+              <button disabled={locked || syncing(s)} className="btn btn-ghost btn-sm" onClick={() => act("sync",s.id)}>{s.disabled ? "恢复同步" : "立即同步"}</button>
+              {!s.disabled && <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => act("pause",s.id)}>暂停</button>}
+              <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => confirm("移除此来源及其独有的资料？手动保存的知识和历史任务会保留。") && act("remove",s.id)}>移除</button>
             </footer>
           </div>)}
         </div>
         <div className="studio-card">
           <h2>整理方式</h2>
           <p>默认在本机分段、归类、去重，标记同名差异。待审核与归档内容不参与整理。</p>
-          <label className="studio-check"><input type="checkbox" checked={!!data?.auto} disabled={!data || busy} onChange={e => act("auto","",e.target.checked)}/>自动归纳全库</label>
+          <label className="studio-check"><input type="checkbox" checked={!!last?.auto} disabled={locked} onChange={e => act("auto","",e.target.checked)}/>自动归纳全库</label>
           <small>开启后按项目和主题分批发送全文给小刺的模型，生成有出处的笔记。每 24 小时最多 12 批，内容不变不重复调用。关闭后不再启动新任务，已发送内容无法撤回。</small>
         </div>
       </aside>

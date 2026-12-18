@@ -14,6 +14,9 @@ test("reserve 2 GiB of available disk blocks before new captures", () => {
 test("prioritize failures and rotate after missed integrations", () => {
   assert.equal(strategy(0, ["error"]).mode, "regression");
   assert.notEqual(strategy(1, []).focus, strategy(0, []).focus);
+  const pending = [{ focus: strategy(0, []).focus, typed: true }];
+  assert.equal(strategy(0, [], pending).focus, strategy(1, []).focus);
+  assert.equal(strategy(0, ["error"], pending).mode, "regression");
   assert.equal(strategy(2, []).mode, "implementation");
   assert.equal(nextStreak(2, "交互候选待整合"), 3);
   assert.equal(nextStreak(2, "已合入 abc"), 0);
@@ -56,4 +59,16 @@ test("capture tracked and new sources without staging the host checkout", async 
     process.chdir(initial);
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("candidate adoption requires its full hash, not a peer reply or repeated proposal", async () => {
+  const { summarize } = await import("../scripts/ux-history.mjs");
+  const hash = "a".repeat(64), revision = "b".repeat(40);
+  const row = { candidate: { hash, peerReplied: true, typed: true }, submitted: "2026-01-01T00:00:00Z" };
+  const rows = [1, 3].map(n => ({ ...row, finished: Date.parse(row.submitted) + n * 60000 }));
+  const review = summarize(rows, revision + "\nUX-Candidate: " + hash.slice(0, 12));
+  assert.equal(review.pending.length, 1);
+  assert.equal(review.medianMinutes, 2);
+  assert.equal(review.integrated.length, 0);
+  assert.equal(summarize(rows, revision + "\nUX-Candidate: " + hash).integrated[0].revision, revision);
 });

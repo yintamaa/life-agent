@@ -31,3 +31,7 @@
   <button disabled={busy} onClick={submit}>生成计划</button>
 </ActionDialog>}
 ```
+
+## RSI 评估
+
+见[实验记录和复现方法](rsi.md)。运行 `node web/scripts/ux-history.mjs` 查看原始自动合入与后续采纳。每轮读取 history.json 与两份 overview.jpg，详细验收仍查原图和流程。只收到搭档回复不能等同于最终补丁已通过复核。

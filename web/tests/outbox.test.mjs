@@ -31,3 +31,15 @@ test("only an unchanged draft retries the unknown request, conflicts require man
   box.acknowledge();
   assert.equal(box.begin("owner", () => "two").key, "two");
 });
+
+test("unknown receipt never crosses a turn or lease change", () => {
+  for (const action of ["send", "owner", "queue"]) {
+    const box = createOutbox();
+    box.edit({ text: "等待确认" });
+    const ticket = box.begin(action, () => "original", "session:turn-1");
+    box.finish(ticket, "unknown");
+    assert.equal(box.begin(action, () => "new", "session:turn-2"), undefined);
+    assert.equal(box.snapshot().text, "等待确认");
+    assert.equal(box.begin(action, () => "new", "session:turn-1").key, "original");
+  }
+});
