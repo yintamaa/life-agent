@@ -2,7 +2,7 @@ import { copyFile, mkdir, readFile, rename } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const ranges = new Map(Object.entries({
-  "min-height": [28, 52], "padding-inline": [2, 24], "padding-block": [2, 16],
+  "min-width": [28, 52], "min-height": [28, 52], "padding-inline": [2, 24], "padding-block": [2, 16],
   gap: [2, 24], "border-radius": [2, 22], "font-size": [12, 20],
 }));
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { improved } from "../scripts/ux-repair.mjs";
+import { flowIssue, improved } from "../scripts/ux-repair.mjs";
 import { approvedStyle, proposal } from "../scripts/ux-style.mjs";
 
 const result = 'UX_STYLE={".example button":{"min-height":40,"border-radius":10},".example a":{"min-height":36}}';
@@ -23,4 +23,13 @@ test("must improve two states without losing coverage or introducing warnings", 
   for (const candidate of [row, { ...fixed, controls: 1 }, { ...fixed, overflow: 4 },
     { ...fixed, small: ["另一个"] }, { ...fixed, alerts: ["错误"] }])
     assert.equal(improved([row, row], [candidate, fixed]), false);
+});
+test("style changes must preserve scripted flows and bounded widths", () => {
+  const flow = { name: "session", passed: true, actions: 2 };
+  assert.equal(flowIssue([flow], [flow]), undefined);
+  assert.ok(flowIssue([flow], []));
+  for (const patch of [{ name: "other" }, { actions: 1 }, { actions: 3 }, { passed: false }])
+    assert.ok(flowIssue([flow], [{ ...flow, ...patch }]));
+  assert.ok(proposal(result.replace("min-height", "min-width")));
+  assert.equal(proposal(result.replace("min-height", "min-width").replace("40", "53")), undefined);
 });

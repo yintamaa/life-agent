@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { collect, strategy, nextStreak, waitMs } from "./ux-cycle.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -28,6 +29,7 @@ async function review() {
     if (e.code !== "ENOENT") throw e;
     return {};
   });
+  if (state.head && !/^[0-9a-f]{40}$/.test(state.head)) throw Error("无效基准");
   const changed = !state.head || !!git("diff", "--name-only", state.head, head, "--", ...paths);
   let retry = 0;
   if (state.task && !state.outcome) {
@@ -37,12 +39,18 @@ async function review() {
     if (!interrupted && task.team?.phase !== "done")
       return Date.now() - Date.parse(state.submitted) > 1800000 ? "前轮超过30分钟，暂停派发，检查团队任务" : "团队处理中";
     if (!changed && interrupted && !state.retry) retry = 1;
-    const fix = !interrupted && state.repair && state.team === process.env.UX_TEAM_ID &&
-      !state.failures?.length && approvedStyle(task, await api(url + "/children"));
+    const eligible = !interrupted && state.repair && state.team === process.env.UX_TEAM_ID;
+    const children = eligible ? await api(url + "/children") : [];
+    const fix = eligible && (!state.plan || state.plan.mode === "mixed") && !state.failures?.length && approvedStyle(task, children);
     const out = resolve(root, state.head, "cycle-" + (state.cycle || 0));
-    if (!/^[0-9a-f]{40}$/.test(state.head)) throw Error("无效基准");
-    let outcome = interrupted ? "任务中断" : "无一致可执行项，保留团队结论与候选";
-    if (fix && !changed) {
+    await mkdir(out, { recursive: true });
+    if (eligible && task.id === state.task) {
+      try { state.candidate = await collect(task, children, state.head, out); }
+      catch (error) { state.collectionError = true; console.error(error.message); }
+    }
+    let outcome = interrupted ? "任务中断" : state.collectionError ? "候选采集失败" :
+      state.candidate ? (state.candidate.typed ? "交互候选待整合" : "候选类型检查失败") : "未产生补丁";
+    if (fix && !changed && !state.collectionError && !state.candidate) {
       try { outcome = await repair(state.head, out, fix); }
       catch (error) {
         console.error(error);
@@ -50,7 +58,9 @@ async function review() {
       }
       if (outcome === "工作区有改动" || outcome === "验证期间工作区变化") return outcome;
     } else if (changed) outcome = "网页基线变化，重新扫描";
-    state.lesson = task.result?.slice(-1200) || "";
+    state.stalled = nextStreak(state.stalled || 0, outcome);
+    state.lesson = JSON.stringify({ outcome, candidate: state.candidate, patch: state.candidate && resolve(out, "candidate.patch"), focus: state.plan?.focus,
+      failures: state.failures, discussion: task.result?.slice(-1200) });
     state.finished = Date.now();
     state.outcome = outcome;
     state.fix = fix || null;
@@ -62,15 +72,12 @@ async function review() {
   }
   retry = state.retryPending && !changed ? 1 : 0;
   // Every actual dispatch gets a fresh audit. Allow quiet repositories to improve too.
-  if (!changed && !retry && Date.now() - (state.finished || 0) < 60000) return "等待下轮";
+  if (!changed && !retry && Date.now() - (state.finished || 0) < waitMs(state.stalled || 0)) return "等待下轮";
   const cycle = (state.cycle || 0) + 1;
-  // At most two follow-up rounds from our own successful commits.
+  // Back off on missed integrations. A new external baseline gets an immediate audit.
   const follow = !changed || state.outcome === "已合入 " + head;
   let round = retry ? state.round || 0 : follow ? (state.round || 0) + 1 : 0;
-  if (round > 2) {
-    if (Date.now() - state.finished < 600000) return "三轮后冷却十分钟";
-    round = 0;
-  }
+  if (round > 2) round = 0;
   const template = (await api("templates")).find(t => t.id === process.env.UX_TEAM_ID && t.kind === "team");
   if (template?.agent !== "ux-codex" || template.members?.length !== 1 || template.members[0] !== "ux-agy") return "团队已变更，暂停";
   const agents = await api("agents");
@@ -93,13 +100,14 @@ async function review() {
   const changes = state.head ? git("diff", "--name-only", state.head, head, "--", ...paths) : "首次基线";
   await writeFile(resolve(out, "changes.txt"), changes);
   await writeFile(resolve(out, "previous.txt"), state.lesson || "暂无上一轮结论");
-  const instruction = brief(head, out, (state.outcome || "首次扫描") + " " + (state.fix || "见上次团队结论") +
-    "。先读当轮目录 previous.txt 的历史建议，仅作为待复核证据。");
+  const stalled = changed && !follow ? 0 : state.stalled || 0;
+  const plan = strategy(stalled, failures);
+  const instruction = brief(head, out, (state.outcome || "首次扫描") + "，连续未合入 " + stalled + " 轮", plan);
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },
     body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX 双人改进 · " + head.slice(0, 8), instruction, auto_start: true }),
   });
-  await save({ head, cycle, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
+  await save({ head, cycle, plan, stalled, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
   return "已派发 " + head.slice(0, 8);
 }
 await mkdir(root, { recursive: true });

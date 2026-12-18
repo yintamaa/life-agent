@@ -18,10 +18,20 @@ export function improved(before, after) {
   }
   return gains >= 2;
 }
+export function flowIssue(before, after) {
+  if (!before.length || before.length !== after.length) return "流程数量变化";
+  for (const [i, flow] of before.entries()) {
+    const next = after[i];
+    if (flow.name !== next.name || !flow.passed || !next.passed) return flow.name + " 缺测或失败";
+    if (![flow.actions, next.actions].every(n => Number.isInteger(n) && n >= 0) ||
+        next.actions !== flow.actions) return flow.name + " 操作事件数变化，需复核";
+  }
+}
+
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const css = "web/src/workspace.css";
 const clean = head => git("branch", "--show-current") === "main" && git("rev-parse", "HEAD") === head && !git("status", "--porcelain");
-const inventory = async (out, width) => JSON.parse(await readFile(resolve(out, width + "-inventory.json"), "utf8"));
+const report = async (out, width, kind) => JSON.parse(await readFile(resolve(out, width + "-" + kind + ".json"), "utf8"));
 
 export async function repair(base, out, rule, preview = false) {
   const head = git("rev-parse", "HEAD");
@@ -48,7 +58,15 @@ export async function repair(base, out, rule, preview = false) {
     if ((await capture(dest, true, cwd)).length) return "回归失败";
     await writeFile(resolve(dest, "build.log"), log);
     for (const w of [1366, 390]) {
-      if (!improved(await inventory(out, w), await inventory(dest, w))) return w + " 未证实改善";
+      const issue = flowIssue(await report(out, w, "flows"), await report(dest, w, "flows"));
+      if (issue) return w + " " + issue;
+      const before = await report(out, w, "inventory");
+      const after = await report(dest, w, "inventory");
+      if (!improved(before, after)) {
+        const changes = before.filter((r, i) => r.compact.length !== after[i]?.compact.length);
+        return w + " 未通过尺寸或覆盖检查，偏小控件数量变化涉及 " +
+          (changes.map(r => r.name).slice(0, 8).join("、") || "0 个状态");
+      }
     }
     if (preview) return "预演通过";
     if (!clean(head) || await readFile(css, "utf8") !== original) return "验证期间工作区变化";
@@ -58,7 +76,7 @@ export async function repair(base, out, rule, preview = false) {
     const patch = ["--- a/" + css, "+++ b/" + css, "@@ -" + (lines.length - 2) + ",3 +" + (lines.length - 2) + "," + (4 + added.length) + " @@",
       ...lines.slice(-3).map(line => " " + line), "+", ...added, ""].join("\n");
     execFileSync("git", ["apply", "--index", "-"], { input: patch });
-    git("commit", "--only", "-m", "TASK-090 UX 双人验证改版 · " + base.slice(0, 10), "--", css);
+    git("commit", "--only", "-m", "TASK-091 UX 双人验证改版 · " + base.slice(0, 10), "--", css);
     const revision = git("rev-parse", "HEAD");
     if (clean(revision)) {
       try { await publish(resolve(cwd, "dist"), resolve("data/ux/published")); }
