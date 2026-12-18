@@ -1,6 +1,7 @@
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
+import { useStableCursor } from "../packages/controls/useStableCursor";
 import { OriginSwitch, originLabels } from "../packages/origin";
 import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -140,7 +141,8 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
 export function SessionPicker({ initial, ...props }: ListProps & { initial: SessionFilter }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(initial);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const targetLabel = useId();
+  const scrollRequested = useRef(false);
   const [limit, setLimit] = useState(30);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -158,15 +160,19 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         return group.items;
       })
     : filtered;
-  const position = cursor ? matches.findIndex(a => a.id === cursor) : -1;
-  const current = position < 0 || position >= limit ? 0 : position;
+  const cursor = useStableCursor(matches);
+  const current = cursor.index;
+  const target = matches[current];
   function reset() {
-    setCursor(null); setLimit(30);
+    cursor.reset(); setLimit(30);
     if (list.current) list.current.scrollTop = 0;
   }
-  useEffect(() => {
-    if (document.activeElement === input.current) list.current?.children[current]?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+  // Background updates must not pull the list away from a touch reader.
+  useLayoutEffect(() => {
+    if (!scrollRequested.current) return;
+    scrollRequested.current = false;
+    list.current?.children[current]?.scrollIntoView({ block: "nearest" });
+  });
   return <>
     <div className="modal-input">
       {groups.length > 1 || scope ? <select className="session-view" aria-label="按分组查找" value={scope?.key ?? ""}
@@ -179,16 +185,26 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         {scope && !selectedGroup && <option value={scope.key}>{scope.name}</option>}
         {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
       </select> : <Search size={16} className="muted"/>}
-      <input autoFocus ref={input} type="search" aria-label="查找会话" placeholder="搜索标题、项目、路径或 Agent"
+      <input autoFocus ref={input} type="search" aria-label="查找会话" aria-describedby={targetLabel} placeholder="搜索标题、项目、路径或 Agent"
         value={query} onChange={e => { setQuery(e.target.value); reset(); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter" && matches[current]) props.open(matches[current].id);
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (target) props.open(target.id);
+          }
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            const next = Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
+            if (!matches.length) return;
+            const next = current < 0 || current >= limit ? 0
+              : Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
             if (next >= limit) setLimit(limit + 30);
-            setCursor(matches[next]?.id ?? null);
+            if (next === current) {
+              list.current?.children[current]?.scrollIntoView({ block: "nearest" });
+              return;
+            }
+            scrollRequested.current = true;
+            cursor.select(matches[next].id);
           }
         }}/>
     </div>
@@ -199,7 +215,18 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
       {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
         setFilter(f); reset(); input.current?.focus();
       }}>{f}</button>)}
-      <span aria-live="polite">{matches.length} 条</span>
+    </div>
+    <div className="session-target" id={targetLabel}>
+      {target && <>
+        {current < limit && <span>回车打开</span>}
+        <strong title={target.title}>{target.title}</strong>
+        <span>{current + 1} / {matches.length}</span>
+        {current >= limit && <button type="button" className="btn" key={target.id}
+          aria-label={"打开 " + target.title} onClick={() => props.open(target.id)}>打开</button>}
+      </>}
+      <span role="status">{!target && (cursor.lost
+        ? matches.length ? "原会话已移出结果，请按 ↓ 或点选会话" : "原会话已移出结果，请调整搜索条件"
+        : "没有可选会话")}</span>
     </div>
     {props.sessions.temporary && <small>偏好仅在本标签页生效</small>}
     <div className="modal-results session-results" ref={list}>
