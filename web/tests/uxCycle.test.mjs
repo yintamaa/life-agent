@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { collect, nextStreak, strategy, waitMs } from "../scripts/ux-cycle.mjs";
+
+test("prioritize failures and rotate after missed integrations", () => {
+  assert.equal(strategy(0, ["error"]).mode, "regression");
+  assert.notEqual(strategy(1, []).focus, strategy(0, []).focus);
+  assert.equal(strategy(2, []).mode, "implementation");
+  assert.equal(nextStreak(2, "交互候选待整合"), 3);
+  assert.equal(nextStreak(2, "已合入 abc"), 0);
+  assert.ok(waitMs(6) > waitMs(3));
+});
+
+test("capture tracked and new sources without staging the host checkout", async () => {
+  const initial = process.cwd();
+  const dir = await realpath(await mkdtemp(resolve(tmpdir(), "ux-cycle-")));
+  try {
+    process.chdir(dir);
+    const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    await mkdir("web/src", { recursive: true });
+    await mkdir("data/ux", { recursive: true });
+    await writeFile("web/src/main.ts", "export const a = 0;\n");
+    await writeFile("web/vite.config.ts", "export {};\n");
+    await writeFile("web/tsconfig.json", '{"include":["src"],"compilerOptions":{"types":[],"skipLibCheck":true}}');
+    git("add", "web");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "baseline");
+    const base = git("rev-parse", "HEAD");
+    const id = "t261218-a0b0c0";
+    const workdir = resolve("data/node/worktrees/life-agent", id);
+    git("worktree", "add", "-qb", "life-agent/" + id, workdir, base);
+    await symlink(resolve(initial, "node_modules"), "web/node_modules");
+    const task = { id, workdir, agent: "ux-codex", runtime: "codex", team: { phase: "done" } };
+    await writeFile(resolve(workdir,"web/src/main.ts"), "export const a = 1;\n");
+    await writeFile(resolve(workdir,"web/src/b.ts"), "export const b = 2;\n");
+    assert.equal(await collect({...task, workdir: dir}, [], base, "data/ux"), undefined);
+    const result = await collect(task, [], base, "data/ux");
+    assert.equal(result.typed, true);
+    assert.equal(result.paths.length, 2);
+    assert.equal(result.peerReplied, false);
+    git("apply", "--check", "data/ux/candidate.patch");
+    assert.equal(git("diff", "--cached"), "");
+    assert.match(await readFile("data/ux/candidate.patch", "utf8"), /export const b/);
+    await writeFile(resolve(workdir,"web/src/b.ts"), "const b: number = false;");
+    assert.equal((await collect(task, [], base, "data/ux")).typed, false);
+  } finally {
+    process.chdir(initial);
+    await rm(dir, { recursive: true, force: true });
+  }
+});

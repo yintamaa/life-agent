@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 // Leave all approvals, deliveries, external sends and account actions untouched.
 export async function auditPages(page, origin, out, width, failures) {
   const report = [];
+  const flows = [];
   const main = page.locator("main.main");
   const go = async route => {
     await page.goto(origin + "/#/" + route);
@@ -36,13 +37,26 @@ export async function auditPages(page, origin, out, width, failures) {
     if (screenshot) await page.screenshot({ path: resolve(out, width + "-" + name + ".png"), animations: "disabled" });
   };
   async function visit(route, selector, action, name = route.split("?")[0]) {
+    const start = failures.length;
+    let count = 0;
     try {
       await go(route);
+      await page.evaluate(() => {
+        if (window.actionCount === undefined) {
+          window.actionCount = 0;
+          for (const event of ["click", "keydown"]) document.addEventListener(event, e => {
+            if (e.type === "click" ? e.detail > 0 : ["Enter", "Escape", "Tab", " "].includes(e.key)) window.actionCount++;
+          }, true);
+        }
+        window.actionCount = 0;
+      });
       await record(name, selector);
       await action?.();
+      count = await page.evaluate(() => window.actionCount || 0);
     } catch (error) {
       failures.push(width + " " + name + " " + error.message.slice(0, 180));
     }
+    flows.push({ name, actions: count, passed: failures.length === start, failures: failures.slice(start) });
   }
   async function tabs(name) {
     const list = main.locator(".page-head .tabs button.tab:visible");
@@ -131,10 +145,11 @@ export async function auditPages(page, origin, out, width, failures) {
     }
     await tabs("messages");
   });
-  await visit("messages?channels=1", "dialog[open], .modal-scrim", null, "channels");
-  await page.keyboard.press("Escape");
-  await page.locator(".channel-guide-button:focus").waitFor().catch(() => failures.push(width + " 渠道关闭焦点丢失"));
-  if (page.url().includes("channels=")) failures.push(width + " 渠道关闭后刷新会重开");
+  await visit("messages?channels=1", "dialog[open], .modal-scrim", async () => {
+    await page.keyboard.press("Escape");
+    await page.locator(".channel-guide-button:focus").waitFor().catch(() => failures.push(width + " 渠道关闭焦点丢失"));
+    if (page.url().includes("channels=")) failures.push(width + " 渠道关闭后刷新会重开");
+  }, "channels");
   await visit("agents?tab=resident", ".agent-library", () => tabs("agents"));
   await visit("memory", ".memory-page", async () => {
     const query = main.getByLabel("搜索知识");
@@ -158,15 +173,17 @@ export async function auditPages(page, origin, out, width, failures) {
     await page.keyboard.press("Escape");
     await tabs("dev");
   });
-  await visit("settings", ".pref-browser, .settings-page");
-  if (await main.locator(".pref-browser").count()) {
-    for (const id of ["general", "assistant", "messages", "notifications"]) {
-      await visit("settings?section=" + id, ".pref-browser[data-detail=true] .pref-detail", null, "settings-" + id);
+  await visit("settings", ".pref-browser, .settings-page", async () => {
+    if (await main.locator(".pref-browser").count()) {
+      for (const id of ["general", "assistant", "messages", "notifications"]) {
+        await go("settings?section=" + id);
+        await record("settings-" + id, ".pref-browser[data-detail=true] .pref-detail");
+      }
+    } else if (await main.locator(".settings-page summary").count()) {
+      await main.locator(".settings-page summary").first().click();
+      await record("settings-browser", ".settings-page details[open]");
     }
-  } else if (await main.locator(".settings-page summary").count()) {
-    await main.locator(".settings-page summary").first().click();
-    await record("settings-browser", ".settings-page details[open]");
-  }
+  });
   await visit("session?id=t261119-d4e5f6", ".session-page .composer", async () => {
     await page.evaluate(async () => {
       const { api } = await import("/src/api.ts");
@@ -309,5 +326,6 @@ export async function auditPages(page, origin, out, width, failures) {
     if (await input.inputValue() !== "同文新意图") throw Error("迟到回执误清新草稿");
     await record("draft-after-ack", ".native-composer");
   }, "codex");
+  await writeFile(resolve(out, width + "-flows.json"), JSON.stringify(flows, null, 2));
   await writeFile(resolve(out, width + "-inventory.json"), JSON.stringify(report, null, 2));
 }
