@@ -1,6 +1,7 @@
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useQueryRecovery } from "../packages/controls";
-import { Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import "./new-session.css";
+import { ArrowLeft, ArrowUp, SlidersHorizontal, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
 import { api, ApiError, isMock, newOpKey, req } from "../api";
@@ -78,9 +79,14 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     onClose();
   }
 
-  useEffect(() => {
+  function loadNodes() {
+    setLoadErr("");
+    setNodes(null);
     const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "未启用 Agent 协同（config.yaml 里配置 node）" : (e as Error).message);
     api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
+  }
+  useEffect(() => {
+    loadNodes();
     if (!newSession && (!template || template.kind === "workflow")) {
       api.templates().then((items) => setSaved(personalID ? items.filter(item => item.kind === "team") : template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
     }
@@ -156,7 +162,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         : { ...base, agent: preset!.name };
       const t = await api.createTask(body, keyFor(body));
       teamDrafts.delete(draftKey);
-      onCreated(t);
+      if (!newSession || goal.current?.isConnected) onCreated(t);
     } catch (e) {
       // Server answered → that key is spent; network error → keep it for a safe retry.
       if (e instanceof ApiError && e.status !== 409) attempt.current = null;
@@ -168,10 +174,53 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   };
 
   const noNode = nodes !== null && options.length === 0;
-  const title = newSession ? "新建会话" : template ? template.name : conv ? "交给 Agent" : "新建任务";
+  const title = template ? template.name : conv ? "交给 Agent" : "新建任务";
   const recipient = selected?.name || (custom ? [RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
+  const targetFields = <>
+                  <label>
+                    <span>节点 / 工作区</span>
+                    <select ref={workspaceSelect} value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
+                      {noNode && <option>没有在线节点</option>}
+                      {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    <span>运行工具</span>
+                    <select value={runtime} onChange={(e) => { setModel(""); setRuntime(e.target.value as RuntimeName); }} disabled={busy || !runtimes.length}>
+                      {!runtimes.length && <option>暂无可用工具</option>}
+                      {runtimes.map((r) => <option key={r.name} value={r.name}>{RUNTIME_LABEL[r.name] ?? r.name}</option>)}
+                    </select>
+                  </label>
+  </>;
+  if (newSession) return (
+    <section className="new-session" aria-label="新建会话" aria-busy={busy}>
+      <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button>新会话</header>
+      <div className="first-message">
+        {nodes && !ready && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
+          <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button></div>}
+        {err && <div role="alert" className="composer-err">{err}</div>}
+        <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
+          rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
+          onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
+        <div className="first-tools">
+          <details>
+            <summary title="会话设置"><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
+            <div className="handoff-grid no-ctx">
+              {targetFields}
+              {chosen && runtimes.some(r => r.name === runtime) &&
+                <ModelPicker disabled={busy} key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
+            </div>
+          </details>
+          <button ref={submitButton} className="btn btn-primary" aria-label={busy ? "发送中" : "发送"}
+            disabled={!ready || !instruction.trim()} aria-disabled={busy || undefined} onClick={submit}>
+            {busy ? <LoaderCircle size={18}/> : <ArrowUp size={19}/>}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
   return (
     <ActionDialog className="handoff" title={title} busy={busy} onDismiss={dismiss}>
         <div className="handoff-head">
@@ -182,7 +231,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         <div className="handoff-body">
           {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
           <textarea ref={goal} data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
-            placeholder={newSession ? "输入第一条消息…" : selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
+            placeholder={selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
             title={flow ? undefined : "Enter 提交，Shift+Enter 换行"}
             onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
 
@@ -207,7 +256,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
                   : "各次派活共享上下文，跨渠道派活前请确认信息可以共享。"}</>
               : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}><StepSummary step={s} teams={saved} /></li>)}</ol>}
           </div>}
-          {!newSession && !selected && !presets && (
+          {!selected && !presets && (
             <div>
               <span role="status">{presetQuery.slow ? "读取预设时间较长，可重试或改用自定义" : presetQuery.busy ? "正在读取 Agent 预设…" :
                 presetQuery.data ? (presetQuery.data.length ? "预设已恢复，仍用自定义" : "暂无预设，仍用自定义") :
@@ -224,7 +273,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
               </div>}
             </div>
           )}
-          {!newSession && !selected && presets && presets.length > 1 && (
+          {!selected && presets && presets.length > 1 && (
             <div className="team-toggle">
               <label className="team-switch">
                 <input type="checkbox" disabled={busy} checked={team} onChange={(e) => {
@@ -270,22 +319,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             <div className={`handoff-grid${conv ? "" : " no-ctx"}${custom ? "" : " ctx-only"}`}>
               {!selected && custom && (
                 <>
-                  <label>
-                    <span>节点 / 工作区</span>
-                    <select ref={workspaceSelect} value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
-                      {noNode && <option>没有在线节点</option>}
-                      {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    <span>运行工具</span>
-                    <select value={runtime} onChange={(e) => { setModel(""); setRuntime(e.target.value as RuntimeName); }} disabled={busy || !runtimes.length}>
-                      {!runtimes.length && <option>暂无可用工具</option>}
-                      {runtimes.map((r) => <option key={r.name} value={r.name}>{RUNTIME_LABEL[r.name] ?? r.name}</option>)}
-                    </select>
-                  </label>
-                  {newSession && chosen && runtimes.some(r => r.name === runtime) &&
-                    <ModelPicker disabled={busy} key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
+                  {targetFields}
                 </>
               )}
               {conv && (
@@ -321,7 +355,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
             title={!ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
-            {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? (autoStart ? "生成计划并执行" : "生成计划待确认") : conv ? "交给 Agent" : "创建"}
+            {busy ? "创建中…" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? (autoStart ? "生成计划并执行" : "生成计划待确认") : conv ? "交给 Agent" : "创建"}
           </button>
         </div>
     </ActionDialog>

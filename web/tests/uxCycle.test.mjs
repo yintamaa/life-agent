@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { lowSpace, collect, nextStreak, strategy, waitMs } from "../scripts/ux-cycle.mjs";
+import { lowSpace, collect, nextStreak, strategy } from "../scripts/ux-cycle.mjs";
 
 test("reserve 2 GiB of available disk blocks before new captures", () => {
   assert.equal(lowSpace({ bavail: 524287, bsize: 4096 }), true);
@@ -20,7 +20,6 @@ test("prioritize failures and rotate after missed integrations", () => {
   assert.equal(strategy(2, []).mode, "implementation");
   assert.equal(nextStreak(2, "交互候选待整合"), 3);
   assert.equal(nextStreak(2, "已合入 abc"), 0);
-  assert.ok(waitMs(6) > waitMs(3));
 });
 
 test("capture tracked and new sources without staging the host checkout", async () => {
@@ -42,7 +41,7 @@ test("capture tracked and new sources without staging the host checkout", async 
     const workdir = resolve("data/node/worktrees/life-agent", id);
     git("worktree", "add", "-qb", "life-agent/" + id, workdir, base);
     await symlink(resolve(initial, "node_modules"), "web/node_modules");
-    const task = { id, workdir, agent: "ux-codex", runtime: "codex", team: { phase: "done" } };
+    const task = { id, workdir, agent: "ux-gemini", runtime: "agy", model: "gemini-4-neon-high", team: { phase: "done" } };
     await writeFile(resolve(workdir,"web/src/main.ts"), "export const a = 1;\n");
     await writeFile(resolve(workdir,"web/src/b.ts"), "export const b = 2;\n");
     assert.equal(await collect({...task, workdir: dir}, [], base, "data/ux"), undefined);
@@ -94,4 +93,26 @@ test("declined candidates leave the queue without counting as adopted", async ()
   assert.equal(result.declined[0].declinedAt, revision);
   assert.equal(result.pending.length + result.integrated.length, 0);
   assert.equal(summarize(rows, "c".repeat(40) + "\nUX-Candidate: " + hash + "\x1e" + decision).integrated.length, 1);
+});
+
+import { due, ready, model } from "../scripts/ux-team.mjs";
+
+test("hourly dispatch includes changed revisions and retries", () => {
+  assert.ok(due({}));
+  assert.equal(due({ task: "missing-time" }), false);
+  for (const retryPending of [true, false]) {
+    const state = { head: "old", retryPending, submitted: new Date(0).toISOString() };
+    assert.equal(due(state, 3599999), false);
+    assert.equal(due(state, 3600000), true);
+  }
+});
+
+test("only dispatch to the configured Gemini model with a Codex reviewer", () => {
+  const team = { agent: "ux-gemini", members: ["ux-codex"] };
+  const agents = [{ name: team.agent, runtime: "agy", model, available: true },
+    { name: team.members[0], runtime: "codex", available: true }];
+  assert.ok(ready(team, agents));
+  assert.equal(ready({ ...team, agent: "ux-codex" }, agents), false);
+  agents[0].model = "default";
+  assert.equal(ready(team, agents), false);
 });

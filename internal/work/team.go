@@ -69,6 +69,13 @@ func (m *Manager) defaultLead(ctx context.Context) (string, error) {
 	return "", errors.New("没有可用的 Agent 担任主 Agent（检查 agents 预设和节点是否在线）")
 }
 
+func (m *Manager) leadRounds(req CreateReq) int {
+	if p, ok := m.preset(req.Agent); ok && p.SingleReview && req.Automatic && req.roster != nil {
+		return 1
+	}
+	return m.Team.maxRounds()
+}
+
 // writeLeadBrief tells the lead who is on the team and how to answer.
 func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, req CreateReq) {
 	self, roster := req.Agent, req.roster
@@ -76,7 +83,7 @@ func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, req Cr
 	implement := preset.ImplementLead && req.isolated && !req.readOnly && req.Automatic && roster != nil && req.parent == nil && req.ConversationID == ""
 	b.WriteString("\n## 你是 Agent 团队的主 Agent\n")
 	if implement {
-		b.WriteString("你负责实现，成员负责独立评审。先只读调研并派发评审，收到意见后仅按明确实施指令在自己的隔离工作树修改和验证，再向成员转述实际差异供复核。只读任务不改文件。禁止修改主目录、提交或发布。\n")
+		b.WriteString("你负责实现，成员负责独立评审。先只读调研并派发评审，收到意见后仅按明确实施指令在自己的隔离工作树修改和验证，仅在还有评审轮次时向成员转述实际差异供复核。只读任务不改文件。禁止修改主目录、提交或发布。\n")
 	} else {
 		b.WriteString("你不亲自完成任务，先用只读方式调研再拆解；你自己不修改文件。\n")
 	}
@@ -113,7 +120,7 @@ func (m *Manager) writeLeadBrief(ctx context.Context, b *strings.Builder, req Cr
 {"summary": "一句话说明拆解思路", "subtasks": [{"agent": "Agent 名", "title": "不超过 20 个字", "instruction": "给子 Agent 的完整指示"}]}
 `+"```"+`
 自动开始已启用时由系统直接分派，否则等待用户确认。
-`, m.Team.maxSubtasks(), m.Team.maxRounds())
+`, m.Team.maxSubtasks(), m.leadRounds(req))
 }
 
 func orName(title, name string) string {
@@ -139,7 +146,10 @@ func parsePlan(result string) (plan store.TeamPlan, found bool, err error) {
 }
 
 // validatePlan normalizes titles and lists every problem found.
-func (m *Manager) validatePlan(p *store.TeamPlan, members []string) []string {
+func (m *Manager) validatePlan(p *store.TeamPlan, members []string, task store.Task) []string {
+	if preset, ok := m.preset(task.Agent); ok && preset.SingleReview && task.Automatic && len(members) > 0 && len(p.Subtasks) > 1 {
+		return []string{"集中评审仅允许一个子任务"}
+	}
 	var errs []string
 	if len(p.Subtasks) == 0 {
 		errs = append(errs, "subtasks 为空")
@@ -277,7 +287,7 @@ func (m *Manager) absorbPlan(ctx context.Context, t store.Task) error {
 	if perr != nil {
 		errs = []string{perr.Error()}
 	} else {
-		errs = m.validatePlan(&plan, tm.Members)
+		errs = m.validatePlan(&plan, tm.Members, t)
 	}
 	if tm.Round >= tm.MaxRounds && tm.MaxRounds > 0 {
 		errs = append(errs, fmt.Sprintf("已经执行了 %d 轮，达到上限，不能再分派", tm.Round))
@@ -349,7 +359,7 @@ func (m *Manager) dispatch(ctx context.Context, t store.Task) error {
 		return errors.New("计划有问题，先让主 Agent 修正")
 	}
 	plan := *tm.Plan
-	if problems := m.validatePlan(&plan, tm.Members); len(problems) > 0 {
+	if problems := m.validatePlan(&plan, tm.Members, t); len(problems) > 0 {
 		return errors.New(strings.Join(problems, "，"))
 	}
 	tm.Round++

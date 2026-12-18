@@ -5,11 +5,11 @@ import { approvedStyle, proposal } from "../scripts/ux-style.mjs";
 
 const result = 'UX_STYLE={".example button":{"min-height":40,"border-radius":10},".example a":{"min-height":36}}';
 test("only allow agreed numeric style decisions from a completed team", () => {
-  const lead = { agent: "ux-codex", runtime: "codex", status: "idle", team: { phase: "done" }, result };
-  const peer = { agent: "ux-agy", runtime: "agy", status: "idle", result };
+  const lead = { agent: "ux-gemini", runtime: "agy", model: "gemini-4-neon-high", status: "idle", team: { phase: "done" }, result };
+  const peer = { agent: "ux-codex", runtime: "codex", status: "idle", result };
   assert.ok(approvedStyle(lead, [peer])?.includes("40px"));
   assert.equal(approvedStyle(lead, []), undefined);
-  for (const override of [{ runtime: "codex" }, { status: "failed" }, { result: result.replace("40", "42") }])
+  for (const override of [{ runtime: "agy" }, { status: "failed" }, { result: result.replace("40", "42") }])
     assert.equal(approvedStyle(lead, [{ ...peer, ...override }]), undefined);
   for (const invalid of [result + "\n" + result, result.replace("40", "999"), result.replace(".example", "body{}"),
     result.replace("40", '"url(x)"'), result.replace("min-height", "opacity")])

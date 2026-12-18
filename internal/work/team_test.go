@@ -324,3 +324,24 @@ func TestImplementLeadRequiresIsolatedOptIn(t *testing.T) {
 		})
 	}
 }
+
+func TestSingleReviewOnlyForAutomaticRoster(t *testing.T) {
+	m := &Manager{Presets: []Preset{{Name: "design", SingleReview: true}}}
+	r := CreateReq{Agent: "design", Automatic: true, roster: &store.Template{}}
+	if m.leadRounds(r) != 1 {
+		t.Fatal("review limit missing")
+	}
+	plan := &store.TeamPlan{Subtasks: []store.PlanItem{{Agent: "design", Instruction: "first"}, {Agent: "design", Instruction: "second"}}}
+	if len(m.validatePlan(plan, []string{"design"}, store.Task{Agent: "design", Automatic: true})) == 0 {
+		t.Fatal("duplicate reviews accepted")
+	}
+	r.Automatic = false
+	if m.leadRounds(r) != m.Team.maxRounds() {
+		t.Fatal("manual team limited")
+	}
+	r.Automatic = true
+	r.roster = nil
+	if m.leadRounds(r) != m.Team.maxRounds() {
+		t.Fatal("other team limited")
+	}
+}

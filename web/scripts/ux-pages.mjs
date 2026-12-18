@@ -79,6 +79,17 @@ export async function auditPages(page, origin, out, width, failures) {
     }
   }
   await visit("today", ".home", async () => {
+    await page.evaluate(async () => {
+      const { api, isMock } = await import("/src/api.ts");
+      if (!isMock()) throw Error("新会话只允许模拟测试");
+      const original = api.createTask;
+      window.restoreFirst = () => { api.createTask = original; };
+      window.firstMessages = [];
+      api.createTask = async body => {
+        window.firstMessages.push(body.instruction);
+        return { id: "t261119-d4e5f6" };
+      };
+    });
     if (width < 761) {
       await page.getByRole("button", { name: "更多页面" }).tap();
       await record("more", "dialog.more-pages");
@@ -89,7 +100,23 @@ export async function auditPages(page, origin, out, width, failures) {
       await page.locator(".rail-fold").click();
       await page.locator(".rail-create").click();
     }
-    await record("new-session", "dialog.handoff");
+    await record("new-session", ".new-session");
+    try {
+      const first = page.getByLabel("第一条消息");
+      if (await page.evaluate(() => window.firstMessages.length)) throw Error("打开空白页时提前创建任务");
+      await first.fill("第一行");
+      await first.press("Shift+Enter");
+      await first.pressSequentially("ok");
+      await first.press("Enter");
+      await page.locator(".session-page .composer").waitFor({ timeout: 3500 });
+      if (await page.evaluate(() => location.hash !== "#/session?id=t261119-d4e5f6" ||
+          window.firstMessages.length !== 1 || window.firstMessages[0] !== "第一行\nok")) throw Error("首条消息未正确进入会话");
+      await page.goBack();
+      await page.locator(".home").waitFor();
+    } finally {
+      await page.evaluate(() => window.restoreFirst());
+    }
+    await go("new");
     await checkHandoff(page, width, "new", failures, record, measure);
     await page.keyboard.press("Control+k");
     await record("search", "dialog.session-search[open]");

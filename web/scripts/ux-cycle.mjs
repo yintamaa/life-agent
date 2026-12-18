@@ -1,3 +1,4 @@
+import { lead, reviewer } from "./ux-team.mjs";
 // Keep the evidence for each implementation separately from the style verdict.
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile, readFile, lstat, realpath } from "node:fs/promises";
@@ -19,13 +20,11 @@ export function nextStreak(stalled, outcome) {
 export function lowSpace({ bavail, bsize }) {
   return bavail * bsize < 2 * 1024 ** 3;
 }
-export function waitMs(stalled) {
-  return stalled >= 6 ? 5 * 60000 : stalled >= 3 ? 2 * 60000 : 60000;
-}
+
 
 export async function collect(task, children, base, out) {
   if (!/^t\d{6}-[a-f0-9]{6}$/.test(task.id) || !/^[a-f0-9]{40}$/.test(base) ||
-      task.agent !== "ux-codex" || task.runtime !== "codex" || task.team?.phase !== "done") return;
+      !lead(task) || task.team?.phase !== "done") return;
   const cwd = resolve("data/node/worktrees/life-agent", task.id);
   if (task.workdir !== cwd || await realpath(cwd) !== cwd) return;
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 15000, maxBuffer: 512000 });
@@ -60,8 +59,8 @@ export async function collect(task, children, base, out) {
     if (!patch) return;
     await writeFile(resolve(out, "candidate.patch"), patch);
     const hash = createHash("sha256").update(patch).digest("hex");
-    const peerReplied = children.some(c => c.agent === "ux-agy" && c.runtime === "agy" && c.status === "idle" &&
-      c.team?.round >= 2 && c.result?.trim());
+    const peerReplied = children.some(c => reviewer(c) && c.status === "idle" &&
+      c.team?.round >= 1 && c.result?.trim());
     await symlink(resolve("web/node_modules"), resolve(web, "node_modules"));
     // Only run our installed compiler and the baseline config. Never run candidate scripts.
     let typed = true;
