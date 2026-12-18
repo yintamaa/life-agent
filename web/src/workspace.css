@@ -129,3 +129,9 @@
 
 .session-search .session-tabs button { min-height: 40px; padding-inline: 12px; }
 .studio-grid .studio-card summary { min-height: 40px; padding-block: 8px; }
+
+.app .ask-actions .btn { min-height: 40px; }
+.assistant-wall .role-board a { min-height: 40px; }
+.assistant-wall .wall-closed .wall-title { min-height: 40px; }
+.library-view .studio-empty .btn { min-height: 40px; padding-inline: 12px; }
+.pane-thread .back-mobile { min-height: 40px; padding-block: 8px; }
