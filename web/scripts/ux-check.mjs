@@ -5,11 +5,11 @@ import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { createServer } from "vite";
 
-export async function capture(out, checkStorage = true, source = resolve("web")) {
+export async function capture(out, checkStorage = true, source = resolve("web"), cacheDir) {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
   await mkdir(out, { recursive: true });
   const server = await createServer({
-    root: source, configFile: false, envFile: false,
+    root: source, cacheDir, configFile: false, envFile: false,
     esbuild: { jsx: "automatic" }, define: { "import.meta.env.VITE_MOCK": '"1"' },
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
   });

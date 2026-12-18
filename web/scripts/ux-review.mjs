@@ -1,16 +1,17 @@
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
-import { statfs, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { statfs, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { lowSpace, collect, strategy, nextStreak, waitMs } from "./ux-cycle.mjs";
 import { history } from "./ux-history.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
-import { capture } from "./ux-check.mjs";
+import { auditRevision, replay, uiPaths as paths } from "./ux-compare.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const paths = ["web/src", "web/index.html", "web/public", "web/package.json", "web/pnpm-lock.yaml"];
+const auditPaths = ["web/scripts", ...paths];
+const changing = () => !!git("status", "--porcelain", "--", ...auditPaths);
 const root = resolve("data/ux");
 const stateFile = resolve(root, "review.json");
 const base = "http://127.0.0.1:7788/api/";
@@ -76,6 +77,7 @@ async function review() {
   // Every actual dispatch gets a fresh audit. Allow quiet repositories to improve too.
   if (!changed && !retry && Date.now() - (state.finished || 0) < waitMs(state.stalled || 0)) return "等待下轮";
   if (lowSpace(await statfs(root))) return "剩余不足 2 GiB，暂缓新巡检";
+  if (changing()) return "网页或巡检脚本编辑中，等待稳定版本";
   const cycle = (state.cycle || 0) + 1;
   // Back off on missed integrations. A new external baseline gets an immediate audit.
   const follow = !changed || state.outcome === "已合入 " + head;
@@ -88,31 +90,29 @@ async function review() {
     agents.some(a => a.name === name && a.runtime === runtime && a.available))) return "团队离线，暂缓";
   const out = resolve(root, head, "cycle-" + cycle);
   // Capture exactly the committed UI even when the main checkout has work in progress.
-  const snapshot = await mkdtemp(resolve(root, ".source-"));
-  let failures;
-  try {
-    const archive = resolve(snapshot, "source.tar");
-    execFileSync("git", ["archive", "--output", archive, head, "--", ...paths]);
-    execFileSync("tar", ["-xf", archive, "-C", snapshot]);
-    await symlink(resolve("web/node_modules"), resolve(snapshot, "web/node_modules"));
-    failures = await capture(out, true, resolve(snapshot, "web"));
-  } finally {
-    await rm(snapshot, { recursive: true, force: true });
+  const failures = await auditRevision(root, head, out);
+  let comparison = state.comparison;
+  if (changed) {
+    comparison = null;
+    if (!failures.length && !lowSpace(await statfs(root))) {
+      try { comparison = await replay(root, head, out) ?? null; }
+      catch (error) { console.error(error.message); comparison = { verdict: "incomplete" }; }
+    }
   }
-  if (git("rev-parse", "HEAD") !== head) return "截图期间版本变化，丢弃本轮";
+  if (git("rev-parse", "HEAD") !== head || changing()) return "截图期间版本变化，丢弃本轮";
   const changes = state.head ? git("diff", "--name-only", state.head, head, "--", ...paths) : "首次基线";
   await writeFile(resolve(out, "changes.txt"), changes);
   await writeFile(resolve(out, "previous.txt"), state.lesson || "暂无上一轮结论");
   const stalled = changed && !follow ? 0 : state.stalled || 0;
   const ledger = await history(root);
-  await writeFile(resolve(out, "history.json"), JSON.stringify(ledger, null, 2));
+  await writeFile(resolve(out, "history.json"), JSON.stringify({ ...ledger, comparison }, null, 2));
   const plan = strategy(stalled, failures, ledger.pending);
   const instruction = brief(head, out, (state.outcome || "首次扫描") + "，连续未合入 " + stalled + " 轮", plan);
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },
     body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX 双人改进 · " + head.slice(0, 8), instruction, auto_start: true }),
   });
-  await save({ head, cycle, plan, stalled, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
+  await save({ head, cycle, plan, comparison, stalled, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
   return "已派发 " + head.slice(0, 8);
 }
 await mkdir(root, { recursive: true });

@@ -109,12 +109,13 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (handoff) return;
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
-  }, [preferences.start]);
+  }, [preferences.start, handoff]);
 
   const navigate = (k: string) => {
     location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;

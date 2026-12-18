@@ -1,0 +1,84 @@
+// Exercise actual entry points with the mock API only. Never resolve a real task.
+export async function checkHandoff(page, width, entry, failures, record, measure) {
+  const dialog = page.locator("dialog.handoff[open]");
+  const goal = dialog.getByLabel("任务目标");
+  const submit = dialog.locator(".handoff-foot .btn-primary");
+  const mock = await page.evaluate(async () => {
+    const { api, isMock } = await import("/src/api.ts");
+    if (!isMock()) return false;
+    const original = api.createTask;
+    window.restoreCreate = () => { api.createTask = original; };
+    window.submissions = [];
+    api.createTask = (body, key) => new Promise((_, reject) => {
+      window.submissions.push({ body, key });
+      window.rejectCreate = () => reject(new Error("模拟派活中断"));
+    });
+    return true;
+  });
+  if (!mock) throw Error("派活验证要求示例环境");
+  const fail = message => failures.push(width + " " + entry + " " + message);
+  try {
+    if (entry === "new") {
+      await dialog.locator(".session-model-picker select").selectOption("@custom");
+      await dialog.locator(".session-model-picker input").fill("sample-a");
+    } else {
+      await dialog.locator(".preset[aria-checked=true]").waitFor();
+      if (entry === "message") await dialog.locator("input[type=number]").fill("12");
+    }
+    await goal.fill("模拟派活 " + entry);
+    await dialog.locator(".handoff-foot .btn-primary:enabled").waitFor();
+    if (width < 760) await submit.tap();
+    else if (entry === "new") await submit.press("Enter");
+    else await goal.press("Enter");
+    await page.locator("dialog.handoff[aria-busy=true]").waitFor();
+    const editable = await dialog.locator("select:enabled, input:enabled, [role=radio]:enabled, textarea:read-write").count();
+    measure(entry + ".editableWhileSending", editable, 0);
+    if (editable) fail("等待时仍有 " + editable + " 个可改控件");
+    const lostDuring = !await dialog.evaluate(el => el.contains(document.activeElement));
+    measure(entry + ".lostDuring", Number(lostDuring), 0);
+    if (lostDuring) fail("等待期间焦点离开弹窗");
+    await page.keyboard.press(width < 760 ? "Meta+k" : "Control+k");
+    const search = page.locator("dialog.session-search[open]");
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+    const stacked = await search.count();
+    measure(entry + ".stackedSearch", stacked, 0);
+    if (stacked) {
+      fail("等待期间快捷键叠开搜索");
+      await page.keyboard.press("Escape");
+      await search.waitFor({ state: "detached" });
+    }
+    await page.keyboard.press("Enter");
+    if (await page.evaluate(() => window.submissions.length !== 1)) fail("重复回车产生多个请求");
+    await page.keyboard.press("Escape");
+    await record("handoff-" + entry + "-pending", "dialog.handoff[aria-busy=true]");
+    async function reject() {
+      await page.evaluate(() => window.rejectCreate());
+      await dialog.getByRole("alert").filter({ hasText: "模拟派活中断" }).waitFor();
+    }
+    await reject();
+    const lost = !await dialog.evaluate(el => el.contains(document.activeElement));
+    measure(entry + ".lostFocus", Number(lost), 0);
+    if (lost) fail("失败后焦点离开弹窗");
+    if (await goal.inputValue() !== "模拟派活 " + entry || !await goal.isEditable()) fail("失败后草稿不可恢复");
+    await submit.click();
+    await reject();
+    if (entry === "new") await dialog.locator(".session-model-picker input").fill("sample-b");
+    else if (entry === "message") await dialog.locator("input[type=number]").fill("20");
+    else await dialog.locator(".preset[aria-checked=false]:enabled").first().click();
+    await submit.click();
+    await reject();
+    const calls = await page.evaluate(() => window.submissions);
+    measure(entry + ".requests", calls.length, 3);
+    const [a, b, c] = calls;
+    if (calls.length !== 3 || !a.key || a.key !== b.key || c.key === a.key ||
+        JSON.stringify(a.body) !== JSON.stringify(b.body) || JSON.stringify(a.body) === JSON.stringify(c.body))
+      fail("重试或变更目标时操作号错误");
+    if (entry === "new" && (a.body.model !== "sample-a" || c.body.model !== "sample-b")) fail("模型不一致");
+    if (entry === "message" && (!a.body.conversation_id || a.body.context_messages !== 12 || c.body.context_messages !== 20)) fail("消息范围不一致");
+    if (entry === "todo" && (!a.body.personal_id || a.body.agent === c.body.agent)) fail("待办对象不一致");
+  } finally {
+    await page.evaluate(() => { window.rejectCreate?.(); window.restoreCreate(); });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+  }
+}

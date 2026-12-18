@@ -72,3 +72,15 @@ test("candidate adoption requires its full hash, not a peer reply or repeated pr
   assert.equal(review.integrated.length, 0);
   assert.equal(summarize(rows, revision + "\nUX-Candidate: " + hash).integrated[0].revision, revision);
 });
+
+test("same probes must recover without losing coverage or moving targets", async () => {
+  const { compareMeasures } = await import("../scripts/ux-compare.mjs");
+  const lost = { id: "lostFocus", value: 1, expected: 0 };
+  const fixed = { ...lost, value: 0 };
+  const stable = { id: "requests", value: 3, expected: 3 };
+  assert.equal(compareMeasures([lost], [fixed]).verdict, "improved");
+  assert.equal(compareMeasures([fixed], [fixed]).verdict, "unchanged");
+  assert.equal(compareMeasures([lost, stable], [fixed, { ...stable, value: 4 }]).verdict, "failed");
+  for (const sample of [[], [fixed], [fixed, fixed], [fixed, { ...stable, expected: 4 }]])
+    assert.equal(compareMeasures([lost, stable], sample).verdict, "incomplete");
+});
