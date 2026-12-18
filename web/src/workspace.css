@@ -139,3 +139,6 @@
 .app .task-detail .reply-card-actions .btn-ghost { min-height: 40px; }
 .session-results .agent-row-time { padding-inline: 8px; }
 .session-results .session-actions { min-height: 40px; padding-inline: 13px; }
+
+.handoff-grid select { min-height: 40px; }
+.session-page .tl-result .btn-sm { min-height: 40px; padding-inline: 10px; }
