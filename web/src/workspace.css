@@ -142,3 +142,6 @@
 
 .handoff-grid select { min-height: 40px; }
 .session-page .tl-result .btn-sm { min-height: 40px; padding-inline: 10px; }
+
+.app .session-page .thread-actions .btn { min-height: 40px; }
+.studio-dialog select { min-height: 40px; }
