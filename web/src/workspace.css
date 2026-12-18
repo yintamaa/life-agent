@@ -135,3 +135,7 @@
 .assistant-wall .wall-closed .wall-title { min-height: 40px; }
 .library-view .studio-empty .btn { min-height: 40px; padding-inline: 12px; }
 .pane-thread .back-mobile { min-height: 40px; padding-block: 8px; }
+
+.app .task-detail .reply-card-actions .btn-ghost { min-height: 40px; }
+.session-results .agent-row-time { padding-inline: 8px; }
+.session-results .session-actions { min-height: 40px; padding-inline: 13px; }
