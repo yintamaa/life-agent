@@ -297,3 +297,30 @@ func TestTeamPlanFixAndAutoStart(t *testing.T) {
 		t.Fatalf("kids %+v", kids)
 	}
 }
+
+func TestImplementLeadRequiresIsolatedOptIn(t *testing.T) {
+	m := &Manager{Presets: []Preset{{Name: "design", ImplementLead: true}}}
+	for _, tc := range []struct {
+		name   string
+		change func(*CreateReq)
+		want   bool
+	}{
+		{"isolated", func(*CreateReq) {}, true},
+		{"manual", func(r *CreateReq) { r.Automatic = false }, false},
+		{"shared", func(r *CreateReq) { r.isolated = false }, false},
+		{"readonly", func(r *CreateReq) { r.readOnly = true }, false},
+		{"normal", func(r *CreateReq) { r.Agent = "other" }, false},
+		{"no roster", func(r *CreateReq) { r.roster = nil }, false},
+		{"conversation", func(r *CreateReq) { r.ConversationID = "sample" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := CreateReq{Agent: "design", Automatic: true, Team: true, roster: &store.Template{}, isolated: true}
+			tc.change(&r)
+			var b strings.Builder
+			m.writeLeadBrief(context.Background(), &b, r)
+			if strings.Contains(b.String(), "你负责实现") != tc.want || strings.Contains(b.String(), "你自己不修改文件") == tc.want {
+				t.Fatal(b.String())
+			}
+		})
+	}
+}

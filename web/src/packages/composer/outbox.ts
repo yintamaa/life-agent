@@ -1,0 +1,43 @@
+// A tab-scoped draft. The host owns routing and transport. Nothing is serialized.
+export type Attachment = { url: string; size: number };
+export type Ticket = { key: string; action: string; revision: number };
+type Snapshot = {
+  text: string; images: Attachment[]; skill: string; revision: number;
+  pending?: Ticket; unknown?: Ticket; conflict?: boolean;
+};
+export function createOutbox() {
+  let state: Snapshot = { text: "", images: [], skill: "", revision: 0 };
+  const listeners = new Set<() => void>();
+  function update(patch: Partial<Snapshot>) {
+    state = { ...state, ...patch };
+    listeners.forEach(listener => listener());
+  }
+  return {
+    snapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    edit(patch: Partial<Pick<Snapshot, "text" | "images" | "skill">>) {
+      update({ ...patch, revision: state.revision + 1 });
+    },
+    acknowledge() { if (!state.pending) update({ unknown: undefined, conflict: false }); },
+    begin(action: string, newKey: () => string): Ticket | undefined {
+      if (state.pending || state.conflict) return;
+      const previous = state.unknown;
+      if (previous && (previous.action !== action || previous.revision !== state.revision)) return;
+      const ticket = previous ?? { key: newKey(), action, revision: state.revision };
+      update({ pending: ticket, unknown: undefined });
+      return ticket;
+    },
+    finish(ticket: Ticket, result: "ok" | "unknown" | "rejected" | "conflict") {
+      if (state.pending !== ticket) return;
+      const clear = result === "ok" && state.revision === ticket.revision;
+      update({
+        pending: undefined, unknown: result === "unknown" || result === "conflict" ? ticket : undefined,
+        conflict: result === "conflict",
+        ...(clear ? { text: "", images: [], skill: "", revision: state.revision + 1 } : {}),
+      });
+    },
+  };
+}
