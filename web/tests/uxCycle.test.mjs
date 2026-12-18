@@ -4,7 +4,12 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { collect, nextStreak, strategy, waitMs } from "../scripts/ux-cycle.mjs";
+import { lowSpace, collect, nextStreak, strategy, waitMs } from "../scripts/ux-cycle.mjs";
+
+test("reserve 2 GiB of available disk blocks before new captures", () => {
+  assert.equal(lowSpace({ bavail: 524287, bsize: 4096 }), true);
+  assert.equal(lowSpace({ bavail: 524288, bsize: 4096 }), false);
+});
 
 test("prioritize failures and rotate after missed integrations", () => {
   assert.equal(strategy(0, ["error"]).mode, "regression");

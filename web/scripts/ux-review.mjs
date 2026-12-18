@@ -1,8 +1,8 @@
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { statfs, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { collect, strategy, nextStreak, waitMs } from "./ux-cycle.mjs";
+import { lowSpace, collect, strategy, nextStreak, waitMs } from "./ux-cycle.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -51,6 +51,7 @@ async function review() {
     let outcome = interrupted ? "任务中断" : state.collectionError ? "候选采集失败" :
       state.candidate ? (state.candidate.typed ? "交互候选待整合" : "候选类型检查失败") : "未产生补丁";
     if (fix && !changed && !state.collectionError && !state.candidate) {
+      if (lowSpace(await statfs(root))) return "剩余不足 2 GiB，暂缓样式构建";
       try { outcome = await repair(state.head, out, fix); }
       catch (error) {
         console.error(error);
@@ -73,6 +74,7 @@ async function review() {
   retry = state.retryPending && !changed ? 1 : 0;
   // Every actual dispatch gets a fresh audit. Allow quiet repositories to improve too.
   if (!changed && !retry && Date.now() - (state.finished || 0) < waitMs(state.stalled || 0)) return "等待下轮";
+  if (lowSpace(await statfs(root))) return "剩余不足 2 GiB，暂缓新巡检";
   const cycle = (state.cycle || 0) + 1;
   // Back off on missed integrations. A new external baseline gets an immediate audit.
   const follow = !changed || state.outcome === "已合入 " + head;

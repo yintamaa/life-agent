@@ -12,6 +12,10 @@ export function strategy(stalled, failures) {
 export function nextStreak(stalled, outcome) {
   return outcome.startsWith("已合入 ") ? 0 : stalled + 1;
 }
+// Leave room for the active team to finish and save its patch.
+export function lowSpace({ bavail, bsize }) {
+  return bavail * bsize < 2 * 1024 ** 3;
+}
 export function waitMs(stalled) {
   return stalled >= 6 ? 5 * 60000 : stalled >= 3 ? 2 * 60000 : 60000;
 }
