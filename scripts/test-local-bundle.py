@@ -21,7 +21,7 @@ with zipfile.ZipFile(archive) as bundle:
 with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)
     root = Path(temp) / name
-    env = {"HOME": temp, "PATH": "/usr/bin:/bin"}
+    env = {"HOME": temp, "LIFEAGENT_NO_OPEN": "1", "PATH": "/usr/bin:/bin"}
     exe = root / "bin/lifeagent"
     cfg = root / "config.yaml"
     subprocess.run([exe, "init"], cwd=root, env=env, check=True)
@@ -30,7 +30,12 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    saved = cfg.read_text().replace("127.0.0.1:7788", "127.0.0.1:" + str(port))
+        cfg.write_text(cfg.read_text().replace("127.0.0.1:7788", "127.0.0.1:" + str(port)))
+        s.listen(1)
+        attempt = subprocess.run([root / launch], cwd=temp, env=env, capture_output=True, timeout=5)
+        assert attempt.returncode and "已被占用" in attempt.stderr.decode()
+        assert not (root / "data").exists()
+    saved = cfg.read_text()
     cfg.write_text(saved)
     proc = subprocess.Popen([root / launch], cwd=temp, env=env)
     try:

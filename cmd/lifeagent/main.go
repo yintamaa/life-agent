@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -126,6 +127,7 @@ func main() {
 		return
 	}
 	cfgPath := flag.String("config", "config.yaml", "path to config file")
+	openPage := flag.Bool("open", false, "open the local workbench in a browser")
 	debug := flag.Bool("debug", false, "verbose logging")
 	defaultUsage := flag.Usage
 	flag.Usage = func() {
@@ -142,13 +144,13 @@ func main() {
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	if err := run(*cfgPath); err != nil {
+	if err := run(*cfgPath, *openPage); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfgPath string) error {
+func run(cfgPath string, openPage bool) error {
 	githubToken := os.Getenv("LIFEAGENT_GITHUB_TOKEN")
 	if err := os.Unsetenv("LIFEAGENT_GITHUB_TOKEN"); err != nil {
 		return err
@@ -157,6 +159,15 @@ func run(cfgPath string) error {
 	if err != nil {
 		return err
 	}
+	// Acquire the address before opening the store or starting any jobs.
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("地址 %s 已被占用。若已启动工作台，请使用原窗口。也可在 config.yaml 更改 listen 端口后重试。%w", cfg.Listen, err)
+		}
+		return err
+	}
+	defer listener.Close()
 	tri, err := triage.New(cfg.Triage)
 	if err != nil {
 		return err
@@ -349,8 +360,21 @@ func run(cfgPath string) error {
 		defer cancel()
 		_ = hs.Shutdown(sh)
 	}()
-	slog.Info("listening", "url", "http://"+cfg.Listen, "connectors", len(conns))
-	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	base := "http://" + listener.Addr().String()
+	slog.Info("listening", "url", base, "connectors", len(conns))
+	if openPage && listener.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		go func() {
+			opener := "xdg-open"
+			if runtime.GOOS == "darwin" {
+				opener = "/usr/bin/open"
+			}
+			page := base + "/?ui=2#/today"
+			if err := exec.CommandContext(ctx, opener, page).Run(); err != nil && ctx.Err() == nil {
+				slog.Warn("请手动打开工作台", "url", page)
+			}
+		}()
+	}
+	if err := hs.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

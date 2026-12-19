@@ -21,13 +21,14 @@ cd "$(dirname "$0")"
 umask 077
 ./bin/lifeagent init
 echo "请打开下方 listening 日志中的地址。按 Ctrl+C 停止。"
-exec ./bin/lifeagent -config config.yaml
+if [ "${LIFEAGENT_NO_OPEN:-}" != 1 ]; then set -- -open; else set --; fi
+exec ./bin/lifeagent -config config.yaml "$@"
 LAUNCH
 chmod 755 "$dir/$launch"
 cat > "$dir/README.txt" <<TXT
 解压至自己的可写目录。首次启动前请确认本机没有其他 Hub 占用 7788 端口。
 在终端进入本目录并运行 ./$launch ，Mac 也可以双击 Start.command。
-浏览器打开 http://127.0.0.1:7788/?ui=2#/today
+未自动打开时，请在浏览器打开 http://127.0.0.1:7788/?ui=2#/today
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
 要使用已登录的 Codex，可在第一次启动前先运行下方命令，替换为自己的 Git 项目。
 ./bin/lifeagent init -agent codex -project "/可信项目根目录"
