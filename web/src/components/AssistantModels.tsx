@@ -57,14 +57,15 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const catalog = loaded?.runtime === runtime ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
+  const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
   useEffect(() => {
-    if (isMock() || !runtime) return;
+    if (isMock() || !runtime || !available) return;
     const controller = new AbortController();
     setFailed(false);
     req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
       .then(setCatalog).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [retry, runtime]);
+  }, [retry, runtime, available]);
 
   // A different tab can change the active runtime while this page is open.
   useEffect(() => {
@@ -77,7 +78,6 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const manual = typing || (!!choice.model && !current && !!catalog);
   const efforts = current?.efforts ?? [...(runtime === "agy" ? ["none"] : []), "low", "medium", "high", "xhigh", "max"];
   const effort = catalog?.effort || current?.default_effort;
-  const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
   const incomplete = !state || (runtime === "agy" && ((!catalog && !failed) || !!catalog?.verification_required)) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
     {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>

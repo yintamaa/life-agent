@@ -1,6 +1,22 @@
-import { isMock, postJSON, req } from "../api";
+import { Setup } from "../packages/onboarding";
+import { api, ApiError, isMock, postJSON, req } from "../api";
 import { ConfigForm, PreferenceFields, type Preferences, type Snapshot, type Change } from "../packages/preferences";
 import "./settings.css";
+
+const setupProbes = {
+  agents: async () => {
+    try { return await api.nodes(); }
+    catch (error) {
+      if (error instanceof ApiError && error.status === 503 && error.message.includes("未启用 Agent")) return [];
+      throw error;
+    }
+  },
+  channels: () => api.sources(),
+  phone: () => req<{ingest: boolean; stream: boolean}>("/api/device/info"),
+};
+const repo = "https://github.com/yintamaa/life-agent";
+const setupLinks = { agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
+  pair: "/pairing", phone: repo + "/blob/main/docs/android.md", guide: repo + "/blob/main/docs/guide.md", releases: repo + "/releases" };
 
 const headers = { "X-Lifeagent-Admin": "1" };
 const load = () => req<Snapshot>("/api/settings", { headers });
@@ -20,6 +36,7 @@ export function SettingsPage({ pages, value, onChange }: {
   return <div className="settings-page">
     <div>
       <h1>设置</h1>
+      {!isMock() && <Setup selected={new URLSearchParams(location.hash.split("?")[1]).get("setup")} probes={setupProbes} links={setupLinks}/>}
       {!isMock() && <p><a href="/pairing">节点连接与配对 →</a>　管理匹配码、已授权设备和公网中继</p>}
       {isMock() ? <p>示例模式不读取服务端配置。</p>
         : <ConfigForm groups={groups} load={load} save={save}/>}

@@ -1,3 +1,4 @@
+import { StartHere } from "../packages/onboarding";
 import { deskPreview } from "../lib/deskPreview";
 import { ActivityDrawer, Overview } from "../packages/desk";
 import { Plus, Sun } from "lucide-react";
@@ -33,7 +34,8 @@ const submission = assistantSubmissions.today;
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+  emptyNodes: boolean;
   onPreview: (id: string) => void;
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
@@ -207,7 +209,9 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
       </section>
     </aside>
   );
-  const composer = (
+  const onboarding = loaded && !failedFeeds.sources && !loadFailed && !tasks.length &&
+    !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
+  const composer = agentOff || onboarding ? null : (
     <form className="home-ask" onSubmit={(e) => {
       e.preventDefault();
       const t = ask.trim();
@@ -278,7 +282,9 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
           </div>
         </section>
         )}
-        {!deskPreview && highlights}
+        {onboarding && <StartHere links={{ agent: "#/settings?setup=agent", channels: "#/messages?channels=1",
+          phone: "#/settings?setup=phone", personal: "#/personal" }}/>}
+        {!deskPreview && !onboarding && highlights}
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
             event.preventDefault();
@@ -410,13 +416,13 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
                 )}
             </ul>
             </div>
-            {deskPreview && !isMock() && highlights}
+            {deskPreview && !isMock() && !onboarding && highlights}
           </section>
 
           {!deskPreview && activity()}
         </div>
       </div>
-      {deskPreview && <footer className="desk-dock">{composer}</footer>}
+      {deskPreview && composer && <footer className="desk-dock">{composer}</footer>}
     </div>
   );
 }

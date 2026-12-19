@@ -81,6 +81,7 @@ export default function App() {
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
+  const [emptyNodes, setEmptyNodes] = useState(false);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
@@ -124,7 +125,9 @@ export default function App() {
         setHubError(error instanceof ApiError ? `工作台数据读取失败（HTTP ${error.status}）` : "无法连接本地服务");
       }
     };
-    const loadNodes = () => api.nodes().then(setNodes).catch(() => setNodes([]));
+    const loadNodes = () => api.nodes().then(list => {
+      setNodes(list); setEmptyNodes(list.length === 0);
+    }).catch(() => { setNodes([]); setEmptyNodes(false); });
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
@@ -242,7 +245,7 @@ export default function App() {
         ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
-          <HomePage onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (

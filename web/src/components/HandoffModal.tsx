@@ -206,7 +206,8 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
       </div>}
       <div className="first-message">
         {nodes && !ready && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
-          <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button></div>}
+          <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button>
+          <a className="btn btn-quiet" href="#/settings?setup=agent">接入指南</a></div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
         <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
           rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}

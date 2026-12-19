@@ -26,17 +26,19 @@
 
 ## 快速开始
 
-安装 Go、Node.js 22、pnpm 和 Make，在仓库根目录运行以下命令。已有的配置会保留。
+在电脑上安装 Go 1.26+、Node.js 22、pnpm、Git 和 Make。首次启动时在仓库根目录任选一条命令。
 
 ```sh
-cp -n config.example.yaml config.yaml
-make run
+make start                         # 只开工作台，先试待办或接入消息
+make start AGENT=codex             # 使用已登录的 Codex，项目为当前 Git 仓库
 ```
 
-打开 [新版「今天」页](http://127.0.0.1:7788/?ui=2#/today)。首次使用示例配置时，消息渠道和执行节点都未启用，页面里不会出现截图中的示例任务。
+也可以指定 `AGENT=claude` 或 `AGENT=agy`，用 `PROJECT="/可信项目的根目录"` 选择其他 Git 项目。每个任务都有独立工作树。带 AGENT 的命令只用于首次创建配置，不会覆盖已有文件，默认关闭外部会话扫描和控制。
 
+打开 [今天](http://127.0.0.1:7788/?ui=2#/today) 或 [设置 → 接入指南](http://127.0.0.1:7788/?ui=2#/settings?setup=agent)，检查节点和渠道。已有配置用 `make run` 启动，按[节点与预设](docs/guide.md#agent-协同)调整。
+
+- **先跑 Agent**　点「新建会话」，核对项目和工具，试试「概括这个项目的启动步骤，不要改文件」。
 - **先收消息**　打开「消息 → 接入渠道」，按[渠道说明](docs/connectors.md)接入一个账号。飞书使用 [LarkAgentX 扩展](docs/extensions.md)。
-- **先跑 Agent**　在 `config.yaml` 中将 `node.enabled` 设为 `true`，按[节点与预设](docs/guide.md#agent-协同)配置工作区和已安装的 Codex、Claude Code 或 Antigravity CLI，重启服务。
 
 > **隐私与权限**　消息保存在自托管的 Hub 上。从会话派任务时，近期消息会发给模型服务商。支持直连的外部会话默认允许追加指令，沿用原进程权限。[如何改为只读](docs/guide.md#外部会话)
 
