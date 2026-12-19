@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { run } from "./pd-goal.mjs";
+
+function host() {
+  const templates = [], sent = [];
+  const state = {agent_ready:true, main:{id:"main"}, can_start_topic:true, notes:[], roles:[]};
+  async function request(path, body) {
+    if (path === "templates") {
+      if (body) {
+        templates.push({...body});
+        state.roles.push({...body, kind:body.assistant_role, brief:body.notes, available:true});
+      }
+      return templates;
+    }
+    if (path === "assistant") return state;
+    assert.equal(path,"assistant/messages");
+    sent.push(body);
+  }
+  return {state, sent, request, templates};
+}
+
+test("只补缺少的角色，保留用户已修改的配置", async () => {
+  const {templates, request, sent} = host();
+  await run("install",request);
+  await run("install",request);
+  assert.equal(templates.length,2);
+  templates[0].notes = "local";
+  await assert.rejects(run("install",request), /同名/);
+  assert.equal(sent.length,0);
+});
+
+test("不能抢占会话，也不能缺少复核角色", async () => {
+  const {request,state,sent} = host();
+  await assert.rejects(run("start",request));
+  await run("install",request);
+  for (const change of [{busy:true},{queued:1},{can_start_topic:false},{notes:[{state:"review"}]},{review_issue:"offline"}]) {
+    const original = {...state};
+    Object.assign(state,change);
+    await assert.rejects(run("start",request));
+    for (const k of Object.keys(change)) state[k] = original[k];
+  }
+  assert.equal(sent.length,0);
+  await run("start",request);
+  assert.equal(sent[0].goal_mode,"team");
+  assert.equal(sent[0].goal_limit,24);
+  assert.equal(sent[0].main_id,"main");
+});

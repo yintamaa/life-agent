@@ -13,3 +13,17 @@
 
 - Go 标准库包 `pkg/firststart` 提供 `firststart.Select("codex")` 和 `firststart.Config("codex", root, executable)`。宿主 `cmd/first-run` 检查可信 Git 根目录、命令路径、配置解析和排他创建。使用 `make start AGENT=codex`，既有配置改用 `make run`。
 - React 和 lucide-react 组件从 `web/src/packages/onboarding` 导入。首页渲染 `<StartHere links={links}/>`，设置页渲染 `<Setup probes={probes} links={links} selected="agent"/>`。宿主传入导航目标及节点、渠道、设备状态的异步读取函数。可单独使用 checks.ts 中的 inspectAgent 和 inspectChannels。就绪只表明同一在线节点有项目和可用工具，不推断登录或手机在线。
+
+## 再跑一轮
+
+本机 Hub 运行在默认端口时，使用 Node 22 执行以下命令。已有预设需要分别支持隔离写入与只读复核，名字可在首次注册前按宿主调整。不要把命令用于他人的 Hub。
+
+```sh
+node scripts/pd-goal.mjs install
+node scripts/pd-goal.mjs status
+node scripts/pd-goal.mjs start
+```
+
+install 只补缺失的角色，遇到同名不同配置会停止。status 显示当前目标、进度和复核状态，busy 仅代表主会话。start 一次提交一个最多 24 轮的团队目标。角色对照现状找三个缺口，选择一个，隔离交付，独立复核，按需返工。已有目标、待处理便签或复核未就绪时不会抢占。实现候选保存在任务工作树，宿主负责整合、回归与发布。没有设置周期扣费任务。
+
+宿主适配器导出 `run(action, request)`，request 接收相对于 Hub API 的路径和可选 POST 请求体，返回解析后的 JSON。独立测试执行 `node --test scripts/pd-goal.test.mjs`。
