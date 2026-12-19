@@ -43,6 +43,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "init" {
+		initLocal(os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "trae" {
 		if err := runTrae(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -125,7 +129,7 @@ func main() {
 	debug := flag.Bool("debug", false, "verbose logging")
 	defaultUsage := flag.Usage
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "T3 Code 只读历史 · lifeagent t3 --help\nTRAE CLI 安装检查 · lifeagent trae doctor\nTRAE CLI 离线历史 · lifeagent trae --help")
+		fmt.Fprintln(flag.CommandLine.Output(), "首次配置 · lifeagent init --help\nT3 Code 只读历史 · lifeagent t3 --help\nTRAE CLI 安装检查 · lifeagent trae doctor\nTRAE CLI 离线历史 · lifeagent trae --help")
 		defaultUsage()
 	}
 	flag.Parse()

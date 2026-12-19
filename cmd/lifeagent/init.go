@@ -1,8 +1,8 @@
-// Command first-run creates a local configuration only if none exists.
 package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,8 +13,16 @@ import (
 	"github.com/yintamaa/life-agent/pkg/firststart"
 )
 
-func main() {
-	if err := prepare(os.Getenv("LIFEAGENT_FIRST_TOOL"), os.Getenv("LIFEAGENT_FIRST_PROJECT")); err != nil {
+func initLocal(args []string) {
+	fs := flag.NewFlagSet("lifeagent init", flag.ExitOnError)
+	agent := fs.String("agent", "", "启用已登录的本机命令行工具 codex、claude 或 agy")
+	project := fs.String("project", "", "可信 Git 项目根目录，默认为当前目录")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	if err := prepare(*agent, *project); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -24,7 +32,7 @@ func prepare(agent, project string) error {
 	const target = "config.yaml"
 	if _, err := os.Lstat(target); err == nil {
 		if agent != "" || project != "" {
-			return errors.New("已有 config.yaml，未更改。使用 make run 启动，或在设置 → 接入指南查看已有配置的接入步骤")
+			return errors.New("已有 config.yaml，未更改。使用 ./bin/lifeagent 启动，或在设置 → 接入指南查看已有配置的接入步骤")
 		}
 		fmt.Println("沿用已有 config.yaml")
 		return nil
@@ -45,7 +53,7 @@ func prepare(agent, project string) error {
 		}
 		path, e := exec.LookPath(tool.Command)
 		if e != nil {
-			return fmt.Errorf("找不到 %s，请先安装并在终端登录，或直接 make start 仅启动网页", tool.Command)
+			return fmt.Errorf("找不到 %s，请先安装并在终端登录，或运行 ./bin/lifeagent init 仅初始化工作台", tool.Command)
 		}
 		if project == "" {
 			project = "."

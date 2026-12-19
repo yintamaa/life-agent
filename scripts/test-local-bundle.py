@@ -1,0 +1,51 @@
+"""Smoke test a local build without using the user's home, config or Hub."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zipfile
+
+archive = Path(sys.argv[1]).resolve()
+name = archive.stem
+launch = "Start.command" if sys.platform == "darwin" else "start.sh"
+with zipfile.ZipFile(archive) as bundle:
+    files = [i.filename for i in bundle.infolist() if not i.is_dir()]
+    assert sorted(files) == sorted(name + "/" + f for f in (
+        launch, "config.example.yaml", "bin/lifeagent", "README.txt"
+    ))
+with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
+    subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)
+    root = Path(temp) / name
+    env = {"HOME": temp, "PATH": "/usr/bin:/bin"}
+    exe = root / "bin/lifeagent"
+    cfg = root / "config.yaml"
+    subprocess.run([exe, "init"], cwd=root, env=env, check=True)
+    assert cfg.read_bytes() == (root / "config.example.yaml").read_bytes()
+    assert cfg.stat().st_mode & 0o077 == 0
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    saved = cfg.read_text().replace("127.0.0.1:7788", "127.0.0.1:" + str(port))
+    cfg.write_text(saved)
+    proc = subprocess.Popen([root / launch], cwd=temp, env=env)
+    try:
+        http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for _ in range(100):
+            assert proc.poll() is None
+            try:
+                with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=1) as response:
+                    assert json.load(response) == []
+                break
+            except urllib.error.URLError:
+                time.sleep(.1)
+        else:
+            raise RuntimeError("Hub did not start")
+        assert cfg.read_text() == saved
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

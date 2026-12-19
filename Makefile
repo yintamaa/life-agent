@@ -1,7 +1,7 @@
 GO      ?= go
 export GOTOOLCHAIN ?= go1.27.2
 
-.PHONY: start build web test test-packages run dev clean android android-test
+.PHONY: bundle start build web test test-packages run dev clean android android-test
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
@@ -25,9 +25,12 @@ test-packages:
 # Ignore generic AGENT and PROJECT inherited from an unrelated shell.
 start: export LIFEAGENT_FIRST_TOOL := $(if $(findstring command line,$(origin AGENT)),$(AGENT))
 start: export LIFEAGENT_FIRST_PROJECT := $(if $(findstring command line,$(origin PROJECT)),$(PROJECT))
-start:              ## first run, optionally AGENT=codex PROJECT=/absolute/git/root
-	$(GO) run ./cmd/first-run
-	$(MAKE) run
+start: build        ## first run, optionally AGENT=codex PROJECT=/absolute/git/root
+	./bin/lifeagent init -agent "$$LIFEAGENT_FIRST_TOOL" -project "$$LIFEAGENT_FIRST_PROJECT"
+	./bin/lifeagent -config config.yaml
+
+bundle: build       ## zip for this OS and architecture
+	sh scripts/local-bundle.sh
 
 run: build            ## run with ./config.yaml
 	./bin/lifeagent -config config.yaml
