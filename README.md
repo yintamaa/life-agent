@@ -6,6 +6,8 @@
 
 [快速开始](#快速开始) · [接入消息](docs/connectors.md) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
 
+**Android 8.0+** · 暂未发布 APK，[自行编译](docs/android.md#6-编译) 后[连接 Hub](docs/android.md#3-安装和首次设置)　｜　**iPhone** · [用 Safari 添加到主屏幕](docs/guide.md#网页推送)
+
 ![新版「今天」页，左侧列出运行中的会话，右侧显示等待批准的命令和待确认的任务](docs/assets/today.png)
 
 <sub>新版「今天」页 · 示例数据</sub>
