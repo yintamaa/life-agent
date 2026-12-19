@@ -34,10 +34,11 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 - **其它机器**（比如工作电脑，公司代码只在这台机器上被读写）：
 
   ```bash
-  cp node.example.yaml node.yaml      # 填 hub_url（tailscale serve 地址）和 token
+  cp node.example.yaml node.yaml      # 设置节点名、工作区与运行时
   ./bin/lifeagent node -config node.yaml
   ```
 
+  - 打开节点日志中的本机管理地址，按[配对指南](pairing.md)选择 Tailscale 直连或公网中继。已有 `hub_url` 和 `token` 配置继续生效。
   - node 主动外连 hub，不需要开放入站端口。
   - 事件先写进本地的 SQLite outbox，断线重连后从上次确认的位置续传，不丢也不重复。
 

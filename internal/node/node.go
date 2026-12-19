@@ -309,11 +309,8 @@ func (n *Node) Serve(ctx context.Context) error {
 	}
 	_ = os.Chmod(n.sock, 0o600)
 	srv := &http.Server{Handler: http.HandlerFunc(n.handleHook), ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		_ = srv.Close()
-		_ = os.Remove(n.sock)
-	}()
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

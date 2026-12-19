@@ -28,6 +28,12 @@ var upgrader = websocket.Upgrader{
 // ServeNode accepts a node link (GET /api/node, WebSocket). Authentication
 // happens before this handler (bearer token or verified Tailscale identity).
 func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
+	m.ServePairedNode("", w, r)
+}
+
+// ServePairedNode binds the hello to the approved node name. Legacy
+// authenticated routes pass an empty name.
+func (m *Manager) ServePairedNode(expected string, w http.ResponseWriter, r *http.Request) {
 	raw, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade already wrote the HTTP error
@@ -40,6 +46,18 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 	if err := conn.ReadJSON(&hello); err != nil || hello.Type != "hello" || hello.Node == "" || hello.Info == nil {
 		_ = conn.close(4002, "expected hello")
 		return
+	}
+	if expected != "" {
+		if hello.Node != expected || hello.Info.Name != expected {
+			conn.close(4003, "identity mismatch")
+			return
+		}
+		if current, err := m.link(expected); err == nil {
+			if _, remote := current.(*remoteLink); !remote {
+				conn.close(4003, "local name reserved")
+				return
+			}
+		}
 	}
 	ctx := context.Background()
 	link := &remoteLink{name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}

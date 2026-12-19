@@ -1,0 +1,157 @@
+package pairlink
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/internal/work"
+)
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func until(t *testing.T, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
+		if f() {
+			return
+		}
+	}
+	t.Fatal("timeout")
+}
+func TestSwitch(t *testing.T) {
+	ctx := t.Context()
+	cfg := node.Config{Name: "pair-test", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}
+	n, err := NewNode(ctx, cfg, "/bin/true", "", "")
+	must(t, err)
+	defer func() { n.Close() }()
+	var first *Hub
+	for _, relay := range []bool{false, true} {
+		tri, _ := triage.New(triage.Config{})
+		db, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
+		must(t, err)
+		t.Cleanup(func() { db.Close() })
+		m := work.New(db)
+		h, err := NewHub(ctx, t.TempDir(), "hub", m.ServePairedNode)
+		must(t, err)
+		var ts *httptest.Server
+		if relay {
+			ts = httptest.NewServer(Relay("test"))
+			defer ts.Close()
+			must(t, h.act(Action{Op: "relay", Address: ts.URL, Secret: "test"}))
+			until(t, func() bool { return h.view().Status == "中继在线" })
+		} else {
+			first = h
+			ts = httptest.NewServer(http.HandlerFunc(h.Direct))
+			defer ts.Close()
+		}
+		must(t, n.act(Action{Op: "pair", Address: ts.URL, Relay: relay, Code: h.view().Code}))
+		q := h.view().Requests[0]
+		confirm := Action{Op: "confirm", ID: n.view().Requests[0].Key, Code: q.Verify}
+		if err := n.act(confirm); err == nil {
+			t.Fatal("accepted without approval")
+		}
+		must(t, h.act(Action{Op: "approve", ID: q.Key, Code: n.view().Requests[0].Verify}))
+		must(t, n.act(confirm))
+		must(t, n.act(Action{Op: "switch", ID: h.id.ID}))
+		until(t, func() bool { return n.view().Status == "已连接" && h.view().Peers[0].Online })
+		if relay {
+			until(t, func() bool { return !first.view().Peers[0].Online })
+			n.Close()
+			n, err = NewNode(ctx, cfg, "/bin/true", "", "")
+			must(t, err)
+			until(t, func() bool { return n.view().Status == "已连接" })
+			must(t, h.act(Action{Op: "rotate"}))
+			until(t, func() bool { return h.view().Status == "中继在线" })
+			must(t, h.act(Action{Op: "revoke", ID: q.ID}))
+			until(t, func() bool { return n.view().Status != "已连接" })
+			if n.probe(n.selected(h.id.ID)) == nil {
+				t.Fatal("revoked credential")
+			}
+			must(t, n.act(Action{Op: "switch", ID: first.id.ID}))
+			until(t, func() bool { return first.view().Peers[0].Online })
+		}
+	}
+}
+
+func TestPairingDenials(t *testing.T) {
+	h, err := NewHub(t.Context(), t.TempDir(), "test", nil)
+	must(t, err)
+	ts := httptest.NewServer(http.HandlerFunc(h.Direct))
+	defer ts.Close()
+	cfg := node.Config{Name: "test", DataDir: t.TempDir()}
+	n, err := NewNode(t.Context(), cfg, "/bin/true", "", "")
+	must(t, err)
+	defer n.Close()
+	a := Action{Op: "pair", Address: ts.URL, Code: h.view().Code}
+	must(t, n.act(a))
+	q := h.view().Requests[0]
+	if h.act(Action{Op: "approve", ID: q.Key, Code: "invalid"}) == nil || len(h.view().Requests) > 0 {
+		t.Fatal("bad code accepted or reusable")
+	}
+	if n.act(Action{Op: "confirm", ID: n.view().Requests[0].Key, Code: "invalid"}) == nil {
+		t.Fatal("bad hub code accepted")
+	}
+	expired := h.request(Peer{ID: "test"}, "123456654321")
+	expired.Until = time.Now().Add(-time.Minute)
+	h.pending[expired.Key] = expired
+	if h.act(Action{Op: "approve", ID: expired.Key, Code: "654321"}) == nil {
+		t.Fatal("expired request accepted")
+	}
+	must(t, h.act(Action{Op: "rotate"}))
+	h.last = time.Time{}
+	if n.act(a) == nil {
+		t.Fatal("old code still valid")
+	}
+	if len(n.view().Peers)+len(h.view().Peers) != 0 {
+		t.Fatal("unexpected grants")
+	}
+}
+func TestRestrictedRelay(t *testing.T) {
+	ts := httptest.NewServer(Relay("secret"))
+	defer ts.Close()
+	if _, err := dial(t.Context(), ts.URL, "/link/wait", "123456789", "bad"); err == nil {
+		t.Fatal("anonymous registration")
+	}
+	for _, path := range []string{"/", "/api/node", "/api/pairing", "/pairing", "/api/settings"} {
+		resp, err := http.Get(ts.URL + path)
+		must(t, err)
+		resp.Body.Close()
+		if resp.StatusCode != 404 {
+			t.Fatal(path)
+		}
+	}
+}
+
+func TestLegacyConfig(t *testing.T) {
+	tri, _ := triage.New(triage.Config{})
+	db, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
+	must(t, err)
+	defer db.Close()
+	m := work.New(db)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/node" || r.Header.Get("Authorization") != "Bearer legacy-test" {
+			w.WriteHeader(401)
+			return
+		}
+		m.ServeNode(w, r)
+	}))
+	defer ts.Close()
+	cfg := node.Config{Name: "legacy-node", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}
+	n, err := NewNode(t.Context(), cfg, "/bin/true", ts.URL, "legacy-test")
+	must(t, err)
+	defer n.Close()
+	until(t, func() bool { return n.view().Status == "已连接" })
+	must(t, n.act(Action{Op: "switch", ID: "off"}))
+	must(t, n.act(Action{Op: "switch", ID: "legacy"}))
+	until(t, func() bool { return n.view().Status == "已连接" })
+}

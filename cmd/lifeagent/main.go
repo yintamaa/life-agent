@@ -33,6 +33,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/node/agyterminal"
+	"github.com/yintamaa/life-agent/internal/pairlink"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -42,6 +43,23 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "relay" {
+		fs := flag.NewFlagSet("relay", flag.ExitOnError)
+		listen := fs.String("listen", "127.0.0.1:7790", "relay behind HTTPS reverse proxy")
+		fs.Parse(os.Args[2:])
+		secret := os.Getenv("LIFEAGENT_RELAY_SECRET")
+		if len(secret) < 24 {
+			slog.Error("请设置至少 24 字符的 LIFEAGENT_RELAY_SECRET")
+			os.Exit(1)
+		}
+		srv := &http.Server{Addr: *listen, Handler: pairlink.Relay(secret), ReadHeaderTimeout: 8 * time.Second}
+		slog.Info("relay listening", "address", *listen)
+		if err := srv.ListenAndServe(); err != nil {
+			slog.Error("relay", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "agy" {
 		if err := agyterminal.Run(os.Args[2:]); err != nil {
 			var exit *exec.ExitError
@@ -74,8 +92,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "node" {
 		fs := flag.NewFlagSet("node", flag.ExitOnError)
 		path := fs.String("config", "node.yaml", "path to node config")
+		port := fs.Int("panel-port", 7789, "local node management port (0 for auto)")
 		_ = fs.Parse(os.Args[2:])
-		if err := runNode(*path); err != nil {
+		if err := runNode(*path, *port); err != nil {
 			slog.Error("fatal", "err", err)
 			os.Exit(1)
 		}
@@ -286,7 +305,17 @@ func run(cfgPath string) error {
 	// Surface connector errors in the log as they change.
 	go logStatusErrors(ctx, stats)
 
-	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	name, _ := os.Hostname()
+	hub, err := pairlink.NewHub(ctx, cfg.DataDir, name, srv.Work.ServePairedNode)
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /link/direct", hub.Direct)
+	mux.HandleFunc("/pairing", api.LocalPanel(hub.Panel()))
+	mux.HandleFunc("/api/pairing", api.LocalPanel(hub.Panel()))
+	mux.Handle("/", srv.Handler())
+	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -324,7 +353,7 @@ func logStatusErrors(ctx context.Context, stats map[string]*connector.Status) {
 	}
 }
 
-func runNode(path string) error {
+func runNode(path string, port int) error {
 	cfg, err := config.LoadNode(path)
 	if err != nil {
 		return err
@@ -333,27 +362,28 @@ func runNode(path string) error {
 	if err != nil {
 		return err
 	}
-	n, err := node.New(cfg.Config, nil, exe)
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil && port == 7789 {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+	}
 	if err != nil {
 		return err
 	}
-	cl, err := node.NewClient(cfg.HubURL, cfg.Token, n, cfg.DataDir)
-	if err != nil {
-		return err
-	}
-	defer cl.Close()
+	defer ln.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		if err := n.Serve(ctx); err != nil {
-			slog.Error("node hook server", "err", err)
-			stop()
-		}
-	}()
-	go n.WatchOutside(ctx)
-	info := n.Info(ctx)
-	slog.Info("node starting", "name", info.Name, "hub", cfg.HubURL, "runtimes", len(info.Runtimes), "workspaces", len(info.Workspaces))
-	if err := cl.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	n, err := pairlink.NewNode(ctx, cfg.Config, exe, cfg.HubURL, cfg.Token)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/pairing", api.LocalPanel(n.Panel()))
+	mux.HandleFunc("/api/pairing", api.LocalPanel(n.Panel()))
+	srv := http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	slog.Info("node management", "url", "http://"+ln.Addr().String()+"/pairing")
+	go func() { <-ctx.Done(); srv.Close() }()
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

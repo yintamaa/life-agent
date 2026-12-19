@@ -1,0 +1,341 @@
+package pairlink
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/yintamaa/life-agent/pkg/pairing"
+)
+
+type NodeHandler func(string, http.ResponseWriter, *http.Request)
+type Hub struct {
+	*state
+	ctx      context.Context
+	name     string
+	serve    NodeHandler
+	sessions map[*stream]Peer
+	reset    context.CancelFunc
+	ready    map[string]bool
+	slots    chan struct{}
+	last     time.Time
+}
+
+func NewHub(ctx context.Context, dir, name string, serve NodeHandler) (*Hub, error) {
+	s, err := open(dir, "hub")
+	if err != nil {
+		return nil, err
+	}
+	h := &Hub{state: s, ctx: ctx, name: name, serve: serve, sessions: map[*stream]Peer{}, slots: make(chan struct{}, 64)}
+	h.Lock()
+	h.restart()
+	h.Unlock()
+	return h, nil
+}
+func (h *Hub) Panel() http.HandlerFunc { return management(h) }
+func (h *Hub) view() View {
+	h.Lock()
+	defer h.Unlock()
+	h.prune()
+	v := View{Role: "hub", Name: h.name, Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
+	if v.Address != "" {
+		v.Status = "中继连接中，请检查地址和注册密钥"
+		if h.ready[h.id.ID] && h.ready[v.Code] {
+			v.Status = "中继在线"
+		}
+	}
+	for _, p := range h.data.Peers {
+		for _, id := range h.sessions {
+			if p.ID == id.ID {
+				p.Online = true
+			}
+		}
+		v.Peers = append(v.Peers, p)
+	}
+	for _, q := range h.pending {
+		q.Verify = q.Verify[:6]
+		v.Requests = append(v.Requests, q)
+	}
+	return v
+}
+func (h *Hub) act(a Action) error {
+	h.Lock()
+	defer h.Unlock()
+	h.prune()
+	next := h.data
+	next.Peers = maps.Clone(next.Peers)
+	switch a.Op {
+	case "relay":
+		if a.Address != "" {
+			if _, err := pairing.Endpoint(a.Address); err != nil {
+				return err
+			}
+			if a.Secret == "" {
+				return errors.New("请输入中继注册密钥")
+			}
+		}
+		next.Address, next.Secret = a.Address, a.Secret
+	case "rotate":
+		next.Code = pairing.Code()
+	case "deny":
+		delete(h.pending, a.ID)
+		return nil
+	case "approve":
+		q, ok := h.pending[a.ID]
+		if !ok {
+			return errors.New("请求已过期")
+		}
+		if a.Code != q.Verify[6:] {
+			delete(h.pending, a.ID)
+			return errors.New("核对数字不一致，已拒绝")
+		}
+		for id, p := range next.Peers {
+			if id != q.ID && p.Name == q.Name {
+				return errors.New("已存在同名节点，请先核实并撤销旧授权")
+			}
+		}
+		next.Peers[q.ID] = q.Peer
+	case "revoke":
+		delete(next.Peers, a.ID)
+	default:
+		return errors.New("无效操作")
+	}
+	if err := h.save(next); err != nil {
+		return err
+	}
+	switch a.Op {
+	case "relay", "rotate":
+		if a.Op == "relay" {
+			for c, p := range h.sessions {
+				if p.Relay {
+					c.Close()
+				}
+			}
+		}
+		clear(h.pending)
+		h.restart()
+	case "approve":
+		delete(h.pending, a.ID)
+	case "revoke":
+		for k, q := range h.pending {
+			if q.ID == a.ID {
+				delete(h.pending, k)
+			}
+		}
+		for c, id := range h.sessions {
+			if id.ID == a.ID {
+				c.Close()
+			}
+		}
+	}
+	return nil
+}
+func (h *Hub) restart() {
+	if h.reset != nil {
+		h.reset()
+	}
+	ctx, cancel := context.WithCancel(h.ctx)
+	h.reset = cancel
+	h.ready = map[string]bool{}
+	if h.data.Address != "" {
+		for _, route := range []string{h.data.Code, h.id.ID} {
+			go h.wait(ctx, h.data.Address, h.data.Secret, route)
+		}
+	}
+}
+func (h *Hub) wait(ctx context.Context, addr, secret, key string) {
+	for ctx.Err() == nil {
+		c, err := dial(ctx, addr, "/link/wait", key, secret)
+		if err == nil {
+			stop := context.AfterFunc(ctx, func() { c.Close() })
+			c.SetReadDeadline(time.Now().Add(50 * time.Second))
+			ping := c.PingHandler()
+			c.SetPingHandler(func(s string) error {
+				c.SetReadDeadline(time.Now().Add(50 * time.Second))
+				return ping(s)
+			})
+			_, b, e := c.ReadMessage()
+			if e == nil && string(b) == "ready" {
+				h.Lock()
+				if ctx.Err() == nil {
+					h.ready[key] = true
+				}
+				h.Unlock()
+				_, b, e = c.ReadMessage()
+				h.Lock()
+				if ctx.Err() == nil {
+					h.ready[key] = false
+				}
+				h.Unlock()
+				if stop() && e == nil && string(b) == "start" {
+					// Rotating the discovery code does not disconnect paired nodes.
+					c.SetPingHandler(nil)
+					go h.accept(c, addr)
+					continue
+				}
+			}
+			stop()
+			c.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// Direct handles only the encrypted pairing protocol. No general API is
+// reachable on this transport.
+func (h *Hub) Direct(w http.ResponseWriter, r *http.Request) {
+	c, err := upgrade.Upgrade(w, r, nil)
+	if err == nil {
+		h.accept(c, "")
+	}
+}
+
+type hello struct{ Op, Code, Name, Error string }
+
+func send(w io.Writer, v hello) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if len(b) > 2048 {
+		return errors.New("message too long")
+	}
+	if err = binary.Write(w, binary.BigEndian, uint16(len(b))); err != nil {
+		return err
+	}
+	_, err = w.Write(b)
+	return err
+}
+func receive(r io.Reader) (hello, error) {
+	var v hello
+	var n uint16
+	if err := binary.Read(r, binary.BigEndian, &n); err != nil {
+		return v, err
+	}
+	if n > 2048 {
+		return v, errors.New("message too long")
+	}
+	b := make([]byte, n)
+	if _, err := io.ReadFull(r, b); err != nil {
+		return v, err
+	}
+	err := json.Unmarshal(b, &v)
+	return v, err
+}
+func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) error {
+	h.Lock()
+	defer h.Unlock()
+	if addr != "" && addr != h.data.Address {
+		return errors.New("中继已停用")
+	}
+	if v.Op == "pair" {
+		h.prune()
+		if time.Since(h.last) < time.Second || len(h.pending) >= 10 {
+			return errors.New("请求频繁，请稍后重试")
+		}
+		h.last = time.Now()
+		if v.Code != h.data.Code || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
+			return errors.New("匹配码或节点名无效")
+		}
+		h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: addr != ""}, ch.Verify)
+		return nil
+	}
+	p, ok := h.data.Peers[ch.Peer]
+	if !ok || p.Name != v.Name {
+		return errors.New("节点尚未获准或已撤销")
+	}
+	if v.Op == "link" {
+		h.sessions[c] = Peer{ID: ch.Peer, Relay: addr != ""}
+		return nil
+	}
+	if v.Op == "probe" {
+		return nil
+	}
+	return errors.New("无效请求")
+}
+func (h *Hub) accept(ws *websocket.Conn, addr string) {
+	defer ws.Close()
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	default:
+		return
+	}
+	c := wrap(ws)
+	stop := context.AfterFunc(h.ctx, func() { c.Close() })
+	defer stop()
+	c.SetDeadline(time.Now().Add(12 * time.Second))
+	ch, err := h.id.Connect(h.ctx, c, true, "")
+	if err != nil {
+		return
+	}
+	v, err := receive(ch)
+	if err != nil {
+		return
+	}
+	if err = h.authorize(c, ch, v, addr); err != nil {
+		send(ch, hello{Error: err.Error()})
+		return
+	}
+	defer func() { h.Lock(); delete(h.sessions, c); h.Unlock() }()
+	if send(ch, hello{Name: h.name}) != nil || v.Op != "link" {
+		return
+	}
+	c.SetDeadline(time.Time{})
+	// Serve only one authenticated upgrade. The outer socket is owned here
+	// until ServeNode returns, including after HTTP hijack.
+	done := make(chan struct{})
+	srv := http.Server{ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 8192, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		if r.Method == "GET" && r.URL.Path == "/api/node" {
+			h.serve(v.Name, w, r)
+		}
+	})}
+	srv.SetKeepAlivesEnabled(false)
+	srv.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateClosed {
+			select {
+			case <-done:
+			default:
+				close(done)
+			}
+		}
+	}
+	// net/http interrupts a background read during Hijack by expiring the
+	// connection deadline. Isolate that timeout from the outer WebSocket,
+	// whose reader cannot be reused after a timeout.
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	go func() { io.Copy(b, ch); b.Close() }()
+	go func() { io.Copy(ch, b); c.Close() }()
+	srv.Serve(&onceListener{Conn: a})
+	<-done
+}
+
+type onceListener struct {
+	net.Conn
+	used bool
+}
+
+func (l *onceListener) Accept() (net.Conn, error) {
+	if l.used {
+		return nil, net.ErrClosed
+	}
+	l.used = true
+	return l.Conn, nil
+}
+func (l *onceListener) Close() error   { return nil }
+func (l *onceListener) Addr() net.Addr { return l.LocalAddr() }

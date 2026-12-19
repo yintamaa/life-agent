@@ -9,3 +9,7 @@ web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
 node.yaml
+hub-pairing.json
+node-pairing.json
+.pair-*
+/data-node/

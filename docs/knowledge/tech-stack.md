@@ -140,3 +140,9 @@ assigned, err := worker.Assign(request)
 - **依赖**：新增直接依赖要写理由，同一类功能只保留一个库。
 - **二维码**：使用 `github.com/skip2/go-qrcode` 在宿主本地生成 PNG，避免将登录内容提交给第三方服务，也无需引入前端二维码库。
 - **规模**：定期对照第 1 节的基线（行数、依赖数、冷编译时间、缓存大小），明显变大时回头审视。
+
+## 节点配对
+
+独立包 `github.com/yintamaa/life-agent/pkg/pairing` 只用 Go 标准库。首次用 `seed := pairing.NewSeed()` 创建设备身份，宿主私密保存并在重启时复用。调用 `id, err := pairing.FromSeed(seed)`，检查错误后用 `ch, err := id.Connect(ctx, conn, server, pin)` 建立双向 TLS 1.3。宿主提供有超时的 `net.Conn`，处理错误并关闭连接。第一次没有 pin 时只能进入待核对流程。双方通过独立可信页面交叉核对 `ch.Verify` 的前后六位，核对成功才允许信任 `ch.Peer`。后续节点固定 Hub 身份，Hub 按客户端证书指纹和节点名核对授权。宿主实现过期、撤销、原子存储与重连。
+
+`internal/pairlink` 复用项目现有 WebSocket 依赖。内嵌的 `panel.html` 不需要前端库，由宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。

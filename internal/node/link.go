@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -73,6 +74,12 @@ type CancelParams struct {
 
 // Client connects a Node to a remote hub. It implements Hub for the node.
 type Client struct {
+	// Tunnel is set before Run for paired links. The returned connection is
+	// already encrypted and peer-authenticated. Never send a legacy token on it.
+	Tunnel  func(context.Context) (net.Conn, error)
+	gate    sync.RWMutex
+	retired bool
+
 	hubURL, token string
 	outboxID      string
 	node          *Node
@@ -224,7 +231,14 @@ func (c *Client) session(ctx context.Context) error {
 		h.Set("Authorization", "Bearer "+c.token)
 	}
 	d := websocket.Dialer{HandshakeTimeout: 15 * time.Second, Proxy: http.ProxyFromEnvironment}
-	raw, resp, err := d.DialContext(ctx, c.hubURL, h)
+	target := c.hubURL
+	if c.Tunnel != nil {
+		target = "ws://paired/api/node"
+		h = nil
+		d.Proxy = nil
+		d.NetDialContext = func(ctx context.Context, _, _ string) (net.Conn, error) { return c.Tunnel(ctx) }
+	}
+	raw, resp, err := d.DialContext(ctx, target, h)
 	if err != nil {
 		if resp != nil {
 			return fmt.Errorf("dial %s: %w (HTTP %d)", c.hubURL, err, resp.StatusCode)
@@ -408,6 +422,11 @@ func (c *Client) reader(ctx context.Context, conn *wsConn) error {
 }
 
 func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
+	c.gate.RLock()
+	defer c.gate.RUnlock()
+	if c.retired {
+		return nil, errors.New("节点正在切换 Hub")
+	}
 	switch f.Method {
 	case "run_turn":
 		var r TurnReq
@@ -458,3 +477,24 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 
 // Close closes the outbox.
 func (c *Client) Close() error { return c.db.Close() }
+
+// Retire prevents new RPCs from racing with a Hub change. A failed commit
+// leaves the original connection available.
+func (c *Client) Retire(commit func() error) error {
+	if !c.gate.TryLock() {
+		return errors.New("正在处理请求，请稍后切换")
+	}
+	defer c.gate.Unlock()
+	c.node.mu.Lock()
+	busy := len(c.node.sessions) > 0 || len(c.node.pending) > 0
+	c.node.mu.Unlock()
+	if busy {
+		return errors.New("请等待任务与审批结束后切换")
+	}
+	if err := commit(); err != nil {
+		return err
+	}
+	c.retired = true
+	return nil
+}
+func (c *Client) Online() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.conn != nil }

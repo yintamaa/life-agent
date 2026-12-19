@@ -143,9 +143,7 @@ func LoadNode(path string) (*NodeFile, error) {
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if c.HubURL == "" {
-		return nil, fmt.Errorf("%s: hub_url required", path)
-	}
+	// An empty URL starts the local pairing panel without connecting.
 	if c.DataDir == "" {
 		c.DataDir = "data-node"
 	}

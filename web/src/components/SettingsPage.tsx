@@ -20,6 +20,7 @@ export function SettingsPage({ pages, value, onChange }: {
   return <div className="settings-page">
     <div>
       <h1>设置</h1>
+      {!isMock() && <p><a href="/pairing">节点连接与配对 →</a>　管理匹配码、已授权设备和公网中继</p>}
       {isMock() ? <p>示例模式不读取服务端配置。</p>
         : <ConfigForm groups={groups} load={load} save={save}/>}
       <details>

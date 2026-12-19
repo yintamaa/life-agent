@@ -1,0 +1,239 @@
+// Package pairlink adapts pairing to the existing node WebSocket protocol.
+package pairlink
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/yintamaa/life-agent/pkg/pairing"
+)
+
+var upgrade = websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" }}
+var routePattern = regexp.MustCompile("^(?:[0-9]{9}|[0-9a-f]{64})$")
+
+const frameLimit = 65536
+
+// Relay matches a waiting Hub socket with one dialing node. Only a relay
+// operator can register routes. No HTTP or TCP destination is supplied by peers.
+func Relay(secret string) http.Handler {
+	var mu sync.Mutex
+	type slot struct {
+		socket  *websocket.Conn
+		joined  chan *websocket.Conn
+		started chan struct{}
+	}
+	waiting := map[string]*slot{}
+	slots := make(chan struct{}, 256)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /link/{role}", func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("X-Pair-Route")
+		role := r.PathValue("role")
+		if !routePattern.MatchString(key) || (role != "join" && role != "wait") {
+			http.Error(w, "invalid route", 400)
+			return
+		}
+		if role == "wait" && (secret == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+secret)) != 1) {
+			http.Error(w, "denied", 403)
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			http.Error(w, "busy", 503)
+			return
+		}
+		c, err := upgrade.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		c.SetReadLimit(frameLimit)
+		if role == "wait" {
+			entry := &slot{c, make(chan *websocket.Conn, 1), make(chan struct{}, 1)}
+			defer close(entry.started)
+			mu.Lock()
+			if waiting[key] != nil {
+				mu.Unlock()
+				return
+			}
+			waiting[key] = entry
+			mu.Unlock()
+			defer func() {
+				mu.Lock()
+				if waiting[key] == entry {
+					delete(waiting, key)
+				}
+				mu.Unlock()
+			}()
+			c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if c.WriteMessage(websocket.TextMessage, []byte("ready")) != nil {
+				return
+			}
+			// Watch the waiting socket for disconnects, even before a node arrives.
+			c.SetReadDeadline(time.Now().Add(65 * time.Second))
+			c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(65 * time.Second)) })
+			first := make(chan []byte, 1)
+			go func() {
+				typ, data, err := c.ReadMessage()
+				if err != nil || typ != websocket.BinaryMessage {
+					data = nil
+				}
+				first <- data
+			}()
+			tick := time.NewTicker(20 * time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-tick.C:
+					if c.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
+						return
+					}
+				case <-first:
+					return
+				case node := <-entry.joined:
+					defer node.Close()
+					c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+					if c.WriteMessage(websocket.TextMessage, []byte("start")) != nil {
+						return
+					}
+					entry.started <- struct{}{}
+					data := <-first
+					if data == nil {
+						return
+					}
+					node.SetWriteDeadline(time.Now().Add(10 * time.Second))
+					if node.WriteMessage(websocket.BinaryMessage, data) != nil {
+						return
+					}
+					forward(c, node)
+					return
+				}
+			}
+		}
+		// A probe and link often arrive one RTT apart. Allow the Hub time
+		// to replenish the waiting route without retrying the user action.
+		var peer *slot
+		for i := 0; i < 20; i++ {
+			mu.Lock()
+			peer = waiting[key]
+			delete(waiting, key)
+			mu.Unlock()
+			if peer != nil {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if peer == nil {
+			return
+		}
+		defer peer.socket.Close()
+		peer.joined <- c
+		if _, ok := <-peer.started; !ok {
+			return
+		}
+		forward(c, peer.socket)
+	})
+	return mux
+}
+
+func forward(from, to *websocket.Conn) {
+	for {
+		from.SetReadDeadline(time.Now().Add(90 * time.Second))
+		typ, b, err := from.ReadMessage()
+		if err != nil || typ != websocket.BinaryMessage {
+			return
+		}
+		to.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if to.WriteMessage(typ, b) != nil {
+			return
+		}
+	}
+}
+
+// stream carries one TLS record stream over binary messages. Each writer is
+// serialized by tls.Conn. Limit individual records before allocating buffers.
+type stream struct {
+	net.Conn
+	ws       *websocket.Conn
+	reader   io.Reader
+	mu       sync.Mutex
+	deadline time.Time
+}
+
+func wrap(c *websocket.Conn) *stream {
+	c.SetReadLimit(frameLimit)
+	return &stream{Conn: c.NetConn(), ws: c}
+}
+func (s *stream) Read(p []byte) (int, error) {
+	for {
+		if s.reader == nil {
+			typ, r, err := s.ws.NextReader()
+			if err != nil {
+				return 0, err
+			}
+			if typ != websocket.BinaryMessage {
+				return 0, errors.New("expected binary data")
+			}
+			s.reader = r
+		}
+		n, err := s.reader.Read(p)
+		if err != io.EOF {
+			return n, err
+		}
+		s.reader = nil
+		if n > 0 {
+			return n, nil
+		}
+	}
+}
+func (s *stream) SetWriteDeadline(t time.Time) error {
+	s.mu.Lock()
+	s.deadline = t
+	s.mu.Unlock()
+	return s.Conn.SetWriteDeadline(t)
+}
+func (s *stream) SetDeadline(t time.Time) error {
+	if err := s.SetWriteDeadline(t); err != nil {
+		return err
+	}
+	return s.SetReadDeadline(t)
+}
+func (s *stream) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	d := s.deadline
+	s.mu.Unlock()
+	s.ws.SetWriteDeadline(d)
+	if err := s.ws.WriteMessage(websocket.BinaryMessage, p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func dial(ctx context.Context, address, path, key, secret string) (*websocket.Conn, error) {
+	base, err := pairing.Endpoint(address)
+	if err != nil {
+		return nil, err
+	}
+	h := http.Header{}
+	if key != "" {
+		h.Set("X-Pair-Route", key)
+	}
+	if secret != "" {
+		h.Set("Authorization", "Bearer "+secret)
+	}
+	d := websocket.Dialer{HandshakeTimeout: 8 * time.Second, Proxy: http.ProxyFromEnvironment}
+	c, _, err := d.DialContext(ctx, base+path, h)
+	if err == nil {
+		c.SetReadLimit(frameLimit)
+	}
+	return c, err
+}

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>节点连接 · Life Agent</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#202e2c;font:15px/1.6 system-ui}
+main{max-width:730px;margin:auto;padding:30px 16px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-size:13px;color:#526662}h1{font-size:26px;margin:24px 0 14px}h2{font-size:17px;margin:0 0 10px}
+section{background:white;padding:20px;border:1px solid #dce3df;border-radius:14px;margin:14px 0}
+nav{justify-content:start;gap:6px}button,input{font:inherit;color:inherit;background:white;border:1px solid #c7d3cf;padding:8px 13px;border-radius:9px}
+button{cursor:pointer;font-weight:550}button:hover{border-color:#14745c}button[aria-pressed=true],.go{background:#116450;color:white;border-color:#116450}
+button:disabled{opacity:.45;cursor:default}input{min-width:0;max-width:100%}input[type=checkbox]{accent-color:#116450}
+small,p{display:block;color:#566961;font-size:14px;margin:5px 0 12px}strong{font:600 28px ui-monospace,monospace;letter-spacing:2px}
+.line{padding:14px 0;border-top:1px solid #e7ebe8}.line:last-child{padding-bottom:0}
+.status{color:#09634e;background:#def2e8;padding:3px 10px;border-radius:20px;font-size:13px}
+.warn{color:#943c2a}#notice{color:#825213}label{display:block;margin:9px 0}[hidden]{display:none!important}
+body{overflow-wrap:anywhere}input:not([type=checkbox]){width:100%;display:block;margin:5px 0 12px}a{color:#116450}
+#notice:not(:empty){padding:10px;background:#fff3dc;border-radius:8px}
+#requests section{border-color:#116450}button:focus-visible,input:focus-visible{outline:3px solid #71baa8}
+</style>
+<main>
+<header><b>Life Agent　/　<span id="role"></span></b><a id="back" href="/" hidden>返回工作台</a></header>
+<h1>节点连接</h1>
+<div class="row"><b id="name"></b><span id="status" class="status"></span></div>
+<div id="notice" role="alert"></div>
+<div id="requests"></div>
+<div id="hub" hidden>
+<section>
+<div class="row"><div><h2>Hub 匹配码</h2><strong id="code"></strong></div><button id="rotate">更换匹配码</button></div>
+<p>在节点上输入此码，再互相核对数字。请求两分钟后过期。</p>
+<div class="line"><b>Tailscale 直连</b>
+<small>沿用现有的 Tailscale Serve 地址。节点可通过该地址发起配对，原有 Token 仍可使用。</small></div>
+</section>
+<section>
+<div class="row"><h2>公网中继</h2><button id="disable" hidden>停用中继</button></div>
+<p id="current"></p>
+<details id="options"><summary>配置自建中继</summary>
+<p>两端使用相同的中继地址。加密连接只转发节点协议，管理页面仅在本机可用。</p>
+<form id="setup">
+<label>中继地址<input id="server" type="url" placeholder="https://relay.example.org" required></label>
+<label>注册密钥<input id="secret" type="password" autocomplete="off" required></label>
+<button class="go">保存并连接</button>
+</form></details></section>
+</div>
+<section><h2 id="heading"></h2><div id="list"></div></section>
+<section id="node" hidden>
+<h2>添加 Hub</h2>
+<nav><button id="direct">Tailscale 直连</button><button id="relay">公网中继</button></nav>
+<form id="pair">
+<label><span id="addressLabel"></span><input id="address" type="url" required></label>
+<label>Hub 匹配码<input id="digits" placeholder="9 位数字" inputmode="numeric" required autocomplete="off"></label>
+<button class="go">请求配对</button>
+</form>
+<p>配对后可手动选择连接。每台机器一次只连一个 Hub。切换前请确认允许该 Hub 访问本机配置的工作区和会话。</p>
+</section>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+function make(tag,text,cls=''){
+ const e=document.createElement(tag)
+ e.className=cls
+ e.textContent=text
+ return e
+}
+function button(text,fn,cls=''){
+ const b=make('button',text,cls)
+ b.onclick=fn
+ return b
+}
+let relay=false, busy=false, previous='', initialized=false, version=0
+function mode(value){
+ relay=value
+ el('direct').setAttribute('aria-pressed',!relay)
+ el('relay').setAttribute('aria-pressed',relay)
+ el('addressLabel').textContent=relay?'中继地址':'Hub 地址'
+ el('address').placeholder=relay?'https://relay.example.org':'https://home.example.ts.net'
+ el('address').value=localStorage.getItem(relay?'relay':'direct')||''
+}
+el('direct').onclick=()=>mode(false)
+el('relay').onclick=()=>mode(true)
+el('rotate').onclick=()=>confirm('更换后旧码和未确认的请求失效，已配对设备保留。')&&update({Op:'rotate'})
+el('disable').onclick=()=>confirm('断开所有中继连接并清除中继配置？')&&update({Op:'relay'})
+el('setup').onsubmit=e=>{
+ e.preventDefault()
+ if(!el('disable').hidden&&!confirm('保存会重连中继，请确认当前没有任务执行。'))return
+ update({Op:'relay',Address:el('server').value,Secret:el('secret').value})
+}
+el('pair').onsubmit=e=>{
+ e.preventDefault()
+ update({Op:'pair',Address:el('address').value,Relay:relay,Code:el('digits').value})
+}
+function paint(v){
+ const hub=v.Role==='hub'
+ el('hub').hidden=el('back').hidden=!hub
+ el('node').hidden=hub
+ el('role').textContent=hub?'Hub 设置':'Node 设置'
+ el('name').textContent=v.Name
+ el('status').textContent=v.Status
+ el('code').textContent=v.Code.replace(/(\d{3})(?=\d)/g,'$1 ')
+ el('current').textContent=v.Address||'可选。跨内网连接时，Hub 和节点都主动连接中继。'
+ el('disable').hidden=!v.Address
+ if(!initialized){
+  el('server').value=v.Address
+  if(!hub)mode(localStorage.getItem('last')==='relay')
+  initialized=true
+ }
+ el('heading').textContent=hub?'已配对节点':'我的 Hub'
+ const peers=(v.Peers||[]).sort((a,b)=>a.ID.localeCompare(b.ID))
+ const requests=(v.Requests||[]).sort((a,b)=>a.Key.localeCompare(b.Key))
+ const key=JSON.stringify([peers,requests,v.Active])
+ if(key===previous)return
+ previous=key
+ el('requests').replaceChildren()
+ for(const q of requests){
+  const section=make('section','')
+  section.dataset.request=q.Key
+  const other=hub?'节点':'Hub'
+  section.append(make('h2','与 '+q.Name+' 配对'),make('small','请先记下本机数字，在对方页面输入。仅允许本人发起的请求。'),make('strong',q.Verify))
+  const form=make('form','')
+  const label=make('label','输入'+other+'页面显示的 6 位数字')
+  const input=make('input','')
+  input.required=true
+  input.inputMode='numeric'
+  input.pattern='[0-9]{6}'
+  input.autocomplete='off'
+  label.append(input)
+  const row=make('nav','')
+  const cancel=button('取消',()=>update({Op:'deny',ID:q.Key}))
+  cancel.type='button'
+  row.append(make('button',hub?'允许配对':'确认并保存','go'),cancel)
+  form.append(label,row)
+  form.onsubmit=e=>{
+   e.preventDefault()
+   update({Op:hub?'approve':'confirm',ID:q.Key,Code:input.value})
+  }
+  section.append(form)
+  if(!hub)section.append(make('small','请先在 Hub 端允许配对，再确认保存。'))
+  el('requests').append(section)
+ }
+ el('list').replaceChildren()
+ if(!peers.length)el('list').append(make('p',hub?'暂无已配对的节点。':'尚未保存 Hub，请在下方发起配对。'))
+ for(const p of peers){
+  const row=make('div','','line row'),left=make('div','')
+  const active=v.Active===p.ID
+  left.append(make('b',p.Name))
+  const kind=p.Relay?'中继':'直连'
+  if(p.ID!=='legacy')left.append(make('small',[hub?(p.Online?'在线':'离线'):p.Address,kind,p.ID.slice(0,10)].join(' · ')))
+  row.append(left)
+  const actions=make('nav','')
+  if(hub)actions.append(button('撤销授权',()=>confirm('断开此节点，重新接入需再次配对。确认撤销？')&&update({Op:'revoke',ID:p.ID}),'warn'))
+  else if(active)actions.append(make('span','当前 Hub','status'),button('断开',()=>update({Op:'switch',ID:'off'})))
+  else{
+   actions.append(button('连接',()=>confirm('连接 '+p.Name+' 并分享此节点配置的工作区和会话？原 Hub 将断开。')&&update({Op:'switch',ID:p.ID}),'go'))
+   if(p.ID!=='legacy')actions.append(button('移除',()=>confirm('从本机移除此 Hub？')&&update({Op:'forget',ID:p.ID})))
+  }
+  row.append(actions)
+  el('list').append(row)
+ }
+}
+async function update(a){
+ if(busy)return
+ const seq=++version
+ if(a){busy=true;el('notice').textContent='正在处理…'}
+ try{
+  const reminder=a?.Op==='approve'?el('requests').querySelector('[data-request="'+a.ID+'"] strong')?.textContent:''
+  const r=await fetch('/api/pairing',{method:a?'POST':'GET',headers:{'X-Lifeagent-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(a),cache:'no-store'})
+  if(!r.ok)throw Error(await r.text())
+  const v=await r.json()
+  if(seq!==version)return
+  if(a){
+   el('notice').textContent=({approve:'已允许，请在节点端输入 '+reminder+' 确认保存。',confirm:'已保存，请在下方选择连接。',pair:'请求已发出，请在两端核对数字。'})[a.Op]||''
+   if(a.Op==='pair'){
+    const kind=a.Relay?'relay':'direct'
+    localStorage.setItem(kind,a.Address)
+    localStorage.setItem('last',kind)
+    el('digits').value=''
+    window.scrollTo(0,0)
+   }
+   if(a.Op==='relay'){el('secret').value='';el('options').open=false;el('server').value=v.Address}
+  }
+  paint(v)
+ }catch(e){
+  if(seq===version)el('notice').textContent=a?e.message:'无法连接本机服务，请检查进程。'
+  if(!a)el('status').textContent='本机服务离线'
+ }finally{if(a)busy=false}
+}
+update()
+setInterval(()=>update(),2000)
+</script>
+</html>

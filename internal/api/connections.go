@@ -211,3 +211,14 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 		"default_agent": defaultAgent, "runtime": runtimes[cfg.Agent],
 	})
 }
+
+// LocalPanel protects both the standalone node UI and the Hub pairing page.
+func LocalPanel(panel http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !directLocalRequest(r) {
+			http.Error(w, "请在运行服务的电脑上使用本机地址管理连接", 403)
+			return
+		}
+		panel(w, r)
+	}
+}
