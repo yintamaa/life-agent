@@ -65,3 +65,54 @@ new file mode 100644
     assert.match(await readFile(resolve(dir, path), "utf8"), /42/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("check application against the commit without touching the working index", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { writeFile, mkdir } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { appliesTo } = await import("../scripts/ux-integration.mjs");
+  const before = process.cwd();
+  const dir = await mkdtemp(resolve(tmpdir(), "ux-preflight-"));
+  try {
+    process.chdir(dir);
+    const git = (...args) => execFileSync("git", args, {encoding: "utf8"}).trim();
+    git("init", "-q");
+    await mkdir("web/src", {recursive: true});
+    const path = "web/src/view.ts";
+    await writeFile(path, "original\n");
+    git("add", path);
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "initial");
+    const initial = git("rev-parse", "HEAD");
+    await writeFile(path, "candidate\n");
+    const patch = execFileSync("git", ["diff", "--", path]);
+    const digest = createHash("sha256").update(patch).digest("hex");
+    await writeFile(path, "mobile\n");
+    git("add", path);
+    const staged = git("write-tree");
+    assert.equal(await appliesTo(initial, patch, digest, dir), true);
+    assert.equal(await appliesTo(staged, patch, digest, dir), false);
+    await assert.rejects(appliesTo(initial, patch, hash, dir), /摘要/);
+    assert.equal(git("write-tree"), staged);
+    assert.equal(await readFile(path, "utf8"), "mobile\n");
+  } finally { process.chdir(before); await rm(dir, {recursive: true, force: true}); }
+});
+
+test("adaptation retires the original and reviews the replacement independently", async () => {
+  const { brief } = await import("../scripts/ux-brief.mjs");
+  const { strategy } = await import("../scripts/ux-cycle.mjs");
+  const original = { cycle: 106, candidate: { hash, typed: true } };
+  const next = "b".repeat(64);
+  const row = { cycle: 107, plan: { mode: "adapt", source: { hash, cycle: 106 }, kind: "local" },
+    candidate: { hash: next, typed: true, peerReplied: true, evidence: { baseline: "A", candidate: "B",
+      desktop: "keys", mobile: "touch", cost: "cost", counterexample: "exception" } } };
+  const ledger = summarize([row, original], "");
+  assert.equal(ledger.held[0].adaptedAt, 107);
+  assert.equal(ledger.pending.length, 1);
+  assert.equal(strategy(0, [], ledger.pending, 108).item.hash, next);
+  assert.equal(ledger.integrated.length, 0);
+  const prompt = brief("head", "out", "prior", { ...row.plan, patch: "candidate.patch" });
+  assert.match(prompt, /旧票无效/);
+  assert.match(prompt, /UX_DESIGN=/);
+  assert.doesNotMatch(prompt, /UX_REVIEW=/);
+  assert.equal(summarize([original, { ...row, outcome: "任务中断", candidate: undefined }], "").pending.length, 1);
+});

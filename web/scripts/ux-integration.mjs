@@ -45,6 +45,24 @@ export function patchFiles(patch, hash) {
   return files;
 }
 
+// Use a disposable index so edits in the host checkout never affect planning.
+export async function appliesTo(head, patch, hash, root) {
+  if (!/^[a-f0-9]{40}$/.test(head)) throw Error("无效主线版本");
+  patchFiles(patch, hash);
+  const dir = await mkdtemp(resolve(root, ".preflight-"));
+  const env = { ...process.env, GIT_INDEX_FILE: resolve(dir, "index") };
+  try {
+    execFileSync("git", ["read-tree", head], { env });
+    try {
+      execFileSync("git", ["apply", "--cached", "--check", "-"], { env, input: patch, stdio: "pipe" });
+      return true;
+    } catch (error) {
+      if (error.status === 1) return false;
+      throw error;
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 export async function compareJourney(out, dest) {
   const read = async (dir, name) => JSON.parse(await readFile(resolve(dir, name + ".json"), "utf8"));
   if ((await read(dest, "checks")).failures.length) throw Error("浏览器回归失败");
@@ -100,7 +118,11 @@ export async function verifyCandidate(head, out, item, approval) {
     const log = run(["node_modules/typescript/bin/tsc", "-b"]) +
       run(["--experimental-strip-types", "--test", "--test-concurrency=1", ...tests]) +
       run(["node_modules/vite/bin/vite.js", "build"]);
-    await writeFile(resolve(dest, "build.log"), log);
+    const touch = execFileSync(process.execPath, ["scripts/ux-desk.mjs"], {
+      cwd, encoding: "utf8", timeout: 120000,
+      env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, CI: "true", PLAYWRIGHT_CORE: process.env.PLAYWRIGHT_CORE }
+    });
+    await writeFile(resolve(dest, "build.log"), log + touch);
     await capture(dest, true, cwd, resolve(dir, ".vite"));
     await compareJourney(out, dest);
     if (!approval) return "预演通过";
@@ -111,7 +133,7 @@ export async function verifyCandidate(head, out, item, approval) {
     const staged = git("diff", "--cached", "--name-only", "--no-renames", "-z").split("\0").filter(Boolean);
     if (staged.length !== files.length || !staged.every(path => files.includes(path)))
       throw Error("暂存区变化，停止提交");
-    git("commit", "-m", "TASK-094 双人评审合入 UX 第 " + item.cycle + " 轮",
+    git("commit", "-m", "TASK-102 双人评审合入 UX 第 " + item.cycle + " 轮",
       "-m", "UX-Candidate: " + item.hash);
     const revision = git("rev-parse", "HEAD");
     if (!clean(revision) || git("rev-parse", revision + "^") !== head) return "已提交但预览待更新 " + revision;

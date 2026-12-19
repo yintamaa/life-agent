@@ -24,6 +24,12 @@ export function summarize(decisions, log) {
     if (hash && row.cycle > (reviews.get(hash)?.cycle ?? 0))
       reviews.set(hash, { ...row.review, cycle: row.cycle, outcome: row.outcome });
   }
+  const adaptations = new Map();
+  for (const row of decisions) {
+    if (row.plan?.mode !== "adapt" || !row.plan.source || row.outcome === "任务中断") continue;
+    const { hash } = row.plan.source;
+    if (row.cycle > (adaptations.get(hash) ?? 0)) adaptations.set(hash, row.cycle);
+  }
   const designs = new Set();
   const candidates = new Map();
   const durations = [];
@@ -39,6 +45,8 @@ export function summarize(decisions, log) {
     if (candidates.get(c.hash)?.cycle > row.cycle) continue;
     const review = reviews.get(c.hash);
     candidates.set(c.hash, { base: row.head, kind: row.plan?.kind, task: row.plan?.task, evidence: c.evidence,
+      adaptedFrom: row.plan?.source?.hash,
+      adaptedAt: adaptations.get(c.hash) > row.cycle ? adaptations.get(c.hash) : undefined,
       incomplete: requiresHold({ ...c, kind: row.plan?.kind }),
       review: review?.cycle > row.cycle ? review : undefined, cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
       typed: c.typed, peerReplied: c.peerReplied, revision: adopted.get(c.hash), declinedAt: declined.get(c.hash) });
@@ -49,8 +57,8 @@ export function summarize(decisions, log) {
     medianMinutes: durations.length ? Math.round((durations[(durations.length - 1) >> 1] +
       durations[durations.length >> 1]) / 12000) / 10 : null,
     integrated: all.filter(c => c.revision), declined: all.filter(c => !c.revision && (c.declinedAt || c.review?.vote === "decline")),
-    held: all.filter(c => !c.revision && !c.declinedAt && (c.incomplete || c.review) && c.review?.vote !== "decline"),
-    pending: all.filter(c => !c.revision && !c.declinedAt && !c.incomplete && !c.review) };
+    held: all.filter(c => !c.revision && !c.declinedAt && (c.incomplete || c.adaptedAt || c.review) && c.review?.vote !== "decline"),
+    pending: all.filter(c => !c.revision && !c.declinedAt && !c.incomplete && !c.adaptedAt && !c.review) };
 }
 
 export async function history(root) {

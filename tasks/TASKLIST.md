@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-102 | UX RSI 自动选型、适配与发布 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-102.md) | 独立包 3 项、前端 50 项、五宽度、调度与热更新验证 |
 | TASK-101 | README 首屏与上手指引 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-101.md) | 链接、构建、配置测试和零连接器启动通过 |
 | TASK-100 | Hub 匹配码与 CLI 选择连接 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-100.md) | 双端交互原型四组模拟通过，真实连接待实现 |
 | TASK-099 | 手动 UX 巡检与 Android 工作台 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-099.md) | 第 106 轮候选待整合，手机双入口、五宽度与 48 项前端测试通过 |

@@ -17,11 +17,12 @@
 - 从根目录用 `node web/scripts/ux-review.mjs --preview-plan` 预演下轮任务。假定巡检通过，跳过时间和模型可用性检查，不收尾、不派发。实际自动任务读取 [ux-policy.mjs](../../web/scripts/ux-policy.mjs)，不需要更新常驻预设。先处理走查失败，再复核紧邻的新候选。旧提案积压时距上次设计满三轮优先新设计，其余时间处理最早的候选。没有积压时可连续设计。
 - 每次设计聚焦一个任务。结构轮提出两种不同组织方式，至少做通一个可操作的候选与现版对照，局部轮直接复验。新设计用单行 UX_DESIGN= 加 JSON 记录现状、改法、双尺寸结果、代价与反例，结构轮另需备选和复现路径。字段见 [派发说明](../../web/scripts/ux-brief.mjs)。缺记录、类型失败或无搭档反馈进入 held。程序检查记录格式，评审者核查真实性。后续轮可查 history.json 中的原任务、证据和评审反馈。旧候选沿用原协议。
 - 独立包 [ux-planning](../../web/scripts/packages/ux-planning/index.mjs) 无外部依赖。调用 `schedule(policy, {cycle, failures, pending, designs})`，传入正整数间隔与非空任务列表、轮次、失败列表、新到旧候选和已结束设计轮号。宿主负责采样、派发、用 `evidence(result, kind)` 提取记录并用 `requiresHold(candidate)` 拦截缺项。复制包后运行 `node --test index.test.mjs`。
+- 由 RSI 自主决定采用哪个方向或保留现状，不向用户索取设计确认。对有完整记录的新设计，若主线已变，宿主先在临时 Git 索引校验补丁能否应用。冲突时调用 `adaptConflict(plan)`，生成一次独立适配任务，沿用胜出方向，保护当前功能，重做对照与搭档评审。原候选标记 adaptedAt 后退出队列，新摘要另行投票。适配中断不冒充已完成，适配产物不递归重做。业务授权、真实审批和外发规则保持不变。
 - 整合轮双方只读核对同一个完整补丁，分别给出 `UX_REVIEW=accept 完整摘要`、decline 或 hold。格式不符、意见不一致、无法验证和回归失败都保留待查。两人均拒绝才记为不采纳。用 `node web/scripts/ux-history.mjs` 查看 pending、held、declined 和 integrated。held 保留在原目录，下次设计可吸收意见后另出新版。Git 中 UX-Candidate 和 UX-Declined 的完整摘要优先。
-- 双方明确接受后 ux-integration.mjs 核对摘要与实际路径，在隔离副本用已有依赖运行编译、测试、构建和双尺寸走查。此过程使用可信本机代码和团队，临时目录不能隔离恶意程序。验收检查任务覆盖、行为断言、溢出、无名控件、小目标和异常。步骤与控件数变化写入 after/journey.json。选择器失效时保留候选，迁移用例核对同一意图后再评估。通过且主线干净才提交并更新预览。通过回归不能证明审美提升。旧 ux-repair.mjs 的严格尺寸判据仅用于兼容旧样式提案。
+- 双方明确接受后 ux-integration.mjs 核对摘要与实际路径，在隔离副本用已有依赖运行编译、测试、构建、ux-desk.mjs 五宽度工作台回归和双尺寸全站走查。此过程使用可信本机代码和团队，临时目录不能隔离恶意程序。验收检查任务覆盖、行为断言、溢出、无名控件、小目标和异常。步骤与控件数变化写入 after/journey.json。选择器失效时保留候选，迁移用例核对同一意图后再评估。通过且主线干净才提交并更新预览。通过回归不能证明审美提升。旧 ux-repair.mjs 的严格尺寸判据仅用于兼容旧样式提案。
 - 纯函数包 `web/scripts/packages/ux-evaluation/index.mjs` 无运行时依赖。调用 `evaluateJourney(before, after)`，输入同设备同数据的 flows 与 inventory（格式见 ux-pages.mjs），返回 issue 或 changes。宿主提供采样、设备配对、行为断言和发布策略。
 - 本机预览启动时可设置 LIFEAGENT_UX_PREVIEW 指向 data/ux/published 的绝对路径。已验证资源先写带内容哈希的文件再原子替换 index.html，刷新页面生效，运行中的会话不需要重启服务。未设置时使用嵌入文件。回退先暂停巡检，移走该目录的 index.html 即恢复内嵌版，按记录中的提交号 git revert 并保留任务号。
-- data/ux/review.json 记录当前派发，data/ux/提交号/cycle-轮次/ 保存检查、截图、decision 与 after。会话筛选「自动发起」可查具体任务。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
+- data/ux/review.json 记录当前派发，data/ux/提交号/cycle-轮次/ 保存检查、截图、decision 与 after。会话筛选「自动发起」可查具体任务。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/local.lifeagent.ux-review.plist"` 恢复。该作业随用户登录加载，依赖独立运行的 hub。若调整 data/ux/review.plist，需同步本机 LaunchAgents 副本并重新加载。
 
 ## 评审样例与控件复用
 

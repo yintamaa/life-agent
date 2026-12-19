@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { schedule, evidence } from "./index.mjs";
+import { adaptConflict, schedule, evidence } from "./index.mjs";
 
 test("failure, fresh review, rotation and backlog share a configurable interval", () => {
   const policy = { interval: 3, journeys: [{ kind: "structure" }, { kind: "local" }] };
@@ -22,4 +22,17 @@ test("structural claims require a distinct alternative and replay", () => {
   for (const value of [line(local), line({ ...full, mobile: " " }), line({ ...full, alternative: " B " }),
     line({ ...full, replay: "" }), line(full) + "\n" + line(full), "UX_DESIGN={", "", undefined])
     assert.equal(evidence(value, "structure"), null);
+});
+
+test("conflicts get one fresh implementation, never inherited approval", () => {
+  const item = { cycle: 106, hash: "a".repeat(64), kind: "structure", typed: true, peerReplied: true,
+    evidence: { baseline: "A", candidate: "B", desktop: "keys", mobile: "touch",
+      alternative: "C", cost: "cost", counterexample: "exception", replay: "steps" } };
+  const plan = { mode: "review", item, patch: "candidate.patch" };
+  const next = adaptConflict(plan);
+  assert.equal(next.mode, "adapt");
+  assert.equal(next.source.hash, item.hash);
+  assert.equal(next.item, undefined);
+  for (const override of [{ adaptedFrom: "prior" }, { kind: undefined }, { peerReplied: false }])
+    assert.equal(adaptConflict({ ...plan, item: { ...item, ...override } }).mode, "review");
 });

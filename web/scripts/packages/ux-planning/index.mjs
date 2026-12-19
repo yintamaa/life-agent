@@ -34,3 +34,12 @@ export function requiresHold(candidate) {
   return !!candidate.kind && (!candidate.typed || !candidate.peerReplied ||
     !designRecord(candidate.evidence, candidate.kind));
 }
+
+// Adapt a conflicted design once. Its replacement needs fresh evidence and
+// an independent vote on the new hash, just like any other design.
+export function adaptConflict(plan) {
+  const { item } = plan;
+  if (plan.mode !== "review" || !item?.kind || item.adaptedFrom || requiresHold(item)) return plan;
+  return { mode: "adapt", kind: item.kind, focus: "适配第 " + item.cycle + " 轮",
+    source: { cycle: item.cycle, hash: item.hash }, patch: plan.patch };
+}

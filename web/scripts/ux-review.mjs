@@ -1,4 +1,4 @@
-import { decision, patchLocation, verifyCandidate } from "./ux-integration.mjs";
+import { appliesTo, decision, patchLocation, verifyCandidate } from "./ux-integration.mjs";
 import { due, ready } from "./ux-team.mjs";
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
@@ -6,7 +6,7 @@ import { statfs, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { lowSpace, collect, strategy, nextStreak } from "./ux-cycle.mjs";
 import { history } from "./ux-history.mjs";
-import { evidence } from "./packages/ux-planning/index.mjs";
+import { adaptConflict, evidence } from "./packages/ux-planning/index.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -36,15 +36,21 @@ async function review() {
   });
   if (state.head && !/^[0-9a-f]{40}$/.test(state.head)) throw Error("无效基准");
   const changed = !state.head || !!git("diff", "--name-only", state.head, head, "--", ...paths);
-  const planFor = (ledger, failures, cycle, stalled) => {
+  const planFor = async (ledger, failures, cycle, stalled) => {
     const plan = strategy(stalled, failures, ledger.pending, cycle, ledger.designs);
-    if (plan.item) plan.patch = patchLocation(root, plan.item);
+    if (plan.item) {
+      plan.patch = patchLocation(root, plan.item);
+      const { item } = plan;
+      if (item.kind && !item.adaptedFrom && item.base !== head &&
+          !await appliesTo(head, await readFile(plan.patch), item.hash, root))
+        return adaptConflict(plan);
+    }
     return plan;
   };
   if (process.argv.includes("--preview-plan")) {
     if (state.task && !state.outcome) return "前轮未完成，暂不预测";
     const cycle = (state.cycle || 0) + 1;
-    const plan = planFor(await history(root), [], cycle, changed && state.outcome !== "已合入 " + head ? 0 : state.stalled || 0);
+    const plan = await planFor(await history(root), [], cycle, changed && state.outcome !== "已合入 " + head ? 0 : state.stalled || 0);
     return "第 " + cycle + " 轮预演（假定巡检通过，未派发）\n" +
       brief(head, resolve(root, head, "cycle-" + cycle), state.outcome || "首次扫描", plan);
   }
@@ -141,7 +147,7 @@ async function review() {
   const stalled = changed && !follow ? 0 : state.stalled || 0;
   const ledger = await history(root);
   await writeFile(resolve(out, "history.json"), JSON.stringify({ ...ledger, comparison }, null, 2));
-  const plan = planFor(ledger, failures, cycle, stalled);
+  const plan = await planFor(ledger, failures, cycle, stalled);
   const instruction = brief(head, out, (state.outcome || "首次扫描") + "，连续未合入 " + stalled + " 轮", plan);
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },
