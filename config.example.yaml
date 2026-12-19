@@ -53,23 +53,24 @@ qq:
   access_token: ""
   send: false
 
-mail:                         # 任意多个 IMAP 邮箱，每个是独立的 source（mail:<id>）
-  - id: gmail
-    name: 个人 Gmail
-    host: imap.gmail.com
-    username: you@gmail.com
-    password_cmd: security find-generic-password -w -s life-agent-gmail   # macOS 钥匙串，推荐
-  - id: qqmail
-    name: QQ 邮箱
-    host: imap.qq.com
-    username: 123456@qq.com
-    password_env: QQMAIL_AUTH_CODE   # QQ/163 邮箱用“授权码”
-  # - id: work
-  #   name: 工作邮箱
-  #   host: imap.exmail.qq.com
-  #   username: me@company.com
-  #   password_cmd: security find-generic-password -w -s life-agent-work
-  #   folders: [INBOX]
+# 启用邮箱时，取消 mail 和所需账号的注释，替换示例凭据。
+# mail:                         # 任意多个 IMAP 邮箱，每个是独立的 source（mail:<id>）
+#   - id: gmail
+#     name: 个人 Gmail
+#     host: imap.gmail.com
+#     username: you@gmail.com
+#     password_cmd: security find-generic-password -w -s life-agent-gmail   # macOS 钥匙串，推荐
+#   - id: qqmail
+#     name: QQ 邮箱
+#     host: imap.qq.com
+#     username: 123456@qq.com
+#     password_env: QQMAIL_AUTH_CODE   # QQ/163 邮箱用“授权码”
+#   - id: work
+#     name: 工作邮箱
+#     host: imap.exmail.qq.com
+#     username: me@company.com
+#     password_cmd: security find-generic-password -w -s life-agent-work
+#     folders: [INBOX]
 
 auth:                         # 多端访问：hub 保持 127.0.0.1，前面挂 tailscale serve
   tailscale:

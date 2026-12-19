@@ -1,0 +1,176 @@
+# life-agent 使用指南
+
+[返回首页](../README.md) · [多端访问](#多端访问) · [Agent 协同](#agent-协同) · [渠道](#渠道) · [开发](#开发)
+
+## 多端访问
+
+hub 默认只监听 `127.0.0.1`。其它设备通过 Tailscale 访问：
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:7788
+```
+
+然后在 `config.yaml` 打开 `auth.tailscale`，只放行你自己的 Tailscale 账号。hub 会用 `tailscale whois` 反查请求来源，不会只凭请求头放行。
+
+多端一致性：
+- 已读、已处理状态存在 hub 上，所有设备共享。
+- 实时更新通过 SSE 推送，断线重连后自动补发漏掉的变更。
+- "标记已处理"带版本校验：处理期间来了新消息，就不会被一起清掉。
+- 发送带幂等键：网络抖动重试不会重复发送。
+
+## Agent 协同
+
+在任意会话里点"交给 Agent"，写一句指示，选好在哪台机器、哪个工作区、选用 Claude Code、Codex 或 Antigravity CLI。Agent 会带着这个会话最近的消息开工；做完给出总结，如果需要回复原会话，会附一份草稿，你确认后才会发出去。
+
+```
+消息 ──"交给 Agent"──► 任务──► node：git worktree + Claude Code / Codex / agy
+  ▲                                         │ 需要审批的操作 → 手机 / 电脑，先到者生效
+  └──────── 回复草稿，你确认后发回原会话 ◄───────┘
+```
+
+### 跑 Agent 的机器（node）
+
+- **hub 本机**：在 `config.yaml` 里设置 `node.enabled: true`，配置运行时和工作区。
+- **其它机器**（比如工作电脑，公司代码只在这台机器上被读写）：
+
+  ```bash
+  cp node.example.yaml node.yaml      # 填 hub_url（tailscale serve 地址）和 token
+  ./bin/lifeagent node -config node.yaml
+  ```
+
+  - node 主动外连 hub，不需要开放入站端口。
+  - 事件先写进本地的 SQLite outbox，断线重连后从上次确认的位置续传，不丢也不重复。
+
+启用 worktree 隔离时，任务在独立的 git worktree（分支 `life-agent/<任务ID>`）里执行，并行任务互不干扰；产物留在分支上，由你决定合不合并。
+
+### Agent 预设
+
+项目默认使用 Codex。预设省略 `runtime` 时使用 `codex`，新任务和未指定主助手的团队、小刺优先使用符合要求的 Codex 预设。显式配置和原有会话保留各自的运行时。
+
+在 `config.yaml` 的 `agents:` 下写好常用的 Agent：名字、跑在哪台机器、哪个仓库、用哪个 CLI、固定指令。手机上派活只要选一个名字。界面会实时显示每个 Agent 能不能用，比如"节点 work-laptop 不在线"。也可以选"自定义"，临时指定机器和仓库。
+
+### 网页推送
+
+1. 让 hub 经 `tailscale serve` 提供 HTTPS 访问（见"多端访问"）。
+2. **iPhone**：用 Safari 打开 `https://<机器名>.<tailnet>.ts.net:8443/#/settings?section=notifications`，点"分享 → 添加到主屏幕"，**从主屏幕图标打开**，再在「设置 → 通知」点"开启通知"。iOS 只允许主屏幕上的网页应用接收推送。
+   **Android / 电脑**：直接在「设置 → 通知」点"开启通知"。
+3. 点"测试"确认能收到推送。之后：
+   - Agent 需要审批时会立即推送。通知上有"允许 / 拒绝"按钮（Android 和电脑支持；iOS 点开通知后在页面里操作），多台设备上先点的生效；
+   - 任务完成或失败时推送，同一个任务的新通知会替换旧的。
+
+推送内容端到端加密，推送服务只看得到密文。VAPID 密钥首次启动时自动生成，存在 `data_dir/vapid.json`。
+
+### Android App
+
+Android 手机建议装 App（`android/`）：界面就是上面的网页，另外做三件网页做不到的事：
+
+- 按授权采集短信和所选 App 的通知并上报 hub；
+- 和 hub 保持长连接接收审批和任务提醒，不依赖 Google 推送服务（国产手机通常没有）；
+- 审批通知上直接点「允许 / 拒绝」。
+
+安装、授权和各品牌的后台设置见 [android.md](android.md)。iPhone 继续用上面的 PWA。
+
+### 外部会话
+
+节点可以发现终端、编辑器和桌面应用里的 Claude Code 与 Codex 会话。支持直连的会话默认允许追加指令，沿用原进程权限。升级时省略控制选项也会开启。
+
+- **只看进度**。内置节点设 `node.outside.control: false`，独立节点设 `outside.control: false`。
+- **分开执行**。等会话空闲后点「创建分支」。
+- **重启后恢复**。节点上线后，在「历史会话」搜索记录，复制命令恢复原会话，或选「从历史继续」创建独立任务。
+
+详见[外部会话设计](design-agents.md#37-你自己开的会话外部会话)。
+
+### 审批与沙箱
+
+下表是 Claude Code 的默认工具策略。其他运行时的权限见表后说明。
+
+| 自动放行 | 需要审批 | 直接拒绝 |
+|---|---|---|
+| 只读工具（Read、Grep、Glob 等）；修改**任务工作区内**的文件；不含管道或重定向的白名单命令（`git status`、`go test` 等） | 其余命令（如 `git push`、带重定向的命令）、改工作区外的文件、联网抓取、MCP 工具 | 命中禁止规则（`rm -rf /`、`git push --force`、`sudo` 等） |
+
+- **Claude Code**：每个工具调用都经过 PreToolUse hook（`lifeagent hook`）。需要审批的会推到所有设备，先点的生效；超时自动拒绝。hook 出任何异常都按拒绝处理，绝不放行。
+- **Antigravity CLI（agy）**：默认随外部会话发现显示有记录的会话。节点的 `agy.enabled` 默认关闭，启用后通过官方 CLI 派活。原会话已退出且有匹配的非 worktree 工作区时可点「继续原会话」，这会写入原 ID。详见[接入与限制](design-agents.md#38-antigravity-cli)。
+- **Codex**：小刺通过 app-server 请求审批。普通任务使用 exec 和 `workspace-write` 沙箱兜底：只能写任务工作区，默认不能联网。
+
+规则都在 `node.approval` 下可调。设计细节见 [design-agents.md](design-agents.md)。
+
+> 隐私提示：从会话派任务时，最近的消息会作为上下文发给模型服务商（Anthropic / OpenAI）。公司会话请先确认是否符合公司规范。
+
+## 渠道
+
+消息页默认合并展示非告警会话。点击一个或多个渠道组合筛选，点击「全部渠道」复原。各渠道的数字是未读会话数，线上告警单列。QQ、Discord 和 Telegram 支持引用回复和图片预览。发送开关、授权和图片限制见[渠道接入说明](connectors.md)。
+
+| 渠道 | 接入方式 | 读 | 发 | 实时性 | 状态 |
+|---|---|---|---|---|---|
+| 飞书 | [LarkAgentX 扩展](extensions.md) | 归档与图片 | 确认发送文字、话题回复 | 扩展事件和增量同步 | 已验证真实登录和同步，发送仅离线验证 |
+| 微信 | 读**已解密**的 4.x 本地库镜像（本项目不做解密） | ✅ | — | 轮询，默认 10s | 用伪造的解密库测过 |
+| QQ | OneBot v11 正向 WS（NapCatQQ） | ✅ | ✅（`qq.send`） | 实时推送 | 模拟 OneBot 收发、引用和图片接口通过，待真机验证 |
+| 邮件 | IMAP，多账号；按线程归并为会话 | ✅ | — | 轮询，默认 60s | 只测过解析部分 |
+| Discord | Bot（Gateway 实时 + REST 补拉历史） | ✅ Bot 所在服务器的频道（含历史）、发给 Bot 的私信 | ✅（`discord.send`） | 实时 | 用伪造事件测过，未接真实服务器 |
+| Telegram | 专用 Bot | Bot 可见的新消息 | 文字、引用 | 长轮询 | 模拟 API |
+| Slack | 授权 token 和会话清单 | 指定会话主时间线 | 文字、线程回复 | 默认 1 分钟 | 模拟 API |
+| iMessage | Mac 的 chat.db | 纯文本和附件占位 | — | 默认 15 秒 | 临时 SQLite |
+| 企业微信 | 智能机器人 | 机器人回调 | 手动 Markdown 消息 | 长连接 | 模拟 WebSocket |
+| 钉钉 | Stream 机器人 | 机器人回调 | 有效会话内手动回复 | 长连接 | 模拟 WebSocket 和 HTTP |
+| 短信 / 手机通知 | Android App 读短信和所选 App 的通知，推给 hub（`device.enabled`） | ✅ 短信收件箱和已发送；支付、银行、快递等 App 的通知 | — | 实时（短信几秒内） | 在 Android 15 模拟器上端到端验证，未上真机 |
+
+各渠道的配置步骤、风险和取舍见 [connectors.md](connectors.md)。
+
+## 分拣规则（`internal/triage`）
+
+- **需要看**：未回复的私聊、@我、VIP 发送者。你在会话里发言即自动清除，也可以手动"标记已处理"。
+- **知悉 / 噪音**：普通群聊和邮件归入知悉，普通机器人通知和规则静音会话归入噪音。可在本机「消息 → 分拣」开启[飞书 AI 分拣](knowledge/inbox-triage.md)，默认关闭。开启后会向模型提供近期消息上下文。
+- **线上告警**：标题命中告警关键词的会话，或机器人告警消息占多数（至少 3 条，且至少占一半）的会话。告警会话不出现在其它栏。
+- **历史回填**：首次接入时回填的历史视为已读。之后的新消息，包括 hub 停机后补拉的，照常计未读。
+- 规则都在 `config.yaml` 的 `triage:` 下可调。
+
+## 开发
+
+- 前端开发：`make dev` 起后端，另开 `cd web && pnpm dev`（`/api` 代理到 7788）。
+- 工作台和开发预览都使用本机服务，连接失败时显示错误。新版入口为 `http://127.0.0.1:7788/?ui=2#/today`。示例数据仅用于隔离测试。
+- 常开的 Mac 上常驻运行：见 `deploy/com.lifeagent.hub.plist`。
+- 测试用 `make test`，独立包验证用 `make test-packages`。
+
+## 架构
+
+```
+ 连接器（每个账号一个，进程内 goroutine）
+ ┌ feishu ┐┌ wechat ┐┌  qq   ┐┌ mail:gmail ┐┌ mail:work ┐ …
+ └───┬────┘└───┬────┘└───┬───┘└─────┬──────┘└─────┬─────┘
+     └─────────┴── model.Conversation / model.Message ──┘
+                          │
+                 Hub：SQLite + FTS5(trigram)
+                 去重 · 未读 · 分拣(triage) · 告警识别 · 搜索
+                          │
+                 HTTP API + SSE  ──  React UI（嵌入二进制）
+                          │
+               Tailscale ── 手机 / 电脑 / iPad
+```
+
+- **单一 hub**：常开的 Mac 上跑一个进程，集中保存消息和任务状态。各设备只是访问它的窗口，不在设备之间同步数据。为什么 hub 是刚需，见竞品分析第 3 节。
+- **连接器只负责搬运数据**：实现 `pkg/channel` 的 `Connector` 即可接入新渠道，UI 和分拣逻辑不用动。
+
+## 目录
+
+```
+cmd/lifeagent/          主程序：hub（默认）、`node`（独立节点）、`hook`（审批钩子）
+internal/connector/     各平台连接器实现，含飞书、邮件与手机上报
+internal/store/         SQLite 存储、视图、搜索、变更序号
+internal/triage/        分拣规则
+pkg/agent/              Agent CLI 适配：Claude Code、Codex、Antigravity CLI
+pkg/approval/           工具审批、工作区判断与只读策略
+pkg/channel/            消息模型、收发接口、连接生命周期与轮询
+pkg/memory/             记忆候选、检索词、项目范围与上下文组装
+pkg/workflow/           工作流快照、步骤确认、并行汇合与重试
+pkg/scheduler/          FIFO 并发调度、定时节奏与上次运行结果判断
+pkg/note/               便签生命周期、逐项验收与返工
+pkg/goal/               目标轮次、暂停恢复与交付验收
+pkg/roles/              长期角色、临时分工和复核名额
+internal/node/          节点：worktree、审批策略、hook、与 hub 的链路（outbox）
+internal/work/          hub 侧编排：任务、节点注册、审批、消息转任务
+internal/api/           REST + SSE + 鉴权 + 静态资源
+web/                    Vite + React 前端（构建产物嵌入二进制）
+android/                Android App：短信与通知采集、长连接推送，界面内嵌 web/
+docs/                   渠道接入说明、竞品分析、Agent 协同设计
+deploy/                 launchd 常驻配置
+```
