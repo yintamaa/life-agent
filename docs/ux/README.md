@@ -13,8 +13,11 @@
 
 - `web/scripts/ux-check.mjs` 导出 `capture(out)`。示例调用为 `node --input-type=module -e "import {capture} from './web/scripts/ux-check.mjs'; process.exitCode = (await capture('data/ux/manual')).length ? 1 : 0"`。独立 Vite 仅监听回环，使用示例数据，阻止浏览器请求业务 API 和外站。覆盖桌面浅色、手机深色、今天页、主题预览与存储失败、常驻列表、团队派活、慢网重复提交和焦点返回。另由 ux-pages.mjs 遍历主导航、标签和独立会话，检查来源切换、便签墙、待办增改与完成恢复、渠道深链和原会话发送。真实登录、外发、审批、配置写入和系统输入法需单独验证。
 - `web/scripts/ux-review.mjs` 使用 UX_TEAM_ID 指定固定团队。本机 launchd 每分钟检查状态并收集完成的候选。距上次派发至少一小时且前轮已结束，才允许从 main 导出快照、走查并派发。新提交和中断重试也遵守相同间隔。工作区有改动、团队离线或模型不匹配时推迟。团队会消耗模型额度，生成工作树和本地截图。
-- TASK-092 仅给隔离工作树中的 UX 主持预设开启 `implement_lead: true` 和 `single_review: true`（自动固定团队限一轮一个子任务）。由 ux-brief.mjs 指定逐页检查、反例、实现、复核。Gemini 在隔离工作树保留复杂交互修改。两人一致的多控件样式用 UX_STYLE 表达，ux-style.mjs 只解析有范围的数字与受限选择器。连续两次未合入转为只做行为修复，有失败先修复。ux-cycle.mjs 核对主持工作树和分支，从基线提取前端差异到 candidate.patch，用基线配置和本机编译器做静态检查。有补丁时优先保存交互候选，需独立复核整合。peerReplied 仅表示搭档有回答，不表示已验证实现。网页变更重新扫描，目录有未提交工作则等待。
-- ux-repair.mjs 在隔离快照运行类型检查、前端测试、构建和双尺寸 Chrome 验证。自动样式合入要求两端流程逐项通过且脚本事件数一致。两种尺寸分别至少两个状态要减少偏小的控件，页面、控件数量需保持一致，不能新增溢出、未命名、异常提示或小目标。达标后只在本地提交样式并写入预览，未通过保留原因。触控尺寸只是筛查指标，仍需实际验证主任务。
+- 自动固定团队仅给 Gemini 主持预设开启 `implement_lead: true` 和 `single_review: true`，每次派发限一轮一个 Codex 子任务。先读通用 [ux-design](../../.agents/skills/ux-design/SKILL.md)，再用 [workbench-ux](../../.agents/skills/workbench-ux/SKILL.md) 补充产品语境。移植时可单独复制 ux-design 整个目录，无需脚本或仓库。
+- 设计轮从全站提问，可重做导航、视觉系统和跨页流程。在隔离 web/src 重组 TS、TSX 和 CSS。ux-cycle.mjs 保存补丁和类型检查，不按改动文件数评分。有巡检失败先修复。正常情况下接着复核刚生成的补丁。积压时其余轮次先处理最早的候选，每四轮在没有紧邻新补丁时留出设计机会。
+- 整合轮双方只读核对同一个完整补丁，分别给出 `UX_REVIEW=accept 完整摘要`、decline 或 hold。格式不符、意见不一致、无法验证和回归失败都保留待查。两人均拒绝才记为不采纳。用 `node web/scripts/ux-history.mjs` 查看 pending、held、declined 和 integrated。held 保留在原目录，下次设计可吸收意见后另出新版。Git 中 UX-Candidate 和 UX-Declined 的完整摘要优先。
+- 双方明确接受后 ux-integration.mjs 核对摘要与实际路径，在隔离副本用已有依赖运行编译、测试、构建和双尺寸走查。此过程使用可信本机代码和团队，临时目录不能隔离恶意程序。验收检查任务覆盖、行为断言、溢出、无名控件、小目标和异常。步骤与控件数变化写入 after/journey.json。选择器失效时保留候选，迁移用例核对同一意图后再评估。通过且主线干净才提交并更新预览。通过回归不能证明审美提升。旧 ux-repair.mjs 的严格尺寸判据仅用于兼容旧样式提案。
+- 纯函数包 `web/scripts/packages/ux-evaluation/index.mjs` 无运行时依赖。调用 `evaluateJourney(before, after)`，输入同设备同数据的 flows 与 inventory（格式见 ux-pages.mjs），返回 issue 或 changes。宿主提供采样、设备配对、行为断言和发布策略。
 - 本机预览启动时可设置 LIFEAGENT_UX_PREVIEW 指向 data/ux/published 的绝对路径。已验证资源先写带内容哈希的文件再原子替换 index.html，刷新页面生效，运行中的会话不需要重启服务。未设置时使用嵌入文件。回退先暂停巡检，移走该目录的 index.html 即恢复内嵌版，按记录中的提交号 git revert 并保留任务号。
 - data/ux/review.json 记录当前派发，data/ux/提交号/cycle-轮次/ 保存检查、截图、decision 与 after。会话筛选「平台派生」可查具体任务。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
 

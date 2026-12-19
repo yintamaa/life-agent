@@ -5,13 +5,14 @@ import { mkdir, mkdtemp, rm, symlink, writeFile, readFile, lstat, realpath } fro
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 
-const controls = ["发送与回执", "会话搜索与定位", "知识检索与失败恢复", "待办与派活", "消息阅读与回复", "研发与设置"];
-export function strategy(stalled, failures, pending = []) {
-  if (failures.length) return { focus: "修复失败路径", mode: "regression" };
-  const covered = new Set(pending.filter(c => c.typed).map(c => c.focus));
-  const start = stalled % controls.length;
-  const focus = [...controls.slice(start), ...controls.slice(0, start)].find(f => !covered.has(f)) ?? controls[start];
-  return { focus, mode: stalled >= 2 ? "implementation" : "mixed" };
+export function strategy(stalled, failures, pending = [], cycle = 1) {
+  if (failures.length) return { focus: "优先恢复失败路径并检查上下游", mode: "regression" };
+  // Drain old work without freezing fresh design. Always review a new design next.
+  const newest = pending[0];
+  const item = newest?.cycle === cycle - 1 ? newest : pending.at(-1);
+  if (item && (newest.cycle === cycle - 1 || cycle % 4 !== 0))
+    return { focus: "整合第 " + item.cycle + " 轮", mode: "review", item };
+  return { focus: stalled ? "从全站重新判断最值得改变的体验，挑战已有结构与假设" : "全站体验探索和实现", mode: "design" };
 }
 export function nextStreak(stalled, outcome) {
   return outcome.startsWith("已合入 ") ? 0 : stalled + 1;
@@ -27,7 +28,7 @@ export async function collect(task, children, base, out) {
       !lead(task) || task.team?.phase !== "done") return;
   const cwd = resolve("data/node/worktrees/life-agent", task.id);
   if (task.workdir !== cwd || await realpath(cwd) !== cwd) return;
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 15000, maxBuffer: 512000 });
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 15000, maxBuffer: 4194304 });
   if (git("branch", "--show-current").trim() !== "life-agent/" + task.id) return;
   git("merge-base", "--is-ancestor", base, "HEAD");
   const paths = [...new Set([
@@ -35,7 +36,7 @@ export async function collect(task, children, base, out) {
     ...git("ls-files", "-oz", "--exclude-standard", "--", "web/src").split("\0")
   ].filter(Boolean))];
   if (!paths.length) return;
-  if (paths.length > 20 || paths.some(p => !/^web\/src\/(?:[\w-]+\/)*[\w.-]+\.(tsx?|css)$/.test(p))) throw Error("候选超出前端文件范围");
+  if (paths.some(p => !/^web\/src\/(?:[\w-]+\/)*[\w.-]+\.(tsx?|css)$/.test(p))) throw Error("候选超出前端文件范围");
   const dir = await mkdtemp(resolve("data/ux/.review-"));
   try {
     const tar = resolve(dir, "base.tar");
@@ -44,18 +45,25 @@ export async function collect(task, children, base, out) {
     const web = resolve(dir, "web");
     // Use a temporary index rooted at the trusted baseline, including new files.
     const stage = (...args) => execFileSync("git", args, { encoding: "utf8", timeout: 15000,
-      env: { ...process.env, GIT_INDEX_FILE: resolve(dir, "index"), GIT_WORK_TREE: dir }, maxBuffer: 512000 });
+      env: { ...process.env, GIT_INDEX_FILE: resolve(dir, "index"), GIT_WORK_TREE: dir }, maxBuffer: 4194304 });
     stage("read-tree", base);
     for (const path of paths) {
       const source = resolve(cwd, path);
-      if ((await realpath(source)) !== source || !(await lstat(source)).isFile() || (await lstat(source)).size > 256000)
-        throw Error("拒绝链接或过大文件");
       const dest = resolve(dir, path);
+      const info = await lstat(source).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (!info) {
+        await rm(dest);
+        continue;
+      }
+      if ((await realpath(source)) !== source || !info.isFile() || info.size > 256000)
+        throw Error("拒绝链接或过大文件");
       await mkdir(resolve(dest, ".."), { recursive: true });
       await writeFile(dest, await readFile(source));
     }
-    stage("add", "--", ...paths);
-    const patch = stage("diff", "--cached", "--no-ext-diff", "--no-textconv", base, "--", "web/src");
+    stage("add", "-A", "--", ...paths);
+    const patch = stage("diff", "--cached", "--no-renames", "--no-ext-diff", "--no-textconv", base, "--", "web/src");
     if (!patch) return;
     await writeFile(resolve(out, "candidate.patch"), patch);
     const hash = createHash("sha256").update(patch).digest("hex");

@@ -31,4 +31,4 @@
 ## 变更留存与体验设计
 
 - 所有改动都要关联任务，包括修复、配置、研究与文档。可沿用对应功能任务，在提交标题写 `TASK-编号`，在上下文更新原因、取舍、改动、验证和遗留风险。补录注明依据，不虚构验收。提交后运行 `python3 scripts/check-task-history.py`，历史基线见 `tasks/HISTORY.md`。
-- 可迁移经验提炼进 `docs/knowledge/` 或相应设计文档。工作台交互和设计评审使用 `.agents/skills/workbench-ux/SKILL.md`，将跨场景验证的决策和反例回写，保留同条件的脱敏证据或复现步骤。
+- 可迁移经验提炼进 `docs/knowledge/` 或相应设计文档。通用体验设计使用 `.agents/skills/ux-design/SKILL.md`，工作台交互和评审同时使用 `.agents/skills/workbench-ux/SKILL.md`，将跨场景验证的决策和反例回写，保留同条件的脱敏证据或复现步骤。
