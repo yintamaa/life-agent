@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-100 | Hub 匹配码与 CLI 选择连接 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-100.md) | 双端交互原型四组模拟通过，真实连接待实现 |
 | TASK-099 | 手动 UX 巡检与 Android 工作台 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-099.md) | 进行中 |
 | TASK-098 | UX RSI 任务选题与结构对照验证 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-098.md) | 独立包 2 项、前端 48 项、第 106 轮只读预演 |
 | TASK-097 | 小刺对话主区、来源命名与新版巡检覆盖 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-097.md) | 真实四宽度、独立包、46 项前端、Go 测试与新版巡检通过 |
