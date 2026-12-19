@@ -7,11 +7,13 @@ import { listTime } from "../lib/time";
 import type { SearchHit } from "../types";
 import type { SessionFilter } from "../lib/sessionList";
 import type { Sessions } from "./useSessions";
-import { SessionPicker } from "./SessionList";
+import { SessionPicker, type PickerPosition } from "./SessionList";
 
 type Mode = "消息" | SessionFilter;
 
-export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+  position?: PickerPosition;
+  remember: (value: PickerPosition) => void;
   onNew: () => void;
   mode: Mode;
   setMode: (mode: Mode) => void;
@@ -21,13 +23,14 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
   selected: string | null;
   onOpen: (id: string) => void;
 }) {
+  const browseByTouch = window.matchMedia("(pointer: coarse)").matches;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    el.querySelector("input")?.focus();
+    if (!browseByTouch) el.querySelector("input")?.focus();
     return () => el.close();
-  }, []);
+  }, [browseByTouch]);
   return <dialog className="modal session-search" ref={dialog} aria-label="搜索会话与消息"
     onKeyDown={e => {
       if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); }
@@ -40,7 +43,7 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>
     {mode === "消息" ? <MessageSearch onPick={onPick}/> :
-      <SessionPicker initial={mode} sessions={sessions} selected={selected} open={onOpen}/>}
+      <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen}/>}
   </dialog>;
 }
 

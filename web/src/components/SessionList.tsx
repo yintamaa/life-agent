@@ -139,15 +139,38 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
   </section>;
 }
 
-export function SessionPicker({ initial, ...props }: ListProps & { initial: SessionFilter }) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState(initial);
+export interface PickerPosition {
+  query: string;
+  filter: SessionFilter;
+  scope?: Pick<SessionGroup, "key" | "name">;
+  limit: number;
+  top: number;
+}
+
+export function SessionPicker({ initial, browseByTouch, position, remember, ...props }: ListProps & {
+  initial: SessionFilter;
+  browseByTouch: boolean;
+  position?: PickerPosition;
+  remember: (value: PickerPosition) => void;
+}) {
+  const [query, setQuery] = useState(position?.query ?? "");
+  const [filter, setFilter] = useState(position?.filter ?? initial);
   const targetLabel = useId();
   const scrollRequested = useRef(false);
-  const [limit, setLimit] = useState(30);
+  const [limit, setLimit] = useState(position?.limit ?? 30);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [scope, setScope] = useState<Pick<SessionGroup, "key" | "name">>();
+  const [scope, setScope] = useState<PickerPosition["scope"]>(position?.scope);
+  // Wait for showModal before restoring the list's scroll range.
+  useEffect(() => {
+    if (!position?.top) return;
+    const frame = requestAnimationFrame(() => { if (list.current) list.current.scrollTop = position.top; });
+    return () => cancelAnimationFrame(frame);
+  }, [position]);
+  function open(id: string) {
+    remember({ query, filter, scope, limit, top: list.current?.scrollTop ?? 0 });
+    props.open(id);
+  }
   const { entries, view } = props.sessions;
   const now = useNow(view === "recent", 60000);
   const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "projects", true), [entries, filter]);
@@ -186,19 +209,19 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         onChange={e => {
           const group = groups.find(g => g.key === e.target.value);
           setScope(group && { key: group.key, name: group.name });
-          reset(); input.current?.focus();
+          reset(); if (!browseByTouch) input.current?.focus();
         }}>
         <option value="">所有项目</option>
         {scope && !selectedGroup && <option value={scope.key}>{scope.name}</option>}
         {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
       </select> : <Search size={16} className="muted"/>}
-      <input autoFocus ref={input} type="search" aria-label="查找会话" aria-describedby={targetLabel} placeholder="搜索标题、项目、路径或 Agent"
+      <input autoFocus={!browseByTouch} ref={input} type="search" aria-label="查找会话" aria-describedby={targetLabel} placeholder={browseByTouch ? "搜索会话" : "搜索标题、项目、路径或 Agent"}
         value={query} onChange={e => { setQuery(e.target.value); reset(); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (e.key === "Enter") {
             e.preventDefault();
-            if (target) props.open(target.id);
+            if (target) open(target.id);
           }
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -219,13 +242,13 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
     </div>
     <div className="session-filters">
       <OriginSwitch label="搜索来源" value={props.sessions.origin} onChange={next => {
-        props.sessions.setOrigin(next); setScope(undefined); reset(); input.current?.focus();
+        props.sessions.setOrigin(next); setScope(undefined); reset(); if (!browseByTouch) input.current?.focus();
       }} />
       {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
-        setFilter(f); reset(); input.current?.focus();
+        setFilter(f); reset(); if (!browseByTouch) input.current?.focus();
       }}>{f}</button>)}
     </div>
-    <div className="session-target" id={targetLabel}>
+    <div className="session-target" data-inline={!!target && current < limit} id={targetLabel}>
       {target && <>
         {current < limit && <span>回车打开</span>}
         <strong title={target.title}>{target.title}</strong>
@@ -234,7 +257,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
           <button type="button" className="btn" key={"locate:" + target.id}
             aria-label={"定位 " + target.title} onClick={locate}>定位</button>
           <button type="button" className="btn" key={"open:" + target.id}
-            aria-label={"打开 " + target.title} onClick={() => props.open(target.id)}>打开</button>
+            aria-label={"打开 " + target.title} onClick={() => open(target.id)}>打开</button>
         </>}
       </>}
       <span role="status">{!target && (cursor.lost
@@ -245,7 +268,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
     <div className="modal-results session-results" ref={list}>
       {matches.slice(0, limit).map((item, i) => <div key={item.id} className={current === i ? "is-cursor" : ""}>
         {headings.has(item.id) && <h3 className="session-result-group">{headings.get(item.id)}</h3>}
-        <SessionRow {...props} item={item} />
+        <SessionRow {...props} open={open} item={item} />
       </div>)}
       {!matches.length && <div className="modal-hint">{query ? "没有匹配的会话" : "暂无相关会话"}</div>}
       {matches.length > limit && <button className="ask-more" onClick={() => setLimit(limit + 30)}>再显示 {Math.min(30, matches.length - limit)} 条</button>}

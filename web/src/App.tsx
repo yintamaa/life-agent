@@ -14,6 +14,7 @@ import { HandoffModal } from "./components/HandoffModal";
 import { PersonalPage } from "./components/PersonalPage";
 import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
+import type { PickerPosition } from "./components/SessionList";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { isLead } from "./lib/task";
@@ -55,7 +56,26 @@ const parseHash = () => {
 export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
-  const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
+  const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
+    history.state?.sessionPicker ? "最近" : null);
+  // Android WebView delegates system Back to browser history. Give the
+  // full-screen picker its own entry without replacing the underlying route.
+  // Keep only the latest return position in memory. Don't persist search terms in URLs or history.
+  const [returnTo, setReturnTo] = useState<{ key: number; position: PickerPosition }>();
+  const browseSessions = () => {
+    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker)
+      history.pushState({ ...history.state, sessionPicker: Date.now() }, "");
+    setSearch("最近");
+  };
+  const closeSearch = () => {
+    if (history.state?.sessionPicker) history.back();
+    else setSearch(null);
+  };
+  useEffect(() => {
+    const restore = () => setSearch(history.state?.sessionPicker ? "最近" : null);
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [hubError, setHubError] = useState("");
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
@@ -125,6 +145,7 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
+        if (history.state?.sessionPicker) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
     };
@@ -259,7 +280,7 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => setSearch("最近")}>
+        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={browseSessions}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
@@ -278,10 +299,22 @@ export default function App() {
         </nav>
         <button className="rail-create" onClick={newSession}><Plus size={18}/>新建会话</button>
       </ActionDialog>}
-      {search && <SearchModal onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
-        onOpen={id => { setSearch(null); openRow(id); }}
-        onClose={() => setSearch(null)}
-        onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
+      {search && <SearchModal
+        position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}
+        remember={position => {
+          if (history.state?.sessionPicker) setReturnTo({ key: history.state.sessionPicker, position });
+        }}
+        onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+        onOpen={id => {
+          if (history.state?.sessionPicker && (id === peek || (id === session && !peek))) return closeSearch();
+          setSearch(null); openRow(id);
+        }}
+        onClose={closeSearch}
+        onPick={(h) => {
+          if (history.state?.sessionPicker && location.hash === "#/messages") closeSearch();
+          else { setSearch(null); navigate("messages"); }
+          setJumpTo({ id: h.conversation_id, nonce: Date.now() });
+        }}
       />}
       {handoff && (
         <HandoffModal personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}

@@ -14,10 +14,10 @@ const server = await createServer({
 try {
   await server.listen();
   const origin = new URL(server.resolvedUrls.local[0]).origin;
-  for (const width of [1366, 1024, 390, 320]) {
+  for (const width of [1366, 1024, 390, 360, 320]) {
     const page = await browser.newPage({
       viewport: { width, height: 844 }, colorScheme: width === 390 ? "dark" : "light",
-      serviceWorkers: "block",
+      serviceWorkers: "block", hasTouch: width <= 760, isMobile: width <= 760,
     });
     const errors = [];
     await page.route("**/*", route => {
@@ -33,6 +33,38 @@ try {
       if (response.status() >= 500) errors.push("服务器错误 " + response.status());
     });
     page.on("pageerror", error => errors.push(error.message));
+    if (width <= 760) {
+      for (const entry of ["/", "/?ui=2"]) {
+        await page.goto(origin + entry + "#/today");
+        const tab = page.locator(".tabbar-item").filter({hasText: "会话"});
+        const picker = page.locator("dialog.session-search[open]");
+        await tab.tap();
+        await picker.waitFor();
+        const browsing = () => picker.evaluate(d => !d.querySelector("input:focus") && d.scrollWidth <= d.clientWidth);
+        assert(await browsing());
+        assert(await picker.locator(".session-tabs button, .session-filters button").evaluateAll(
+          buttons => buttons.length > 0 && buttons.every(b => b.offsetHeight >= 48 && b.offsetWidth >= 48)));
+        await picker.getByRole("button", {name:"全部", exact:true}).tap();
+        assert(await browsing());
+        const row = picker.locator(".agent-row.is-idle").first();
+        const term = (await row.locator(".agent-row-title").innerText()).slice(0, 3);
+        await picker.getByLabel("查找会话", {exact:true}).fill(term);
+        await row.tap();
+        await page.locator(".session-page").waitFor();
+        await page.goBack();
+        await picker.waitFor();
+        assert.equal(await picker.getByLabel("查找会话", {exact:true}).inputValue(), term);
+        assert(await browsing());
+        await page.goBack();
+        await picker.waitFor({state:"detached"});
+        assert.equal(new URL(page.url()).hash, "#/today");
+        await tab.tap();
+        await picker.getByLabel("查找会话", {exact:true}).tap();
+        assert(await picker.evaluate(d => !!d.querySelector("input:focus")));
+        await picker.getByLabel("关闭搜索").tap();
+        await picker.waitFor({state:"detached"});
+      }
+    }
     await page.goto(origin + "/?ui=2#/today");
     await page.locator(".desk-top .mock-tag").waitFor();
     const draft = page.getByLabel("让小刺去办");
