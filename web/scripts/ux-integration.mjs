@@ -1,3 +1,4 @@
+import { requiresHold } from "./packages/ux-planning/index.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -77,6 +78,7 @@ export function applySnapshot(dir, patch) {
 }
 
 export async function verifyCandidate(head, out, item, approval) {
+  if (requiresHold(item)) throw Error("设计候选缺少验证记录");
   if (approval && decision(approval.task, approval.children, item.hash) !== "accept")
     throw Error("缺少完整补丁的双人同意");
   const root = resolve("data/ux");

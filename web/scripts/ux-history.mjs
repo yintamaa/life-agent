@@ -1,3 +1,4 @@
+import { requiresHold } from "./packages/ux-planning/index.mjs";
 // A decision is immutable evidence of one attempt. Link later reviews through Git.
 import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -23,6 +24,7 @@ export function summarize(decisions, log) {
     if (hash && row.cycle > (reviews.get(hash)?.cycle ?? 0))
       reviews.set(hash, { ...row.review, cycle: row.cycle, outcome: row.outcome });
   }
+  const designs = new Set();
   const candidates = new Map();
   const durations = [];
   let automatic = 0;
@@ -30,21 +32,25 @@ export function summarize(decisions, log) {
     if (row.outcome?.startsWith("已合入 ")) automatic++;
     const ms = row.finished - Date.parse(row.submitted);
     if (ms >= 0) durations.push(ms);
+    if (row.plan?.mode === "design" && row.plan.kind && Number.isSafeInteger(row.cycle))
+      designs.add(row.cycle);
     const c = row.candidate;
     if (!c || !/^[a-f0-9]{64}$/.test(c.hash)) continue;
     if (candidates.get(c.hash)?.cycle > row.cycle) continue;
     const review = reviews.get(c.hash);
-    candidates.set(c.hash, { base: row.head, review: review?.cycle > row.cycle ? review : undefined, cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
+    candidates.set(c.hash, { base: row.head, kind: row.plan?.kind, task: row.plan?.task, evidence: c.evidence,
+      incomplete: requiresHold({ ...c, kind: row.plan?.kind }),
+      review: review?.cycle > row.cycle ? review : undefined, cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
       typed: c.typed, peerReplied: c.peerReplied, revision: adopted.get(c.hash), declinedAt: declined.get(c.hash) });
   }
   durations.sort((a, b) => a - b);
   const all = [...candidates.values()].sort((a, b) => b.cycle - a.cycle);
-  return { attempts: decisions.length, automatic, durationSamples: durations.length,
+  return { designs: [...designs].sort((a, b) => a - b), attempts: decisions.length, automatic, durationSamples: durations.length,
     medianMinutes: durations.length ? Math.round((durations[(durations.length - 1) >> 1] +
       durations[durations.length >> 1]) / 12000) / 10 : null,
     integrated: all.filter(c => c.revision), declined: all.filter(c => !c.revision && (c.declinedAt || c.review?.vote === "decline")),
-    held: all.filter(c => !c.revision && !c.declinedAt && c.review && c.review.vote !== "decline"),
-    pending: all.filter(c => !c.revision && !c.declinedAt && !c.review) };
+    held: all.filter(c => !c.revision && !c.declinedAt && (c.incomplete || c.review) && c.review?.vote !== "decline"),
+    pending: all.filter(c => !c.revision && !c.declinedAt && !c.incomplete && !c.review) };
 }
 
 export async function history(root) {

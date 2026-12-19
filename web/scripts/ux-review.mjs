@@ -6,6 +6,7 @@ import { statfs, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { lowSpace, collect, strategy, nextStreak } from "./ux-cycle.mjs";
 import { history } from "./ux-history.mjs";
+import { evidence } from "./packages/ux-planning/index.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -35,6 +36,18 @@ async function review() {
   });
   if (state.head && !/^[0-9a-f]{40}$/.test(state.head)) throw Error("无效基准");
   const changed = !state.head || !!git("diff", "--name-only", state.head, head, "--", ...paths);
+  const planFor = (ledger, failures, cycle, stalled) => {
+    const plan = strategy(stalled, failures, ledger.pending, cycle, ledger.designs);
+    if (plan.item) plan.patch = patchLocation(root, plan.item);
+    return plan;
+  };
+  if (process.argv.includes("--preview-plan")) {
+    if (state.task && !state.outcome) return "前轮未完成，暂不预测";
+    const cycle = (state.cycle || 0) + 1;
+    const plan = planFor(await history(root), [], cycle, changed && state.outcome !== "已合入 " + head ? 0 : state.stalled || 0);
+    return "第 " + cycle + " 轮预演（假定巡检通过，未派发）\n" +
+      brief(head, resolve(root, head, "cycle-" + cycle), state.outcome || "首次扫描", plan);
+  }
   let retry = 0;
   if (state.task && !state.outcome) {
     const url = "tasks/" + encodeURIComponent(state.task);
@@ -52,12 +65,17 @@ async function review() {
       try { state.candidate = await collect(task, children, state.head, out); }
       catch (error) { state.collectionError = true; console.error(error.message); }
     }
+    if (state.candidate && state.plan?.kind)
+      state.candidate.evidence = evidence(task.result, state.plan.kind);
     let outcome = interrupted ? "任务中断" : state.collectionError ? "候选采集失败" :
       state.candidate ? (state.candidate.typed ? "交互候选待整合" : "候选类型检查失败") : "未产生补丁";
+    if (state.candidate?.typed && state.plan?.kind && (!state.candidate.evidence || !state.candidate.peerReplied))
+      outcome = "设计证据或独立反馈缺失，保留补丁";
     if (eligible && task.id === state.task && state.plan?.mode === "review") {
       const { item } = state.plan;
       const vote = decision(task, children, item.hash);
-      state.review = { hash: item.hash, vote };
+      state.review = { hash: item.hash, vote,
+        feedback: [task, ...children].map(t => t.result?.slice(-600)).filter(Boolean) };
       outcome = vote === "decline" ? "双方不采纳" : "整合保留，需复核";
       if (vote === "accept") {
         if (changed || state.failures?.length) outcome = "基线变化或走查失败，保留补丁";
@@ -123,12 +141,11 @@ async function review() {
   const stalled = changed && !follow ? 0 : state.stalled || 0;
   const ledger = await history(root);
   await writeFile(resolve(out, "history.json"), JSON.stringify({ ...ledger, comparison }, null, 2));
-  const plan = strategy(stalled, failures, ledger.pending, cycle);
-  if (plan.item) plan.patch = patchLocation(root, plan.item);
+  const plan = planFor(ledger, failures, cycle, stalled);
   const instruction = brief(head, out, (state.outcome || "首次扫描") + "，连续未合入 " + stalled + " 轮", plan);
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },
-    body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX · " + (plan.item ? plan.focus : "全站设计 " + head.slice(0, 8)), instruction, auto_start: true }),
+    body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX · " + plan.focus, instruction, auto_start: true }),
   });
   await save({ head, cycle, plan, comparison, stalled, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
   return "已派发 " + head.slice(0, 8);

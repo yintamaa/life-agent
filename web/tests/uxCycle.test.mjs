@@ -15,8 +15,8 @@ test("review new proposals, drain older ones and still make space for redesign",
   const pending = [{ cycle: 7 }, { cycle: 2 }];
   assert.equal(strategy(0, ["error"], pending, 8).mode, "regression");
   assert.equal(strategy(1, [], pending, 8).item.cycle, 7);
-  assert.equal(strategy(0, [], pending, 9).item.cycle, 2);
-  assert.equal(strategy(0, [], pending, 12).mode, "design");
+  assert.equal(strategy(0, [], pending, 9, [7]).item.cycle, 2);
+  assert.equal(strategy(0, [], pending, 10, [7]).mode, "design");
   assert.equal(strategy(0, [], [], 9).mode, "design");
   assert.equal(nextStreak(2, "交互候选待整合"), 3);
   assert.equal(nextStreak(2, "已合入 abc"), 0);
@@ -119,4 +119,39 @@ test("only dispatch to the configured Gemini model with a Codex reviewer", () =>
   assert.equal(ready({ ...team, agent: "ux-codex" }, agents), false);
   agents[0].model = "default";
   assert.equal(ready(team, agents), false);
+});
+
+test("new policy starts with a focused prototype even with a legacy backlog", async () => {
+  const { brief } = await import("../scripts/ux-brief.mjs");
+  const pending = [{ cycle: 101 }, { cycle: 90 }];
+  const plan = strategy(15, [], pending, 106);
+  assert.equal(plan.kind, "structure");
+  const describe = plan => brief("head", "out", "prior", plan);
+  assert.match(describe(plan), /可点击/);
+  assert.match(describe(plan), /UX_DESIGN=/);
+  assert.match(describe(plan), /ui=2/);
+  assert.equal(strategy(0, [], pending, 107, [106]).item.cycle, 90);
+  assert.equal(strategy(0, [], pending, 109, [106]).kind, "local");
+  assert.doesNotMatch(describe(strategy(0, ["500"], pending, 106)), /UX_DESIGN=/);
+  assert.match(describe(strategy(0, [], pending, 107, [106])), /UX_REVIEW=/);
+});
+
+test("only complete new design records enter review, preserving legacy proposals", async () => {
+  const { summarize } = await import("../scripts/ux-history.mjs");
+  const plan = strategy(0, [], [], 106);
+  const candidate = { hash: "d".repeat(64), typed: true, peerReplied: true };
+  const run = changes => summarize([{ cycle: 106, plan, candidate: { ...candidate, ...changes } }], "");
+  assert.equal(run({}).held.length, 1);
+  assert.equal(run({}).pending.length, 0);
+  const partial = { replay: "steps" };
+  assert.equal(run({ evidence: partial }).pending.length, 0);
+  const { verifyCandidate } = await import("../scripts/ux-integration.mjs");
+  await assert.rejects(verifyCandidate("", "", run({ evidence: partial }).held[0]), /缺少验证记录/);
+  const evidence = { ...partial, baseline: "A", candidate: "B", alternative: "C",
+    desktop: "keyboard", mobile: "touch", cost: "cost", counterexample: "exception" };
+  assert.equal(run({ evidence, typed: false }).held.length, 1);
+  assert.equal(run({ evidence, peerReplied: false }).held.length, 1);
+  assert.deepEqual(run({ evidence }).designs, [106]);
+  assert.equal(run({ evidence }).pending[0].task, plan.task);
+  assert.equal(summarize([{ cycle: 90, candidate }], "").pending.length, 1);
 });

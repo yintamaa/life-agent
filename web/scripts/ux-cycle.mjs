@@ -5,14 +5,14 @@ import { mkdir, mkdtemp, rm, symlink, writeFile, readFile, lstat, realpath } fro
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 
-export function strategy(stalled, failures, pending = [], cycle = 1) {
-  if (failures.length) return { focus: "优先恢复失败路径并检查上下游", mode: "regression" };
-  // Drain old work without freezing fresh design. Always review a new design next.
-  const newest = pending[0];
-  const item = newest?.cycle === cycle - 1 ? newest : pending.at(-1);
-  if (item && (newest.cycle === cycle - 1 || cycle % 4 !== 0))
-    return { focus: "整合第 " + item.cycle + " 轮", mode: "review", item };
-  return { focus: stalled ? "从全站重新判断最值得改变的体验，挑战已有结构与假设" : "全站体验探索和实现", mode: "design" };
+import { schedule } from "./packages/ux-planning/index.mjs";
+import { policy } from "./ux-policy.mjs";
+
+export function strategy(stalled, failures, pending = [], cycle = 1, designs = []) {
+  const plan = schedule(policy, { cycle, failures, pending, designs });
+  if (plan.mode === "design" && stalled >= policy.interval)
+    plan.rethink = true;
+  return plan;
 }
 export function nextStreak(stalled, outcome) {
   return outcome.startsWith("已合入 ") ? 0 : stalled + 1;
