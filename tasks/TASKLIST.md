@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-093 | 工作台原型对照与 RSI 交付复盘 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-093.md) | 共享记录、原型静态资源、双尺寸示例与 12 轮决策核对 |
 | TASK-092 | 空白会话与 Gemini 每小时主持 UX 巡检 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-092.md) | 109 状态、28 组流程、38 项前端测试、Go 工作包和三尺寸预览通过 |
 | TASK-091 | RSI 交互补丁、停滞恢复与发送回执 | in_progress | P1 | agent | 2026-12-19 | [context](context/TASK-091.md) | 80–89 轮已整合，109 状态、28 组流程、35 项前端测试通过 |
 | TASK-090 | 会话可靠发送、全站体验改版与常驻迭代 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-090.md) | 双尺寸 91 状态、三尺寸预览、22 项前端与 Go 全量通过 |
