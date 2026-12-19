@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-104 | Android 安装包与下载入口 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-104.md) | 11 项单测、lint 与签名校验通过，待确认正式签名 |
 | TASK-101 | README 首屏与上手指引 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-101.md) | 链接、构建、配置测试和零连接器启动通过 |
 | TASK-098 | UX RSI 任务选题与结构对照验证 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-098.md) | 独立包 2 项、前端 48 项、第 106 轮只读预演 |
 | TASK-097 | 小刺对话主区、来源命名与新版巡检覆盖 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-097.md) | 真实四宽度、独立包、46 项前端、Go 测试与新版巡检通过 |

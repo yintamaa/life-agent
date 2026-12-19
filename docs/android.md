@@ -125,3 +125,12 @@ App 侧的可靠性：
 - 真机和国产系统（后台存活、MIUI「通知类短信」权限）；
 - 通知上的「允许 / 拒绝」按钮（需要真实的 Agent 审批）；
 - 经 Tailscale 和令牌 Cookie 访问（令牌 Cookie 有 Go 单元测试）。
+
+## 发布 Android 安装包
+
+维护者使用 JDK 17 和 Android SDK 35。先确认原签名证书，换签后无法直接覆盖安装。正式密钥和密码只保存在仓库外，另做加密备份。
+
+1. 在 GitHub Actions 配置 Secrets `ANDROID_KEYSTORE_BASE64`（单个签名条目的密钥库经 Base64 编码）、`ANDROID_KEYSTORE_PASSWORD`（库与条目共用密码）。在 Variables 设置 `ANDROID_CERT_SHA256`，用既有可信证书的 SHA-256，64 位小写十六进制，不带冒号。
+2. 更新 `android/app/build.gradle.kts` 的 versionName，每次升级递增 versionCode。先运行 `make android-test android`。本地未配置签名时产物仅供测试。
+3. 在审核过的提交上推送 `android-v<versionName>` 标签会触发公开发布。工作流运行测试和 lint，重新签名，验证对齐、证书、包名、版本和调试标志，再上传 `life-agent.apk` 与 `life-agent.apk.sha256`。缺少签名配置时发布失败。
+4. 下载两个文件并运行 `shasum -a 256 -c life-agent.apk.sha256`。可用 `scripts/android-verify.sh life-agent.apk 0.1.0 "$ANDROID_CERT_SHA256"` 独立复核，版本按实际替换。指定 `ANDROID_HOME`，Build Tools 默认 35.0.0，可用 `BUILD_TOOLS_VERSION` 覆盖。

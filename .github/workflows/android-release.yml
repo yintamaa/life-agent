@@ -1,0 +1,61 @@
+name: Android APK
+on:
+  push:
+    tags: ['android-v*']
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test and build
+        run: make android-test android
+      - name: Sign and verify
+        env:
+          STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf %s "$STORE" | base64 --decode > "$key"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-pass env:PASSWORD \
+            --out life-agent.apk android/app/build/outputs/apk/release/app-release.apk
+          scripts/android-verify.sh life-agent.apk "${GITHUB_REF_NAME#android-v}" "$CERT_SHA256"
+          sha256sum life-agent.apk > life-agent.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: |
+            life-agent.apk
+            life-agent.apk.sha256
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c life-agent.apk.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+            --title "life-agent Android ${GITHUB_REF_NAME#android-v}" \
+            --notes "Android 8.0+ · 安装 life-agent.apk 后连接自己的 Hub。短信与通知采集按需授权。[安装说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/android.md)" \
+            life-agent.apk life-agent.apk.sha256
