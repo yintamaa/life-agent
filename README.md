@@ -84,7 +84,7 @@ make test
 ```
 
 - 前端开发：`make dev` 起后端，另开 `cd web && pnpm dev`（`/api` 代理到 7788）。
-- 脱离后端预览：`VITE_MOCK=1 pnpm dev`，使用示例数据。
+- 工作台和开发预览都使用本机服务，连接失败时显示错误。新版入口为 `http://127.0.0.1:7788/?ui=2#/today`。示例数据仅用于隔离测试。
 - 常开的 Mac 上常驻运行：见 `deploy/com.lifeagent.hub.plist`。
 
 ## 多端访问

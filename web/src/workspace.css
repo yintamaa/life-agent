@@ -145,3 +145,8 @@
 
 .app .session-page .thread-actions .btn { min-height: 40px; }
 .studio-dialog select { min-height: 40px; }
+.hub-error {
+  position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 50;
+  width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; pointer-events: none;
+  border-radius: 10px; color: var(--text); background: var(--err-soft); box-shadow: 0 3px 16px #0002;
+}

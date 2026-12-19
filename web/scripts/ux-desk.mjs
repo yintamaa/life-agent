@@ -1,17 +1,25 @@
-// Run against a local VITE_MOCK=1 preview. No approvals or sends.
+// Test-only server with no API proxy. No approvals or sends.
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({ channel: "chrome" });
+const server = await createServer({
+  root: fileURLToPath(new URL("../", import.meta.url)), mode: "test",
+  configFile: false, envFile: false, esbuild: { jsx: "automatic" },
+  server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
+});
 try {
+  await server.listen();
+  const origin = new URL(server.resolvedUrls.local[0]).origin;
   for (const width of [1366, 1024, 390, 320]) {
     const page = await browser.newPage({
       viewport: { width, height: 844 }, colorScheme: width === 390 ? "dark" : "light",
       serviceWorkers: "block",
     });
     const errors = [];
-    const origin = "http://127.0.0.1:" + (process.argv[2] || "5174");
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
       return url.origin === origin && !url.pathname.startsWith("/api/") && route.request().method() === "GET"
@@ -79,5 +87,6 @@ try {
     console.log(width, "passed");
   }
 } finally {
+  await server.close();
   await browser.close();
 }

@@ -56,6 +56,7 @@ export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
+  const [hubError, setHubError] = useState("");
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
@@ -90,7 +91,19 @@ export default function App() {
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
-    const load = () => api.counts().then(setCounts).catch(() => {});
+    let latest = 0;
+    const load = async () => {
+      const seq = ++latest;
+      try {
+        const next = await api.counts();
+        if (seq !== latest) return;
+        setCounts(next);
+        setHubError("");
+      } catch (error) {
+        if (seq !== latest) return;
+        setHubError(error instanceof ApiError ? `工作台数据读取失败（HTTP ${error.status}）` : "无法连接本地服务");
+      }
+    };
     const loadNodes = () => api.nodes().then(setNodes).catch(() => setNodes([]));
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
@@ -99,10 +112,10 @@ export default function App() {
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
-    const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
+    const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
-    return () => { clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
+    return () => { latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
   }, [loadWork, refreshOutside, preferences.refreshSeconds]);
 
   useEffect(() => {
@@ -192,6 +205,7 @@ export default function App() {
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
+      {hubError && <div role="alert" className="hub-error">{hubError}，数据可能不完整，正在重试</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />

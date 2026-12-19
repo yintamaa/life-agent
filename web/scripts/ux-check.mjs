@@ -10,7 +10,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
   await mkdir(out, { recursive: true });
   const server = await createServer({
     root: source, cacheDir, configFile: false, envFile: false,
-    esbuild: { jsx: "automatic" }, define: { "import.meta.env.VITE_UX_TEST_TRANSPORT": "true", "import.meta.env.VITE_MOCK": '"1"' },
+    mode: "test", esbuild: { jsx: "automatic" }, define: { "import.meta.env.VITE_UX_TEST_TRANSPORT": "true" },
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
   });
   let browser;
