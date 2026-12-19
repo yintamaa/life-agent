@@ -285,6 +285,7 @@ export interface Note {
 export type ModelChoice = { model: string; effort: string };
 
 export interface AssistantState {
+  can_start_topic?: boolean;
   roles?: { id: string; name: string; agent: string; brief: string; kind: "worker" | "reviewer"; available: boolean }[];
   ticket?: string;
   approvals?: Approval[];

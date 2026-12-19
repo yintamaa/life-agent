@@ -229,7 +229,7 @@ export default function App() {
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}

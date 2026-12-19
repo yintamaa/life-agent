@@ -1,0 +1,15 @@
+.topic-history {
+  width:min(92vw,640px); max-height:80dvh; border:1px solid var(--border,#ddd);
+  padding:0; border-radius:18px; background:var(--surface,#fff); color:var(--text,#222);
+}
+.topic-history::backdrop { background:#15121050; }
+.topic-history[open] { display:flex; flex-direction:column; }
+.topic-history header { display:flex; align-items:center; padding:8px 14px; gap:8px; border-bottom:1px solid var(--border,#ddd); }
+.topic-history strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.topic-history section { overflow:auto; padding:12px; overflow-wrap:anywhere; }
+.topic-history section > button { display:flex; width:100%; flex-direction:column; gap:6px; text-align:left; align-items:start; padding:12px; }
+.topic-history button { min-height:40px; min-width:40px; border-radius:10px; color:inherit; }
+.topic-history button:hover { background:var(--hover,#eee); }
+.topic-history small,.topic-history article b { color:var(--text-2,#555); }
+.topic-history article { padding:8px; }
+.topic-history p { white-space:pre-wrap; line-height:1.65; margin:6px; }

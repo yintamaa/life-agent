@@ -452,3 +452,53 @@ func TestParseActions(t *testing.T) {
 		t.Fatalf("strip %q", got)
 	}
 }
+
+func TestAssistantFreshTopic(t *testing.T) {
+	m, st, rt := assistantRig(t, func(agent.Spec) string { return "上一轮专属回复" })
+	ctx := context.Background()
+	first, err := m.Ask(ctx, "上一轮专属指令")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "settled", func() bool { cur, _ := m.Main(ctx); return CanStartTopic(cur) })
+	prev, _ := m.Main(ctx)
+	for _, mutate := range []func(*store.Task){
+		func(v *store.Task) { v.Team.Awaiting = true },
+		func(v *store.Task) { v.Team.Questions = map[string]string{"q": "?"} },
+		func(v *store.Task) { v.PendingApprovals = 1 },
+		func(v *store.Task) { v.Team.Signals = []string{"review"} },
+		func(v *store.Task) { v.Team.Inbox = []string{"queued"} },
+	} {
+		v := prev
+		tm := *prev.Team
+		v.Team = &tm
+		mutate(&v)
+		if CanStartTopic(v) {
+			t.Fatal("unsettled topic accepted")
+		}
+	}
+	in := AssistantInput{Text: "另一个话题", Mode: "new_topic", MainID: first.ID}
+	next, err := m.AssistantMessage(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID == first.ID {
+		t.Fatal("reused task")
+	}
+	if _, err := m.AssistantMessage(ctx, in); err == nil {
+		t.Fatal("stale topic accepted")
+	}
+	waitFor(t, "second settled", func() bool { cur, _ := m.Main(ctx); return cur.ID == next.ID && CanStartTopic(cur) })
+	prompt := promptsOf(t, rt, next.ID, 1)[0]
+	if strings.Contains(prompt, "上一轮专属") || strings.Contains(prompt, "## 交接") || !strings.Contains(prompt, "另一个话题") {
+		t.Fatal("wrong context")
+	}
+	old, _ := st.GetTask(ctx, first.ID)
+	if !old.Team.Retired || old.Status != store.TaskDone {
+		t.Fatal("previous topic not archived")
+	}
+	rows, err := st.AssistantTopics(ctx)
+	if err != nil || len(rows) != 2 || rows[0].ID != next.ID || rows[1].ID != first.ID {
+		t.Fatalf("%v %v", rows, err)
+	}
+}

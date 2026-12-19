@@ -728,3 +728,28 @@ func (s *Store) RecentDialogue(ctx context.Context, id string) ([]TaskEvent, err
 	}
 	return out, rows.Err()
 }
+
+// AssistantTopics returns a compact index. Load transcripts only on explicit selection.
+type AssistantTopic struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Created int64  `json:"created"`
+}
+
+func (s *Store) AssistantTopics(ctx context.Context) ([]AssistantTopic, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, substr(instruction,1,80),created_at FROM tasks
+		WHERE json_extract(nullif(team,''),'$.role') = ? ORDER BY created_at DESC, id DESC`, TeamMain)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	topics := []AssistantTopic{}
+	for rows.Next() {
+		var t AssistantTopic
+		if err := rows.Scan(&t.ID, &t.Title, &t.Created); err != nil {
+			return nil, err
+		}
+		topics = append(topics, t)
+	}
+	return topics, rows.Err()
+}

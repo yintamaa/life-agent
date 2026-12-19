@@ -38,8 +38,9 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 	if text == "" {
 		return store.Task{}, errors.New("说点什么吧")
 	}
-	if in.Mode == "" {
-		return m.askMessage(ctx, text, in.Choice, in.Runtime, in.SwitchFrom, in.Question, in.GoalMode, in.GoalLimit)
+	if in.Mode == "" || in.Mode == "new_topic" {
+		in.Text = text
+		return m.askMessage(ctx, in)
 	}
 	if in.SwitchFrom != "" || in.Question != "" || in.GoalMode != "" {
 		return store.Task{}, errors.New("请单独切换或回复问题")

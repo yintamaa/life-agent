@@ -278,15 +278,24 @@ func (m *Manager) AskWithRuntime(ctx context.Context, text string, choice *store
 	if text == "" {
 		return store.Task{}, errors.New("说点什么吧")
 	}
-	return m.askMessage(ctx, text, choice, runtime, switchFrom, "", "", 0)
+	return m.askMessage(ctx, AssistantInput{Text: text, Choice: choice, Runtime: runtime, SwitchFrom: switchFrom})
 }
 
-func (m *Manager) askMessage(ctx context.Context, text string, choice *store.ModelChoice, runtime, switchFrom, question, goalMode string, limit int) (store.Task, error) {
+func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.Task, error) {
+	text, choice, runtime, switchFrom := input.Text, input.Choice, input.Runtime, input.SwitchFrom
+	question, goalMode, limit := input.Question, input.GoalMode, input.GoalLimit
 	ctx = context.WithoutCancel(ctx)
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	main, ok := m.Main(ctx)
 	active := ok && !main.Team.Retired
+	fresh := input.Mode == "new_topic"
+	if input.MainID != "" && (!ok || input.MainID != main.ID) {
+		return main, errors.New("小刺会话已变化，请刷新后再发送")
+	}
+	if fresh && (question != "" || !active || input.MainID != main.ID || !CanStartTopic(main)) {
+		return main, errors.New("当前对话已变化或还有工作需要处理，请先查看当前对话")
+	}
 	var goal *store.AssistantGoal
 	if goalMode != "" {
 		if question != "" || active && (main.Team.Goal.Open() || mainBusy(main) || len(main.Team.Questions)+len(main.Team.Inbox)+len(main.Team.Signals)+len(main.Team.ActionErrors) != 0) {
@@ -345,12 +354,16 @@ func (m *Manager) askMessage(ctx context.Context, text string, choice *store.Mod
 	if question != "" && (!active || main.Team.Questions[question] == "") {
 		return main, errors.New("问题已回答或会话已变化")
 	}
-	if !active {
+	if !active || fresh {
 		gen := 1
 		if ok {
 			gen = main.Team.Generation + 1
 		}
-		return m.startMain(ctx, gen, text, "", selected, p.Runtime, goal)
+		next, err := m.startMain(ctx, gen, text, "", selected, p.Runtime, goal)
+		if err == nil && fresh {
+			m.retireMain(ctx, main, next)
+		}
+		return next, err
 	}
 	tm := *main.Team
 	if goal != nil {
@@ -1216,6 +1229,21 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 	if err != nil {
 		return next, err
 	}
+	m.retireMain(ctx, old, next)
+	return next, nil
+}
+
+// CanStartTopic only allows a clean native session between settled turns.
+// Open notes remain visible through the snapshot and follow the new main.
+func CanStartTopic(t store.Task) bool {
+	tm := t.Team
+	return isMain(t) && !tm.Retired && t.Status == store.TaskIdle && !tm.Awaiting &&
+		!tm.Goal.Open() && t.PendingApprovals == 0 &&
+		len(tm.Inbox)+len(tm.Signals)+len(tm.ActionErrors)+len(tm.Questions)+len(tm.InFlightInbox)+len(tm.InFlightSignals) == 0
+}
+
+func (m *Manager) retireMain(ctx context.Context, old, next store.Task) {
+	tm := *old.Team
 	tm.Retired, tm.Inbox, tm.InboxModels, tm.Signals = true, nil, nil, nil
 	_ = m.setTeam(ctx, old.ID, tm)
 	_ = m.store.UpdateTask(ctx, old.ID, store.TaskPatch{Status: ptr(store.TaskDone)})
@@ -1224,7 +1252,6 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 			_ = m.store.UpdateNote(ctx, n.ID, store.NotePatch{MainID: ptr(next.ID)})
 		}
 	}
-	return next, nil
 }
 
 // Only bridge recent user-visible dialogue between independent native threads.

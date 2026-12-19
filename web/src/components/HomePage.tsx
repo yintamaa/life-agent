@@ -60,7 +60,7 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
   const dialog = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>();
-  const models = useAssistantModels(assistant, pending, "today");
+  const models = useAssistantModels(assistant, pending, "today", !!assistant?.can_start_topic);
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -217,14 +217,14 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
         setAsk("");
         if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
           submission.dismiss();
-          onNavigate("xiaoci");
+          onNavigate("xiaoci?topic=current");
         }
       });
     }}>
       <Sparkles size={19} className="ask-spark" aria-hidden />
       <textarea rows={1} title="Enter 发送，Shift+Enter 换行"
         onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} readOnly={pending}
-        onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
+        onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder={assistant?.can_start_topic ? "和小刺开始新话题…" : assistant?.main ? "继续小刺当前对话…" : "今天想让小刺做点什么？"} aria-label="让小刺去办" />
       <button className="btn btn-primary" aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || models.incomplete)} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
       {models.picker}
     </form>
@@ -351,7 +351,7 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
                 ))}
                 {notes.map((n) => (
                   <li key={n.id}>
-                    <button className="ask ask-row" onClick={() => onNavigate("xiaoci")}>
+                    <button className="ask ask-row" onClick={() => onNavigate("xiaoci?topic=current")}>
                       <ClipboardList size={15} className="ask-icon tone-warn" />
                       <span className="ask-main">
                         <span className="ask-title"><b className="ask-kind">便签等你拍板</b> · {n.title}</span>

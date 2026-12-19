@@ -1,12 +1,13 @@
+import { TopicHistory, type Line, type Topic } from "../packages/topics";
 import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, Activity, ArrowUp, ArrowUpRight, Code2, MessageSquareText, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, isMock, subscribe } from "../api";
+import { api, isMock, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
 import { Md } from "../lib/md";
@@ -173,7 +174,7 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
 }
 
 function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
-  const [showClosed, setShowClosed] = useState(() => !notes.some((n) => n.state !== "closed"));
+  const [showClosed, setShowClosed] = useState(false);
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
   if (!notes.length) return <div className="wall-empty">还没有便签。小刺派活时，每件事会变成一张便签贴在这里。</div>;
   return (
@@ -308,7 +309,24 @@ function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: stri
 
 const submission = assistantSubmissions.chat;
 
-export function AssistantPage({ onCountsChanged, onPeek, peek }: {
+async function readTopic(id: string) {
+  const lines: Line[] = [];
+  let after = 0;
+  while (true) {
+    const batch = await api.taskEvents(id, after);
+    for (const e of batch) {
+      if (!["user", "result", "error"].includes(e.type)) continue;
+      const text = e.payload.text || "";
+      lines.push({ author: e.type === "user" ? "我" : e.type === "error" ? "错误" : "小刺",
+        text: e.type === "result" ? stripActions(text) : text });
+    }
+    if (batch.length < 500) return lines;
+    after = batch[batch.length - 1].seq;
+  }
+}
+
+export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+  resume?: boolean;
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
@@ -317,19 +335,23 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const [state, setState] = useState<AssistantState | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
-  const [text, setText] = useSessionDraft("assistant");
-  const [modeDraft, chooseGoal] = useSessionDraft("assistant-goal");
+  const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
+  const fresh = !!state?.can_start_topic && view !== "current";
+  const blank = !state?.main || fresh;
+  const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
+  const [text, setText] = useSessionDraft(draftKey);
+  const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal");
   const goalMode = modeDraft as GoalMode | "";
-  const [limitDraft, saveLimit] = useSessionDraft("assistant-limit");
+  const [limitDraft, saveLimit] = useSessionDraft(draftKey + "-limit");
   const limit = Number(limitDraft) || 12;
   const setLimit = (value: number) => saveLimit(String(value));
   const goal = state?.main?.team?.goal;
   const openGoal = goal?.state === "active" || goal?.state === "paused";
   const sending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
-  const [replyTo, setReplyTo] = useSessionDraft("assistant-reply");
+  const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply");
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
-  const models = useAssistantModels(state, sending, "chat");
+  const models = useAssistantModels(state, sending, "chat", fresh);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall">("chat");
   const mainRef = useRef<string>("");
@@ -337,21 +359,31 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(() => api.assistant().then((s) => {
-    setState(s); setDisabled("");
-    const id = s.main?.id ?? "";
-    if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
-    if (!id) return;
-    return api.taskEvents(id, seqRef.current).then((evs) => {
-      if (!evs.length || mainRef.current !== id) return;
-      seqRef.current = Math.max(seqRef.current, evs[evs.length - 1].seq);
-      // Overlapping loads (StrictMode, SSE + poll) can return the same events: keep each seq once.
-      setEvents((cur) => {
-        const last = cur.length ? cur[cur.length - 1].seq : 0;
-        return [...cur, ...evs.filter((e) => e.seq > last)];
+  const request = useRef(0);
+  const load = useCallback(async () => {
+    const seq = ++request.current;
+    try {
+      const s = await api.assistant();
+      if (seq !== request.current) return;
+      if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
+      setState(s); setDisabled("");
+      const id = s.main?.id ?? "";
+      if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
+      if (!id) return;
+      if (s.can_start_topic && view !== "current") return;
+      await api.taskEvents(id, seqRef.current).then((evs) => {
+        if (seq !== request.current || !evs.length || mainRef.current !== id) return;
+        seqRef.current = Math.max(seqRef.current, evs[evs.length - 1].seq);
+        // Overlapping loads (StrictMode, SSE + poll) can return the same events: keep each seq once.
+        setEvents((cur) => {
+          const last = cur.length ? cur[cur.length - 1].seq : 0;
+          return [...cur, ...evs.filter((e) => e.seq > last)];
+        });
       });
-    });
-  }).catch((e) => setDisabled((e as Error).message)), []);
+    } catch (e) {
+      if (seq === request.current) setDisabled((e as Error).message);
+    }
+  }, [view]);
 
   const refresh = useRef(load);
   refresh.current = load;
@@ -360,13 +392,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refresh.current(), 300); });
     const poll = setInterval(() => refresh.current(), isMock() ? 1500 : 15_000);
-    return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
+    return () => { request.current++; clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [events.length, state?.busy]);
+  }, [events.length, state?.busy, blank]);
 
   const questions = state?.main?.team?.questions ?? {};
   useEffect(() => {
@@ -376,6 +408,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   }, [state]);
   useEffect(() => {
     if (!accepted) return;
+    setView("current");
     submission.dismiss();
     void load();
   }, [accepted, load]);
@@ -399,6 +432,11 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
   const ready = models.available ?? false;
+  function showCurrent() {
+    setView("current");
+    setTab("chat");
+    requestAnimationFrame(() => draft.current?.focus());
+  }
 
   return (
     <div className="page assistant">
@@ -406,13 +444,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
         <div className="page-title-row">
           <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
           <div className="assistant-title">
-            <h1>小刺{state?.main?.team?.generation ? <span className="assistant-gen">第 {state.main.team.generation} 代</span> : null}
+            <h1>小刺{!blank && state?.main?.team?.generation ? <span className="assistant-gen">第 {state.main.team.generation} 代</span> : null}
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}</h1>
             <div className="assistant-line">{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
             <Contribute />
-            {state?.main && (
+            {!blank && state?.main && (
               <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={sending || state.busy || openGoal}
                 title={state.suggest_handoff ? `已经跑了 ${state.main.team?.turns ?? 0} 轮，对话太长会变慢变糊涂，建议换代` : "让新的一代小刺接手"}>
                 <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? "该换代了" : "换代"}</span>
@@ -431,24 +469,22 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
 
       <div className={`assistant-body show-${tab}`}>
         <section className="assistant-chat" aria-label="和小刺的对话">
-          {goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
+          {state?.main && <div className="topic-toolbar">
+            <strong>{blank ? "新话题" : "当前对话"}</strong>
+            {!blank && state.can_start_topic && <button disabled={sending} onClick={() => {
+              setView("new"); draft.current?.focus();
+            }}><Plus size={16}/>新话题</button>}
+            {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
+              list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}/>}
+          </div>}
+          {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
           <div className="assistant-scroll" ref={scroller}>
-            {state?.main ? <Timeline events={events} busy={state.busy} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
+            {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} busy={state.busy} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
-                <Hedgehog mood="happy" size={96} />
-                <h2>你说需求，小刺去办</h2>
-                <p>小刺会拆分任务，分派给 Agent，再逐条验收。</p>
-                <div className="assistant-examples">
-                  {[
-                    { icon: MessageSquareText, text: "把今天群里 @我 的需求整理成便签" },
-                    { icon: Code2, text: "给 Life Agent 的任务列表加上分页" },
-                    { icon: Activity, text: "查一下昨晚的计量告警是怎么回事" },
-                  ].map(({ icon: Icon, text: example }) => (
-                    <button key={example} disabled={sending} onClick={() => { setText(example); draft.current?.focus(); }}>
-                      <Icon size={16}/><span>{example}</span><ArrowUpRight size={15}/>
-                    </button>
-                  ))}
-                </div>
+                <Hedgehog mood={m.mood} size={82} />
+                <h2>有什么交给我？</h2>
+                <p>{notes.some(n => n.state !== "closed") ? "我会继续跟进未完成的便签。" : "可以直接问我，也可以让我安排和跟进任务。"}</p>
+                {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>继续上次对话 <ChevronRight size={14}/></button>}
               </div>
             )}
           </div>
@@ -470,7 +506,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
           </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
             <textarea ref={draft} rows={1} value={text} readOnly={sending} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
-              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : "跟小刺说要办什么…"}
+              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
               onChange={e => { if (!sending) { submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={e => sendOnEnter(e, send)} />
             {err && <span className="composer-err">{err}</span>}
@@ -480,7 +516,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek }: {
             {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
             {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
             {models.picker}
-            {state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
+            {!blank && state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {state.ticket && <button type="button" aria-disabled={sending} disabled={!text.trim()} onClick={() => send("steer")}
                 title="使用当前回合的模型，交由原生会话处理">追加到本轮</button>}
               {!openGoal && <button type="button" aria-disabled={sending} disabled={!text.trim() || models.incomplete} onClick={() => send("background")}

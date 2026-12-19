@@ -21,6 +21,17 @@ import (
 // GET /api/tasks/{main.id}/events.
 func (s *Server) registerAssistant(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/assistant", s.assistantState)
+	mux.HandleFunc("GET /api/assistant/topics", func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		topics, err := s.Store.AssistantTopics(r.Context())
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, topics)
+	})
 	mux.HandleFunc("GET /api/session/models", func(w http.ResponseWriter, r *http.Request) {
 		if !s.workOK(w) {
 			return
@@ -85,6 +96,7 @@ type assistantState struct {
 	Main           *store.Task          `json:"main"`
 	Busy           bool                 `json:"busy"`
 	Queued         int                  `json:"queued"`
+	CanStartTopic  bool                 `json:"can_start_topic"`
 	SuggestHandoff bool                 `json:"suggest_handoff"`
 	Agent          string               `json:"agent"`
 	AgentReady     bool                 `json:"agent_ready"`
@@ -108,6 +120,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	out.Runtime, out.Runtimes = s.Work.RuntimeOptions(ctx)
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
+		out.CanStartTopic = work.CanStartTopic(main)
 		out.Ticket = s.Work.InputTicket(main)
 		if main.PendingApprovals > 0 {
 			out.Approvals, _ = s.Store.ListApprovals(ctx, main.ID, true)
