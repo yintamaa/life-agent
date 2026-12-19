@@ -1,0 +1,4 @@
+interface:
+  display_name: "跨场景 UX 设计与优化"
+  short_description: "从用户目标出发，诊断体验、探索设计方向并验证不同场景下的取舍"
+  default_prompt: "使用 $ux-design 评估这个体验，找出最影响用户的判断并给出可验证的改进。"

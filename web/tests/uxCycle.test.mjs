@@ -11,13 +11,13 @@ test("reserve 2 GiB of available disk blocks before new captures", () => {
   assert.equal(lowSpace({ bavail: 524288, bsize: 4096 }), false);
 });
 
-test("prioritize failures and rotate after missed integrations", () => {
-  assert.equal(strategy(0, ["error"]).mode, "regression");
-  assert.notEqual(strategy(1, []).focus, strategy(0, []).focus);
-  const pending = [{ focus: strategy(0, []).focus, typed: true }];
-  assert.equal(strategy(0, [], pending).focus, strategy(1, []).focus);
-  assert.equal(strategy(0, ["error"], pending).mode, "regression");
-  assert.equal(strategy(2, []).mode, "implementation");
+test("review new proposals, drain older ones and still make space for redesign", () => {
+  const pending = [{ cycle: 7 }, { cycle: 2 }];
+  assert.equal(strategy(0, ["error"], pending, 8).mode, "regression");
+  assert.equal(strategy(1, [], pending, 8).item.cycle, 7);
+  assert.equal(strategy(0, [], pending, 9).item.cycle, 2);
+  assert.equal(strategy(0, [], pending, 12).mode, "design");
+  assert.equal(strategy(0, [], [], 9).mode, "design");
   assert.equal(nextStreak(2, "交互候选待整合"), 3);
   assert.equal(nextStreak(2, "已合入 abc"), 0);
 });
@@ -54,6 +54,10 @@ test("capture tracked and new sources without staging the host checkout", async 
     assert.match(await readFile("data/ux/candidate.patch", "utf8"), /export const b/);
     await writeFile(resolve(workdir,"web/src/b.ts"), "const b: number = false;");
     assert.equal((await collect(task, [], base, "data/ux")).typed, false);
+    await rm(resolve(workdir, "web/src/main.ts"));
+    await writeFile(resolve(workdir,"web/src/b.ts"), "export const b = 2;");
+    assert.equal((await collect(task, [], base, "data/ux")).typed, true);
+    assert.match(await readFile("data/ux/candidate.patch", "utf8"), /deleted file mode/);
   } finally {
     process.chdir(initial);
     await rm(dir, { recursive: true, force: true });

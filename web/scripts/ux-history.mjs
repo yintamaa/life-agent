@@ -17,6 +17,12 @@ export function summarize(decisions, log) {
       (kind === "Candidate" ? adopted : declined).set(hash, revision);
     }
   }
+  const reviews = new Map();
+  for (const row of decisions) {
+    const hash = row.review?.hash;
+    if (hash && row.cycle > (reviews.get(hash)?.cycle ?? 0))
+      reviews.set(hash, { ...row.review, cycle: row.cycle, outcome: row.outcome });
+  }
   const candidates = new Map();
   const durations = [];
   let automatic = 0;
@@ -26,7 +32,9 @@ export function summarize(decisions, log) {
     if (ms >= 0) durations.push(ms);
     const c = row.candidate;
     if (!c || !/^[a-f0-9]{64}$/.test(c.hash)) continue;
-    candidates.set(c.hash, { cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
+    if (candidates.get(c.hash)?.cycle > row.cycle) continue;
+    const review = reviews.get(c.hash);
+    candidates.set(c.hash, { base: row.head, review: review?.cycle > row.cycle ? review : undefined, cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
       typed: c.typed, peerReplied: c.peerReplied, revision: adopted.get(c.hash), declinedAt: declined.get(c.hash) });
   }
   durations.sort((a, b) => a - b);
@@ -34,8 +42,9 @@ export function summarize(decisions, log) {
   return { attempts: decisions.length, automatic, durationSamples: durations.length,
     medianMinutes: durations.length ? Math.round((durations[(durations.length - 1) >> 1] +
       durations[durations.length >> 1]) / 12000) / 10 : null,
-    integrated: all.filter(c => c.revision), declined: all.filter(c => c.declinedAt),
-    pending: all.filter(c => !c.revision && !c.declinedAt) };
+    integrated: all.filter(c => c.revision), declined: all.filter(c => !c.revision && (c.declinedAt || c.review?.vote === "decline")),
+    held: all.filter(c => !c.revision && !c.declinedAt && c.review && c.review.vote !== "decline"),
+    pending: all.filter(c => !c.revision && !c.declinedAt && !c.review) };
 }
 
 export async function history(root) {

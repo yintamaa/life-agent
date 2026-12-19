@@ -1,3 +1,4 @@
+import { decision, patchLocation, verifyCandidate } from "./ux-integration.mjs";
 import { due, ready } from "./ux-team.mjs";
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
@@ -11,7 +12,7 @@ import { repair } from "./ux-repair.mjs";
 import { auditRevision, replay, uiPaths as paths } from "./ux-compare.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const auditPaths = ["web/scripts", ...paths];
+const auditPaths = [".agents/skills", "docs/ux", "web/scripts", ...paths];
 const changing = () => !!git("status", "--porcelain", "--", ...auditPaths);
 const root = resolve("data/ux");
 const stateFile = resolve(root, "review.json");
@@ -47,13 +48,31 @@ async function review() {
     const fix = eligible && (!state.plan || state.plan.mode === "mixed") && !state.failures?.length && approvedStyle(task, children);
     const out = resolve(root, state.head, "cycle-" + (state.cycle || 0));
     await mkdir(out, { recursive: true });
-    if (eligible && task.id === state.task) {
+    if (eligible && task.id === state.task && state.plan?.mode !== "review") {
       try { state.candidate = await collect(task, children, state.head, out); }
       catch (error) { state.collectionError = true; console.error(error.message); }
     }
     let outcome = interrupted ? "任务中断" : state.collectionError ? "候选采集失败" :
       state.candidate ? (state.candidate.typed ? "交互候选待整合" : "候选类型检查失败") : "未产生补丁";
-    if (fix && !changed && !state.collectionError && !state.candidate) {
+    if (eligible && task.id === state.task && state.plan?.mode === "review") {
+      const { item } = state.plan;
+      const vote = decision(task, children, item.hash);
+      state.review = { hash: item.hash, vote };
+      outcome = vote === "decline" ? "双方不采纳" : "整合保留，需复核";
+      if (vote === "accept") {
+        if (changed || state.failures?.length) outcome = "基线变化或走查失败，保留补丁";
+        else if (git("status", "--porcelain")) return "工作区有改动，等待整合";
+        else if (lowSpace(await statfs(root))) return "空间不足，等待整合";
+        else {
+          try { outcome = await verifyCandidate(head, out, item, { task, children }); }
+          catch (error) {
+            console.error(error);
+            outcome = "整合验证失败，保留补丁";
+            await writeFile(resolve(out, "integration.log"), String(error.stack || error));
+          }
+        }
+      }
+    } else if (fix && !changed && !state.collectionError && !state.candidate) {
       if (lowSpace(await statfs(root))) return "剩余不足 2 GiB，暂缓样式构建";
       try { outcome = await repair(state.head, out, fix); }
       catch (error) {
@@ -103,11 +122,12 @@ async function review() {
   const stalled = changed && !follow ? 0 : state.stalled || 0;
   const ledger = await history(root);
   await writeFile(resolve(out, "history.json"), JSON.stringify({ ...ledger, comparison }, null, 2));
-  const plan = strategy(stalled, failures, ledger.pending);
+  const plan = strategy(stalled, failures, ledger.pending, cycle);
+  if (plan.item) plan.patch = patchLocation(root, plan.item);
   const instruction = brief(head, out, (state.outcome || "首次扫描") + "，连续未合入 " + stalled + " 轮", plan);
   const result = await api("tasks", {
     method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "ux-" + template.id + "-" + head + "-" + cycle },
-    body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX 双人改进 · " + head.slice(0, 8), instruction, auto_start: true }),
+    body: JSON.stringify({ automatic: true, team_id: template.id, title: "UX · " + (plan.item ? plan.focus : "全站设计 " + head.slice(0, 8)), instruction, auto_start: true }),
   });
   await save({ head, cycle, plan, comparison, stalled, repair: true, retry, round, team: template.id, task: result.id, submitted: new Date().toISOString(), failures });
   return "已派发 " + head.slice(0, 8);
