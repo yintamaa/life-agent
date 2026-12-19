@@ -163,11 +163,11 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
         </div>
         {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
           : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-          : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无人工触发的会话在运行</div>
+          : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无正在运行的手动会话</div>
           : (
             <ul className="work-list">
               {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close?.(); onPeek(id); }} /></li>)}
-              {working.length === 0 && <li className="home-empty">暂无人工触发的会话在运行</li>}
+              {working.length === 0 && <li className="home-empty">暂无正在运行的手动会话</li>}
               {idleOutside.length > 0 && (
                 <li>
                   <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
@@ -354,7 +354,7 @@ export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOp
                     <button className="ask ask-row" onClick={() => onNavigate("xiaoci?topic=current")}>
                       <ClipboardList size={15} className="ask-icon tone-warn" />
                       <span className="ask-main">
-                        <span className="ask-title"><b className="ask-kind">便签等你拍板</b> · {n.title}</span>
+                        <span className="ask-title"><b className="ask-kind">任务待你确认</b> · {n.title}</span>
                         {n.reason && <span className="ask-sub">{n.reason}</span>}
                       </span>
                       <span className="ask-time">{relTime(n.updated_at)}</span>

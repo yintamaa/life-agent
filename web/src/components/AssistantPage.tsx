@@ -1,3 +1,4 @@
+import { ViewTabs } from "../packages/controls";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
 import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
@@ -43,13 +44,13 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
   const review = s.notes.filter((n) => column(n) === "review").length;
   if (!s.main) return { mood: "happy", line: "还没开始，跟小刺说说今天要办什么" };
   if (s.busy) return { mood: "thinking", line: s.queued ? `在想事情，你还有 ${s.queued} 条消息排着` : "在想事情…" };
-  if (needs) return { mood: "waiting", line: `${needs} 张便签等你拍板` };
-  if (review) return { mood: "thinking", line: `${review} 张便签等小刺验收` };
-  if (running) return { mood: "busy", line: `${running} 张便签在做` };
+  if (needs) return { mood: "waiting", line: `${needs} 项任务等你确认` };
+  if (review) return { mood: "thinking", line: `${review} 项任务等小刺验收` };
+  if (running) return { mood: "busy", line: `${running} 项任务进行中` };
   return { mood: "happy", line: "手上的事都办完了" };
 }
 
-const STATE_LABEL: Record<ReturnType<typeof column>, string> = { needs: "需要你", review: "待验收", running: "进行中", closed: "已完成" };
+const STATE_LABEL: Record<ReturnType<typeof column>, string> = { needs: "待你处理", review: "待验收", running: "进行中", closed: "已完成" };
 
 function noteItem(n: Note): AgentItem {
   const state = noteAgentState(n);
@@ -148,25 +149,25 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
           <textarea rows={2} autoFocus value={reply} title="Enter 发送，Shift+Enter 换行"
             onKeyDown={e => sendOnEnter(e, () => { if (!busy && reply.trim()) act("resume", reply); })} placeholder="告诉 Agent 接下来怎么做（留空就是“继续”）" onChange={(e) => setReply(e.target.value)} />
           <div className="note-actions">
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>发给它</button>
-            <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>算了</button>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>发送并继续</button>
+            <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>取消回复</button>
           </div>
         </div>
       )}
       {err && <div className="note-err">{err}</div>}
       <div className="note-actions">
         {col === "needs" && n.pending_approvals > 0 && n.state !== "needs_user" && (
-          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>去批准</button>
+          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>查看审批</button>
         )}
         {n.state === "needs_user" && reply === null && (
           <>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReply("")}>让它继续</button>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("accept")}>算它通过</button>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act("cancel")}>取消</button>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReply("")}>继续任务</button>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("accept")}>验收通过</button>
+            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act("cancel")}>取消任务</button>
           </>
         )}
         {n.task_id && (
-          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>看过程 <ChevronRight size={12} /></button>
+          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>查看过程 <ChevronRight size={12} /></button>
         )}
       </div>
     </li>
@@ -176,7 +177,7 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
 function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
   const [showClosed, setShowClosed] = useState(false);
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
-  if (!notes.length) return <div className="wall-empty">还没有便签。小刺派活时，每件事会变成一张便签贴在这里。</div>;
+  if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
   return (
     <div className="wall">
       {groups.map(({ k, list }) => {
@@ -255,7 +256,7 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
             return (
               <div key={e.seq} className="chat-supervision">
                 <button onClick={() => setOpen((o) => ({ ...o, [e.seq]: !o[e.seq] }))} aria-expanded={!!isOpen}>
-                  {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} 督办 · {lines.length} 张便签有变化 · {relTime(e.at)}
+                  {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} 进度更新 · {lines.length} 项任务 · {relTime(e.at)}
                 </button>
                 {isOpen && <pre>{lines.join("\n")}</pre>}
               </div>
@@ -278,9 +279,9 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
 
 /**
  * 小刺：常驻的主会话。你只管说需求，它拆成便签派给各台机器上的 Agent，
- * 逐条验收，有事才找你。左边是和它的对话，右边是便签墙。
+ * 逐条验收，有事才找你。对话、进度和分工独立查看。
  */
-/** "3 个 Agent 在跑 · 1 个等你" above the composer; opens into the list of live agents. */
+/** "3 项进行中 · 1 项待你处理" above the composer; opens into the list of live agents. */
 function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const [open, setOpen] = useState(false);
   const live = notes.filter((n) => n.state !== "closed" && n.task_id).map(noteItem)
@@ -290,7 +291,7 @@ function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: stri
   const needs = live.filter((a) => a.state === "needs").length;
   const working = live.filter((a) => a.state === "working" || a.state === "queued").length;
   const review = live.length - needs - working;
-  const head = [working && `${working} 个 Agent 在跑`, needs && `${needs} 个等你`, review && `${review} 个待验收`].filter(Boolean).join(" · ");
+  const head = [working && `${working} 项进行中`, needs && `${needs} 项待你处理`, review && `${review} 项待验收`].filter(Boolean).join(" · ");
   return (
     <div className={`run-tray${open ? " is-open" : ""}`}>
       <button className="run-tray-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -353,7 +354,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"chat" | "wall">("chat");
+  const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
@@ -413,9 +414,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     void load();
   }, [accepted, load]);
   const staleReply = !!state && !!replyTo && !questions[replyTo];
+  const openCount = state?.notes.filter(n => n.state !== "closed").length ?? 0;
+  const goalIssue = openCount ? "请先处理未完成的任务" : "";
+  const reviewIssue = state?.review_issue || "";
+  const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
   const send = (mode?: "steer" | "background") => {
     const t = text.trim();
-    if (!t || sending || staleReply || models.incomplete || goal?.state === "paused") return;
+    if (!t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused") return;
     setErr("");
     void submission.run(
       () => models.send(t, mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined),
@@ -423,7 +428,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     );
   };
   const handoff = () => {
-    if (!confirm("让新的一代小刺接手？没关的便签会原样交给它，旧的对话归档。")) return;
+    if (!confirm("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。")) return;
     api.handoff().then(() => load()).catch((e) => setErr((e as Error).message));
   };
   const changed = () => { load(); onCountsChanged?.(); };
@@ -444,31 +449,33 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         <div className="page-title-row">
           <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
           <div className="assistant-title">
-            <h1>小刺{!blank && state?.main?.team?.generation ? <span className="assistant-gen">第 {state.main.team.generation} 代</span> : null}
+            <h1>小刺
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}</h1>
             <div className="assistant-line">{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
             <Contribute />
-            {!blank && state?.main && (
+            {tab === "chat" && !blank && state?.main && (
               <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={sending || state.busy || openGoal}
-                title={state.suggest_handoff ? `已经跑了 ${state.main.team?.turns ?? 0} 轮，对话太长会变慢变糊涂，建议换代` : "让新的一代小刺接手"}>
-                <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? "该换代了" : "换代"}</span>
+                aria-label="交接对话" title="保留上次回复和未完成任务，转到新会话继续">
+                <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? "建议交接" : "交接对话"}</span>
               </button>
             )}
           </span>
         </div>
-        <div className="tabs assistant-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "chat"} className={`tab${tab === "chat" ? " is-active" : ""}`} onClick={() => setTab("chat")}>对话</button>
-          <button role="tab" aria-selected={tab === "wall"} className={`tab${tab === "wall" ? " is-active" : ""}`} onClick={() => setTab("wall")}>
-            便签 {notes.filter((n) => n.state !== "closed").length > 0 && <span className="tab-count">{notes.filter((n) => n.state !== "closed").length}</span>}
-            {needs > 0 && <span className="tab-dot" aria-label={`${needs} 张需要你`} />}
-          </button>
-        </div>
+        <ViewTabs<"chat" | "wall" | "team"> className="tabs assistant-tabs" label="小刺" value={tab} onChange={setTab}
+          items={[
+            { key: "chat", panel: "assistant-chat", label: "对话" },
+            { key: "wall", panel: "assistant-work", label: <>任务进度
+              {openCount > 0 && <span className="tab-count">{openCount}</span>}
+              {needs > 0 && <span className="tab-dot" aria-label={`${needs} 项待你处理`} />}
+            </> },
+            { key: "team", panel: "assistant-team", label: "团队分工" },
+          ]}/>
       </header>
 
-      <div className={`assistant-body show-${tab}`}>
-        <section className="assistant-chat" aria-label="和小刺的对话">
+      <div className="assistant-body">
+        <section className="assistant-chat" id="assistant-chat" role="tabpanel" aria-labelledby="assistant-chat-tab" hidden={tab !== "chat"}>
           {state?.main && <div className="topic-toolbar">
             <strong>{blank ? "新话题" : "当前对话"}</strong>
             {!blank && state.can_start_topic && <button disabled={sending} onClick={() => {
@@ -483,7 +490,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />
                 <h2>有什么交给我？</h2>
-                <p>{notes.some(n => n.state !== "closed") ? "我会继续跟进未完成的便签。" : "可以直接问我，也可以让我安排和跟进任务。"}</p>
+                <p>{notes.some(n => n.state !== "closed") ? "我会继续跟进未完成的任务。" : "可以直接问我，也可以让我安排和跟进任务。"}</p>
                 {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>继续上次对话 <ChevronRight size={14}/></button>}
               </div>
             )}
@@ -501,7 +508,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             </div>)}
           </div>}
           {!isMock() && <div className="goal-tools goal-row">
-            {!openGoal && !replyTo && <GoalPicker mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
+            {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
@@ -510,7 +517,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               onChange={e => { if (!sending) { submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={e => sendOnEnter(e, send)} />
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!sending && (!text.trim() || staleReply || models.incomplete || goal?.state === "paused")} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
+            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!sending && (!text.trim() || !!blocked || staleReply || models.incomplete || goal?.state === "paused")} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
               {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
             {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
@@ -520,18 +527,23 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               {state.ticket && <button type="button" aria-disabled={sending} disabled={!text.trim()} onClick={() => send("steer")}
                 title="使用当前回合的模型，交由原生会话处理">追加到本轮</button>}
               {!openGoal && <button type="button" aria-disabled={sending} disabled={!text.trim() || models.incomplete} onClick={() => send("background")}
-                title="独立建立便签，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
+                title="新建独立任务，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
               {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : "回车排队"}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
             </div>}
             {staleReply && <button disabled={sending} className="assistant-exit-reply" onClick={() => setReplyTo("")}>问题已处理，退出回复</button>}
           </div>
         </section>
-        <aside className="assistant-wall" aria-label="便签墙">
-          <section className="role-board" aria-label="小刺团队">
-            <div className="wall-title">小刺团队 <span>{state?.roles?.length ?? 0}</span>
-              <a href="#/agents?tab=resident">管理角色</a>
+        <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
+          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+        </section>
+        <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
+          <div className="role-board">
+            <div className="wall-title">协作成员 <span>{state?.roles?.length ?? 0}</span>
+              <a href="#/agents?tab=resident">管理成员</a>
             </div>
-            {!state?.roles?.length && <p className="muted">在常驻 Agent 中添加执行和复核角色，小刺会按职责分工。</p>}
+            <p>执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。</p>
+            {reviewIssue && <p className="notice">{reviewIssue}。团队复核和双方案比选暂不可用。</p>}
+            {goalIssue && <p>{goalIssue}，再起草协作任务。</p>}
             {state?.roles?.map((role) => {
               const assigned = notes.filter((note) => note.role_id === role.id && note.state !== "closed");
               return <div className="role-seat" key={role.id}>
@@ -544,11 +556,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
                 </button>)}
               </div>;
             })}
-            {!!state?.roles?.length && !openGoal && <button type="button" className="btn btn-ghost btn-sm" disabled={!!text || !!replyTo || sending || state.busy}
-              onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草团队任务</button>}
-          </section>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
-        </aside>
+            {!!state?.roles?.length && !openGoal && <button type="button" className="btn btn-ghost btn-sm" disabled={!!reviewIssue || !!goalIssue || !!text || !!replyTo || sending || state.busy}
+              onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草协作任务</button>}
+          </div>
+        </section>
       </div>
     </div>
   );

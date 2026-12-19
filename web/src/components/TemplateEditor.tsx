@@ -112,14 +112,14 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
             {starters.map((item) => <button className="btn btn-ghost btn-sm" type="button" key={item.name}
               onClick={() => { setName(item.name); setNotes(item.notes); setRole(item.kind); }}>{item.name}</button>)}
           </div>}
-          <label className="template-field">小刺团队职责
+          <label className="template-field">在小刺团队中的职责
             <select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
               <option value="">不参与小刺调度</option>
               <option value="worker">执行任务</option>
-              <option value="reviewer">只读复核便签</option>
+              <option value="reviewer">只读复核</option>
             </select>
           </label>
-          {role && <p className="handoff-hint">小刺会看到长期说明的前 200 字。每张便签独立开会话，沿用完整说明，不共享常驻聊天历史和费用阈值。关闭调度后旧便签也无法续跑。{role === "reviewer" && "只读限制仅适用于小刺派出的复核便签。"}</p>}
+          {role && <p className="handoff-hint">小刺会看到长期说明的前 200 字。每项任务独立开会话，沿用完整说明，不共享常驻聊天历史和费用阈值。关闭调度后已有任务也无法继续运行。{role === "reviewer" && "只读限制仅适用于小刺派出的复核任务。"}</p>}
           <label className="template-field">长期说明
             <textarea value={notes} required={!!role} maxLength={4000} rows={3} onChange={(e) => setNotes(e.target.value)}
               placeholder="例如，每次汇报先列阻塞问题，并附上证据。请勿填写密钥。" />

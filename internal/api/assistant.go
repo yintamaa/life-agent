@@ -87,6 +87,7 @@ type noteView struct {
 }
 
 type assistantState struct {
+	ReviewIssue    string               `json:"review_issue,omitempty"`
 	Roles          []work.AssistantRole `json:"roles,omitempty"`
 	Ticket         string               `json:"ticket,omitempty"`
 	Approvals      []store.Approval     `json:"approvals,omitempty"`
@@ -112,6 +113,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	out := assistantState{Notes: []noteView{}}
 	agents := s.Work.Agents(ctx)
 	out.Roles = s.Work.AssistantRoles(ctx, agents)
+	out.ReviewIssue = s.Work.ReviewIssue(out.Roles)
 	titles := map[string]string{}
 	for _, a := range agents {
 		titles[a.Name] = a.Title

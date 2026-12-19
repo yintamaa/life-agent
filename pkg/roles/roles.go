@@ -48,8 +48,13 @@ type Member struct {
 }
 
 func Ready(available []Member, limit int) bool {
+	return ReviewIssue(available, limit) == ""
+}
+
+// ReviewIssue explains why independent review is unavailable. Pass only online members.
+func ReviewIssue(available []Member, limit int) string {
 	if limit < 2 {
-		return false
+		return "团队复核需要至少两个并行任务名额"
 	}
 	workers := make(map[Scope]bool)
 	for _, member := range available {
@@ -57,12 +62,22 @@ func Ready(available []Member, limit int) bool {
 			workers[member.Scope] = true
 		}
 	}
+	if len(workers) == 0 {
+		return "暂无可用的执行成员"
+	}
+	hasReviewer := false
 	for _, member := range available {
-		if member.Kind == Reviewer && workers[member.Scope] {
-			return true
+		if member.Kind == Reviewer {
+			if workers[member.Scope] {
+				return ""
+			}
+			hasReviewer = true
 		}
 	}
-	return false
+	if !hasReviewer {
+		return "暂无可用的只读复核成员"
+	}
+	return "执行和复核成员需要在同一设备的同一工作区"
 }
 
 func (request Request) CheckCapacity(open, limit int, requireReview bool) error {

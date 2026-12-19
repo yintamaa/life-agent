@@ -74,3 +74,27 @@ export function QueryFeedback({ query, label }: {
       onClick={() => { if (!waiting) void query.retry(); }}>{waiting ? "重试中…" : query.slow ? "中止并重试" : "重试"}</button>
   </div>;
 }
+
+// Keep panels mounted so switching views preserves in-progress work and focus targets.
+export function ViewTabs<K extends string>({ label, value, items, onChange, className }: {
+  label: string; value: K; items: readonly { key: K; panel: string; label: ReactNode }[];
+  onChange: (key: K) => void; className?: string;
+}) {
+  return <div role="tablist" aria-label={label} className={className}>
+    {items.map(({ key, label, panel }, index) => (
+      <button key={key} type="button" role="tab" id={panel + "-tab"} aria-controls={panel}
+        aria-selected={value === key} tabIndex={value === key ? 0 : -1}
+        className={"tab" + (value === key ? " is-active" : "")} onClick={() => onChange(key)}
+        onKeyDown={event => {
+          const count = items.length;
+          const next = event.key === "ArrowRight" ? (index + 1) % count
+            : event.key === "ArrowLeft" ? (index + count - 1) % count
+            : event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
+          if (next < 0) return;
+          event.preventDefault();
+          event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          onChange(items[next].key);
+        }}>{label}</button>
+    ))}
+  </div>;
+}

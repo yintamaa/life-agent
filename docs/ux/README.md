@@ -19,7 +19,7 @@
 - 双方明确接受后 ux-integration.mjs 核对摘要与实际路径，在隔离副本用已有依赖运行编译、测试、构建和双尺寸走查。此过程使用可信本机代码和团队，临时目录不能隔离恶意程序。验收检查任务覆盖、行为断言、溢出、无名控件、小目标和异常。步骤与控件数变化写入 after/journey.json。选择器失效时保留候选，迁移用例核对同一意图后再评估。通过且主线干净才提交并更新预览。通过回归不能证明审美提升。旧 ux-repair.mjs 的严格尺寸判据仅用于兼容旧样式提案。
 - 纯函数包 `web/scripts/packages/ux-evaluation/index.mjs` 无运行时依赖。调用 `evaluateJourney(before, after)`，输入同设备同数据的 flows 与 inventory（格式见 ux-pages.mjs），返回 issue 或 changes。宿主提供采样、设备配对、行为断言和发布策略。
 - 本机预览启动时可设置 LIFEAGENT_UX_PREVIEW 指向 data/ux/published 的绝对路径。已验证资源先写带内容哈希的文件再原子替换 index.html，刷新页面生效，运行中的会话不需要重启服务。未设置时使用嵌入文件。回退先暂停巡检，移走该目录的 index.html 即恢复内嵌版，按记录中的提交号 git revert 并保留任务号。
-- data/ux/review.json 记录当前派发，data/ux/提交号/cycle-轮次/ 保存检查、截图、decision 与 after。会话筛选「平台派生」可查具体任务。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
+- data/ux/review.json 记录当前派发，data/ux/提交号/cycle-轮次/ 保存检查、截图、decision 与 after。会话筛选「自动发起」可查具体任务。可用 `launchctl bootout gui/$(id -u)/local.lifeagent.ux-review` 暂停，当前机器可用 `launchctl bootstrap gui/$(id -u) "$PWD/data/ux/review.plist"` 恢复。退出系统登录后需重载本机会话服务和巡检作业。
 
 ## 评审样例与控件复用
 
@@ -38,3 +38,9 @@
 ## RSI 评估
 
 见[实验记录和复现方法](rsi.md)。运行 `node web/scripts/ux-history.mjs` 查看原始自动合入与后续采纳。每轮读取 history.json 与两份 overview.jpg，详细验收仍查原图和流程。只收到搭档回复不能等同于最终补丁已通过复核。
+
+
+### 新版与巡检收尾（TASK-097）
+
+- 检查 overview 中的 desk-today、desk-chat 和 desk-team，以及 inventory、flows、measures 的对应条目。新版以 `?ui=2` 进入，记录整个工作台，覆盖运行概览、主导航、团队分工、任务进度和返回对话后的草稿。旧称和团队常驻检查只反映已知问题是否复发。文案是否易懂、新设计是否便于完成任务需另行验证。
+- 本机工作台服务与巡检调度分开运行。先检查 launchd 作业、最后日志、review.json、对应团队状态和 decision 文件。团队结束后可以沿用原团队环境运行 `node web/scripts/ux-review.mjs --no-dispatch`。该参数禁止派发下一轮，仍按原规则处理已完成任务的验收和合入。部署新版、重启 hub 不会自动恢复巡检。

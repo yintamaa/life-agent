@@ -58,19 +58,21 @@ export function VoiceDraft({ append, error }: { append: (text: string) => void; 
   </button>;
 }
 
-export function GoalPicker({ mode, choose, limit, setLimit, disabled }: {
+export function GoalPicker({ mode, choose, limit, setLimit, disabled, goalIssue, reviewIssue }: {
+  goalIssue: string; reviewIssue: string;
   mode: GoalMode | ""; choose: (mode: GoalMode | "") => void; limit: number; setLimit: (limit: number) => void; disabled: boolean;
 }) {
+  const issue = (key: string) => goalIssue || (key !== "focus" ? reviewIssue : "");
   return <>
-    <label><Target size={15}/>目标模式
-      <select aria-label="目标模式" value={mode} disabled={disabled} onChange={event => choose(event.target.value as GoalMode | "")}>
+    <label><Target size={15}/>对话模式
+      <select aria-label="对话模式" value={mode} disabled={disabled} onChange={event => choose(event.target.value as GoalMode | "")}>
         <option value="">普通对话</option>
-        {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {Object.entries(labels).map(([key, label]) => <option key={key} value={key} disabled={!!issue(key)}>{label}{issue(key) && "（暂不可用）"}</option>)}
       </select>
     </label>
     {mode && <><select value={limit} aria-label="主会话轮次上限" disabled={disabled} onChange={event => setLimit(Number(event.target.value))}>
       {[6, 12, 24].map(value => <option key={value} value={value}>最多 {value} 轮</option>)}
-    </select><small>{hints[mode]}上限只统计小刺主会话。</small></>}
+    </select><small>{issue(mode) || hints[mode] + "轮次仅统计小刺的对话。"}</small></>}
   </>;
 }
 
@@ -91,7 +93,7 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
   const assigned = notes.filter(note => goal.notes?.includes(note.id));
   const winner = assigned.find(note => note.id === goal.winner);
   const control = async (command: "resume" | "pause" | "end") => {
-    if (command === "end" && !confirm("退出持续目标？未完成的便签仍由普通督办处理，已启动的任务不会中断。")) return;
+    if (command === "end" && !confirm("退出持续目标？小刺会继续跟进未完成的任务。")) return;
     setPending(true);
     error?.("");
     try { await api.controlGoal(goal.id, command); refresh?.(); }

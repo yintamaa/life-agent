@@ -12,23 +12,27 @@ import (
 	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
+func (m *Manager) ReviewIssue(roster []AssistantRole) string {
+	var available []roles.Member
+	for _, role := range roster {
+		if preset, ok := m.preset(role.Agent); ok && role.Available {
+			available = append(available, roles.Member{Kind: role.Kind, Scope: roles.Scope{Node: preset.Node, Workspace: preset.Workspace}})
+		}
+	}
+	return roles.ReviewIssue(available, m.Assistant.maxOpen())
+}
+
 func (m *Manager) newGoal(ctx context.Context, text, mode string, limit int) (*store.AssistantGoal, error) {
 	created, err := goal.New(newNoteID(), text, mode, limit)
 	if err != nil {
 		return nil, err
 	}
 	if notes, err := m.store.OpenNotes(ctx); err != nil || len(notes) != 0 {
-		return nil, errors.New("请先处理未关闭的便签，避免混入新目标")
+		return nil, errors.New("请先处理未完成的任务，再开始新目标")
 	}
 	if created.RequiresReview() {
-		var available []roles.Member
-		for _, role := range m.AssistantRoles(ctx, m.Agents(ctx)) {
-			if preset, ok := m.preset(role.Agent); ok && role.Available {
-				available = append(available, roles.Member{Kind: role.Kind, Scope: roles.Scope{Node: preset.Node, Workspace: preset.Workspace}})
-			}
-		}
-		if !roles.Ready(available, m.Assistant.maxOpen()) {
-			return nil, errors.New("需要同工作区可用的执行和复核角色，且至少允许两张便签")
+		if issue := m.ReviewIssue(m.AssistantRoles(ctx, m.Agents(ctx))); issue != "" {
+			return nil, errors.New(issue)
 		}
 	}
 	return created, nil

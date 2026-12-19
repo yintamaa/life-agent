@@ -126,7 +126,7 @@ export function MemoryPage() {
           <p>每天 04:00 后整理小刺对话里的偏好、已验收便签和重复任务。只生成建议，不调用模型。</p>
           {data?.last.at ? <p>上次复盘 · {stamp(data.last.at)}<br/>当天新增 {data.last.added} 条，未关闭便签 {data.last.pending} 张</p> : null}
           <button className="btn btn-ghost" onClick={() => act("review", {})}>立即复盘</button>
-          <label className="studio-check"><input type="checkbox" checked={!!data?.handoff} onChange={e => act("handoff", { state: e.target.checked ? "yes" : "no" })}/>达换代轮数后，夜间空闲时自动交接</label>
+          <label className="studio-check"><input type="checkbox" checked={!!data?.handoff} onChange={e => act("handoff", { state: e.target.checked ? "yes" : "no" })}/>达到设定轮数后，夜间空闲时自动交接</label>
           <small>交接会启动新会话并使用模型额度。</small>
         </div>
         <div className="studio-card">

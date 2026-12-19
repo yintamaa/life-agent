@@ -160,3 +160,12 @@
 @media (max-height:700px) {
   .assistant-empty .hh { display:none; }
 }
+
+.assistant-chat > :is(.goal-tools, .run-tray, .assistant-decisions, .topic-toolbar) {
+  box-sizing: border-box; width: min(760px, 100% - 40px); margin-inline: auto;
+}
+.assistant-chat .topic-toolbar { padding-inline: 0; }
+@media (max-width:760px) {
+  .assistant-chat > :is(.goal-tools, .run-tray, .assistant-decisions, .topic-toolbar) { width: calc(100% - 24px); }
+  .app .assistant-head .assistant-tabs .tab { padding-inline: 9px; min-height: 40px; }
+}

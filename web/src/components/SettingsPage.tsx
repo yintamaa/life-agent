@@ -9,7 +9,7 @@ const groups = [
   { id: "triage", title: "消息规则", hint: "保存后用于新收到的消息，已有分类保持不变。", expanded: true },
   { id: "node", title: "本机并发与审批", hint: "保存后需重启服务。请等任务结束后再重启。" },
   { id: "team", title: "团队任务上限", hint: "重启服务后生效。" },
-  { id: "assistant", title: "小刺督办与换代", hint: "重启服务后生效。" },
+  { id: "assistant", title: "任务跟进与对话交接", hint: "重启服务后生效。" },
 ];
 
 export function SettingsPage({ pages, value, onChange }: {

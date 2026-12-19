@@ -21,7 +21,7 @@ export async function auditPages(page, origin, out, width, failures) {
     if (name === "today") await page.locator(".home-headline").filter({ hasNotText: "正在看一圈" }).waitFor();
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const summary = await root.evaluate(el => {
-      el = el.closest("dialog, main, .session-page") || el;
+      el = el.closest("dialog") || el.closest(".desk-v2") || el.closest("main, .session-page") || el;
       const controls = [...el.querySelectorAll("button, input, select, textarea, a, summary")].filter(e => e.getClientRects().length);
       const label = e => (e.getAttribute("aria-label") || e.innerText || e.title || e.placeholder || "").trim().slice(0, 45);
       return {
@@ -40,24 +40,25 @@ export async function auditPages(page, origin, out, width, failures) {
     report.push({ name, ...summary });
     if (screenshot) {
       const png = await page.screenshot({ path: resolve(out, width + "-" + name + ".png"), animations: "disabled" });
-      if (["today", "search", "xiaoci", "personal", "messages", "agents", "memory", "dev", "settings", "session", "native", "codex"].includes(name))
+      if (["desk-today", "desk-chat", "desk-team", "today", "search", "xiaoci", "personal", "messages", "agents", "memory", "dev", "settings", "session", "native", "codex"].includes(name))
         thumbnails.push({ name, png: png.toString("base64") });
     }
   };
+  const startCounting = () => page.evaluate(() => {
+    if (window.actionCount === undefined) {
+      window.actionCount = 0;
+      for (const event of ["click", "keydown"]) document.addEventListener(event, e => {
+        if (e.type === "click" ? e.detail > 0 : ["Enter", "Escape", "Tab", " "].includes(e.key)) window.actionCount++;
+      }, true);
+    }
+    window.actionCount = 0;
+  });
   async function visit(route, selector, action, name = route.split("?")[0]) {
     const start = failures.length;
     let count = 0;
     try {
       await go(route);
-      await page.evaluate(() => {
-        if (window.actionCount === undefined) {
-          window.actionCount = 0;
-          for (const event of ["click", "keydown"]) document.addEventListener(event, e => {
-            if (e.type === "click" ? e.detail > 0 : ["Enter", "Escape", "Tab", " "].includes(e.key)) window.actionCount++;
-          }, true);
-        }
-        window.actionCount = 0;
-      });
+      await startCounting();
       await record(name, selector);
       await action?.();
       count = await page.evaluate(() => window.actionCount || 0);
@@ -121,7 +122,9 @@ export async function auditPages(page, origin, out, width, failures) {
     await page.keyboard.press("Control+k");
     await record("search", "dialog.session-search[open]");
     const sources = page.getByRole("group", { name: "搜索来源" });
-    for (const name of ["平台派生", "全部", "人工触发"]) {
+    const labels = await sources.locator("button").allTextContents();
+    if (labels.length !== 3) throw Error("来源筛选项缺失");
+    for (const name of [labels[1], labels[2], labels[0]]) {
       await sources.getByRole("button", { name, exact: true }).click();
       if (await sources.locator('[aria-pressed=true]').innerText() !== name) throw Error("来源切换失败");
       if (width > 760 && await page.locator('.rail-agents .origin-switch [aria-pressed=true]').innerText() !== name)
@@ -165,7 +168,9 @@ export async function auditPages(page, origin, out, width, failures) {
     window.dispatchEvent(new Event("audit-refresh"));
   });
   await visit("xiaoci", ".assistant", async () => {
-    if (width < 761) await tabs("assistant");
+    if (await main.locator(".assistant-tabs:visible").count()) await tabs("assistant");
+    const progress = main.getByRole("tab", { name: /任务进度/ });
+    if (await progress.count()) await progress.click();
     const toggle = main.locator("button.wall-title");
     const edge = async target => {
       const position = { x: 3, y: 3 };
@@ -184,6 +189,8 @@ export async function auditPages(page, origin, out, width, failures) {
     await toggle.focus();
     if (!await toggle.evaluate(e => e.matches(":focus-visible") && getComputedStyle(e).outlineStyle !== "none"))
       throw Error("已完成缺少键盘焦点");
+    const team = main.getByRole("tab", { name: "团队分工" });
+    if (await team.count()) await team.click();
     await edge(main.locator(".role-board a"));
     await page.waitForURL("**/#/agents?tab=resident");
   });
@@ -437,6 +444,39 @@ export async function auditPages(page, origin, out, width, failures) {
     if (await page.evaluate(() => window.lostPosts !== 1)) throw Error("轮次变化后误重试");
     await record("receipt-changed", ".receipt-note");
   }, "codex");
+  // The opt-in workspace has different navigation, layout and copy. Measure the
+  // whole shell instead of counting only controls inside main.
+  const baseline = failures.length;
+  try {
+    await page.goto(origin + "/?ui=2#/today");
+    await startCounting();
+    await record("desk-today", ".desk-v2 .desk-switch");
+    await page.locator(".desk-trigger").click();
+    await record("desk-overview", ".desk-drawer[open]");
+    await page.keyboard.press("Escape");
+    const rail = page.locator(".rail-agents .origin-switch");
+    if (width > 760) {
+      const labels = await rail.locator("button").allTextContents();
+      measure("desk.legacyOriginLabels", labels.filter(v => ["人工触发", "平台派生"].includes(v)).length, 0);
+    }
+    await page.locator(width > 760 ? ".rail-primary" : ".tabbar").getByRole("button", { name: /小刺/ }).click();
+    await record("desk-chat", ".assistant-chat");
+    measure("desk.teamVisibleInChat", Number(await page.locator(".role-board").isVisible()), 0);
+    const draft = page.locator(".assistant-composer textarea");
+    await draft.fill("保留这条草稿");
+    const team = main.getByRole("tab", { name: "团队分工" });
+    if (await team.count()) {
+      await team.click();
+      await record("desk-team", ".role-board");
+      await main.getByRole("tab", { name: /任务进度/ }).click();
+      await record("desk-progress", ".assistant-wall:visible");
+      await main.getByRole("tab", { name: "对话", exact: true }).click();
+    }
+    if (await draft.inputValue() !== "保留这条草稿") throw Error("切换分工或任务进度后丢失草稿");
+  } catch (error) {
+    failures.push(width + " desk " + error.message.slice(0, 180));
+  }
+  flows.push({ name: "desk", actions: await page.evaluate(() => window.actionCount || 0), passed: failures.length === baseline, failures: failures.slice(baseline) });
   // Use this capture's PNGs, never stale files from a retried directory.
   if (thumbnails.length) {
     const jpeg = await page.evaluate(async ({ thumbnails, width }) => {

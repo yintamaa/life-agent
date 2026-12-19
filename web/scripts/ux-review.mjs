@@ -93,6 +93,7 @@ async function review() {
     await save(state);
     if (!due(state)) return outcome;
   }
+  if (process.argv.includes("--no-dispatch")) return state.outcome || "没有待收尾的巡检";
   retry = state.retryPending && !changed ? 1 : 0;
   // Every actual dispatch gets a fresh audit. Allow quiet repositories to improve too.
   if (!due(state)) return "等待每小时巡检";

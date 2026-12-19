@@ -55,3 +55,17 @@ func TestTeamReadinessAndCapacity(t *testing.T) {
 		t.Fatal("review reservation or hard limit ignored")
 	}
 }
+
+func TestReviewIssue(t *testing.T) {
+	worker := Member{Worker, Scope{"mac", "repo"}}
+	reviewer := Member{Reviewer, worker.Scope}
+	if ReviewIssue([]Member{worker, worker}, 2) != "暂无可用的只读复核成员" {
+		t.Fatal("two workers cannot review")
+	}
+	if ReviewIssue([]Member{worker, reviewer}, 2) != "" {
+		t.Fatal("matching pair blocked")
+	}
+	if ReviewIssue([]Member{worker, reviewer}, 1) == "" {
+		t.Fatal("insufficient capacity")
+	}
+}
