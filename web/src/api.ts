@@ -1,3 +1,4 @@
+import { createDemoStore } from "./packages/demo";
 import { byOrigin, type Origin } from "./packages/origin";
 import { mock } from "./mock";
 import type {
@@ -10,8 +11,14 @@ let everOk = false;
 export const isMock = () => useMock;
 
 const enc = encodeURIComponent;
+let demo: ReturnType<typeof createDemoStore> | undefined;
 
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  // The isolated failure-injection harness supplies its own transport.
+  if (useMock && !import.meta.env.VITE_UX_TEST_TRANSPORT) {
+    demo ??= createDemoStore();
+    return demo(path, init) as T;
+  }
   const r = await fetch(path, init);
   if (!r.ok) {
     let msg = `${r.status}`;

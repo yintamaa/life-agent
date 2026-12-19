@@ -18,6 +18,12 @@ try {
         ? route.continue() : route.abort();
     });
     page.setDefaultTimeout(4000);
+    page.on("request", request => {
+      if (new URL(request.url()).pathname.startsWith("/api/")) errors.push("示例访问了后端 " + request.method());
+    });
+    page.on("response", response => {
+      if (response.status() >= 500) errors.push("服务器错误 " + response.status());
+    });
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin + "/?ui=2#/today");
     await page.locator(".desk-top .mock-tag").waitFor();
@@ -51,6 +57,23 @@ try {
     await page.locator(".new-session header button").click();
     await draft.waitFor();
     assert.equal(await draft.inputValue(), "对照草稿");
+    const visit = route => page.evaluate(r => { location.hash = "/" + r; }, route);
+    await visit("personal");
+    const todo = page.getByLabel("新待办");
+    await todo.fill("检查草稿");
+    await todo.press("Enter");
+    await page.getByRole("checkbox", { name: "检查草稿" }).click();
+    await visit("memory");
+    await page.getByRole("heading", { name: "会话恢复" }).waitFor();
+    await page.getByRole("button", { name: "知识库", exact: true }).click();
+    await page.getByLabel("搜索全库").waitFor();
+    await visit("dev");
+    await page.getByRole("heading", { name: "修复连接" }).waitFor();
+    await page.locator(".tabs").getByText("Meego 交付").click();
+    await page.locator(".studio-scroll").waitFor();
+    await visit("personal");
+    await page.getByRole("button", { name: /已完成/ }).click();
+    assert(await page.getByRole("checkbox", { name: "检查草稿" }).isChecked());
     assert.deepEqual(errors, []);
     await page.close();
     console.log(width, "passed");

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GitPullRequest, Plus, Settings2 } from "lucide-react";
-import { api, newOpKey, postJSON, req } from "../api";
+import { api, newOpKey, isMock, postJSON, req } from "../api";
 import type { AgentPreset, Template } from "../types";
 import { checkRepo, chooseRepo, type RepoTarget } from "../packages/controls/repoTarget";
 import { Deliveries } from "./Deliveries";
@@ -106,7 +106,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
   const existing = sources.some(d => d.repo === source?.repo);
   return <div className="page studio">
     <header className="page-head">
-      <div className="page-title-row"><h1>研发自动化</h1><button className="btn btn-primary" onClick={() => edit(blank)}><Plus size={15}/>接入仓库</button></div>
+      <div className="page-title-row"><h1>研发自动化</h1>{isMock() && <span className="mock-tag">示例数据 · 刷新后重置</span>}<button className="btn btn-primary" onClick={() => edit(blank)}><Plus size={15}/>接入仓库</button></div>
       <div className="tabs">{["事件", "Meego 交付", "归档", "订阅"].map(t => <button key={t} className={"tab" + (t === tab ? " is-active" : "")} onClick={() => select(t)}>{t}</button>)}</div>
     </header>
     {tab === "Meego 交付" ? <Deliveries peek={onPeek} /> : <div className="studio-scroll"><div className="studio-grid">

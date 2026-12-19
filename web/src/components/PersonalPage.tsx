@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { newOpKey, postJSON, req } from "../api";
+import { newOpKey, isMock, postJSON, req } from "../api";
 import { Checklist, type Entry, type Change } from "../packages/todo";
 import { STATUS } from "../lib/task";
 import type { TaskStatus } from "../types";
@@ -58,6 +58,7 @@ export function PersonalPage({ delegate, openTask, openChat }: {
 }) {
   const { items, error, load } = usePersonal();
   return <div style={{ overflowY: "auto", flex: 1 }}>
+    {isMock() && <p className="notice">示例数据 · 待办仅保留到本页刷新</p>}
     {error && <p role="alert" className="notice">待办刷新失败 · {error} <button onClick={load}>重试</button></p>}
     {!items && !error && <p className="muted">正在读取待办…</p>}
     {items && <Checklist {...{ items, delegate, openTask, openChat }} today={date(new Date())} newID={newOpKey}
