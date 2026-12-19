@@ -185,7 +185,63 @@ class ReaderTests(unittest.TestCase):
         self.assertTrue(self.log.is_file())
         before = self.fingerprint()
         self.cli("list", error=error)  # exit 2, recovery, no stdout or fallback
+        self.cli("show", "demo-1", error=error)
         self.assertEqual(before, self.fingerprint())
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs Python 3.11+")
+    def test_list_history_truncated_pages(self):
+        self.databases()
+        data = self.history.read_bytes()
+        size = int.from_bytes(data[16:18], "big")
+        if size == 1:
+            size = 65536
+        self.assertEqual(data[24:28], data[92:96])
+        self.assertEqual(int.from_bytes(data[28:32], "big") * size, len(data))
+        for missing in (1, size // 2, size):
+            with self.subTest(missing=missing):
+                self.history.write_bytes(data[:-missing])
+                self.assert_history_rejected("unsupported_sqlite")
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs Python 3.11+")
+    def test_sqlite_page_sizes(self):
+        self.databases()
+        for power in range(9, 17):
+            size = 1 << power
+            with self.subTest(size=size):
+                with closing(sqlite3.connect(self.history)) as db:
+                    db.execute(f"PRAGMA page_size={size}")
+                    db.execute("VACUUM")
+                encoded = int.from_bytes(self.history.read_bytes()[16:18], "big")
+                self.assertEqual(encoded, 1 if size == 65536 else size)
+                self.assertEqual(self.cli("list")["source"], "sqlite")
+                self.assertEqual(self.cli("show", "demo-1")["source"], "sqlite")
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs Python 3.11+")
+    def test_sqlite_invalid_header_before_deserialize(self):
+        self.databases()
+        data = self.state.read_bytes()
+        for offset, value in [(16, b"\x00\x00"), (16, b"\x01\x00"), (16, b"\x06\x00"),
+                              (28, (1).to_bytes(4, "big"))]:
+            with self.subTest(offset=offset, value=value):
+                self.state.write_bytes(data[:offset] + value + data[offset + len(value):])
+                with patch.object(reader.sqlite3, "connect") as connect:
+                    with self.assertRaisesRegex(reader.Problem, "unsupported_sqlite"):
+                        reader.read_sessions(str(self.root))
+                    connect.assert_not_called()
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs Python 3.11+")
+    def test_sqlite_unknown_or_stale_page_count(self):
+        self.databases()
+        original = self.history.read_bytes()
+        for count in (0, 999):
+            with self.subTest(count=count):
+                data = bytearray(original)
+                data[28:32] = count.to_bytes(4, "big")
+                if count:
+                    data[92] ^= 1  # version-valid-for differs from change counter
+                self.history.write_bytes(data)
+                self.assertEqual(self.cli("list")["source"], "sqlite")
+                self.assertEqual(self.cli("show", "demo-1")["source"], "sqlite")
 
     @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs Python 3.11+")
     def test_list_history_wal_header_without_sidecars(self):

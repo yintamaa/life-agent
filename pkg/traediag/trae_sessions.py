@@ -20,7 +20,7 @@ RECOVERY = {
     "missing_data": "未找到目录或会话。请确认所选目录包含 sessions 日期目录或完整的离线数据库对。",
     "read_failed": "无法读取或文件正在变化。请核对原有读取权限，使用稳定的离线副本重试。",
     "unsupported_format": "格式损坏或不支持。请核对 CLI 版本、首行 session_meta 和消息结构。",
-    "unsupported_sqlite": "需要 Python 3.11+ 的 SQLite deserialize 和兼容的静态数据库对。请核对版本与表结构。",
+    "unsupported_sqlite": "请重新获取同一时点的完整非 WAL 离线数据库对，不要补页或改写库头。核对 Python 3.11+ 的 SQLite deserialize 支持和表结构。",
     "unstable_sqlite": "检测到日志或 WAL 模式。请选用一致的非 WAL 离线快照，不要删除日志。",
     "ambiguous": "检测到重复会话或多版数据库。请选择只含一套一致数据的目录。",
     "not_found": "未找到该主会话。请重新 list，使用返回的完整 ID。",
@@ -239,10 +239,22 @@ def snapshot(root, name, table):
         data = f.read(LIMIT + 1)
     if len(data) > LIMIT:
         raise Problem("too_large")
-    if not data.startswith(b"SQLite format 3\0"):
+    if len(data) < 100 or not data.startswith(b"SQLite format 3\0"):
         raise Problem("unsupported_sqlite")
     if data[18:20] != b"\x01\x01":
         raise Problem("unstable_sqlite")
+    page_size = int.from_bytes(data[16:18], "big")
+    if page_size == 1:
+        page_size = 65536
+    if not 512 <= page_size <= 65536 or page_size & (page_size - 1):
+        raise Problem("unsupported_sqlite")
+    pages, remainder = divmod(len(data), page_size)
+    if remainder:
+        raise Problem("unsupported_sqlite")
+    # SQLite file format §1.3.7: a zero or stale count defers to file size.
+    declared = int.from_bytes(data[28:32], "big")
+    if declared and data[24:28] == data[92:96] and declared != pages:
+        raise Problem("unsupported_sqlite")
     with closing(sqlite3.connect(":memory:")) as db:
         db.deserialize(data)
         db.execute("PRAGMA trusted_schema=OFF")
