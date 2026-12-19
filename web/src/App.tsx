@@ -1,3 +1,4 @@
+import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
@@ -15,6 +16,7 @@ import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
+import { isLead } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { SessionFilter } from "./lib/sessionList";
@@ -160,7 +162,9 @@ export default function App() {
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (counts?.needs ?? 0);
+  const homeBadge = approvals + notesNeeds + (deskPreview
+    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
+    : counts?.needs ?? 0);
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
   const sessions = useSessions(ts, outside, agentTitles, nodes);
@@ -187,7 +191,7 @@ export default function App() {
   const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
-    <div className={`app${peek ? " has-panel" : ""}`}>
+    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
@@ -203,7 +207,7 @@ export default function App() {
         ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
-          <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+          <HomePage onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (

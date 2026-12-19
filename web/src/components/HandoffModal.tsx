@@ -1,3 +1,5 @@
+import { deskPreview } from "../lib/deskPreview";
+import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
@@ -197,6 +199,11 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   if (newSession) return (
     <section className="new-session" aria-label="新建会话" aria-busy={busy}>
       <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button>新会话</header>
+      {deskPreview && <div className="desk-intro">
+        <Hedgehog mood="idle" size={66}/>
+        <h1>想从哪里开始？</h1>
+        <p>发送第一条消息后创建会话</p>
+      </div>}
       <div className="first-message">
         {nodes && !ready && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
           <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button></div>}

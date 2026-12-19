@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-095 | UI 2.0 可交互工作台对照版 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-095.md) | 单包检查、42 项测试、构建、原版回归和新版四宽度交互通过 |
 | TASK-094 | 通用 UX Skill 与 RSI 设计评审重构 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-094.md) | 双 Skill 校验、两场景推演、42 项测试、隔离回归 |
 | TASK-093 | 工作台原型对照与 RSI 交付复盘 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-093.md) | 共享记录、原型静态资源、双尺寸示例与 12 轮决策核对 |
 | TASK-092 | 空白会话与 Gemini 每小时主持 UX 巡检 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-092.md) | 109 状态、28 组流程、38 项前端测试、Go 工作包和三尺寸预览通过 |

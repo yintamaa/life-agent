@@ -1,3 +1,4 @@
+import { deskPreview } from "../lib/deskPreview";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
@@ -40,7 +41,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     }}>
     {!compact && item.pinned && <Pin className="session-pinned" size={13} aria-label="已置顶"/>}
     <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
-      project={compact && showActivity && sessions.view === "recent" ? project : undefined}
+      project={compact && showActivity ? (deskPreview ? location || item.meta : sessions.view === "recent" ? project : undefined) : undefined}
       subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title="整理会话" aria-label={"整理会话 " + item.title}
       aria-expanded={!!actions} onClick={() => setActions(actions ? null : "menu")}>

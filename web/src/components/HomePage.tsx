@@ -1,3 +1,6 @@
+import { deskPreview } from "../lib/deskPreview";
+import { ActivityDrawer, Overview } from "../packages/desk";
+import { Plus, Sun } from "lucide-react";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendOnEnter } from "../packages/composer";
 import { DueToday } from "./PersonalPage";
@@ -30,7 +33,8 @@ const submission = assistantSubmissions.today;
  * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
  * 右列是 Agent 正在做的事和各渠道的健康。
  */
-export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ onPreview, counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+  onPreview: (id: string) => void;
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
   tasks: Task[];
@@ -150,9 +154,110 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
     dialog.current?.showModal();
   };
 
+  const [section, setSection] = useState<"decisions" | "messages">("decisions");
+  const activity = (close?: () => void) => (
+    <aside className="home-col home-side">
+      <section aria-labelledby="h-work">
+        <div className="desk-section">
+          <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
+        </div>
+        {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
+          : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
+          : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无人工触发的会话在运行</div>
+          : (
+            <ul className="work-list">
+              {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close?.(); onPeek(id); }} /></li>)}
+              {working.length === 0 && <li className="home-empty">暂无人工触发的会话在运行</li>}
+              {idleOutside.length > 0 && (
+                <li>
+                  <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
+                    {showIdle ? "收起" : `空闲会话 · ${idleOutside.length} 个`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
+                  </button>
+                </li>
+              )}
+              {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close?.(); onPeek(id); }} /></li>)}
+            </ul>
+          )}
+        {past > 0 && <button className="ask-more" onClick={() => { close?.(); onSessions("历史"); }}>历史会话 · {past}<ChevronRight size={13}/></button>}
+      </section>
+
+      <section aria-labelledby="h-src">
+        <div className="desk-section">
+          <h2 className="home-h2" id="h-src">消息渠道</h2>
+          <span className={`health-${sh.health}`}><span className="status-dot" aria-hidden />{sh.label}</span>
+        </div>
+        {failedFeeds.sources && <div className="home-empty is-error">渠道状态没刷新出来{sources.length ? "，下面是上次的结果" : ""}</div>}
+        {sources.length === 0 ? (!failedFeeds.sources && <div className="home-empty">还没有配置渠道</div>) : (
+          <ul className="src-list">
+            {[...sources].sort((a, b) => Number(b.state === "error") - Number(a.state === "error")).map((s) => (
+              <li key={s.id} className={`src-row state-${s.state}${waitingForPhone(s) ? " is-waiting" : ""}`} title={s.state === "error" ? s.error : undefined}>
+                <PlatformMark platform={s.platform} size={14} />
+                <span className="src-name">{s.name}</span>
+                <span className="src-sub">{s.state === "error" ? "连不上" : s.state === "disabled" ? "未启用" : waitingForPhone(s) ? "等手机连上" : relTime(s.last_sync_at)}</span>
+                <span className="source-dot" />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="h-dev">
+        <h2 className="home-h2" id="h-dev">设备通知</h2>
+        <PushControl showUnsupported />
+      </section>
+    </aside>
+  );
+  const composer = (
+    <form className="home-ask" onSubmit={(e) => {
+      e.preventDefault();
+      const t = ask.trim();
+      if (!t || pending || asking || models.incomplete) return;
+      const form = e.currentTarget;
+      void submission.run(() => models.send(t), () => {
+        setAsk("");
+        if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
+          submission.dismiss();
+          onNavigate("xiaoci");
+        }
+      });
+    }}>
+      <Sparkles size={19} className="ask-spark" aria-hidden />
+      <textarea rows={1} title="Enter 发送，Shift+Enter 换行"
+        onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} readOnly={pending}
+        onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
+      <button className="btn btn-primary" aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || models.incomplete)} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
+      {models.picker}
+    </form>
+
+  );
+  const highlights = <>
+    {!isMock() && <DueToday open={() => onNavigate("personal")} />}
+    <InboxPriorities home sources={sources} onBrief={setBrief} onDelegate={delegate}
+      sourceStatus={!loaded ? "正在检查飞书连接…" : failedFeeds.sources ? "飞书连接状态未知" : undefined}
+      onChat={id => {
+        api.conversation(id).then(onOpenConversation).catch(() => setNote("无法打开会话，原文仍在事项中"));
+      }} />
+  </>;
   return (
     <div className="page home">
+      {deskPreview && <header className="desk-top">
+        <Sun size={19}/><strong>今天</strong>
+        {isMock() && <span className="mock-tag">示例数据</span>}
+        <div className="desk-tools">
+          <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
+          <button aria-label="新建会话" onClick={() => onNavigate("new")}><Plus size={18}/></button>
+          <AppearancePicker/>
+        </div>
+      </header>}
       <div className="home-scroll">
+        {deskPreview ? <Overview meta={<>{date} · {greeting(hour)}</>}
+          mascot={<Hedgehog mood={read.mood} size={90}/>}
+          title={!loaded ? "正在更新…" : askCount ? `有 ${askCount} 件事等你处理` : loadFailed ? "部分数据未加载" : "暂无待决事项"}>
+          <div className="desk-summary">
+            <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} 条消息待看</button>
+            <span>·</span><span>{running} 个任务进行中</span>
+          </div>
+        </Overview> : (
         <section className="home-stage" aria-live="polite">
           <div className="meadow">
             <svg viewBox="0 0 128 34" shapeRendering="crispEdges" aria-hidden="true">
@@ -172,12 +277,8 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : priorities.length ? `今天有 ${priorities.length} 件事建议先处理` : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
           </div>
         </section>
-        {!isMock() && <DueToday open={() => onNavigate("personal")} />}
-        <InboxPriorities home sources={sources} onBrief={setBrief} onDelegate={delegate}
-          sourceStatus={!loaded ? "正在检查飞书连接…" : failedFeeds.sources ? "飞书连接状态未知" : undefined}
-          onChat={id => {
-            api.conversation(id).then(onOpenConversation).catch(() => setNote("无法打开会话，原文仍在事项中"));
-          }} />
+        )}
+        {!deskPreview && highlights}
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
             event.preventDefault();
@@ -207,34 +308,19 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             </footer>
           </form>
         </dialog>
-        <form className="home-ask" onSubmit={(e) => {
-          e.preventDefault();
-          const t = ask.trim();
-          if (!t || pending || asking || models.incomplete) return;
-          const form = e.currentTarget;
-          void submission.run(() => models.send(t), () => {
-            setAsk("");
-            if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
-              submission.dismiss();
-              onNavigate("xiaoci");
-            }
-          });
-        }}>
-          <Sparkles size={19} className="ask-spark" aria-hidden />
-          <textarea rows={1} title="Enter 发送，Shift+Enter 换行"
-            onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} readOnly={pending}
-            onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
-          <button className="btn btn-primary" aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || models.incomplete)} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
-          {models.picker}
-        </form>
-
+        {!deskPreview && composer}
         {accepted && <div className="notice home-note" role="status">已交给小刺，可在「小刺」查看进展。<button type="button" className="btn btn-quiet" onClick={submission.dismiss}>知道了</button></div>}
         {pending && <div className="notice home-note" role="status">正在交给小刺…</div>}
         {sendError && <div className="notice home-note" role="alert">发送未确认，草稿已保留。请先查看小刺对话再重试。{sendError}</div>}
         {note && <div className="notice home-note" role="status">{note}</div>}
 
+        {deskPreview && <div className="desk-switch">
+          <button aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>待处理 <span>{askCount}</span></button>
+          <button aria-pressed={section === "messages"} onClick={() => setSection("messages")}>消息 <span>{counts?.needs ?? needs.length}</span></button>
+        </div>}
         <div className="home-grid">
-          <section className="home-col" aria-labelledby="h-asks">
+          <section className="home-col" aria-label={deskPreview && section === "messages" ? "消息" : "待你决策"}>
+            <div hidden={deskPreview && section !== "decisions"}>
             <div className="desk-section">
               <h2 className="home-h2" id="h-asks"><Inbox size={17}/>待你决策 <span className="home-h2-count">{askCount}</span></h2>
               {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <span className="desk-alert">待审批 {approvals.length || counts?.approvals}</span>}
@@ -250,15 +336,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                       <ShieldAlert size={15} className="ask-icon tone-warn" />
                       <span className="ask-title">
                         <b className="ask-kind">{a.tool}</b><span className="ask-kind">等你批准</span>
-                        {a.task_title && <button className="ask-link" onClick={() => onOpenTask(a.task_id)}> · {a.task_title}</button>}
+                        {a.task_title && <button className="ask-link" onClick={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}> · {a.task_title}</button>}
                       </span>
                       <span className="ask-time">{relTime(a.created_at)}</span>
                     </div>
+                    {deskPreview && <div className="desk-risk">允许后，Agent 将使用 {a.tool} 执行本次请求。{!a.input && "未提供具体参数，请先核对上下文。"}</div>}
                     {a.input && <code className="ask-code">{a.input}</code>}
                     <div className="ask-actions">
                       <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}>允许</button>
                       <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>拒绝</button>
-                      <button className="btn btn-quiet" onClick={() => onOpenTask(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
+                      <button className="btn btn-quiet" onClick={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
                     </div>
                   </li>
                 ))}
@@ -276,7 +363,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                 ))}
                 {planReady.map((t) => (
                   <li key={t.id}>
-                    <button className="ask ask-row" onClick={() => onOpenTask(t.id)}>
+                    <button className="ask ask-row" onClick={() => (deskPreview ? onPreview : onOpenTask)(t.id)}>
                       <Users size={15} className="ask-icon tone-warn" />
                       <span className="ask-title"><b className="ask-kind">团队计划待确认</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
@@ -285,7 +372,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                 ))}
                 {failed.map((t) => (
                   <li key={t.id}>
-                    <button className="ask ask-row" onClick={() => onOpenTask(t.id)}>
+                    <button className="ask ask-row" onClick={() => (deskPreview ? onPreview : onOpenTask)(t.id)}>
                       <AlertTriangle size={15} className="ask-icon tone-err" />
                       <span className="ask-title"><b className="ask-kind">任务失败</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
@@ -294,6 +381,9 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                 ))}
               </ul>
             )}
+            </div>
+            <div hidden={deskPreview && section !== "messages"}>
+            {deskPreview && failedFeeds.needs && <div className="home-empty is-error" role="alert">消息未能刷新，列表可能不全</div>}
             <div className="desk-section">
               <h2 className="home-h2">需要看的会话</h2>
               <button onClick={() => onNavigate("messages")}>全部消息 <ArrowUpRight size={14}/></button>
@@ -319,60 +409,14 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                   <li><button className="ask-more" onClick={() => onNavigate("messages")}>还有 {remaining} 条，去消息里看 <ChevronRight size={13} /></button></li>
                 )}
             </ul>
+            </div>
+            {deskPreview && !isMock() && highlights}
           </section>
 
-          <aside className="home-col home-side">
-            <section aria-labelledby="h-work">
-              <div className="desk-section">
-                <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
-              </div>
-              {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
-                : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-                : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无人工触发的会话在运行</div>
-                : (
-                  <ul className="work-list">
-                    {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
-                    {working.length === 0 && <li className="home-empty">暂无人工触发的会话在运行</li>}
-                    {idleOutside.length > 0 && (
-                      <li>
-                        <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
-                          {showIdle ? "收起" : `空闲会话 · ${idleOutside.length} 个`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
-                        </button>
-                      </li>
-                    )}
-                    {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
-                  </ul>
-                )}
-              {past > 0 && <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>}
-            </section>
-
-            <section aria-labelledby="h-src">
-              <div className="desk-section">
-                <h2 className="home-h2" id="h-src">消息渠道</h2>
-                <span className={`health-${sh.health}`}><span className="status-dot" aria-hidden />{sh.label}</span>
-              </div>
-              {failedFeeds.sources && <div className="home-empty is-error">渠道状态没刷新出来{sources.length ? "，下面是上次的结果" : ""}</div>}
-              {sources.length === 0 ? (!failedFeeds.sources && <div className="home-empty">还没有配置渠道</div>) : (
-                <ul className="src-list">
-                  {[...sources].sort((a, b) => Number(b.state === "error") - Number(a.state === "error")).map((s) => (
-                    <li key={s.id} className={`src-row state-${s.state}${waitingForPhone(s) ? " is-waiting" : ""}`} title={s.state === "error" ? s.error : undefined}>
-                      <PlatformMark platform={s.platform} size={14} />
-                      <span className="src-name">{s.name}</span>
-                      <span className="src-sub">{s.state === "error" ? "连不上" : s.state === "disabled" ? "未启用" : waitingForPhone(s) ? "等手机连上" : relTime(s.last_sync_at)}</span>
-                      <span className="source-dot" />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section aria-labelledby="h-dev">
-              <h2 className="home-h2" id="h-dev">设备通知</h2>
-              <PushControl showUnsupported />
-            </section>
-          </aside>
+          {!deskPreview && activity()}
         </div>
       </div>
+      {deskPreview && <footer className="desk-dock">{composer}</footer>}
     </div>
   );
 }
