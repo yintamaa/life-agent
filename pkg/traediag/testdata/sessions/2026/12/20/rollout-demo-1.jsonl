@@ -1,0 +1,5 @@
+{"type":"session_meta","payload":{"id":"demo-1","source":"cli"}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"type":"history_mutation","payload":{"version":1,"operation":"append","display_completions":[{"turn_id":"t1","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"2 + 3?"}]}}]}}
+{"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"AgentMessage","id":"a1","phase":"final_answer","content":[{"type":"Text","text":"5"}]}}}
+{"type":"history_mutation","payload":{"display_completions":[{"turn_id":"t1","item":{"type":"AgentMessage","id":"a1","content":[{"type":"Text","text":"5"}]}}]}}

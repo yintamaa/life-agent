@@ -20,3 +20,4 @@
   .setup-start>div a svg:last-child { margin-left:auto; }
   .setup-start,.setup-check { padding-inline:12px; }
 }
+.setup-check details > code { display:block; padding:10px; background:var(--accent-soft,#fff4ed); border-radius:8px; font-size:13px; line-height:1.6; user-select:all; }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Bot, MessageSquare, Smartphone } from "lucide-react";
+import { ArrowUpRight, Bot, MessageSquare, Smartphone, Terminal } from "lucide-react";
 import { inspectAgent, inspectChannels, type Device } from "./checks";
 import "./style.css";
 
@@ -64,6 +64,7 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
         <a href={links.agent}>新建会话 →</a></> :
         <ol><li>在执行电脑安装并登录 Codex、Claude Code 或 Antigravity CLI。</li>
         <li>在 Hub 的 <code>config.yaml</code> 将 <code>node.enabled</code> 设为 <code>true</code>。只启用需要的工具，将 <code>node.workspaces</code> 中的路径改为本机可信 Git 项目。不要填整个用户目录。</li>
+        <li>只想新建任务？将 <code>node.outside.disabled</code> 设为 <code>true</code>，避免扫描其他会话。</li>
         <li>等现有任务结束，重启 Hub，再点「重新检查」。</li></ol>}
       <a href={links.pair}>配对其他电脑</a>
     </details>
@@ -71,6 +72,17 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
       <summary><MessageSquare size={18}/>消息渠道<span>{messages.error ? "检查失败" : !channels ? "检查中" : channels.failed ? channels.failed + " 个异常" : channels.connected ? channels.connected + " 个已连接" : channels.total ? "连接中" : "未接入"}</span></summary>
       <p>{messages.error || "从一个常用渠道开始。在接入页选择渠道，按提示完成授权或配置。收到第一条真实消息后，可从原会话创建待办。"}</p>
       <a href={links.channels}>查看渠道与连接状态 →</a>
+    </details>
+    <details open={selected === "history"}>
+      <summary><Terminal size={18}/>T3 Code 与 TRAE CLI<span>本机只读</span></summary>
+      <p>只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。</p>
+      <p><strong>T3 Code</strong> · 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。</p>
+      <code>./bin/lifeagent t3 --project "/项目根目录"</code>
+      <p>在命令末尾加 <code>--thread 线程ID</code> 查看最近消息。</p>
+      <p><strong>TRAE CLI</strong> · 先检查安装。编辑器启动器和独立 CLI 是两种工具。</p>
+      <code>./bin/lifeagent trae doctor</code>
+      <p>在 macOS 或 Linux 安装 Python 3.11+ 后，可试读离线副本。把 <code>list</code> 换为 <code>show 会话ID</code> 查看详情。</p>
+      <code>./bin/lifeagent trae --root "/离线副本目录" list</code>
     </details>
     <details open={selected === "phone"}>
       <summary><Smartphone size={18}/>手机与通知<span>{device.error ? "检查失败" : !device.value ? "检查中" : device.value.ingest ? "已开放上报" : "未开放上报"}</span></summary>
