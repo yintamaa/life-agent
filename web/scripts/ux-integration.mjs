@@ -35,7 +35,9 @@ export function patchLocation(root, item) {
 export function patchFiles(patch, hash) {
   if (digest(patch) !== hash || !patch.length || /^(?:old mode|new mode|rename |copy |GIT binary patch|(?:new|deleted) file mode (?!100644))/m.test(patch.toString()))
     throw Error("补丁摘要或文件模式不符");
-  const files = execFileSync("git", ["apply", "--numstat", "-z", "-"], { input: patch, encoding: "utf8" })
+  const files = execFileSync("git", ["apply", "--no-index", "--numstat", "-z", "-"], {
+    input: patch, encoding: "utf8", env: { PATH: process.env.PATH, GIT_CEILING_DIRECTORIES: dirname(process.cwd()) }
+  })
     .split("\0").filter(Boolean).map(line => line.replace(/^\d+\t\d+\t/, ""));
   if (!files.length || files.some(path => !/^web\/src\/(?:[\w-]+\/)*[\w.-]+\.(tsx?|css)$/.test(path)))
     throw Error("补丁越界");
