@@ -46,3 +46,23 @@ test("不能抢占会话，也不能缺少复核角色", async () => {
   assert.equal(sent[0].goal_limit,24);
   assert.equal(sent[0].main_id,"main");
 });
+
+test("只在指定团队目标成功后接续一次，切换话题或暂停即退出", async () => {
+  const { follow } = await import("./pd-goal.mjs");
+  const {request,state,sent} = host();
+  await run("install",request);
+  const goal = {id:"first", mode:"team", state:"active", target:"TASK-103 · PD RSI 首轮"};
+  state.main.team = {goal};
+  await assert.rejects(follow(request, async () => { goal.id = "other"; }), /变化/);
+  await assert.rejects(follow(request, async () => { goal.state = "paused"; }), /暂停/);
+  assert.equal(sent.length,0);
+  goal.state = "active";
+  await follow(request,async () => { goal.state = "done"; });
+  assert.equal(sent.length,1);
+  let reads = 0;
+  await assert.rejects(follow(async path => {
+    if (++reads === 2) goal.id = "new";
+    return request(path);
+  }), /变化/);
+  assert.equal(sent.length,1);
+});
