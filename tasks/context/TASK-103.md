@@ -13,3 +13,5 @@
 整合 T3、TRAE 只读工具至 lifeagent 主命令和接入指南。复核指出同目录多项目、活跃 WAL 和 TRAE 列表漏检损坏历史库，已采用返工版。TRAE 读取脚本与测试统一收进 pkg/traediag，由 Go 嵌入，测试数据只进 testdata。入口、宿主职责及边界见 docs/pd/history.md。
 
 在独立临时 HOME、无账号和仅本机回环的 T3 v0.1.11 中新建测试项目并生成一条输入，验证官方 list/show 导出和停止该隔离进程后的静态快照，均为 2 个线程、1 条消息。没有用此证明模型回复或控制能力。本机 TRAE 只有 IDE 启动器，离线格式测试 16 项通过，缺少独立 CLI 真机验证。单包竞态、Go 全量测试与 vet、前端 52 项及五宽度通过，返工后重跑命令包和两读取包。更新本机前端后，空白 Hub 两版本两宽度的接入检查和已有 Hub 新会话输入均无 5xx。独立角色仍在进行最终核对。
+
+对照 Persona 从安装到配对的路径，再缩短源码构建前的步骤。首次配置已由独立命令合并到 lifeagent init，复用 firststart。make bundle 用系统 zip 只打包当前平台二进制、已提交的示例配置、启动脚本和说明。按 106f93f7707f 七文件差异补录自动同步。macOS arm64 使用 python3 scripts/test-local-bundle.py 加压缩包路径，校验清单、配置权限、临时 HOME 和精简 PATH 下的真实 Hub 启动与原配置保留。make test 通过。未经公证、未发布，Linux 路径未经验证。T3 返工版独立复核通过。

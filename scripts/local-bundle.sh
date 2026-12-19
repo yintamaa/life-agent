@@ -13,14 +13,14 @@ name="life-agent-$os-$(uname -m)"
 dir="$tmp/$name"
 mkdir -p "$dir/bin"
 cp bin/lifeagent "$dir/bin/"
-cp config.example.yaml "$dir/"
+git show HEAD:config.example.yaml > "$dir/config.example.yaml"
 cat > "$dir/$launch" <<'LAUNCH'
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
 umask 077
 ./bin/lifeagent init
-echo "启动成功后打开 http://127.0.0.1:7788/?ui=2#/today 。按 Ctrl+C 停止。"
+echo "请打开下方 listening 日志中的地址。按 Ctrl+C 停止。"
 exec ./bin/lifeagent -config config.yaml
 LAUNCH
 chmod 755 "$dir/$launch"
