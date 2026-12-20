@@ -13,6 +13,21 @@ ID = r"\bTASK-\d{3,}\b"
 BASE = "ce213386028cc67f8a7c4b62195580f1eb507104"
 
 
+def acceptance_entries(path):
+    blocks = re.split(r"^## 正式验收[ \t]*$", path.read_text(), flags=re.M)
+    if len(blocks) < 2:
+        return []
+    section = re.split(r"^## ", blocks[-1], maxsplit=1, flags=re.M)[0]
+    return [[v.strip() for v in row[2:].split("|")] for row in section.splitlines() if row.startswith("- ")]
+
+
+def passed(entry):
+    return len(entry) == 6 and entry[-1] == "通过" and not any(
+        v.lower() in {"", "-", "…", "todo", "tbd", "待验", "待验证", "未验证", "跳过"}
+        for v in entry
+    )
+
+
 def delivery_errors(current, baseline, contexts):
     old = set(baseline.splitlines())
     errors = []
@@ -30,34 +45,116 @@ def delivery_errors(current, baseline, contexts):
         if not path.exists():
             errors.append(task + " 缺少任务上下文")
             continue
-        blocks = re.split(r"^## 正式验收[ \t]*$", path.read_text(), flags=re.M)
-        if len(blocks) < 2:
-            errors.append(task + " 缺少正式验收记录")
-            continue
-        section = re.split(r"^## ", blocks[-1], maxsplit=1, flags=re.M)[0]
-        entries = [row[2:].split("|") for row in section.splitlines() if row.startswith("- ")]
+        entries = acceptance_entries(path)
         if not entries:
-            errors.append(task + " 缺少逐项验收结果")
-        for entry in entries:
-            values = [v.strip() for v in entry]
-            if len(values) != 6 or values[-1] != "通过" or any(
-                v.lower() in {"", "-", "…", "todo", "tbd", "待验", "待验证", "未验证", "跳过"}
-                for v in values
-            ):
-                errors.append(task + " 每项必须填写目标、版本、入口、结果、恢复验证并通过")
-                break
+            errors.append(task + " 缺少逐项正式验收结果")
+        elif not all(passed(entry) for entry in entries):
+            errors.append(task + " 每项必须填写目标、版本、入口、结果、恢复验证并通过")
     return errors
 
 
+# The initial scope cannot shrink when a tool or a feature is added.
+LEGACY_TOOLS = {"codex", "claude-code", "agy"}
+LEGACY_FEATURES = set("""
+安装、检测与登录恢复 首次配置与Mac项目选择 接入指南、节点与工作区 普通会话新建与追问
+小刺新话题与追问 今天发起与追问 切换工具、保留与恢复话题 轻量问答与执行模式
+模型选择与推理强度 排队、并发与进度回传 运行中追加与取消 收件箱、待办与会话交接
+外部历史与活跃会话发现 外部会话接管与续聊 原生分支与历史恢复 权限隔离与逐步审批
+只读执行与独立复核 角色预设与常驻Agent 团队派工、便签与回收 Goal启停与交付验收
+PD和UX巡检 工作流与技能调用 手动与定时触发 消息规则与确认回复 开发订阅与Studio交付
+远程配对、断线重连与防重 桌面与手机网页 Android入口与通知回跳
+""".split())
+
+
+def coverage_errors(document, tools, states, contexts):
+    rows = [[cell.strip() for cell in line.strip("|").split("|")]
+            for line in document.splitlines() if line.startswith("|")]
+    if len(rows) < 3 or rows[0][:2] != ["验收项", "功能任务"] or rows[2][:2] != ["接入任务", "—"]:
+        return ["Agent 接入表缺少标题或接入任务"]
+    names = rows[0][2:]
+    if not tools or set(names) != tools or len(names) != len(tools):
+        return [f"Agent 接入表列与节点不一致，应为 {sorted(tools)}"]
+    if any(len(row) != len(rows[0]) for row in rows):
+        return ["Agent 接入表列数不一致"]
+    errors = []
+    agents = dict(zip(names, rows[2][2:]))
+    for name, owner in agents.items():
+        if owner not in states and not (owner == "存量" and name in LEGACY_TOOLS):
+            errors.append(name + " 缺少有效接入任务")
+    features = set()
+    records = {}
+    for feature, task, *cells in rows[3:]:
+        key = feature.replace(" ", "")
+        if not key or key in features:
+            errors.append("Agent 验收项空白或重复 " + feature)
+        features.add(key)
+        if task not in states and not (task == "存量" and key in LEGACY_FEATURES):
+            errors.append(feature + " 缺少有效功能任务")
+        for name, cell in zip(names, cells):
+            target = name + " / " + feature
+            owners = {agents[name], task}.intersection(states)
+            if cell in {"待验", "部分", "缺口", "受阻"}:
+                # The newer task adds the intersection to the delivery scope.
+                owner = max(owners, key=lambda t: int(t[5:]), default=None)
+                if owner and states[owner] not in {"in_progress", "blocked"}:
+                    errors.append(owner + " " + target + " 尚未通过，任务必须进行中或受阻")
+                continue
+            result, _, ref = cell.partition(" ")
+            if result != "通过" or ref not in states or not (contexts / (ref + ".md")).is_file():
+                errors.append(target + " 缺少有效状态或验收任务")
+                continue
+            if ref not in records:
+                records[ref] = acceptance_entries(contexts / (ref + ".md"))
+            entries = [entry for entry in records[ref] if entry[0] == target]
+            if len(entries) != 1 or not passed(entries[0]):
+                errors.append(ref + " 缺少唯一且通过的正式验收 " + target)
+    for key in sorted(LEGACY_FEATURES - features):
+        errors.append("Agent 接入表漏项 " + key)
+    return errors
+
+
+def agent_errors(root, current):
+    def read(path):
+        return (root / path).read_text()
+
+    tools = set(re.findall(r'n\.runtimes\["([^"]+)"\]\s*=', read("internal/node/node.go")))
+    adapters = {name for path in (root / "pkg/agent").glob("*.go") if not path.name.endswith("_test.go")
+                for name in re.findall(r'func\s+\([^)]+\)\s+Name\(\)\s+string\s*\{\s*return\s+"([^"]+)"', path.read_text())}
+    runtime = re.search(r'export type RuntimeName\s*=([^;]+);', read("web/src/types.ts"))
+    labels = re.search(r'export const RUNTIME_LABEL[^=]*=\s*\{([^}]+)\}', read("web/src/lib/task.ts"))
+    errors = []
+    for source, names in [
+        ("pkg/agent", adapters),
+        ("RuntimeName", set(re.findall(r"""["']([\w-]+)["']""", runtime[1])) if runtime else set()),
+        ("RUNTIME_LABEL", set(re.findall(r"""["']?([\w-]+)["']?\s*:\s*["'][^"']+["']""", labels[1])) if labels else set()),
+    ]:
+        if names != tools:
+            errors.append(f"{source} 与节点运行时不一致 {sorted(names ^ tools)}")
+    helper = read("scripts/connect-project.command")
+    choices = re.search(r"choose from list\s*\{([^}]+)\}", helper)
+    options = set(re.findall(r'"([^"]+)"', choices[1])) if choices else set()
+    commands = dict(re.findall(r'"([^"\n]+)"\)\s*tool=([\w-]+)', helper))
+    expected = {"claude" if name == "claude-code" else name for name in tools}
+    if options != set(commands) or set(commands.values()) != expected:
+        errors.append("Mac 项目选择器与节点运行时不一致")
+    states = dict(re.findall(r"^\| (TASK-\d+) \| [^|]+ \| (\w+) \|", current, re.M))
+    path = root / "docs/knowledge/agent-coverage.md"
+    if not path.exists():
+        return errors + ["缺少 Agent 接入表"]
+    return errors + coverage_errors(path.read_text(), tools, states, root / "tasks/context")
+
+
 def audit(show, delivery_only=False):
-    registered = re.findall(r"^\| (TASK-\d+) \|", (TASKS / "TASKLIST.md").read_text(), re.M)
+    current = (TASKS / "TASKLIST.md").read_text()
+    registered = re.findall(r"^\| (TASK-\d+) \|", current, re.M)
     valid = {k for k in registered if (TASKS / "context" / (k + ".md")).is_file()}
     try:
         baseline = subprocess.check_output(["git", "show", BASE + ":tasks/TASKLIST.md"], cwd=ROOT, text=True)
     except subprocess.CalledProcessError:
         print("找不到验收基线，请在含 ce21338 的完整仓库运行检查")
         return 1
-    errors = delivery_errors((TASKS / "TASKLIST.md").read_text(), baseline, TASKS / "context")
+    errors = delivery_errors(current, baseline, TASKS / "context")
+    errors.extend(agent_errors(ROOT, current))
     if len(valid) != len(registered):
         errors.append("任务编号重复或缺失上下文")
     if delivery_only:

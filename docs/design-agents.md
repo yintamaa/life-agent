@@ -1,7 +1,7 @@
 # 设计：多 Agent 协同与工作能力
 
 > 状态：**第一版已实现**（2026-11-19）；**团队模式已实现**（2026-11-23，见 3.5）；**小刺主会话已实现**（2026-12-04，见 3.6）。四个待决问题的结论：
-> - 运行时：Claude Code + Codex；
+> - 初版使用 Claude Code 和 Codex。当前五种运行时及各项限制见[接入表](knowledge/agent-coverage.md)。
 > - 执行位置：一开始就做 node 模式；
 > - 第一个入口：消息一键转任务；
 > - 放权：执行但每步审批。
@@ -68,21 +68,21 @@ life-agent 是**个人工作平台**，由两块能力组成：
 
 ### 3.2 运行时适配
 
+新增工具和新增功能均须更新[全功能接入与验收表](knowledge/agent-coverage.md)。每个内置 CLI 在 `pkg/agent` 实现 `Runtime`，由节点创建，宿主保存事件、原生线程和权限状态。以 `pkg/agent/agent.go` 为准。
+
 ```go
 type Runtime interface {
-    Name() string                           // "claude-code" | "codex" | ...
-    Detect(ctx) (version string, ok bool)   // 在 PATH 里自动发现
-    Start(ctx, Spec) (Session, error)       // Spec: 工作目录、prompt、skills、权限模式
-}
-type Session interface {
-    Events() <-chan Event   // 文本增量、工具调用、审批请求、用量、结束
-    Send(input string) error
-    Cancel() error
+    Name() string
+    Detect(context.Context) (string, error)
+    Run(context.Context, Spec, func(Event)) error
 }
 ```
 
-- **Claude Code**：以无交互模式运行，输出为流式 JSON；审批通过 PreToolUse hook 回调 node，node 再转给 hub，推送到手机。实现前要对照官方文档，确认参数和 hook 协议。
-- **Codex**：以 `codex exec` 的 JSON 输出模式运行。
+- 每次 Run 完成一轮。检测命令、账号登录、模型回复和继续同一原生线程分开记录。节点声明能力后，Hub 仍须核对工作区和权限。旧节点未声明的新能力保持关闭。
+- **Claude Code** 使用非交互模式和流式 JSON。PreToolUse hook 将审批转给节点和 Hub。
+- **Codex** 普通任务使用 exec。小刺的轻量问答、执行和审批见 3.6。
+- **Antigravity CLI、T3 Code、TRAE CLI** 的运行条件与差异见 3.6、3.8 和[使用指南](guide.md#t3-code-和-trae-cli)。
+
 - **工作区隔离**：每个任务一个 git worktree，参照你常用的 `wt-*` 目录习惯，避免并行任务互相踩踏。
 - **后台并发上限**。小刺主会话另有一个专用名额。后台任务由 node 配置 `max_concurrent`（0 或不填表示不限），超出的轮次在 node 本地按到达顺序排队，hub 上显示为"排队中"，取消会把它移出队列且不再启动。限制放在 node 而不是 hub：资源和订阅速率都属于那台机器，手动任务、团队子任务和续聊走同一个入口，hub 不需要额外的队列和持久化。代价是排队状态只在 node 内存里，node 重启后丢失，和正在运行的轮次一样。
 - **skills**：直接复用 `~/project/skill-hub/skills/`。节点上的 CLI 本来就加载这些 skills，任务里只需要指明用哪个。
