@@ -1,0 +1,48 @@
+name: Downloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['site/**', 'docs/assets/android-download-qr.png', '.github/workflows/downloads.yml']
+  workflow_run:
+    workflows: ['Android APK']
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: android-downloads
+  cancel-in-progress: false
+jobs:
+  catalogue:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: main
+      - run: python3 -m unittest discover -s site
+      - name: Build verified catalogue
+        run: |
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if python3 site/build.py public; then exit 0; fi
+          done
+          exit 1
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    needs: catalogue
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

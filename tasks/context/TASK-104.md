@@ -24,6 +24,10 @@
 
 - 真实 Chrome 走本机设置发现连接表单返回 403。原 no-referrer 会令同源 POST 的 Origin 成为 null。改为 same-origin 保留同源来源，继续拒绝跨站表单并禁止跨站发送地址。已补 Header 与跨站测试，内部 API 测试通过。
 
+## Persona 下载方式
+
+用户要求参照 Persona 下载。对照其公开版本页和 GitHub 直连，提供官网式下载页、Android 直接下载、电脑扫码转手机、版本历史、校验及工作台入口。保留现有一键 APK，与手机连接码分开。Apple 延续暂缓。保持独立于其他任务提交。
+
 ## 正式验收
 
 - 正式签名和下载 | Android 0.2.2，versionCode 4 | README 下载按钮及 GitHub Actions 50609233673 | 构建发布成功，匿名下载 APK 与版本元数据，证书、对齐、包名、SHA-256 和 latest 链接一致 | 取消旧构建后重新发版，旧测试签名不能覆盖 | 通过

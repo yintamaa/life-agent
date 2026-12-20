@@ -1,0 +1,43 @@
+from hashlib import sha256
+import json
+import unittest
+from downloads import catalogue
+
+
+class DownloadTest(unittest.TestCase):
+    def setUp(self):
+        self.rows, self.files = [], {}
+        for version, code in [("0.9.0", 1), ("0.10.0", 2)]:
+            tag = "android-v" + version
+            base = "https://github.com/example/demo/releases/download/" + tag + "/"
+            digest = sha256(b"apk").hexdigest()
+            files = {"life-agent.apk": b"apk", "life-agent.apk.sha256": (digest+"  life-agent.apk").encode(),
+                     "android.json": json.dumps(dict(name="life-agent.apk", version=version,
+                        certificate_sha256="cert", version_code=code, sha256=digest)).encode()}
+            self.files.update({base+k: v for k, v in files.items()})
+            self.rows.append(dict(tag_name=tag, draft=False, prerelease=False,
+                published_at="2026-12-20T00:00:00Z", assets=[
+                dict(name=k, size=len(v), browser_download_url=base+k) for k, v in files.items()]))
+
+    def run_catalogue(self, cert="cert"):
+        return catalogue(self.rows, "example/demo", cert, lambda url, limit: self.files[url])
+
+    def test_stable_semver(self):
+        self.rows.extend([dict(self.rows[0], tag_name="v5.1.0"),
+                          dict(self.rows[0], tag_name="android-v3.0.0", prerelease=True)])
+        self.assertEqual([r.version for r in self.run_catalogue()], ["0.10.0", "0.9.0"])
+
+    def test_foreign_asset(self):
+        self.rows[1]["assets"][0]["browser_download_url"] = "https://example.org/other.apk"
+        self.assertRaises(ValueError, self.run_catalogue)
+
+    def test_damaged_binary(self):
+        self.files[self.rows[1]["assets"][0]["browser_download_url"]] = b"bad"
+        self.assertRaises(ValueError, self.run_catalogue)
+
+    def test_certificate_mismatch(self):
+        self.assertRaises(ValueError, self.run_catalogue, "different")
+
+    def test_empty(self):
+        self.rows.clear()
+        self.assertRaises(ValueError, self.run_catalogue)
