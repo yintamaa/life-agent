@@ -9,6 +9,7 @@ interface Probes {
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
 }
 interface Links {
+  downloads?: string;
   agent: string; channels: string; phone: string; personal: string; guide: string; releases: string; pair: string;
 }
 
@@ -88,8 +89,9 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
       <summary><Smartphone size={18}/>手机与通知<span>{device.error ? "检查失败" : !device.value ? "检查中" : device.value.ingest ? "已开放上报" : "未开放上报"}</span></summary>
       <p>{device.error || (device.value && ("Hub 通知通道" + (device.value.stream ? "已开启" : "未开启") + "。手机是否在线请在 App 内确认。"))}</p>
       <p>手机浏览器可打开已授权的 Hub HTTPS 地址。手机上的 127.0.0.1 指向手机自己。iPhone 可从 Safari 分享菜单添加到主屏幕。</p>
-      <p>Android 8.0 及以上可安装 APK，首次打开填写 Hub 地址并保存连接。若需要设备上报，在 Hub 开启 <code>device.enabled</code> 并重启。短信、联系人和通知使用权按需授权。</p>
-      <a href={links.phone} target="_blank" rel="noreferrer">Android 安装与连接</a>
+      {links.downloads && <p><a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a> · 用手机相机扫码下载，或在手机上直接打开。</p>}
+      <p>安装后，打开 App 的「扫码连接」扫描工作台连接码。若需要设备上报，在 Hub 开启 <code>device.enabled</code> 并重启。短信、联系人和通知使用权按需授权。</p>
+      <a href={links.phone} target="_blank" rel="noreferrer">生成工作台连接码 ↗</a>
       <a href={links.releases} target="_blank" rel="noreferrer">查看发布版本</a>
     </details>
     <a href={links.guide} target="_blank" rel="noreferrer">完整配置说明 ↗</a>

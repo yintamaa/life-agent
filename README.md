@@ -4,13 +4,19 @@
 
 **一个自托管的消息工作台。看今天有哪些事要处理，把任务交给你电脑上的 Agent。**
 
-[快速开始](#快速开始) · [接入消息](docs/connectors.md) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
+[下载 App](https://yintamaa.github.io/life-agent/) · [快速开始](#快速开始) · [接入消息](docs/connectors.md) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
 
 [![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
 
-Android 8.0+ · [安装与扫码连接](docs/android.md#3-安装和首次设置) · [版本与校验文件](https://github.com/yintamaa/life-agent/releases) · [iPhone 网页版](docs/guide.md#网页推送)
+Android 8.0+ · [手机扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iPhone 网页版](docs/guide.md#网页推送)
 
-<sub>还没有 Hub？安装后点「离线体验」，试试让小刺起草回复。</sub>
+<details>
+<summary>在电脑上看？展开下载二维码</summary>
+
+<a href="https://yintamaa.github.io/life-agent/"><img src="docs/assets/android-download-qr.png" width="185" alt="用手机系统相机扫码打开下载页"></a>
+
+<sub>用手机相机扫码。安装后点「离线体验」，无需登录或部署 Hub。</sub>
+</details>
 
 ![新版「今天」页，左侧列出运行中的会话，右侧显示等待批准的命令和待确认的任务](docs/assets/today.png)
 
