@@ -18,11 +18,12 @@ class DeliveryTest(unittest.TestCase):
             self.assertFalse(check(row.replace("completed", "in_progress"), "", root))
             self.assertTrue(check(row, "", root))
             file = root / "TASK-999.md"
+            journey = "## 用户路径\n- 续聊 | 已有话题 | 继续交流\n## 主动复验\n- 续聊 | 重启 | 回到原话题 | 追问成功 | 通过\n"
             for text in ["", "## 正式验收\n", passed + "- 工具二 | v2 | 入口 | 失败 | 待验证 | 受阻",
                          passed + "\n## 正式验收\n- 通过", passed.replace("v1", " ")]:
-                file.write_text(text)
+                file.write_text(journey + text)
                 self.assertTrue(check(row, "", root))
-            file.write_text(passed + "- 新建 | v1 | 工作台 | 收到回复 | 重启后恢复 | 通过")
+            file.write_text(journey + passed + "- 新建 | v1 | 工作台 | 收到回复 | 重启后恢复 | 通过")
             self.assertFalse(check(row, "", root))
 
 
@@ -76,6 +77,35 @@ class AgentCoverageTest(unittest.TestCase):
         errors = self.errors(table)
         for name in self.tools:
             self.assertTrue(any(name + " / 新功能" in error for error in errors))
+
+
+class JourneyTest(unittest.TestCase):
+    plan = "## 用户路径\n- 手机配对 | 默认启动 | 手机上完成第一件事\n"
+    review = "## 主动复验\n- 手机配对 | 新装连接 | 重装后连接成功 | 重开仍能使用 | 通过\n"
+    receipt = passed.replace("续聊", "手机配对")
+
+    def test_journey(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def errors(text, current=row, old=""):
+                (root / "TASK-999.md").write_text(text)
+                return check(current, old, root)
+
+            full = self.plan + self.review + self.receipt
+            self.assertFalse(errors(full))
+            self.assertFalse(errors("", row, row))
+            self.assertFalse(errors("", row.replace("completed", "in_progress")))
+            for case in (
+                passed, self.plan + self.receipt, self.plan + self.review + passed,
+                full.replace("默认启动", "TODO"), full.replace("重开仍能使用", "待验证"),
+                full + self.review.replace("通过", "受阻") + self.receipt,
+                full + self.review.replace("手机配对", "下载") + self.receipt,
+                full + self.plan.replace("手机配对", "下载") + self.review + self.receipt,
+                full + passed,
+            ):
+                with self.subTest(case=case):
+                    self.assertTrue(errors(case))
+            self.assertFalse(errors(full.replace("通过", "受阻") + self.review + self.receipt))
 
 
 if __name__ == "__main__":

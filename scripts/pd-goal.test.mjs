@@ -42,6 +42,7 @@ test("不能抢占会话，也不能缺少复核角色", async () => {
   }
   assert.equal(sent.length,0);
   await run("start",request);
+  assert.match(sent[0].text, /默认入口.*隐藏前提.*紧接着的一步.*原起点复验/);
   assert.equal(sent[0].goal_mode,"team");
   assert.equal(sent[0].goal_limit,24);
   assert.equal(sent[0].require_integration,true);

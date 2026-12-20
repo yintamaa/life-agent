@@ -45,11 +45,17 @@ def delivery_errors(current, baseline, contexts):
         if not path.exists():
             errors.append(task + " 缺少任务上下文")
             continue
-        entries = acceptance_entries(path)
-        if not entries:
-            errors.append(task + " 缺少逐项正式验收结果")
-        elif not all(passed(entry) for entry in entries):
-            errors.append(task + " 每项必须填写目标、版本、入口、结果、恢复验证并通过")
+        errors.extend(review_errors(task, path))
+    return errors
+
+
+def review_errors(task, path):
+    errors = journey_errors(task, path.read_text())
+    entries = acceptance_entries(path)
+    if not entries:
+        errors.append(task + " 缺少逐项正式验收结果")
+    elif not all(passed(entry) for entry in entries):
+        errors.append(task + " 每项必须填写目标、版本、入口、结果、恢复验证并通过")
     return errors
 
 
@@ -144,10 +150,19 @@ def agent_errors(root, current):
     return errors + coverage_errors(path.read_text(), tools, states, root / "tasks/context")
 
 
-def audit(show, delivery_only=False):
+def audit(show, delivery_only=False, review=None):
     current = (TASKS / "TASKLIST.md").read_text()
     registered = re.findall(r"^\| (TASK-\d+) \|", current, re.M)
     valid = {k for k in registered if (TASKS / "context" / (k + ".md")).is_file()}
+    if review:
+        if review not in valid:
+            print("未登记任务或缺少上下文", review)
+            return 1
+        errors = review_errors(review, TASKS / "context" / (review + ".md"))
+        print(f"复核 {review}，{len(errors)} 个问题")
+        for error in errors:
+            print(error)
+        return int(bool(errors))
     try:
         baseline = subprocess.check_output(["git", "show", BASE + ":tasks/TASKLIST.md"], cwd=ROOT, text=True)
     except subprocess.CalledProcessError:
@@ -200,9 +215,52 @@ def audit(show, delivery_only=False):
     return int(bool(errors))
 
 
+def journey_errors(task, text):
+    """Keep every declared outcome across rounds. Only the latest review counts."""
+    planned, reviewed, accepted = set(), {}, set()
+    errors = []
+    missing = {"", "-", "…", "todo", "tbd", "待验", "待验证", "未验证", "跳过"}
+    sections = re.split(r"^## ([^\n]+)$", text, flags=re.M)
+    for title, body in zip(sections[1::2], sections[2::2]):
+        title = title.strip()
+        if title not in {"用户路径", "主动复验", "正式验收"}:
+            continue
+        if title != "正式验收":
+            reviewed.clear()
+        accepted.clear()
+        for row in body.splitlines():
+            if not row.lstrip().startswith("- "):
+                continue
+            values = [v.strip() for v in row.lstrip()[2:].split("|")]
+            goal = values[0]
+            complete = all(v.lower() not in missing for v in values)
+            if title == "正式验收":
+                if len(values) == 6 and values[-1] == "通过":
+                    accepted.add(goal)
+            elif title == "用户路径":
+                if len(values) != 3 or not complete:
+                    errors.append(task + " 用户路径需填写目标、用户起点和最终结果")
+                planned.add(goal)
+            else:
+                ok = len(values) == 5 and values[-1] == "通过" and complete
+                reviewed[goal] = reviewed.get(goal, True) and ok
+    if not planned:
+        errors.append(task + " 缺少用户路径")
+    for goal, ok in reviewed.items():
+        if not ok:
+            errors.append(f"{task} 主动复验缺项或未通过：{goal}")
+    for goal in sorted(planned):
+        if goal not in reviewed:
+            errors.append(f"{task} 缺少主动复验：{goal}")
+        if goal not in accepted:
+            errors.append(f"{task} 正式验收未通过或漏列：{goal}")
+    return errors
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="列出全部提交及任务")
     parser.add_argument("--delivery-only", action="store_true", help="仅核对任务与正式验收记录")
+    parser.add_argument("--review", metavar="TASK-ID", help="按完成标准检查单个任务，包括进行中任务")
     args = parser.parse_args()
-    raise SystemExit(audit(args.list, args.delivery_only))
+    raise SystemExit(audit(args.list, args.delivery_only, args.review))
