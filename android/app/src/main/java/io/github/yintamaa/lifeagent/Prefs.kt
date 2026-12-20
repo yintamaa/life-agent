@@ -3,6 +3,7 @@ package io.github.yintamaa.lifeagent
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import io.github.yintamaa.lifeagent.mobile.ChatNotifications
 
 /**
  * The hub connection as one immutable snapshot. Address, token and
@@ -72,9 +73,22 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("notify_enabled", v).apply()
 
     /** Packages whose notifications are collected; null until the user (or defaults) chose. */
-    var allowedPackages: Set<String>?
+    private val allowedPackages: Set<String>?
         get() = sp.getStringSet("allowed_packages", null)?.toSet()
-        set(v) = sp.edit().putStringSet("allowed_packages", v).apply()
+
+    fun notificationSelection(target: Hub): Set<String> = ChatNotifications.selection(
+        allowedPackages ?: NotifyFilter.DEFAULT_PACKAGES,
+        sp.getStringSet("chat_previews_${target.gen}", null) ?: emptySet(),
+        ChatNotifications.canTest(target.url, BuildConfig.DEBUG),
+    )
+
+    fun saveNotificationSelection(target: Hub, selected: Set<String>) {
+        val edit = sp.edit().putStringSet("allowed_packages", selected - ChatNotifications.packages)
+        if (ChatNotifications.canTest(target.url, BuildConfig.DEBUG)) {
+            edit.putStringSet("chat_previews_${target.gen}", selected.intersect(ChatNotifications.packages))
+        }
+        edit.apply()
+    }
 
     /** Resume point of the notification stream ("<epoch>-<seq>") for hub generation [gen]. */
     fun streamLastId(gen: Int): String {

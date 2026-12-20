@@ -970,20 +970,9 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 
 .connection-dialog { width: min(485px, calc(100vw - 28px)); }
 .connection-dialog .channel-guide { max-height: min(74dvh, 660px); overflow-y: auto; }
-.channel-guide > *, .channel-catalog { flex-shrink: 0; }
+.channel-guide > * { flex-shrink: 0; }
 .channel-guide h3 { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; font-size: 14px; font-weight: 650; }
 .channel-guide h3 span { color: var(--muted); font-size: 12px; font-weight: 500; }
-.channel-catalog { margin-top: 6px; }
-.channel-catalog .handoff-hint { line-height: 1.65; margin: 6px 0 10px; }
-.channel-catalog details { border-top: 1px solid var(--border); }
-.channel-catalog summary { cursor: pointer; display: flex; gap: 10px; align-items: center; padding: 10px 4px; list-style: none; }
-.channel-catalog summary::-webkit-details-marker { display: none; }
-.channel-catalog summary:hover { background: var(--hover); }
-.channel-catalog summary strong { font-size: 13px; font-weight: 600; }
-.channel-catalog summary small { display: block; font-size: 12px; color: var(--text-2); margin-top: 3px; }
-.channel-catalog summary svg { flex-shrink: 0; margin-left: auto; color: var(--muted); }
-.channel-catalog details[open] summary svg { transform: rotate(180deg); }
-.channel-catalog details p { margin: 0 4px 12px 37px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .connection-card { display: grid; gap: 10px; padding: 14px; background: var(--canvas); border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere; }
 .connection-card p { margin: 0; line-height: 1.6; }
 .owner-switch { display: flex; align-items: center; gap: 12px; min-height: 36px; text-align: left; font-size: 14px; }
@@ -1014,3 +1003,16 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .feishu-login .qr-wait { display: grid; place-items: center; background: var(--surface); }
 .feishu-login .connection-actions { justify-content: center; }
 .connection-options { display: grid; gap: 8px; }
+
+.messages-page .page-title-row { flex-wrap: wrap; }
+.messages-page .inbox-sources button { min-height: 40px; }
+.messages-page .page-title-actions { flex-wrap: wrap; justify-content: flex-end; }
+.messages-page .inbox-empty { padding: 20px; text-align: center; overflow-y: auto; }
+.messages-page .inbox-empty strong { font-size: 18px; color: var(--text); }
+.messages-page .inbox-empty span { max-width: 24em; color: var(--text-2); line-height: 1.7; }
+.messages-page .inbox-empty .btn { margin-top: 6px; min-height: 42px; }
+@media (max-width: 480px) {
+  .messages-page .status-pill .status-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .messages-page .status-pill { min-width: 44px; justify-content: center; }
+  .messages-page .inbox-sources button { padding-inline: 7px; }
+}

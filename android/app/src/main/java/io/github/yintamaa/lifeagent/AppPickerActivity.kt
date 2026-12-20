@@ -1,6 +1,8 @@
 package io.github.yintamaa.lifeagent
 
 import android.app.Activity
+import android.app.AlertDialog
+import io.github.yintamaa.lifeagent.mobile.ChatNotifications
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.os.Bundle
@@ -21,6 +23,7 @@ class AppPickerActivity : Activity() {
     private class App(val pkg: String, val label: String, val icon: Drawable?)
 
     private lateinit var prefs: Prefs
+    private lateinit var target: Hub
     private val selected = HashSet<String>()
     private var all: List<App> = emptyList()
     private var shown: List<App> = emptyList()
@@ -30,7 +33,9 @@ class AppPickerActivity : Activity() {
         super.onCreate(savedInstanceState)
         actionBar?.setDisplayHomeAsUpEnabled(true)
         prefs = Prefs(this)
-        selected += prefs.allowedPackages ?: NotifyFilter.DEFAULT_PACKAGES
+        target = prefs.hub
+        val chatTest = ChatNotifications.canTest(target.url, BuildConfig.DEBUG)
+        selected += prefs.notificationSelection(target)
 
         val pm = packageManager
         val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -38,6 +43,7 @@ class AppPickerActivity : Activity() {
             .map { it.activityInfo.packageName }
             .distinct()
             .filter { it != packageName && it !in NotifyFilter.NEVER }
+            .filter { chatTest || it !in ChatNotifications.packages }
             .map { pkg ->
                 val ai = pm.getApplicationInfo(pkg, 0)
                 App(pkg, pm.getApplicationLabel(ai).toString(), try { pm.getApplicationIcon(ai) } catch (e: Exception) { null })
@@ -61,7 +67,23 @@ class AppPickerActivity : Activity() {
                 label.text = app.label
                 box.setOnCheckedChangeListener(null)
                 box.isChecked = app.pkg in selected
-                box.setOnCheckedChangeListener { _, on -> if (on) selected += app.pkg else selected -= app.pkg }
+                box.setOnCheckedChangeListener { _, on ->
+                    if (!on) {
+                        selected -= app.pkg
+                    } else if (app.pkg !in ChatNotifications.packages) {
+                        selected += app.pkg
+                    } else {
+                        box.isChecked = false
+                        AlertDialog.Builder(this@AppPickerActivity)
+                            .setTitle("测试接收${app.label}通知？")
+                            .setMessage("开启后，新通知的标题和正文会排队保存到 ${target.url}。摘要可能截断，不会读取历史或代发。取消勾选可停止新采集，已入队的通知仍会上传。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("允许通知摘要") { _, _ ->
+                                selected += app.pkg
+                                notifyDataSetChanged()
+                            }.show()
+                    }
+                }
                 row.setOnClickListener { box.toggle() }
                 return row
             }
@@ -99,7 +121,7 @@ class AppPickerActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        prefs.allowedPackages = HashSet(selected)
+        prefs.saveNotificationSelection(target, selected)
     }
 
     override fun onNavigateUp(): Boolean {

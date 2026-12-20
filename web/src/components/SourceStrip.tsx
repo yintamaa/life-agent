@@ -4,7 +4,7 @@ import { relTime } from "../lib/time";
 import { StatusPill, type Health } from "./StatusPill";
 import type { Source } from "../types";
 
-/** Phone-fed sources (Android app) sit in "connecting" until a phone reports; that is waiting, not trouble. */
+/** Phone-fed sources (Android app) sit in "connecting" until the first accepted item from this source. */
 export const waitingForPhone = (s: Source) =>
   (s.platform === "sms" || s.platform === "notification") && s.state === "connecting" && !s.last_sync_at;
 
@@ -19,8 +19,8 @@ export function sourceHealth(sources: Source[]): { health: Health; label: string
   if (err) return { health: "err", label: `${live} 个渠道 · ${err} 异常` };
   if (login) return { health: "warn", label: login === 1 ? "待登录" : `${login} 个渠道待登录` };
   if (pending) return { health: "warn", label: `${live} 个渠道 · ${pending} 连接中` };
-  if (waiting && waiting === live) return { health: "off", label: "等手机连上" };
-  if (waiting) return { health: "ok", label: `${live - waiting} 个渠道正常 · ${waiting} 等手机` };
+  if (waiting && waiting === live) return { health: "off", label: "等待首次上报" };
+  if (waiting) return { health: "ok", label: `${live - waiting} 个渠道正常 · ${waiting} 待上报` };
   return { health: "ok", label: `${live} 个渠道正常` };
 }
 
@@ -48,7 +48,7 @@ export function SourceStrip({ sources, active, onPick }: { sources: Source[]; ac
                     <span className="status-item-name">{s.name}</span>
                     <span className="status-item-sub">
                       {s.state === "error" && s.error ? s.error
-                        : waitingForPhone(s) ? "等手机上的 App 连上 hub"
+                        : waitingForPhone(s) ? "等待手机首次上报此来源的消息"
                         : `${STATE_LABEL[s.state]}${s.state !== "disabled" ? ` · ${s.state === "error" ? "上次" : "同步"} ${relTime(s.last_sync_at)}` : ""} · ${s.can_send ? "发送已启用" : "只读"}`}
                     </span>
                   </span>

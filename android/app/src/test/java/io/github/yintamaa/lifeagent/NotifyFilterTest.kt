@@ -24,6 +24,17 @@ class NotifyFilterTest {
             "支付宝", "Sensitive notification content hidden", "Sensitive notification content hidden"))
     }
 
+    @Test fun chatPreviewIsRestrictedToExplicitTests() {
+        for (pkg in listOf("com.tencent.mm", "com.tencent.mobileqq", "com.ss.android.lark", "com.larksuite.suite")) {
+            assertFalse(pkg in NotifyFilter.DEFAULT_PACKAGES)
+            assertFalse(NotifyFilter.accept(pkg, own, setOf(pkg), false, false, "t", "x"))
+            assertFalse(NotifyFilter.accept(pkg, own, emptySet(), false, false, "t", "x", chatTest = true))
+            assertTrue(NotifyFilter.accept(pkg, own, setOf(pkg), false, false, "t", "x", chatTest = true))
+            assertFalse(NotifyFilter.accept(pkg, own, setOf(pkg), false, false, "验证码", "123456", chatTest = true))
+            assertFalse(NotifyFilter.accept(pkg, own, setOf(pkg), false, false, "t", "hidden", "hidden", true))
+        }
+    }
+
     @Test fun defaultsExcludeChatApps() {
         assertTrue(NotifyFilter.DEFAULT_PACKAGES.none { it in NotifyFilter.NEVER })
     }

@@ -7,6 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-107 | 主动发现用户路径断点与交付复验 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-107.md) | 单任务复核拦截默认配对阻断，完整路径及 PD 目标回归通过 |
+| TASK-106 | 消息栏目与渠道端到端验收 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-106.md) | 已撤下 12 类推荐，修复手机来源误报。四平台真实接入待授权和真机验证 |
 | TASK-105 | 小刺日常对话减负与执行进度 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-105.md) | 主工作台真实首问 263 token，追问、升级、工具进度及重载通过 |
 | TASK-104 | Android 安装包与下载入口 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-104.md) | Android 0.2.3 默认连接页要求自备 HTTPS 地址，首次配对受阻 |
 | TASK-103 | PD RSI 首次接入、Android 安装与 CLI 能力 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-103.md) | 小刺和今天均可选四工具，T3 小刺对话与追问通过，TRAE 待登录 |

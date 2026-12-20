@@ -1,5 +1,7 @@
 package io.github.yintamaa.lifeagent
 
+import io.github.yintamaa.lifeagent.mobile.ChatNotifications
+
 /**
  * Which notifications are worth sending to the hub. Kept free of Android
  * types so it can be unit-tested on the JVM.
@@ -8,8 +10,8 @@ object NotifyFilter {
     /**
      * Pre-selected when installed: payments, banks, parcels and travel — the
      * apps whose notifications carry life records. Chat apps (WeChat, QQ,
-     * Feishu) are left out on purpose: the hub already reads them in full,
-     * and their notifications would only duplicate messages.
+     * Feishu) are never preselected. A desktop client does not grant the hub
+     * access to personal messages.
      */
     val DEFAULT_PACKAGES = setOf(
         "com.eg.android.AlipayGphone", // 支付宝
@@ -30,9 +32,8 @@ object NotifyFilter {
         "com.sdu.didi.psnger", // 滴滴出行
     )
 
-    /** Never collected: chat apps the hub reads directly, and SMS apps (SMS is read from the provider). */
+    /** Never collect SMS app notifications. SMS is read from the provider. */
     val NEVER = setOf(
-        "com.tencent.mm", "com.tencent.mobileqq", "com.ss.android.lark", "com.larksuite.suite",
         "com.google.android.apps.messaging", "com.android.mms", "com.android.messaging",
         "com.samsung.android.messaging",
     )
@@ -53,9 +54,11 @@ object NotifyFilter {
         title: String,
         text: String,
         redacted: String = "",
+        chatTest: Boolean = false,
     ): Boolean {
         if (pkg == ownPkg || pkg in NEVER || pkg !in allowed) return false
         if (ongoing || summary) return false
+        if (pkg in ChatNotifications.packages && (!chatTest || ChatNotifications.sensitive(pkg, title, text))) return false
         if (redacted.isNotEmpty() && text.trim() == redacted) return false
         return title.isNotBlank() || text.isNotBlank()
     }

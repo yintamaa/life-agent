@@ -1,19 +1,20 @@
-import { Power, Plus, QrCode, RefreshCw, X } from "lucide-react";
+import { Power, Settings2, QrCode, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, isMock, type Connection, type LoginPrompt } from "../api";
 import { PlatformMark, STATE_LABEL } from "../platform";
+import { waitingForPhone } from "./SourceStrip";
 import { FeishuSettings } from "./FeishuContent";
-import { ChannelCatalog, ConfiguredSource } from "./ChannelCatalog";
 import type { Source } from "../types";
 
 type GuideProps = {
   sources: Source[];
+  sourceState: "loading" | "ready" | "error";
   refresh: () => void;
   loginID?: string;
   showLogin: (id: string) => void;
 };
 
-export function ChannelGuide({ initiallyOpen, sources, refresh, loginID, showLogin }: GuideProps & { initiallyOpen?: boolean }) {
+export function ChannelGuide({ initiallyOpen, sources, sourceState, refresh, loginID, showLogin }: GuideProps & { initiallyOpen?: boolean }) {
   const [opened, setOpened] = useState(!!initiallyOpen);
   useEffect(() => { if (initiallyOpen) setOpened(true); }, [initiallyOpen]);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -32,14 +33,28 @@ export function ChannelGuide({ initiallyOpen, sources, refresh, loginID, showLog
     {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
       <QrCode size={15} />飞书扫码登录
     </button>}
-    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
-    {opened && <Connections sources={sources} refresh={refresh} loginID={loginID}
+    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="渠道管理" title="查看已配置的消息渠道"><Settings2 size={15} />渠道管理</button>
+    {opened && <Connections sourceState={sourceState} sources={sources} refresh={refresh} loginID={loginID}
       showLogin={showLogin} close={dismiss} />}
   </>;
 }
 
-function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps & { close: () => void }) {
+function ConfiguredSource({ source }: { source: Source }) {
+  return <section className="connection-card">
+    <div className="channel-guide-status">
+      <PlatformMark platform={source.platform} size={22} />
+      <strong>{source.name}</strong>
+      <span className="task-pill">{waitingForPhone(source) ? "等待首次上报" : STATE_LABEL[source.state]}</span>
+    </div>
+    <p className="handoff-hint">{source.send_blocked || (source.can_send ? "已开启发送，实际投递未验证" : "只读")}
+      {" · 在 config.yaml 中管理"}</p>
+    {source.state === "error" && source.error && <p className="notice">{source.error}</p>}
+  </section>;
+}
+
+function Connections({ sources, sourceState, refresh, close, loginID, showLogin }: GuideProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [loadError, setLoadError] = useState("");
   const [rows, setRows] = useState<Connection[]>();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -50,8 +65,9 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
     try {
       const data = isMock() ? [] : await api.connections();
       if (ticket !== seq.current) return;
+      setLoadError("");
       setRows(data);
-    } catch (e) { if (ticket === seq.current) setError((e as Error).message); }
+    } catch (e) { if (ticket === seq.current) setLoadError((e as Error).message); }
   };
   useEffect(() => {
     const el = dialog.current!;
@@ -77,13 +93,17 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
   // /connections only contains managed plugins. Built-ins are reported by
   // /sources, along with disconnected archives that must stay history-only.
   const builtins = sources.filter((s) => s.state !== "disabled" && !s.id.startsWith("extension:"));
-  const configured = [...(rows ?? []), ...builtins];
-  return <dialog className="modal handoff connection-dialog" ref={dialog} aria-label="接入渠道" onCancel={close}>
-    <div className="handoff-head">接入渠道<button className="handoff-x" aria-label="关闭" onClick={close}><X size={16} /></button></div>
+  const configured = (rows?.length ?? 0) + builtins.length;
+  return <dialog className="modal handoff connection-dialog" ref={dialog} aria-label="渠道管理" onCancel={close}>
+    <div className="handoff-head">渠道管理<button className="handoff-x" aria-label="关闭" onClick={close}><X size={16} /></button></div>
     <div className="handoff-body channel-guide">
       {error && <p role="alert" className="notice">{error}</p>}
-      {!rows && !error && <p className="handoff-hint">正在读取连接状态…</p>}
-      {configured.length > 0 && <h3>已配置渠道 <span>{configured.length}</span></h3>}
+      {loadError && <p role="alert" className="notice">插件状态读取失败。{loadError}
+        <button className="btn btn-ghost" onClick={() => void load()}>重试</button></p>}
+      {sourceState === "error" && <p role="alert" className="notice">渠道状态加载失败。
+        <button className="btn btn-ghost" onClick={refresh}>重试</button></p>}
+      {(!rows && !loadError || sourceState === "loading") && <p className="handoff-hint">正在读取连接状态…</p>}
+      {configured > 0 && <h3>已配置渠道 <span>{configured}</span></h3>}
       {rows?.map((c) => (
         <section className="connection-card" key={c.id}>
           <div className="channel-guide-status">
@@ -97,7 +117,7 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
           </p>
           {c.enabled && <>
             {c.login === "available" && <p className="handoff-hint">{c.platform === "feishu" ? c.error || "请使用手机飞书扫码登录。" : "请先登录以接收新消息。"}</p>}
-            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "正在接收消息。打开会话后自动检查权限，通过后可以本人身份发送文字。" : "正在接收消息。此连接当前未启用发送。"}停用后不再接收新消息，本地记录会保留。{c.platform === "feishu" && c.login === "signed_in" && "重启后会自动恢复有效登录。"}</p>}
+            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "已连接。已开启发送，实际投递未验证。" : "已连接。此连接当前未启用发送。"}停用后不再接收新消息，本地记录会保留。{c.platform === "feishu" && c.login === "signed_in" && "重启后会自动恢复有效登录。"}</p>}
             {c.error && c.state === "error" && c.login !== "available" && <p className="notice">{c.error}</p>}
           </>}
           {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? "飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。" : "已停止接收新消息。"}本地历史记录仍可查看，重启服务不会自动启用。</p>}
@@ -122,8 +142,7 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
         </section>
       ))}
       {builtins.map((s) => <ConfiguredSource key={s.id} source={s} />)}
-      {rows && configured.length === 0 && <p className="handoff-hint">还没有配置消息渠道。展开下方渠道查看接入步骤。</p>}
-      {rows && <ChannelCatalog configured={configured} />}
+      {rows && !loadError && sourceState === "ready" && configured === 0 && <p className="handoff-hint">没有已配置的渠道。新渠道将在完成端到端验证后开放。</p>}
     </div>
   </dialog>;
 }

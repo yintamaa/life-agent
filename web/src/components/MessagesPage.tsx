@@ -1,7 +1,6 @@
 import { InboxTriage } from "./InboxTriage";
-import { Info, BellOff, AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
+import { InboxFilters, parseView } from "../packages/inbox";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LucideIcon } from "lucide-react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
@@ -12,18 +11,6 @@ import { SourceStrip } from "./SourceStrip";
 import { Thread } from "./Thread";
 import { useFeishuDisplay } from "./FeishuContent";
 import type { Conversation, Counts, Source, View } from "../types";
-
-const TABS: Array<{ view: View; label: string; icon: LucideIcon; count?: boolean; tone?: string }> = [
-  { view: "needs", label: "需要看", icon: Hand, count: true },
-  { view: "fyi", label: "知悉", icon: Info, count: true },
-  { view: "noise", label: "噪音", icon: BellOff, count: true },
-  { view: "all", label: "全部", icon: MessagesSquare },
-  { view: "unread", label: "未读", icon: CircleDot, count: true },
-  { view: "mention", label: "@我", icon: AtSign, count: true },
-  { view: "p2p", label: "私聊", icon: User },
-  { view: "group", label: "群聊", icon: Users },
-  { view: "alert", label: "线上告警", icon: Siren, count: true, tone: "alert" },
-];
 
 const EMPTY: Record<View, string> = {
   needs: "没有其他需要看的会话",
@@ -37,9 +24,8 @@ const EMPTY: Record<View, string> = {
   alert: "没有线上告警，岁月静好",
 };
 
-const VIEWS: View[] = ["needs", "fyi", "noise", "all", "unread", "mention", "p2p", "group", "alert"];
 const params = new URLSearchParams(location.search);
-const initialView = (VIEWS as string[]).includes(params.get("v") ?? "") ? (params.get("v") as View) : "all";
+const initialView = parseView(params.get("v"));
 const initialConv = params.get("c");
 
 export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
@@ -61,6 +47,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const [more, setMore] = useState(false);
   const [listError, setListError] = useState(false);
   const pages = useRef(1);
+  const [sourceState, setSourceState] = useState<"loading" | "ready" | "error">("loading");
   const [sources, setSources] = useState<Source[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [workflowInbox, setWorkflowInbox] = useState<Record<string, number>>({});
@@ -82,7 +69,13 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const sourceSeq = useRef(0);
   const loadSources = useCallback(() => {
     const id = ++sourceSeq.current;
-    return api.sources(true).then((items) => { if (id === sourceSeq.current) setSources(items); }).catch(() => {});
+    return api.sources(true).then(items => {
+      if (id !== sourceSeq.current) return;
+      setSources(items);
+      setSourceState("ready");
+      setFilters(prev => prev.some(key => !items.some(s => s.id === key))
+        ? prev.filter(key => items.some(s => s.id === key)) : prev);
+    }).catch(() => { if (id === sourceSeq.current) setSourceState("error"); });
   }, []);
   const loadCounts = useCallback(async () => {
     const id = ++inboxSeq.current;
@@ -226,25 +219,33 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
     });
   };
 
+  const noSources = !sources.length && !selected && !convs.length;
+  const empty = noSources && !listError && !loading && sourceState === "ready";
+  const checking = noSources && !listError && (loading || sourceState === "loading");
+  const retry = () => {
+    setSourceState("loading");
+    setLoading(true);
+    refreshAll.current();
+  };
   return (
-    <div className={`page${selected ? " has-detail" : ""}`}>
-      <header className={`page-head${loginSource || connectionNotice ? " connection-head" : ""}`}>
+    <div className={`page messages-page${selected ? " has-detail" : ""}`}>
+      <header className={`page-head${loginSource || connectionNotice || !sources.length ? " connection-head" : ""}`}>
         <div className="page-title-row">
           <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
-          <span className="page-title-actions">
-            <InboxTriage />
-            <ChannelGuide initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
-            <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />
-          </span>
+          <div className="page-title-actions">
+            {sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
+            <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
+            {sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
+          </div>
         </div>
-        {sources.length > 0 && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
+        {(sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
           <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>
           {sources.map((s) => {
             const active = filters.includes(s.id);
             const unread = s.counts?.unread ?? 0;
             return <button key={s.id} aria-pressed={active}
-              title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "可发送" : "只读"} · ${unread} 个未读会话`}
+              title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "已开启发送，实际投递未验证" : "只读"} · ${unread} 个未读会话`}
               onClick={() => {
                 if (!active && s.platform === "feishu" && s.can_login) showLogin(s.id);
                 else filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id]);
@@ -256,34 +257,33 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
             </button>;
           })}
         </div>}
-        {!loginSource && !connectionNotice && <div className="tabs" role="tablist">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const n = filters.length ? sources.reduce((sum, s) => sum + (filters.includes(s.id) ? s.counts?.[t.view] ?? 0 : 0), 0)
-              : counts?.[t.view] ?? 0;
-            return (
-              <button key={t.view} role="tab" aria-selected={view === t.view}
-                className={`tab${view === t.view ? " is-active" : ""}${t.tone === "alert" ? " tone-alert" : ""}`}
-                onClick={() => { jumpSeq.current++; setView(t.view); }}>
-                <Icon size={15} strokeWidth={1.9} />
-                <span>{t.label}</span>
-                {t.count && n > 0 ? <span className="tab-count">{n}</span> : null}
-              </button>
-            );
-          })}
-        </div>}
+        {sources.length > 0 && !loginSource && !connectionNotice && <InboxFilters
+          value={view} counts={counts} sources={sources} selected={filters}
+          onChange={next => { jumpSeq.current++; setView(next); }} />}
       </header>
+      {sourceState === "error" && <div className="notice page-notice" role="alert">
+        渠道状态加载失败，消息列表可能不完整。<button className="btn btn-ghost" onClick={retry}>重试</button>
+      </div>}
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
-      {loginSource ? (
+      {checking ? (
+        <div className="thread-placeholder" role="status">正在检查消息来源…</div>
+      ) : empty ? (
+        <section className="thread-placeholder inbox-empty" role="status">
+          <Hedgehog mood="idle" size={80} />
+          <strong>还没有消息来源</strong>
+          <span>当前没有开放的新渠道。若已在本机配置，请重新检查连接。</span>
+          <button className="btn btn-ghost" onClick={retry}>重新检查</button>
+        </section>
+      ) : noSources && sourceState === "error" && !listError ? null : loginSource ? (
         <FeishuLogin key={loginSource.id} source={loginSource} refresh={() => refreshAll.current()}
           showHistory={loginSource.counts?.all ? () => setHistoryOnly(true) : undefined} />
       ) : connectionNotice ? (
         <div className="thread-placeholder" role="status">
           <PlatformMark platform="feishu" size={32} />
           <strong>{connectionNotice.name}</strong>
-          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「接入渠道」，查看已配置的飞书账号。")
-            : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查接入渠道"
+          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「渠道管理」，查看已配置的飞书账号。")
+            : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查渠道管理"
             : connectionNotice.state === "syncing" ? "正在同步飞书消息…" : "正在连接飞书…"}</span>
           {connectionNotice.can_start && <button className="btn btn-primary" disabled={starting}
             onClick={() => void startFeishu(connectionNotice.id)}>{starting ? "正在启用…" : "启用飞书"}</button>}

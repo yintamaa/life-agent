@@ -42,7 +42,7 @@ func (s *session) loginHint() string {
 		}
 		return "尚未登录，扫码后才能接收新消息。"
 	}
-	return "请在「接入渠道」扫码登录"
+	return "请在「渠道管理」扫码登录"
 }
 
 func (s *session) request(method string, raw json.RawMessage) (any, error) {

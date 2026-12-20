@@ -245,6 +245,15 @@ func TestRunAdaptsToChannelQuota(t *testing.T) {
 	var calls atomic.Int32
 	var deniedAt atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Local HTTP probes can hit the temporary server during the cooldown.
+		// Only the connector's authenticated requests count against the quota.
+		if r.URL.Path == "/" && r.Header.Get("Authorization") == "" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("missing test credential")
+		}
 		n := calls.Add(1)
 		id := r.URL.Query().Get("channel")
 		switch n {

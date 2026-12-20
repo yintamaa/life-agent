@@ -195,7 +195,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
               <li key={s.id} className={`src-row state-${s.state}${waitingForPhone(s) ? " is-waiting" : ""}`} title={s.state === "error" ? s.error : undefined}>
                 <PlatformMark platform={s.platform} size={14} />
                 <span className="src-name">{s.name}</span>
-                <span className="src-sub">{s.state === "error" ? "连不上" : s.state === "disabled" ? "未启用" : waitingForPhone(s) ? "等手机连上" : relTime(s.last_sync_at)}</span>
+                <span className="src-sub">{s.state === "error" ? "连不上" : s.state === "disabled" ? "未启用" : waitingForPhone(s) ? "等待首次上报" : relTime(s.last_sync_at)}</span>
                 <span className="source-dot" />
               </li>
             ))}
@@ -282,7 +282,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
           </div>
         </section>
         )}
-        {onboarding && <StartHere links={{ agent: "#/settings?setup=agent", channels: "#/messages?channels=1",
+        {onboarding && <StartHere links={{ agent: "#/settings?setup=agent",
           phone: "#/settings?setup=phone", personal: "#/personal" }}/>}
         {!deskPreview && !onboarding && highlights}
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>

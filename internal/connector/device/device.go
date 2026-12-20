@@ -82,21 +82,19 @@ var (
 	ErrTooMany    = fmt.Errorf("一次最多 %d 条", MaxItems)
 )
 
-// Receiver owns the two device sources and turns batches into messages.
+// Receiver tracks each phone source separately and turns batches into messages.
 type Receiver struct {
 	cfg Config
 	now func() time.Time
 
-	mu   sync.Mutex
-	sink connector.Sink
-	sms  *connector.Status
-	ntf  *connector.Status
-	apps map[string]*connector.Status
+	mu       sync.Mutex
+	sink     connector.Sink
+	statuses map[string]*connector.Status
 }
 
 // New creates a receiver.
 func New(cfg Config) *Receiver {
-	return &Receiver{cfg: cfg, now: time.Now, apps: map[string]*connector.Status{}}
+	return &Receiver{cfg: cfg, now: time.Now, statuses: map[string]*connector.Status{}}
 }
 
 // Connectors returns the phone sources to register with the hub.
@@ -138,31 +136,10 @@ func (s *source) Name() string {
 func (s *source) Run(ctx context.Context, sink connector.Sink, st *connector.Status) error {
 	s.r.mu.Lock()
 	s.r.sink = sink
-	if s.id == SourceSMS {
-		s.r.sms = st
-	} else if s.name != "" {
-		s.r.apps[s.id] = st
-	} else {
-		s.r.ntf = st
-	}
+	s.r.statuses[s.id] = st
 	s.r.mu.Unlock()
 	<-ctx.Done()
 	return ctx.Err()
-}
-
-// Seen marks device sources healthy when the phone is connected.
-func (r *Receiver) Seen() {
-	r.mu.Lock()
-	statuses := []*connector.Status{r.sms, r.ntf}
-	for _, st := range r.apps {
-		statuses = append(statuses, st)
-	}
-	r.mu.Unlock()
-	for _, st := range statuses {
-		if st != nil {
-			st.OK()
-		}
-	}
 }
 
 // Ingest stores a batch. It is idempotent: the same item always maps to the
@@ -193,6 +170,19 @@ func (r *Receiver) Ingest(ctx context.Context, b Batch) (Result, error) {
 		}
 		msgs = append(msgs, m)
 	}
+	// A push stream or a filtered notification proves nothing about other
+	// sources. Only advance the sources represented in a durable batch.
+	received := make(map[string]*connector.Status)
+	r.mu.Lock()
+	for _, c := range convs {
+		received[c.Source] = r.statuses[c.Source]
+	}
+	r.mu.Unlock()
+	for _, st := range received {
+		if st == nil {
+			return Result{}, ErrNotRunning
+		}
+	}
 	for _, c := range convs {
 		if err := sink.UpsertConversation(ctx, c); err != nil {
 			return Result{}, err
@@ -204,7 +194,9 @@ func (r *Receiver) Ingest(ctx context.Context, b Batch) (Result, error) {
 		}
 	}
 	res.Stored = len(msgs)
-	r.Seen()
+	for _, st := range received {
+		st.OK()
+	}
 	return res, nil
 }
 

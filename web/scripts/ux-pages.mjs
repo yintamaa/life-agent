@@ -225,9 +225,21 @@ export async function auditPages(page, origin, out, width, failures) {
       await go("messages");
       await main.locator(".inbox-sources").waitFor();
     }
-    await tabs("messages");
+    const filters = main.locator(".inbox-filters");
+    const more = filters.locator(".inbox-toggle");
+    const choices = filters.locator("button[aria-pressed]");
+    if (await choices.count() !== 9) throw Error("会话筛选缺项");
+    for (let i = 0; i < 9; i++) {
+      const choice = choices.nth(i);
+      if (!await choice.isVisible()) await more.click();
+      await choice.click();
+      if (await choice.getAttribute("aria-pressed") !== "true") throw Error("会话筛选未生效");
+      await record("messages-" + i, "main.main", true);
+    }
   });
   await visit("messages?channels=1", "dialog[open], .modal-scrim", async () => {
+    if (await main.locator(".channel-catalog").count() || await main.getByText("可接入渠道").count())
+      failures.push(width + " 未验收渠道被推荐");
     await page.keyboard.press("Escape");
     await page.locator(".channel-guide-button:focus").waitFor().catch(() => failures.push(width + " 渠道关闭焦点丢失"));
     if (page.url().includes("channels=")) failures.push(width + " 渠道关闭后刷新会重开");

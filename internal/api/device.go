@@ -112,9 +112,6 @@ func (s *Server) deviceStream(w http.ResponseWriter, r *http.Request) {
 	// persist the resume point right away.
 	_, _ = w.Write([]byte("retry: 5000\nid: " + epoch + "-" + strconv.FormatInt(after, 10) + "\nevent: hello\ndata: {}\n\n"))
 	fl.Flush()
-	if s.Device != nil {
-		s.Device.Seen()
-	}
 	for _, e := range missed {
 		if !write(e) {
 			return
@@ -138,9 +135,6 @@ func (s *Server) deviceStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			fl.Flush()
-			if s.Device != nil {
-				s.Device.Seen()
-			}
 		}
 	}
 }

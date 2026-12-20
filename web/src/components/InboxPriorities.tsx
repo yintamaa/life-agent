@@ -15,10 +15,10 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
 }) {
   const [revision, setRevision] = useState(0);
   const source = sources.find(entry => entry.id === "extension:larkx:larkx");
-  if (isMock() || !source) return home ? <section className="priority priority-home" aria-label="今日重点">
-    <h3>今日重点</h3><p>{isMock() ? "示例模式不读取飞书消息" : sourceStatus || "尚未连接飞书，可在「消息」中配置渠道。"}</p>
+  if (isMock()) return home ? <section className="priority priority-home" aria-label="今日重点">
+    <h3>今日重点</h3><p>示例模式不读取飞书消息</p>
   </section> : null;
-  if (filters?.length && !filters.includes(source.id)) return null;
+  if (!source || (filters?.length && !filters.includes(source.id))) return null;
   const last = source.last_sync_at ? new Date(source.last_sync_at) : null;
   const synced = last && `上次同步 ${last.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
   const status = sourceStatus || (source.state === "syncing" ? "正在同步" : source.state === "ok" ? "" : "未连接，显示已保存事项");

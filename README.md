@@ -4,7 +4,7 @@
 
 **一个自托管的消息工作台。看今天有哪些事要处理，把任务交给你电脑上的 Agent。**
 
-[下载 App](https://yintamaa.github.io/life-agent/) · [快速开始](#快速开始) · [接入消息](docs/connectors.md) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
+[下载 App](https://yintamaa.github.io/life-agent/) · [快速开始](#快速开始) · [消息验证范围](docs/guide.md#渠道) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
 
 [![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
 
@@ -24,7 +24,7 @@ Android 8.0+ · [手机扫码下载与历史版本](https://yintamaa.github.io/l
 
 </div>
 
-## 从一条消息开始
+## 已有消息来源时，从一条消息开始
 
 > 群里有人 @你，问「周四评审前能把计量方案的风险项补一下吗？」
 
@@ -41,18 +41,18 @@ Android 8.0+ · [手机扫码下载与历史版本](https://yintamaa.github.io/l
 **从源码启动**　在电脑上安装 Go 1.26+、Node.js 22、pnpm、Git 和 Make。首次启动时在仓库根目录任选一条命令。
 
 ```sh
-make start                         # 只开工作台，先试待办或接入消息
+make start                         # 只开工作台，先试待办
 make start AGENT=codex             # 使用已登录的 Codex，项目为当前 Git 仓库
 ```
 
 也可以指定 `AGENT=claude` 或 `AGENT=agy`，用 `PROJECT="/可信项目的根目录"` 选择其他 Git 项目。每个任务都有独立工作树。带 AGENT 的命令只用于首次创建配置，不会覆盖已有文件，默认关闭外部会话扫描和控制。
 
-打开 [设置](http://127.0.0.1:7788/?ui=2#/settings)，选择「让 AI 帮我做事」「把消息收进来」或「在手机上用」。已有配置用 `make run` 启动，按[节点与预设](docs/guide.md#agent-协同)调整。
+打开 [设置](http://127.0.0.1:7788/?ui=2#/settings)，选择「让 AI 帮我做事」「消息渠道」或「在手机上用」。已有配置用 `make run` 启动，按[节点与预设](docs/guide.md#agent-协同)调整。
 
 已经打开了默认工作台，想让 AI 处理项目？新版 Mac 包里双击 `连接项目.command`，选一个已登录的命令行工具和有提交记录的 Git 项目。也可以在安装目录执行 `./bin/lifeagent -open -agent codex -project "/项目根目录"`。项目另开在本机 7791 端口，消息、待办与原工作台分开保存。下次选相同的工具和文件夹继续。自定义配置请按上方「节点与预设」设置。
 
 - **先跑 Agent**　点「新建会话」，核对项目和工具，试试「概括这个项目的启动步骤，不要改文件」。
-- **先收消息**　打开「消息 → 接入渠道」，按[渠道说明](docs/connectors.md)接入一个账号。飞书使用 [LarkAgentX 扩展](docs/extensions.md)。
+- **已有消息来源**　打开「消息 → 渠道管理」查看已有连接。新渠道通过端到端验收后开放。[查看各渠道验证进度](docs/guide.md#渠道)
 
 > **隐私与权限**　消息保存在自托管的 Hub 上。从会话派任务时，近期消息会发给模型服务商。支持直连的外部会话默认允许追加指令，沿用原进程权限。[如何改为只读](docs/guide.md#外部会话)
 

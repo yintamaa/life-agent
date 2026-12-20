@@ -23,7 +23,10 @@ class NotifyListener : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification) {
         val prefs = Prefs(this)
-        if (!prefs.configured || !prefs.notifyEnabled) return
+        val target = prefs.hub
+        if (!target.configured || !prefs.notifyEnabled) return
+        val allowed = prefs.notificationSelection(target)
+        if (sbn.packageName !in allowed) return
         val n = sbn.notification ?: return
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
@@ -32,8 +35,7 @@ class NotifyListener : NotificationListenerService() {
         val flags = n.flags
         val ongoing = flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0
         val summary = flags and Notification.FLAG_GROUP_SUMMARY != 0
-        val allowed = prefs.allowedPackages ?: NotifyFilter.DEFAULT_PACKAGES
-        if (!NotifyFilter.accept(sbn.packageName, packageName, allowed, ongoing, summary, title, text, redactedText)) return
+        if (!NotifyFilter.accept(sbn.packageName, packageName, allowed, ongoing, summary, title, text, redactedText, chatTest = BuildConfig.DEBUG)) return
 
         val o = JSONObject()
             .put("kind", "notification")
@@ -42,7 +44,7 @@ class NotifyListener : NotificationListenerService() {
             .put("app", appLabel(sbn.packageName))
             .put("title", title)
             .put("text", text)
-        Outbox.get(this).add(o.toString(), prefs.hub.gen)
+        Outbox.get(this).add(o.toString(), target.gen)
         Uploader.kick(this)
     }
 

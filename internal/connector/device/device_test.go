@@ -33,7 +33,7 @@ func (s *memSink) Cursor(context.Context, string, string) (string, error)      {
 func (s *memSink) SetCursor(context.Context, string, string, string) error     { return nil }
 func (s *memSink) LearnNames(context.Context, string, map[string]string) error { return nil }
 
-// started runs both sources against sink and waits until they are attached.
+// started runs the configured sources against sink and waits until they are attached.
 func started(t *testing.T, cfg Config, sink connector.Sink) *Receiver {
 	t.Helper()
 	r := New(cfg)
@@ -45,7 +45,7 @@ func started(t *testing.T, cfg Config, sink connector.Sink) *Receiver {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		r.mu.Lock()
-		ready := r.sink != nil && r.sms != nil && r.ntf != nil
+		ready := r.sink != nil && len(r.statuses) == len(r.Connectors())
 		r.mu.Unlock()
 		if ready {
 			return r
@@ -280,5 +280,24 @@ func TestSelectedIMNotifications(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatal(n)
+	}
+}
+
+func TestPerSourceReceipt(t *testing.T) {
+	r := started(t, Config{IMApps: map[string]string{"com.tencent.mm": "微信", "com.tencent.mobileqq": "QQ"}}, newMemSink())
+	first := "notification:com.tencent.mm"
+	for _, body := range []string{"", "验证码 123456", "收到新消息"} {
+		item := Item{Kind: KindNotification, Package: "com.tencent.mm", Text: body}
+		res, err := r.Ingest(t.Context(), Batch{Items: []Item{item}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, st := range r.statuses {
+			snapshot := st.Snapshot()
+			want := id == first && body == "收到新消息"
+			if (snapshot.State == connector.StateOK) != want || (snapshot.LastSyncAt != nil) != want {
+				t.Fatalf("unexpected sync status for %s after %+v: %+v", id, res, snapshot)
+			}
+		}
 	}
 }

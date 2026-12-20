@@ -13,13 +13,12 @@ interface Links {
   agent: string; channels: string; phone: string; personal: string; guide: string; pair: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
 }
 
-export function StartHere({ links }: {links: Pick<Links, "agent" | "channels" | "phone" | "personal">}) {
+export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "personal">}) {
   return <section className="setup-start" aria-label="首次接入">
     <h2>你想先做什么？</h2>
     <p>只想记点事？<a href={links.personal}>直接用待办</a></p>
     <div>{([
       [Bot, "让 AI 帮我做事", links.agent],
-      [MessageSquare, "把消息收进来", links.channels],
       [Smartphone, "在手机上用", links.phone],
     ] as const).map(([Icon, title, href]) => <a key={title} href={href}>
       <Icon size={18} aria-hidden/>{title}<ArrowRight size={16} aria-hidden/>
@@ -51,7 +50,7 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
   const tools = agent?.tools.map(links.toolName).join("、");
   const choices = [
     ["agent", Bot, "让 AI 帮我做事", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
-    ["channels", MessageSquare, "把消息收进来", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "在这里查看不同应用的消息"],
+    ["channels", MessageSquare, "消息渠道", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "检查已有连接和同步状态"],
     ["phone", Smartphone, "在手机上用", "出门也能查看进度、处理审批"],
     ["history", Terminal, "查看以前的 AI 对话", "在本机只读查看 T3 和 TRAE 历史"],
   ] as const;
@@ -104,8 +103,8 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
           <p>还没准备好项目？<a href={links.personal}>先记一条待办</a></p>
         </>)}
       {selected === "channels" && <>
-        <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channels.failed ? "有 " + channels.failed + " 个连接异常，请在渠道列表中查看原因。" : channels.connected ? "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。" : channels.total ? "正在连接，稍后点「重新检查」。" : "还没有收到其他应用的消息。先选一个常用应用，按提示登录或授权。"}</p>
-        <a className="setup-primary" href={links.channels}>{channels?.total ? "管理消息渠道" : "选择消息来源"} <ArrowRight size={16}/></a>
+        <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channels.failed ? "有 " + channels.failed + " 个连接异常，请在渠道列表中查看原因。" : channels.connected ? "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。" : channels.total ? "正在等待连接或首次上报，稍后点「重新检查」。" : "尚未连接消息来源，暂无可新增的渠道。"}</p>
+        <a className="setup-primary" href={links.channels}>渠道管理 <ArrowRight size={16}/></a>
       </>}
       {selected === "history" && <>
       <p>只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。</p>

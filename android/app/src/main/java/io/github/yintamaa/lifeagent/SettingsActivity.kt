@@ -90,7 +90,7 @@ class SettingsActivity : Activity() {
         toggle("采集所选 App 的通知", prefs.notifyEnabled) { prefs.notifyEnabled = it }
         button("打开「通知使用权」") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         button("选择采集哪些 App") { startActivity(Intent(this, AppPickerActivity::class.java)) }
-        hint("默认只选支付、银行、快递和出行类 App。微信、QQ、飞书由 hub 直接读取，这里不重复采集。")
+        hint("默认只选部分支付、银行、快递和出行类 App。开启后，所选应用的通知标题和正文会保存到已连接的工作台。")
 
         section("保持在线")
         keepState = text("")
@@ -255,7 +255,7 @@ class SettingsActivity : Activity() {
         }
         smsState.text = "读短信权限：" + granted(Manifest.permission.READ_SMS) +
             "；联系人：" + granted(Manifest.permission.READ_CONTACTS)
-        val apps = (prefs.allowedPackages ?: NotifyFilter.DEFAULT_PACKAGES).size
+        val apps = prefs.notificationSelection(prefs.hub).size
         notifyState.text = "通知使用权：" + (if (listenerGranted()) "已授权" else "未授权") + "；已选 $apps 个 App"
         val pm = getSystemService(PowerManager::class.java)
         val notifOk = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
