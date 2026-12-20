@@ -62,6 +62,12 @@ export function tableFragment(text: string): TableData | undefined {
     (line.trimEnd().endsWith("|") || (i === lines.length - 1 && clippedLink)) && !/^[\s|:-]+$/.test(line))) return;
   const rows = lines.map(cells);
   if (rows[0].length < 2 || rows.some(row => row.length !== rows[0].length)) return;
+  // A selection starting at a Markdown destination can retain the closing
+  // delimiter. Only remove a separate ")" token, never part of the URL.
+  const first = rows[0][0].tokens;
+  if (clippedLink && first.length === 2 && first[0].type === "link" && first[0].autolink && first[1].raw === ")") {
+    first.pop();
+  }
   return { rows, header: [], raw: text };
 }
 

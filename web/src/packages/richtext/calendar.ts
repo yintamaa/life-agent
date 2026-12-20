@@ -36,6 +36,7 @@ function dateTime(value: unknown, zone: string) {
   if (typeof raw !== "string" && typeof raw !== "number") return "";
   const text = String(raw);
   if (/^\d{4}-\d\d-\d\d[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(text)) {
+    new Intl.DateTimeFormat("en", { timeZone: zone }); // validate the supplied zone without shifting local clock times
     return validDate(text.slice(0, 10)) ? text.replace("T", " ") : "";
   }
   const epoch = /^(?:\d{10}|\d{13})$/.test(text);
@@ -66,6 +67,7 @@ function timeRange(event: Dict) {
   }
   const zone = startZone || (object(from).timestamp || /^\d+$|(?:Z|[+-]\d\d:\d\d)$/.test(String(from)) ? "UTC" : "");
   if (end && startZone !== endZone) return [start, zone, "–", end, endZone].filter(Boolean).join(" ");
+  if (end && end < start) return "";
   const until = end && (end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : end);
   return start + (until ? "–" + until : "") + (zone ? " " + zone : "");
 }

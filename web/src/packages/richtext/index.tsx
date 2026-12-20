@@ -74,10 +74,10 @@ function content({ text, links, cards, fallback }: Props): ReactNode {
           const suffix = t.autolink && t.raw === t.text ? t.text.match(/[，。！？、；：）】」].*$/)?.[0] || "" : "";
           const href = webLink(suffix ? t.href.slice(0, -suffix.length) : t.href);
           if (!href) return t.raw;
-          const label = t.autolink && cell && href.length > 48 && links !== false ? new URL(href).hostname :
+          const label = !t.text.trim() || (t.autolink && cell && href.length > 48 && links !== false) ? new URL(href).hostname :
             suffix ? t.text.slice(0, -suffix.length) : children(t.tokens);
           return <>{links === false ? label :
-            <a href={href} title={href} target="_blank" rel="noopener noreferrer">{label || href}</a>}{suffix}</>;
+            <a href={href} title={href} target="_blank" rel="noopener noreferrer">{label}</a>}{suffix}</>;
         }
         case "table": {
           structured = true;

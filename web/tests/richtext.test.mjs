@@ -79,6 +79,10 @@ test("a clipped table never treats the first hotel as a heading, or a shell pipe
   assert.doesNotMatch(clipped, /<thead>/);
   assert.match(clipped, /¥510/);
   assert.match(clipped, /河畔旅馆/);
+  assert.doesNotMatch(clipped, /<\/a>\)/);
+  assert.match(clipped, /href="https:\/\/example.org\/rooms\/a\(b\)\?room=1&amp;guests=2"/);
+  const balanced = visible(md("https://example.org/a(b) | 1 |\n| x | 2 |"));
+  assert.match(balanced, /href="https:\/\/example.org\/a\(b\)"/);
   for (const literal of ["甲 | 乙", "git log | head\nls | sort", "| 甲 | 乙 |", "| 甲 | 乙 |\n| 部分", "ls | sed 's/a/b/'"]) {
     assert.doesNotMatch(md(literal), /<table/);
     assert.equal(md(literal, { fallback: "plain" }), "plain");
@@ -110,6 +114,7 @@ test("untrusted content cannot inject HTML, open a credential-bearing URL, or fe
   assert.match(md("访问 https://example.org/item。下一句"), /href="https:\/\/example.org\/item"[^>]*rel="noopener noreferrer"[^>]*>https:\/\/example.org\/item<\/a>。下一句/);
   assert.match(md("[**详情**](https://example.org)"), /<strong>详情<\/strong><\/a>/);
   assert.match(md("[日程](https://example.org)"), /<a href="https:\/\/example.org"/);
+  assert.match(md("[](https://example.org/item)"), />example.org<\/a>/);
   assert.doesNotMatch(md("[未完成](https://example.org/en"), /<a /);
   assert.doesNotMatch(visible(md(table, { links: false })), /<a |https:/);
 });
@@ -149,6 +154,8 @@ test("all-day end is exclusive, zones stay explicit, inactive cards never advert
     { title: "测试", start_time: 1735689600 }, { ...sample, start_time: { ...start, timezone: "Bad/Zone" } },
     { items: [sample, { id: 1 }] }, { ...days, start_time: { date: "2026-02-31" } },
     { ...days, end_time: { date: "2026-02-03" } }, { ...sample, start_time: "2025-01-01T73:00" },
+    { ...sample, start_time: end, end_time: start },
+    { summary: "检查", start_time: "2026-03-04 10:00", timezone: "Unknown/Zone" },
   ]) {
     const text = JSON.stringify(bad);
     assert.equal(appointments(text), undefined);
