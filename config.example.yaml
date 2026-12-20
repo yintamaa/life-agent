@@ -190,6 +190,7 @@ device:                       # Android App 上报短信和手机通知（见 do
   enabled: false
   # keep_otp: false           # 默认不存验证码短信和通知；设为 true 才保留
 
-push:                         # Web Push + Android App 长连接：Agent 需要审批 / 任务完成时通知手机（iOS 需"添加到主屏幕"并经 HTTPS 访问）
+push:                         # 网页推送和移动端事件流，用于审批与任务提醒
+  # Android 通过前台服务接收。iOS 原生 App 打开时接收，后台提醒需用 HTTPS 网页添加到主屏幕。
   disabled: false
   # subject: mailto:you@example.com
