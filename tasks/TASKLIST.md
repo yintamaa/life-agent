@@ -6,11 +6,11 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 0.3.2 已发布并部署。扫码、输码、跨 Hub 续聊、断线恢复和 Codex 团队复核通过，实体手机和部分工具路径待验 |
+| TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 0.3.3 已发布并部署。扫码、输码、跨 Hub 续聊、系统通知审批和 Codex 团队复核通过，实体手机和部分工具路径待验 |
 | TASK-107 | 主动发现用户路径断点与交付复验 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-107.md) | 单任务复核拦截默认配对阻断，完整路径及 PD 目标回归通过 |
 | TASK-106 | 消息栏目与渠道端到端验收 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-106.md) | 已撤下 12 类推荐，修复手机来源误报。四平台真实接入待授权和真机验证 |
 | TASK-105 | 小刺日常对话减负与执行进度 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-105.md) | 主工作台真实首问 263 token，追问、升级、工具进度及重载通过 |
-| TASK-104 | Android 安装包与下载入口 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-104.md) | 0.3.2 官网下载、覆盖升级与首次配对通过，实体手机安装和通知待验 |
+| TASK-104 | Android 安装包与下载入口 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-104.md) | 0.3.3 官网下载、系统安装器覆盖升级与首次配对通过，实体手机安装和通知待验 |
 | TASK-103 | PD RSI 首次接入、Android 安装与 CLI 能力 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-103.md) | 小刺和今天均可选四工具，T3 小刺对话与追问通过，TRAE 待登录 |
 | TASK-102 | UX RSI 自动选型、适配与发布 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-102.md) | 独立包 3 项、前端 50 项、五宽度、调度与热更新验证 |
 | TASK-101 | README 首屏与上手指引 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-101.md) | 链接、构建、配置测试和零连接器启动通过 |
