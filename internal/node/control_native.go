@@ -19,19 +19,22 @@ import (
 // Only the open panel requests transient text. Do not broadcast it, or
 // have every token trigger a process scan or a write to the hub database.
 type NativeQuery struct {
+	Effort bool   `json:"effort,omitempty"`
 	ID     string `json:"id"`
 	Lease  string `json:"lease"`
 	Skills bool   `json:"skills"`
 }
 type NativeView struct {
-	Turn     string        `json:"turn,omitempty"`
-	Item     string        `json:"item,omitempty"`
-	Text     string        `json:"text,omitempty"`
-	Tool     string        `json:"tool,omitempty"`
-	Failure  string        `json:"failure,omitempty"`
-	Revision uint64        `json:"revision"`
-	Queued   int           `json:"queued,omitempty"`
-	Skills   []NativeSkill `json:"skills,omitempty"`
+	Reasoning        *ThreadEffort `json:"reasoning,omitempty"`
+	SettingsRevision uint64        `json:"settings_revision,omitempty"`
+	Turn             string        `json:"turn,omitempty"`
+	Item             string        `json:"item,omitempty"`
+	Text             string        `json:"text,omitempty"`
+	Tool             string        `json:"tool,omitempty"`
+	Failure          string        `json:"failure,omitempty"`
+	Revision         uint64        `json:"revision"`
+	Queued           int           `json:"queued,omitempty"`
+	Skills           []NativeSkill `json:"skills,omitempty"`
 }
 type NativeSkill struct {
 	ID    string `json:"id"`
@@ -42,10 +45,11 @@ type NativeSkill struct {
 
 type nativeState struct {
 	NativeView
-	started                time.Time
-	ended                  string
-	toolID                 string
-	queueRevision, checked uint64
+	appliedTurn, appliedEffort string
+	started                    time.Time
+	ended                      string
+	toolID                     string
+	queueRevision, checked     uint64
 }
 
 func (c *codexClient) event(m rpcMessage) {
@@ -58,7 +62,7 @@ func (c *codexClient) event(m rpcMessage) {
 		Item struct{ ID, Type, Tool string }
 	}
 	switch m.Method {
-	case "turn/started", "turn/completed", "item/agentMessage/delta", "item/started", "item/completed", "thread/queue/changed", "thread/closed":
+	case "thread/settings/updated", "turn/started", "turn/completed", "item/agentMessage/delta", "item/started", "item/completed", "thread/queue/changed", "thread/closed":
 	default:
 		return
 	}
@@ -70,6 +74,8 @@ func (c *codexClient) event(m rpcMessage) {
 	defer j.mu.Unlock()
 	v := &j.native
 	switch m.Method {
+	case "thread/settings/updated":
+		v.SettingsRevision++
 	case "thread/closed":
 		j.closed = true
 		j.wake()
@@ -93,6 +99,9 @@ func (c *codexClient) event(m rpcMessage) {
 			v.Turn = ""
 			v.started = time.Time{}
 			clear(j.pending)
+		}
+		if v.appliedTurn != v.Turn {
+			v.appliedTurn, v.appliedEffort = "", ""
 		}
 		v.Item, v.Text, v.Tool, v.toolID = "", "", "", ""
 		v.Revision++
@@ -148,11 +157,15 @@ func (n *Node) NativeView(ctx context.Context, q NativeQuery) (NativeView, error
 	s.mu.Lock()
 	j := s.joined[q.ID]
 	s.mu.Unlock()
-	if !s.control || j == nil || (j.cx == nil && (j.agy == nil || q.Skills)) || q.Lease == "" || j.lease != q.Lease {
+	if !s.control || j == nil || (j.cx == nil && (j.agy == nil || q.Skills || q.Effort)) || q.Lease == "" || j.lease != q.Lease {
 		return NativeView{}, errors.New("连接已失效")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if q.Effort {
+		reasoning, err := j.cx.effort(ctx)
+		return NativeView{Reasoning: reasoning}, err
+	}
 	if q.Skills {
 		list, err := j.cx.skills(ctx)
 		return NativeView{Skills: list}, err

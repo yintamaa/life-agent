@@ -1,5 +1,6 @@
 import { PairingLink, PairingURL } from "./packages/desk";
 import { isAndroidApp } from "./lib/push";
+import { workMessages } from "./lib/workMessages";
 import { pairedPhone } from "./packages/phone";
 import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
@@ -123,11 +124,17 @@ export default function App() {
       if (seq === outsideSeq.current) setOutside(list);
     } catch { /* retain the last snapshot until the next refresh */ }
   }, []);
-  const loadWork = useCallback(() => {
-    void refreshOutside();
-    return Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")])
-      .then(([manual, automatic]) => setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" }))
-      .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
+  const taskSeq = useRef(0);
+  const loadWork = useCallback(async () => {
+    const seq = ++taskSeq.current;
+    const outside = refreshOutside();
+    try {
+      const [manual, automatic] = await Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")]);
+      if (taskSeq.current === seq) setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" });
+    } catch (e) {
+      if (taskSeq.current === seq) setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
+    }
+    await outside;
   }, [refreshOutside]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
@@ -318,7 +325,12 @@ export default function App() {
           <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
-          <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
+          <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: taskFeed.state,
+              onRefresh: loadWork, onOpen: id => {
+                if (ts.some(t => t.id === id && t.team?.role === "main")) visit("#/xiaoci?topic=current");
+                else openPreview(id);
+              }, onCreate: newSession }}
+            openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
         ) : route === "memory" ? (
           <MemoryPage />

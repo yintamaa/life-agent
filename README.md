@@ -8,7 +8,7 @@
 
 [![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
 
-Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iPhone 网页版](docs/guide.md#网页推送)
+Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
 
 **连上电脑**　手机和电脑连同一个 Wi-Fi。在电脑工作台右上角点「设备配对 → 生成配对码」，用 App 扫码或输入 12 位码，再回电脑确认。
 
@@ -26,7 +26,9 @@ Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-ag
 
 </div>
 
-## 已有消息来源时，从一条消息开始
+## 从工作台消息或外部会话开始
+
+打开「消息 → 工作台」查看回复、待审批和失败提醒，点一条回到原会话。外部渠道在「消息 → 外部消息」中。手机和电脑共用[会话思考等级与消息](docs/guide.md#会话思考等级与消息)。
 
 > 群里有人 @你，问「周四评审前能把计量方案的风险项补一下吗？」
 

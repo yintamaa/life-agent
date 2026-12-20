@@ -140,9 +140,14 @@ func (s *Server) PhoneHandler() func(bool, http.ResponseWriter, *http.Request) {
 
 type phoneGrant struct{}
 
+func isPhone(r *http.Request) bool {
+	_, paired := r.Context().Value(phoneGrant{}).(bool)
+	return paired
+}
+
 func phoneManager(r *http.Request) bool {
 	enabled, _ := r.Context().Value(phoneGrant{}).(bool)
-	return enabled && UserFrom(r.Context()) == "android"
+	return enabled
 }
 
 func canManage(r *http.Request) bool { return directLocalRequest(r) || phoneManager(r) }
@@ -201,7 +206,12 @@ func (s *Server) handler(phone bool) http.Handler {
 				return
 			}
 			r.RemoteAddr = "paired-phone"
-			mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, "android")))
+			// This label is for display only. Only pairlink can issue phoneGrant.
+			platform := "android"
+			if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
+				platform = "ios"
+			}
+			mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, platform)))
 		})
 	} else if s.Auth != nil {
 		h = s.Auth.Middleware(h)

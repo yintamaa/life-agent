@@ -36,6 +36,19 @@ func TestLANCertificateKeepsPhoneIdentity(t *testing.T) {
 		}
 		must(t, cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature))
 		must(t, cert.VerifyHostname(host))
+		if cert.NotAfter.Sub(cert.NotBefore) > 182*24*time.Hour {
+			t.Fatal("LAN leaf no longer compatible with Apple TLS policy")
+		}
+		now := time.Now()
+		get := rotatingCertificate(host, key, der, func() time.Time { return now })
+		current, err := get(nil)
+		must(t, err)
+		now = now.AddDate(0, 0, 91)
+		renewed, err := get(nil)
+		must(t, err)
+		if current == renewed || current.PrivateKey != renewed.PrivateKey {
+			t.Fatal("expected a new leaf with the same pinned identity")
+		}
 		if !bytes.Equal(cert.RawSubjectPublicKeyInfo, pinned) {
 			t.Fatal("LAN certificate changed the key pinned by paired phones")
 		}

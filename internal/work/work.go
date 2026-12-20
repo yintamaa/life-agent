@@ -248,6 +248,7 @@ type CreateReq struct {
 	Workspace       string `json:"workspace"`
 	Runtime         string `json:"runtime"`
 	Model           string `json:"model"`
+	Effort          string `json:"effort,omitempty"`
 	// Team: this task is a team lead that plans subtasks for other agents.
 	Team            bool   `json:"team"`
 	TeamID          string `json:"team_id,omitempty"`
@@ -420,6 +421,14 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			break
 		}
 	}
+	if req.Effort != "" {
+		if req.mainGen > 0 || req.directNote {
+			return store.Task{}, errors.New("请通过小刺的模型选择调整思考等级")
+		}
+		if err := m.validateChoice(ctx, store.ModelChoice{Effort: req.Effort}, Preset{Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model}); err != nil {
+			return store.Task{}, err
+		}
+	}
 	prompt, convTitle := req.mainPrompt, ""
 	if source.ID != "" {
 		prompt = req.Instruction
@@ -440,7 +449,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		req.Automatic = req.parent.Automatic
 	}
 	t := store.Task{Automatic: req.Automatic, ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
-		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, ConversationID: req.ConversationID}
+		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, Effort: req.Effort, ConversationID: req.ConversationID}
 	if req.workflowContext {
 		t.ConversationID = ""
 	}
@@ -464,6 +473,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	event := map[string]string{"text": req.Instruction}
+	if t.Effort != "" {
+		event["effort"] = t.Effort
+	}
 	if req.mainGen > 0 {
 		event["runtime"], event["model"], event["effort"] = req.Runtime, req.mainChoice.Model, req.mainChoice.Effort
 	}
@@ -484,7 +496,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 // Task.Model holds the original preset, so clearing the main session's
 // per-turn override also works after a reload or a failed dispatch.
 func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
-	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, SessionID: t.SessionID, ReadOnly: readOnly}
+	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, Effort: t.Effort, SessionID: t.SessionID, ReadOnly: readOnly}
 	if isMain(t) {
 		turn.Main = true
 	}
@@ -597,6 +609,12 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 
 // Continue runs a follow-up turn in the same agent session.
 func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
+	return m.ContinueWithEffort(ctx, taskID, text, nil)
+}
+
+// nil preserves the previous selection on older clients. An explicit empty
+// level clears the override without changing the preset or other sessions.
+func (m *Manager) ContinueWithEffort(ctx context.Context, taskID, text string, effort *string) error {
 	if strings.HasPrefix(taskID, "delivery-") {
 		return errors.New("交付步骤已冻结，请在 Meego 交付页退回修改")
 	}
@@ -606,6 +624,9 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
 		return err
 	} else if active {
+		if effort != nil {
+			return errors.New("工作流使用预设的思考等级，请先恢复默认选择")
+		}
 		return m.reviseWorkflowPlan(ctx, taskID, text)
 	}
 	task, err := m.store.GetTask(ctx, taskID)
@@ -616,7 +637,7 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 		m.teamMu.Lock()
 		defer m.teamMu.Unlock()
 	}
-	return m.continueTurn(ctx, taskID, text, text, nil)
+	return m.continueInput(ctx, taskID, text, text, nil, nil, effort)
 }
 
 // A new assignment to a resident can originate from a different chat, or
@@ -627,6 +648,10 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 }
 
 func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool) error {
+	return m.continueInput(ctx, taskID, text, prompt, source, automatic, nil)
+}
+
+func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort *string) error {
 	m.inputMu.Lock()
 	defer m.inputMu.Unlock()
 	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
@@ -702,11 +727,36 @@ func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt s
 	if readOnly && !l.Info(ctx).ReadOnlyTurns {
 		return errNoReadOnly(t.Node)
 	}
-	m.steerLead(ctx, t)
-	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", map[string]string{"text": text}, time.Now())
+
 	// Mark queued *before* starting: the node reports "running" synchronously.
 	queued := store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr(""), ConversationID: source}
 	rollback := store.TaskPatch{Status: ptr(t.Status), Error: ptr(t.Error)}
+	if effort != nil {
+		if isMain(t) {
+			return errors.New("请从小刺的输入区调整思考等级")
+		}
+		if t.Team != nil && t.Team.Role == store.TeamNote {
+			prev := *t.Team
+			rollback.Team = &prev
+			t.Team.Selection.Effort = *effort
+			queued.Team = t.Team
+		} else {
+			queued.Effort, rollback.Effort = effort, ptr(t.Effort)
+			t.Effort = *effort
+		}
+	}
+	turn := taskTurn(t, prompt, readOnly)
+	if turn.Effort != "" {
+		if err := m.validateChoice(ctx, store.ModelChoice{Effort: turn.Effort}, Preset{Node: t.Node, Runtime: t.Runtime, Workspace: t.Workspace, Model: turn.Model}); err != nil {
+			return err
+		}
+	}
+	m.steerLead(ctx, t)
+	event := map[string]string{"text": text}
+	if turn.Effort != "" || effort != nil {
+		event["effort"] = turn.Effort
+	}
+	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	if automatic != nil {
 		queued.Automatic = automatic
 		rollback.Automatic = &t.Automatic
@@ -718,7 +768,7 @@ func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt s
 	if err := m.store.UpdateTask(ctx, t.ID, queued); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, taskTurn(t, prompt, readOnly)); err != nil {
+	if err := l.RunTurn(ctx, turn); err != nil {
 		_ = m.store.UpdateTask(context.WithoutCancel(ctx), t.ID, rollback)
 		return err
 	}

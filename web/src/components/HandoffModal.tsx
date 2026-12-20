@@ -5,9 +5,10 @@ import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
 import { ArrowLeft, ArrowUp, SlidersHorizontal, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
-import { api, ApiError, isMock, newOpKey, req } from "../api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ModelPicker, EffortPicker } from "../packages/model-picker";
+import { useSessionCatalog } from "./useSessionCatalog";
+import { api, ApiError, newOpKey } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -113,11 +114,6 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     } else if (!requestedTool) setTarget(options[0].key);
   }, [options, target, requestedTool]);
   const chosen = options.find((o) => o.key === target);
-  const loadModels = useCallback((signal: AbortSignal) => {
-    if (isMock() || !chosen) return Promise.resolve<ModelCatalog>({});
-    const query = new URLSearchParams({ node: chosen.node.name, workspace: chosen.ws.name, runtime });
-    return req<ModelCatalog>("/api/session/models?" + query, { signal });
-  }, [chosen, runtime]);
   const runtimes = (chosen?.node.info?.runtimes ?? []).filter((r) => !r.error);
   useEffect(() => {
     if (runtimes.length && !runtimes.some((r) => r.name === runtime)) setRuntime(runtimes[0].name);
@@ -139,6 +135,14 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     (custom && workspace && !workspace.disabled ? workspace : checked ?? goal.current)?.focus();
   }, [choice, custom, selected, newSession, presets]);
   const effRuntime = custom ? runtime : preset?.runtime;
+  const scope = JSON.stringify([choice, target, effRuntime, model, selected?.id]);
+  const [setting, setSetting] = useState<{ scope: string; level: string }>();
+  const effort = setting?.scope === scope ? setting.level : "";
+  const { catalog, enabled, retry } = useSessionCatalog(
+    selected ? undefined : custom ? chosen?.node.name : preset?.node,
+    custom ? chosen?.ws.name : preset?.workspace, effRuntime);
+  const picker = enabled && <EffortPicker catalog={catalog} model={custom ? model : preset?.model}
+    disabled={busy} value={effort} onChange={level => setSetting({ scope, level })} retry={retry}/>;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const nativeNotice = effRuntime === "t3" ? "T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。" :
     effRuntime === "traecli" ? "使用本机 TRAE CLI 的项目沙箱。如未登录，先在电脑终端运行 traecli login。" : "";
@@ -164,6 +168,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       }
       const base = {
         personal_id: personalID,
+        ...(!selected && effort ? { effort } : {}),
         instruction: instruction.trim(),
         ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}),
         ...(!selected && team ? { team: true, auto_start: autoStart } : {}),
@@ -227,13 +232,14 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
           rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
           onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
+        {picker}
         <div className="first-tools">
           <details>
             <summary title={recipient ? "会话设置 · " + recipient : "会话设置"} aria-label={recipient ? "会话设置 · " + recipient : "会话设置"}><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
             <div className="handoff-grid no-ctx">
               {targetFields}
               {!nativeNotice && chosen && runtimes.some(r => r.name === runtime) &&
-                <ModelPicker disabled={busy} key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
+                <ModelPicker disabled={busy} key={target + runtime} catalog={catalog} value={model} onChange={setModel}/>}
             </div>
           </details>
           <button ref={submitButton} className="btn btn-primary" aria-label={busy ? "发送中" : "发送"}
@@ -353,6 +359,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               )}
             </div>
           )}
+          {picker}
           <p className="handoff-hint">
             {!selected && team && <>
               <span role="status" style={{ overflowWrap: "anywhere" }}>

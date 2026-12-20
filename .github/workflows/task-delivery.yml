@@ -26,3 +26,45 @@ jobs:
           go-version-file: go.mod
       - name: Check agent entry points
         run: go test ./internal/work -run 'TestAgentEntryParity|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit'
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: cd android && ./gradlew --console=plain testDebugUnitTest assembleDebug lintRelease
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh scripts/ios-test.sh

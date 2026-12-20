@@ -14,3 +14,10 @@ node-pairing.json
 embedded-pairing.json
 .pair-*
 /data-node/
+
+# iOS / SwiftPM local build products and Xcode user state
+ios/.build/
+ios/.swiftpm/
+ios/DerivedData/
+**/xcuserdata/
+*.xcuserstate

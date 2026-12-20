@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { phoneTransport } from "../src/packages/phone/index.ts";
+
+async function server(t) {
+  const v = await createServer({configFile:false,envFile:false,server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true}, esbuild:{jsx:"automatic"}, appType:"custom"});
+  t.after(() => v.close());
+  return v;
+}
+
+test("模型目录控制等级，切换后不会把原模型的档位当作受支持", async t => {
+  const v = await server(t);
+  const { effortOptions, effortName, EffortPicker } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");
+  const catalog = {runtime:"codex", default:"one", can_effort:true, effort:"high",
+    models:[{id:"one",efforts:["low","high","ultra","persistent","high"]},{id:"two",efforts:["low"]}]};
+  assert.deepEqual(effortOptions(catalog).levels,["low","high","ultra","persistent"]);
+  assert.deepEqual(effortOptions(catalog,"two"),{levels:["low"],defaultLevel:""});
+  assert.equal(effortName("persistent"),"持续");
+  assert.equal(effortName("future"),"future");
+  const html = renderToStaticMarkup(createElement(EffortPicker,{catalog,model:"two",value:"ultra",onChange(){}}));
+  assert.match(html,/思考等级/);
+  assert.match(html,/请重选/);
+  assert.doesNotMatch(html,/persistent/);
+  for (const runtime of ["t3","traecli"]) {
+    const text = renderToStaticMarkup(createElement(EffortPicker,{catalog:{runtime},value:"",onChange(){}}));
+    assert.match(text,/原工具管理/);
+    assert.doesNotMatch(text,/<select/);
+  }
+});
+
+test("工作台只显示真实动态，待处理优先，手动和自动任务可区分", async t => {
+  const v=await server(t);
+  const { orderedActivity, filterActivity, ActivityInbox }=await v.ssrLoadModule("/src/packages/inbox/activity.tsx");
+  const { workMessages }=await v.ssrLoadModule("/src/lib/workMessages.ts");
+  const now="2026-12-20T12:21:23Z", earlier="2026-12-20T12:00:00Z";
+  const task={runtime:"codex",status:"idle",updated_at:now};
+  const rows=workMessages([{...task,id:"empty"},{...task,id:"ok",result:"real reply"},
+    {...task,id:"err",status:"failed",error:"stopped",automatic:true,updated_at:earlier},
+    {...task,id:"pending",pending_approvals:1}],[
+      {state:"stopped",id:"hidden",node:"old",last_text:"ignore",runtime:"agy"},
+      {state:"needs",id:"q",node:"dev",title:"Question",runtime:"codex",updated_at:now}]);
+  const list=orderedActivity([...rows,...rows]);
+  assert.equal(list.length,4);
+  assert.equal(list.at(-1).id,"ok");
+  assert.equal(filterActivity(list,"action","",new Set()).length,3);
+  assert.deepEqual(filterActivity(list,"automatic","",new Set()).map(x=>x.id),["err"]);
+  assert.equal(filterActivity(list,"all","question",new Set())[0].id,"x:dev:q");
+  assert.equal(filterActivity(list,"new","",new Set([JSON.stringify(["ok","reply",now])])).length,3);
+  const render=(items,state="ok")=>renderToStaticMarkup(createElement(ActivityInbox,{items,state,onOpen(){},onRefresh(){},onCreate(){}}));
+  assert.match(render([]),/新建会话/);
+  assert.match(render(rows,"error"),/重试/);
+  assert.match(render(rows,"error"),/real reply/);
+  assert.doesNotMatch(render(rows),/ignore/);
+});
+
+test("iOS 原生请求带租约并区分 GET 与写入，绝不向跨域目标发送", async () => {
+  const calls=[];
+  const port={ios:true,postMessage(s){ const m=JSON.parse(s);calls.push(m);port.onmessage({data:JSON.stringify({id:m.id,status:200,body:"{}"})}); }};
+  const send=phoneTransport(port);
+  await send("/api/outside/n/thread/native?effort=1",{method:"GET",headers:{"X-Outside-Lease":"lease"}});
+  assert.equal(calls[0].headers["x-outside-lease"],"lease");
+  await send("/api/outside/n/thread/control",{method:"POST",body:"{}",headers:{"Idempotency-Key":"move"}});
+  assert.equal(calls[1].headers["idempotency-key"],"move");
+  for(const path of ["//other/api", "/api/test#frag", "https://untrusted.invalid/api/", "/api/\\x"])
+    await assert.rejects(send(path,{method:"GET"}));
+  assert.equal(calls.length,2);
+});

@@ -89,8 +89,8 @@ func loaded(ctx context.Context, call Call) (map[string]bool, error) {
 }
 
 type Thread struct {
-	ID, Cwd string
-	Status  struct{ Type string }
+	ID, Cwd, Model, ReasoningEffort string
+	Status                          struct{ Type string }
 }
 
 func (call Call) Read(ctx context.Context, id string, resume bool) (Thread, error) {

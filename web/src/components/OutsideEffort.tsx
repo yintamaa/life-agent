@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from "react";
+import { api, newOpKey } from "../api";
+import { effortName } from "../packages/model-picker";
+import type { NativeView, OutsideSession } from "../types";
+
+// The parent keys this component by the current connection and turn.
+// An expired panel cannot apply a pending selection to a different turn.
+export function OutsideEffort({ session, revision, disabled, onPending }: {
+  session: OutsideSession; revision?: number; disabled: boolean; onPending: (value: boolean) => void;
+}) {
+  const { node, id, control, state, turn_at } = session;
+  const { lease, channel, turn_id } = control!;
+  const [info, setInfo] = useState<NativeView["reasoning"]>();
+  const [scope, setScope] = useState("thread_effort");
+  const [level, setLevel] = useState("");
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState("");
+  const [refresh, reload] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const posting = useRef(false);
+  const action = useRef<AbortController>();
+  const active = state === "working" && !!turn_id;
+  const running = scope === "turn_effort";
+  const applied = active && info?.applied_turn === turn_id && info?.applied_effort;
+  useEffect(() => () => {
+    action.current?.abort();
+    if (posting.current) onPending(false);
+  }, [onPending]);
+  useEffect(() => {
+    if (!lease) return;
+    const abort = new AbortController();
+    setLoading(true);
+    api.outsideEffort(node, id, lease, abort.signal).then(v => {
+      if (abort.signal.aborted) return;
+      setInfo(v.reasoning); setLevel("");
+      if (!v.reasoning) setError("请升级节点后重新连接。");
+    }).catch(e => {
+      if (!abort.signal.aborted) { setInfo(undefined); setError(e.message || "思考等级读取失败"); }
+    }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => abort.abort();
+  }, [node, id, lease, revision, refresh]);
+
+  async function apply() {
+    if (posting.current || disabled || loading || !info?.levels?.includes(level) || !lease || (running && !active)) return;
+    const abort = action.current = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 20000);
+    posting.current = true; onPending(true); setError(""); setReceipt("");
+    try {
+      await api.outsideControl(node, id, {
+        action: scope, model: info.model, effort: level, previous_effort: info.thread,
+        state, turn_at, channel, lease, turn_id,
+      }, newOpKey(), abort.signal);
+      setReceipt((running ? "本轮已应用" : "后续轮次已设为") + " · " + effortName(level));
+      setLevel("");
+    } catch (e) {
+      setError(abort.signal.aborted ? "未确认调整结果，请核对原窗口。" : (e as Error).message);
+    } finally {
+      clearTimeout(timeout); posting.current = false; onPending(false); reload(v => v + 1);
+    }
+  }
+  return <details className="effort-panel">
+    <summary>思考 · {info ? effortName(info.thread) : loading ? "读取中…" : "重试"}{active && "（后续）"}{applied && " · 本轮已设" + effortName(applied)}</summary>
+    <div>
+      {info && <small>{info.model || "原窗口未报告模型"} · 后续轮次 {effortName(info.thread)}
+        {applied && " · 本轮上次已设为" + effortName(applied)}</small>}
+      {info?.levels?.length ? <>
+        {active && <select aria-label="生效范围" value={scope} disabled={disabled} onChange={e => {
+          setScope(e.target.value); setLevel(""); setReceipt(""); setError("");
+        }}>
+          <option value="thread_effort">后续轮次</option>
+          <option value="turn_effort">仅本轮</option>
+        </select>}
+        <select aria-label="思考等级" disabled={disabled || loading} value={level} onChange={e => {
+          setLevel(e.target.value); setReceipt(""); setError("");
+        }}>
+          <option value="">选择等级</option>
+          {info.levels.map(v => <option value={v} key={v}>{effortName(v)} · {v}</option>)}
+        </select>
+        <button type="button" className="btn btn-primary" disabled={disabled || loading || !level || (!running && level === info.thread)} onClick={apply}>
+          {posting.current ? "更新中…" : "应用"}
+        </button>
+        <small>{running ? "仅影响本轮接下来的步骤，不改变后续轮次。" : "从下一轮开始生效，只改这个会话。"}</small>
+      </> : !loading && info && <small>当前模型未提供可选等级，请在原窗口检查模型或升级 Codex。</small>}
+      {error && <small role="alert">{error}</small>}
+      {receipt && <small role="status">{receipt}</small>}
+      {(error || !info?.levels?.length) && <button type="button" className="btn btn-ghost" disabled={disabled || loading}
+        onClick={() => { setError(""); setReceipt(""); reload(v => v + 1); }}>重新读取</button>}
+    </div>
+  </details>;
+}

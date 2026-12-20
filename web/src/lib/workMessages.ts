@@ -1,0 +1,29 @@
+import { outsideKey } from "./agents";
+import { RUNTIME_LABEL } from "./task";
+import type { OutsideSession, Task } from "../types";
+import type { Activity } from "../packages/inbox/activity";
+
+// Surface real session updates only. An idle task with no reply, or an
+// imported archive, should not fabricate a notification.
+export function workMessages(tasks: Task[], outside: OutsideSession[]): Activity[] {
+  const items: Activity[] = [];
+  for (const t of tasks) {
+    const kind = t.pending_approvals || t.status === "waiting_approval" ? "approval" :
+      t.status === "failed" ? "failed" : t.team?.phase === "plan_ready" ? "plan" :
+      t.status === "queued" || t.status === "running" ? "running" :
+      t.status === "idle" && t.result?.trim() ? "reply" : null;
+    if (!kind || t.team?.retired) continue;
+    const summary = kind === "failed" ? t.error : kind === "reply" ? t.result : t.activity;
+    items.push({ id: t.id, source: [t.team?.role === "main" ? "小刺" : t.agent, RUNTIME_LABEL[t.runtime], t.workspace].filter(Boolean).join(" · "),
+      title: t.title || "未命名会话", time: t.updated_at, kind, automatic: t.automatic, summary: summary?.slice(0, 160) });
+  }
+  for (const o of outside) {
+    const kind = o.state === "needs" ? "question" : o.state === "working" ? "running" :
+      o.state === "idle" && o.last_text?.trim() ? "reply" : null;
+    if (!kind) continue;
+    items.push({ id: outsideKey(o), title: o.title || "原窗口会话", time: o.updated_at, kind,
+      summary: (kind === "reply" ? o.last_text : o.activity)?.slice(0, 160),
+      source: [RUNTIME_LABEL[o.runtime], o.where].filter(Boolean).join(" · ") });
+  }
+  return items;
+}

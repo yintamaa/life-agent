@@ -1,0 +1,100 @@
+import CryptoKit
+import Foundation
+import Security
+
+public enum PhoneError: LocalizedError, Equatable {
+    case invalidCode, identity, expired, rateLimit, cancelled, authorization, network, storage, malformed, restricted
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidCode: return "请核对 12 位配对码，或扫描电脑工作台显示的配对码。"
+        case .identity: return "无法核实工作台身份。请在自己的电脑上重新生成配对码。"
+        case .expired: return "配对码错误或已过期，请在电脑重新生成。"
+        case .rateLimit: return "尝试过于频繁，请稍后重试。"
+        case .cancelled: return "配对已取消或等待超时，请重新发起。"
+        case .authorization: return "这台手机的授权已失效，请重新配对。"
+        case .network: return "连不上电脑。请检查 Wi-Fi 和本地网络权限，保持电脑工作台开启后重试。"
+        case .storage: return "无法安全保存配对，请解锁手机后重试。"
+        case .malformed: return "工作台返回了无法识别的响应，请检查电脑端版本。"
+        case .restricted: return "已阻止工作台之外的请求。"
+        }
+    }
+}
+
+func digest(_ bytes: Data) -> String {
+    SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+}
+
+func isHexKey(_ value: String) -> Bool {
+    value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+}
+
+// Wire format defined by pkg/pairing. A typed code locates a listener.
+// Only a QR invite carries the expected public-key digest.
+public struct Invite: Equatable, Sendable {
+    public let code: String
+    public let origin: URL
+    public let pin: String?
+    private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
+    private static let networks: [(UInt64, UInt64)] = [
+        (0x0a000000, 1 << 24), (0xc0a80000, 1 << 16), (0xac100000, 1 << 20), (0x64400000, 1 << 22)
+    ]
+
+    public init(_ text: String, qr: Bool = false) throws {
+        var raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.utf8.count <= 160, raw.utf8.allSatisfy({ $0 < 128 }) else { throw PhoneError.invalidCode }
+        if qr {
+            let pieces = raw.components(separatedBy: ":")
+            guard pieces.count == 5, pieces.prefix(3).elementsEqual(["life-agent", "pair", "1"]),
+                  isHexKey(pieces[4]) else { throw PhoneError.invalidCode }
+            pin = pieces[4]
+            raw = pieces[3]
+        } else { pin = nil }
+        code = raw.uppercased().filter { $0 != "-" && $0 != " " }
+            .replacingOccurrences(of: "O", with: "0").replacingOccurrences(of: "I", with: "1")
+            .replacingOccurrences(of: "L", with: "1")
+        guard code.utf8.count == 12 else { throw PhoneError.invalidCode }
+        var value: UInt64 = 0
+        for byte in code.utf8 {
+            guard let index = Self.alphabet.firstIndex(of: byte) else { throw PhoneError.invalidCode }
+            value = value << 5 | UInt64(index)
+        }
+        guard value & 0x3fffffff < 1_000_000_000 else { throw PhoneError.invalidCode }
+        let port = 32160 + Int((value >> 30) & 31)
+        var offset = value >> 35
+        for (base, size) in Self.networks {
+            if offset < size {
+                let ip = [24, 16, 8, 0].map { String(((base + offset) >> $0) & 255) }.joined(separator: ".")
+                guard let url = URL(string: "https://\(ip):\(port)") else { throw PhoneError.invalidCode }
+                origin = url
+                return
+            }
+            offset -= size
+        }
+        throw PhoneError.invalidCode
+    }
+
+    public static func digits(pin: String, id: String, key: String) -> String {
+        let hash = digest(Data("life-agent-phone-v1\n\(pin)\n\(id)\n\(key)".utf8))
+        let value = UInt32(hash.prefix(8), radix: 16)!
+        return String(format: "%08u", value % 100_000_000)
+    }
+}
+
+public struct Hub: Codable, Sendable, Equatable {
+    public let origin: URL
+    public let pin: String
+    public let name: String
+    let token: String
+
+    public var valid: Bool {
+        guard isHexKey(token), isHexKey(pin), origin.scheme == "https",
+              let host = origin.host, let port = origin.port, (32160...32191).contains(port),
+              origin.absoluteString == "https://\(host):\(port)" else { return false }
+        let octets = host.components(separatedBy: ".").compactMap(UInt8.init)
+        guard octets.count == 4, octets.map(String.init).joined(separator: ".") == host else { return false }
+        return octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
+            (octets[0] == 172 && (16...31).contains(octets[1])) ||
+            (octets[0] == 100 && (64...127).contains(octets[1]))
+    }
+}

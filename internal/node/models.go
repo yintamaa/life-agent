@@ -155,6 +155,28 @@ func codexModels(ctx context.Context, bin string) (ModelCatalog, error) {
 	if err = enc.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
 		return out, err
 	}
+	out, err = listCodexModels(call)
+	if err != nil {
+		return out, err
+	}
+	var cfg struct {
+		Config struct {
+			Model  string
+			Effort string `json:"model_reasoning_effort"`
+		}
+	}
+	if call("config/read", map[string]any{}, &cfg) == nil {
+		if cfg.Config.Model != "" {
+			out.Default = cfg.Config.Model
+		}
+		out.Effort = cfg.Config.Effort
+	}
+	return out, nil
+}
+
+// Both stdio sessions and attached desktop sessions must use their own server's catalog.
+func listCodexModels(call func(string, any, any) error) (ModelCatalog, error) {
+	var out ModelCatalog
 	params := map[string]any{"limit": 100}
 	for range 10 {
 		var page struct {
@@ -165,7 +187,7 @@ func codexModels(ctx context.Context, bin string) (ModelCatalog, error) {
 			}
 			NextCursor string
 		}
-		if err = call("model/list", params, &page); err != nil {
+		if err := call("model/list", params, &page); err != nil {
 			return out, err
 		}
 		for _, item := range page.Data {
@@ -193,18 +215,6 @@ func codexModels(ctx context.Context, bin string) (ModelCatalog, error) {
 			break
 		}
 		params["cursor"] = page.NextCursor
-	}
-	var cfg struct {
-		Config struct {
-			Model  string
-			Effort string `json:"model_reasoning_effort"`
-		}
-	}
-	if call("config/read", map[string]any{}, &cfg) == nil {
-		if cfg.Config.Model != "" {
-			out.Default = cfg.Config.Model
-		}
-		out.Effort = cfg.Config.Effort
 	}
 	return out, nil
 }

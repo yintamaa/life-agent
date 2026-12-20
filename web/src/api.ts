@@ -1,4 +1,4 @@
-import { request } from "./packages/phone";
+import { request, nativeEvents } from "./packages/phone";
 import type { createDemoStore } from "./packages/demo";
 import { byOrigin, type Origin } from "./packages/origin";
 import type { mock } from "./mock";
@@ -162,13 +162,15 @@ export const api = {
   /** opKey: keep the same key across automatic retries of one submit. */
   createTask: (body: CreateTaskReq, opKey: string) =>
     call(() => postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }), mock => mock.createTask(body)),
-  taskInput: (id: string, text: string) => call(() => post(`/api/tasks/${enc(id)}/input`, { text }), mock => mock.taskInput(id, text)),
+  taskInput: (id: string, text: string, effort?: string) => call(() => post(`/api/tasks/${enc(id)}/input`, { text, effort }), mock => mock.taskInput(id, text)),
   taskCancel: (id: string) => call(() => post(`/api/tasks/${enc(id)}/cancel`), mock => mock.taskCancel(id)),
   taskClose: (id: string) => call(() => post(`/api/tasks/${enc(id)}/close`), mock => mock.taskClose(id)),
   children: (id: string) => call(() => req<Task[]>(`/api/tasks/${enc(id)}/children`), mock => mock.children(id)),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string, plan = "") => call(() => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`), mock => mock.teamStart(id)),
   teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), mock => mock.teamStart(id)),
+  outsideEffort: (node: string, id: string, lease: string, signal: AbortSignal) =>
+    req<NativeView>(`/api/outside/${enc(node)}/${enc(id)}/native?effort=1`, { headers: { "X-Outside-Lease": lease }, signal }),
   outsideNative: (node: string, id: string, lease: string, skills = false, signal?: AbortSignal) =>
     req<NativeView>(`/api/outside/${enc(node)}/${enc(id)}/native${skills ? "?skills=1" : ""}`, { headers: { "X-Outside-Lease": lease }, signal }),
   outsideControl: (node: string, id: string, cmd: object, opKey: string, signal?: AbortSignal) =>
@@ -277,6 +279,11 @@ function syncVisibility() {
 }
 
 export function subscribe(onChange: () => void): () => void {
+  if (nativeEvents()) {
+    const listener = () => onChange();
+    window.addEventListener("lifeagent:changed", listener);
+    return () => window.removeEventListener("lifeagent:changed", listener);
+  }
   if (useMock || typeof EventSource === "undefined") return () => {};
   listeners.add(onChange);
   if (listeners.size === 1) document.addEventListener("visibilitychange", syncVisibility);

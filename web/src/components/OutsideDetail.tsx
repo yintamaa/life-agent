@@ -178,7 +178,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && (!stopped || agyACP) && <OutsideControl sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
+      {session?.control && (!stopped || agyACP) && <OutsideControl settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
       {(!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />

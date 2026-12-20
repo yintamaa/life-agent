@@ -6,17 +6,9 @@ import { RUNTIME_LABEL } from "../lib/task";
 import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
 
-type Catalog = {
-  runtime: string; verification_required?: boolean; warning?: string; default?: string; effort?: string; can_effort: boolean;
-  models?: { id: string; name: string; efforts?: string[]; default_effort?: string }[];
-};
+import { EffortPicker, type ModelCatalog as Catalog } from "../packages/model-picker";
 const defaults: ModelChoice = { model: "", effort: "" };
 const custom = "@custom";
-const levels: Record<string, string> = {
-  none: "关闭", minimal: "最低", low: "低", medium: "中", high: "高",
-  xhigh: "很高", max: "最高", ultra: "超高", persistent: "持续",
-};
-
 const entry = createSubmissionGroup();
 export const assistantSubmissions = { today: entry(), chat: entry(), priority: entry() };
 
@@ -63,7 +55,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     const controller = new AbortController();
     setFailed(false);
     req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
-      .then(setCatalog).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+      .then(data => { if (!controller.signal.aborted) setCatalog(data); }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [retry, runtime, available]);
 
@@ -76,8 +68,6 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const models = catalog?.models ?? [];
   const current = models.find(m => m.id === (choice.model || catalog?.default));
   const manual = typing || (!!choice.model && !current && !!catalog);
-  const efforts = current?.efforts ?? [...(runtime === "agy" ? ["none"] : []), "low", "medium", "high", "xhigh", "max"];
-  const effort = catalog?.effort || current?.default_effort;
   const native = runtime === "t3" || runtime === "traecli";
   const incomplete = !state || (native && !catalog) || !!catalog?.verification_required || (runtime === "agy" && !catalog && !failed) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
@@ -105,14 +95,8 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
       </label>
       {manual && <input className="custom-model" aria-label="模型 ID" placeholder="模型 ID" value={choice.model} disabled={busy}
         maxLength={128} onChange={e => setDraft({ ...choice, model: e.target.value.trim() })}/>}
-      {catalog.can_effort && <label title="推理强度">
-        <select aria-label="推理强度" value={choice.effort} disabled={busy}
-          onChange={e => setDraft({ ...choice, effort: e.target.value })}>
-          <option value="">{runtime === "codex" ? "推理 · 自动" : "推理 · 默认" + (effort ? " (" + effort + ")" : "")}</option>
-          {choice.effort && !efforts.includes(choice.effort) && <option value={choice.effort}>{choice.effort}</option>}
-          {efforts.map(v => <option key={v} value={v}>{levels[v] ? levels[v] + " · " : ""}{v}</option>)}
-        </select><ChevronDown size={12}/>
-      </label>}
+      <EffortPicker catalog={catalog} model={choice.model} value={choice.effort} disabled={busy}
+        onChange={effort => setDraft({ ...choice, effort })} retry={() => refresh(v => v + 1)}/>
       {catalog.warning ? <small role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> : !models.length && <small>未取得目录，可输入模型 ID</small>}
     </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>
       : <small>{choice.model || "跟随默认模型"}</small>}

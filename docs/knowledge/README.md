@@ -17,7 +17,8 @@
 | [tech-stack.md](tech-stack.md) | 后端语言、性能判断、客户端形态与轻量约束 | 考虑换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、加新页面或空状态时 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
-| [设备配对](../pairing.md) | Android 扫码、电脑切换 Hub、网络与授权 | 找二维码、切回本机或排查配对、直连与中继时 |
+| [设备配对](../pairing.md) | Android 和 iOS 扫码、电脑切换 Hub、网络与授权 | 找二维码、切回本机或排查配对、直连与中继时 |
+| [../ios.md](../ios.md) | iOS 原生配对、信任、工作台和平台边界 | 构建 iPhone 端、检查消息和系统权限时 |
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [agent-coverage.md](agent-coverage.md) | Agent 全功能接入表、证据和已知缺口 | 新增或更换运行时、开发 Agent 功能、产品复核与验收时 |

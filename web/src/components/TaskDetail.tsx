@@ -1,4 +1,6 @@
 import { sendOnEnter, deliveryState, type Delivery } from "../packages/composer";
+import { useSessionCatalog } from "./useSessionCatalog";
+import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
 import {
@@ -224,7 +226,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
   const p = ev.payload;
   switch (ev.type) {
     case "user":
-      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} /></div></div>;
+      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.effort !== undefined && <small className="chat-queued">思考 · {effortName(p.effort)}</small>}</div></div>;
     case "text":
       return <div className="tl-text"><Md text={p.text ?? ""} /></div>;
     case "thinking":
@@ -334,6 +336,12 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [err, setErr] = useState("");
   const [input, setInput] = useSessionDraft("task:" + taskId);
+  const [pendingEffort, setPendingEffort] = useSessionDraft("task-effort:" + taskId);
+  const adjustable = task?.id === taskId && task.team?.role !== "main" && !task.id.startsWith("delivery-") && task.status !== "done";
+  const { catalog, retry, enabled } = useSessionCatalog(adjustable ? task.node : undefined, task?.workspace, task?.runtime);
+  const savedEffort = task?.team?.selection?.effort ?? task?.effort ?? "";
+  const effort = pendingEffort ? pendingEffort.slice(1) : savedEffort;
+  const posting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [deferred, defer] = useState<Delivery>();
   const [actionErr, setActionErr] = useState("");
@@ -382,7 +390,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   };
   const submit = () => {
     const t = input.trim();
-    if (!t || busy || !task || task.id !== taskId) return;
+    if (!t || busy || posting.current || !task || task.id !== taskId) return;
     if (task.status === "running" || task.status === "queued") {
       if (!deferred) defer({ text: input, target: taskId, until: Date.now() + 300000 });
       return;
@@ -391,7 +399,12 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       setActionErr("请先处理当前审批，草稿已保留。");
       return;
     }
-    act(async () => { await api.taskInput(task.id, t); setInput(""); stick.current = true; });
+    posting.current = true;
+    void act(async () => {
+      await api.taskInput(task.id, t, adjustable && pendingEffort ? effort : undefined);
+      setInput(""); setPendingEffort("");
+      if (current.current === task.id) stick.current = true;
+    }).finally(() => { posting.current = false; });
   };
 
   useEffect(() => {
@@ -489,7 +502,9 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         {actionErr && <span role="alert" className="composer-err">{actionErr}</span>}
         {!missingThread && <div className="composer-toolbar">
           {deferred ? <div role="status" className="delivery-wait">本页等待本轮结束，离开即取消<button onClick={() => defer(undefined)}>取消发送</button></div> :
-            <><span className="key-guide">Enter 发送 · Shift+Enter 换行</span>
+            <>{enabled && <EffortPicker catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
+              disabled={busy} retry={retry} onChange={level => { setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
+            <span className="key-guide">Enter 发送 · Shift+Enter 换行</span>
             <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval"} onClick={submit}>
               {isLive(task.status) ? "排到下一轮" : "发送"}<CornerDownLeft size={15} />
             </button></>}

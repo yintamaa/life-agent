@@ -60,7 +60,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		view, err := s.Work.NativeView(r.Context(), r.PathValue("node"), node.NativeQuery{ID: r.PathValue("id"), Lease: r.Header.Get("X-Outside-Lease"), Skills: r.URL.Query().Get("skills") == "1"})
+		view, err := s.Work.NativeView(r.Context(), r.PathValue("node"), node.NativeQuery{ID: r.PathValue("id"), Lease: r.Header.Get("X-Outside-Lease"), Skills: r.URL.Query().Get("skills") == "1", Effort: r.URL.Query().Get("effort") == "1"})
 		if err != nil {
 			writeErr(w, 409, err.Error())
 			return
@@ -212,13 +212,14 @@ func (s *Server) taskInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Text string `json:"text"`
+		Text   string  `json:"text"`
+		Effort *string `json:"effort"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
 		writeErr(w, 400, "text required")
 		return
 	}
-	if err := s.Work.Continue(r.Context(), r.PathValue("id"), body.Text); err != nil {
+	if err := s.Work.ContinueWithEffort(r.Context(), r.PathValue("id"), body.Text, body.Effort); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			notFoundOr500(w, err)
 			return
@@ -376,7 +377,7 @@ func (s *Server) outsideControl(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 403, "本人输入仅允许本机同源页面手动提交")
 			return
 		}
-	case "attach", "detach", "send", "queue", "interrupt", "answer", "allow", "deny":
+	case "thread_effort", "turn_effort", "attach", "detach", "send", "queue", "interrupt", "answer", "allow", "deny":
 	default:
 		writeErr(w, 400, "无效的会话操作")
 		return

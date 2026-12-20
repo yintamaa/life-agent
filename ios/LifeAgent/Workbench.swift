@@ -1,0 +1,133 @@
+import LifeCore
+import SwiftUI
+import WebKit
+
+struct Workbench: View {
+    let hub: Hub
+    let replace: () -> Void
+    let forget: () -> Void
+    @State private var session: WorkbenchSession?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let session {
+                WorkbenchScreen(hub: hub, session: session, replace: replace, forget: forget)
+            } else if failed {
+                Button("重新配对", action: replace)
+            } else {
+                ProgressView("正在连接电脑…")
+            }
+        }
+        .onAppear {
+            guard session == nil else { return }
+            do { session = try WorkbenchSession(hub: hub, client: HubClient(hub)) }
+            catch { failed = true }
+        }
+    }
+}
+
+private struct WorkbenchScreen: View {
+    let hub: Hub
+    @ObservedObject var session: WorkbenchSession
+    let replace: () -> Void
+    let forget: () -> Void
+    @Environment(\.scenePhase) private var phase
+    @State private var approvals = false
+    @State private var confirming = false
+    @State private var refresh = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Text("life-agent").font(.headline)
+                Spacer()
+                Button("待我审批") { approvals = true }.disabled(session.error != nil)
+                Menu {
+                    Button("刷新") { refresh = true }
+                    Button("手机设置") { session.openSettings = true }
+                } label: {
+                    Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44)
+                }.accessibilityLabel("更多操作")
+            }
+            .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 50)
+            .foregroundStyle(.white).tint(.white).background(Color(rgb: 0x1F2937).ignoresSafeArea(edges: .top))
+
+            if let banner = session.banner {
+                HStack {
+                    Text(banner).lineLimit(2).font(.subheadline)
+                    Spacer()
+                    Button("关闭") { session.banner = nil }
+                }.padding(12).background(.thinMaterial)
+            }
+            if session.reconnecting && session.error == nil {
+                Text("连接中断，正在重连 · 草稿已保留").font(.footnote).padding(8)
+            }
+            ZStack {
+                WorkbenchWebView(session: session)
+                    .opacity(session.error == nil ? 1 : 0)
+                    .allowsHitTesting(session.error == nil)
+                    .accessibilityHidden(session.error != nil)
+                if let issue = session.error {
+                    VStack(spacing: 16) {
+                        Image(systemName: "wifi.exclamationmark").font(.largeTitle)
+                        Text(issue.localizedDescription).multilineTextAlignment(.center)
+                        if issue != .authorization && issue != .identity {
+                            Button("重试") { session.load() }.buttonStyle(.borderedProminent)
+                        }
+                        Button("重新配对", action: replace).buttonStyle(.bordered)
+                    }.padding(24)
+                } else if session.loading {
+                    ProgressView("正在打开工作台…")
+                }
+            }
+        }
+        .onChange(of: phase) { value in
+            if value == .active { session.start() }
+            if value == .background { session.pause() }
+        }
+        .onChange(of: session.error) { if $0 != nil { approvals = false; session.openSettings = false } }
+        .alert("重新加载工作台？", isPresented: $refresh) {
+            Button("取消", role: .cancel) {}
+            Button("刷新") { session.load() }
+        } message: { Text("尚未发送的草稿可能丢失。") }
+        .sheet(isPresented: $approvals) {
+            ApprovalsView(client: session.client, onFailure: session.stopIfInvalid)
+        }
+        .sheet(isPresented: $session.openSettings) {
+            NavigationStack {
+                Form {
+                    Section("已连接的工作台") {
+                        Text(hub.name.isEmpty ? "Life Agent Hub" : hub.name)
+                        Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
+                        Button("重新配对") { session.openSettings = false; replace() }
+                        Button("断开并移除本机配对", role: .destructive) { confirming = true }
+                    }
+                    Section("设备提醒") {
+                        Text("App 打开时显示工作台提醒。需要后台推送时，请通过 Safari 将 HTTPS 工作台添加到主屏幕。")
+                        if let banner = session.banner { Text(banner).font(.footnote) }
+                        Button("仅测试本机提醒") { Task { await session.testReminder() } }
+                            .disabled(session.testTarget == nil || !session.stream)
+                    }
+                    Section("消息来源") {
+                        Text("可查看工作台已连接的消息。iOS 不允许读取其他 App 的通知和短信收件箱。")
+                    }
+                }
+                .navigationTitle("手机设置").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { session.openSettings = false } } }
+                .alert("移除本机配对？", isPresented: $confirming) {
+                    Button("取消", role: .cancel) {}
+                    Button("移除", role: .destructive) { session.openSettings = false; forget() }
+                } message: { Text("将删除本机钥匙串中的连接信息。要撤销电脑端授权，请在电脑的「设备配对」移除此手机。") }
+            }
+        }
+    }
+}
+
+private struct WorkbenchWebView: UIViewRepresentable {
+    let session: WorkbenchSession
+    func makeCoordinator() -> WorkbenchSession { session }
+    func makeUIView(context: Context) -> WKWebView { session.createView() }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: WorkbenchSession) { coordinator.close() }
+}

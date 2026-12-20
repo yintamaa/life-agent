@@ -1,29 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import type { ModelCatalog } from "./effort";
 import "./picker.css";
+export * from "./effort";
 
-export interface ModelCatalog {
-  default?: string;
-  models?: { id: string; name?: string }[];
-  warning?: string;
-}
-
-export function ModelPicker({ load, value, onChange, disabled = false }: {
+export function ModelPicker({ catalog, value, onChange, disabled = false }: {
   disabled?: boolean;
-  load: (signal: AbortSignal) => Promise<ModelCatalog>;
+  catalog?: ModelCatalog;
   value: string;
   onChange: (value: string) => void;
 }) {
-  const [catalog, setCatalog] = useState<ModelCatalog>();
   const [manual, setManual] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal).then(data => {
-      if (!controller.signal.aborted) setCatalog(data);
-    }).catch(() => {
-      if (!controller.signal.aborted) setCatalog({ warning: "无法获取模型列表，可用默认模型或输入模型 ID" });
-    });
-    return () => controller.abort();
-  }, [load]);
   return <div className="session-model-picker">
     <label>模型
       <select disabled={disabled} value={manual ? "@custom" : value} onChange={e => {

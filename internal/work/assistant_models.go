@@ -2,9 +2,11 @@ package work
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
@@ -100,6 +102,15 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort && !nativeCLI(p.Runtime)}
 	if local, ok := l.(LocalLink); ok {
 		out.ModelCatalog = local.N.Models(ctx, p.Runtime)
+	} else if remote, ok := l.(*remoteLink); ok && info.ModelCatalog {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		raw, err := remote.callResult(ctx, "model_catalog", p.Runtime)
+		if err != nil || json.Unmarshal(raw, &out.ModelCatalog) != nil {
+			return AssistantModels{}, errors.New("无法读取远程节点模型目录，请重试")
+		}
+	} else if !nativeCLI(p.Runtime) {
+		out.Warning = "请升级节点以获取该模型的可用思考等级"
 	}
 	if p.Model != "" {
 		out.Default = p.Model
@@ -161,7 +172,7 @@ func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Pre
 		return errors.New("所选模型不支持此推理强度，请重新选择")
 	}
 	if !l.Info(ctx).Effort {
-		return errors.New("请升级小刺所在节点以支持选择推理强度")
+		return errors.New("请升级执行节点以支持选择思考等级")
 	}
 	return nil
 }

@@ -114,9 +114,9 @@ assigned, err := worker.Assign(request)
 
 **可能的性能点**：`modernc.org/sqlite` 是 C 版 SQLite 自动翻译成的纯 Go 实现，通常比原生慢。微信全文归档变大、搜索变慢时，先优化索引和 FTS 表设计，再考虑换成 `mattn/go-sqlite3`（需要 cgo）。两者都只改存储层。
 
-## 2. 客户端：主界面用 PWA，Android 加原生采集端
+## 2. 客户端：Android、iOS 和 Web 共用工作台
 
-**决策（2026-12-03）**：Android 做原生 App，iOS 继续用 PWA。拿不到关键授权的原生 App 不做。
+**决策（2026-12-21，TASK-111）**：手机需要一致的首次配对、设备身份和工作台体验。保留 PWA，同时提供 Android 和 iOS 原生宿主。下表为系统能力边界，实际实现与验证见各端文档。
 
 | 能力 | PWA | 原生 iOS | 原生 Android |
 | --- | --- | --- | --- |
@@ -131,15 +131,14 @@ assigned, err := worker.Assign(request)
   - 推送不走 FCM：App 用前台服务和 hub 保持 SSE 长连接（`GET /api/device/stream`），hub 的每条提醒同时发给 Web Push 和这条长连接（`internal/push/feed.go`）。
   - 上报走 HTTP 批量接口（`POST /api/device/ingest`），没有复用 node 的 WS 协议：手机通过工作台派活和审批，电脑执行任务，消息 ID 由 hub 按内容计算，重试天然幂等，HTTP 加本地队列就够了。
   - **Android 15 会对第三方 App 隐藏“像验证码”的通知内容**，含“尾号 1234”的银行通知也会被隐藏（模拟器实测）。银行动账以短信为主，通知只作补充。
-- **iOS**：不做原生 App；短信和通知走快捷指令自动化推送到 hub。
-- **对照**：Persona 有 iOS / watchOS / visionOS、Android、HarmonyOS、Web 四套客户端，源码合计两百多万行（`601daadc10`，直接统计，含测试）。这是我们刻意不走的路。
+- **iOS**：Swift、WKWebView、Keychain 和系统扫码，与 Android 共用配对协议和工作台。iOS 不向普通 App 开放其他 App 通知和短信收件箱。系统能力、提醒和安装边界见 [ios.md](../ios.md)。
 
 ## 3. 轻量约束
 
 新增外部服务、直接依赖或客户端前，对照以下约束；要突破时先写明理由：
 
 - **部署**：hub 保持单个二进制加 SQLite，不引入 Postgres、消息队列等外部服务。
-- **客户端**：界面只做 Web/PWA；原生 App 只在能拿到网页拿不到的授权时做，且只做采集和保持在线。
+- **客户端**：遵循 [三端同步约束](../../AGENTS.md)。业务界面集中在 Web，移动端只做必要的系统集成，Android 与 iOS 同步维护。
 - **职责**：hub 只做编排和存储，执行留在 node（见 [design-agents.md](../design-agents.md) 第 2 节）。
 - **依赖**：新增直接依赖要写理由，同一类功能只保留一个库。
 - **二维码**：使用 `github.com/skip2/go-qrcode` 在宿主本地生成 PNG，避免将登录内容提交给第三方服务，也无需引入前端二维码库。
@@ -155,7 +154,14 @@ assigned, err := worker.Assign(request)
 
 可选的 [Linux 中继部署](../../deploy/relay/README.md) 使用独立的 systemd 服务和 Caddy。中继只监听回环，代理绑定指定网卡，用 TLS-ALPN-01 在 TCP 443 验证域名。检查端口占用要看具体绑定地址，已有程序监听回环时仍可在另一网卡绑定同一端口。云平台地址转换、DNS 指向和入站规则由宿主负责。隔离网络中的测试 CA 可验证签发流程和证书复用，正式域名仍需从外网验证。
 
-### Hub 配对码和 Android 工作台（TASK-108）
+### 三端会话与消息（TASK-111）
+
+- `web/src/packages/model-picker` 依赖 React。给 `EffortPicker` 传节点目录、当前模型、值和回调，宿主负责请求、草稿隔离与提交。普通会话在 `tasks.effort` 保存覆盖值，续聊省略时沿用、空串时恢复默认。小刺沿用每轮选择。远端节点通过 `model_catalog` 声明并提供目录。
+- `internal/node/persona` 只依赖 Go 标准库。宿主在已连接、授权的原线程上读取 `model/list` 和 `thread/read`，核实模型、等级、租约和轮次后调用 `Call.SetEffort(ctx, id, turn, scope, level)`。后续设置回读校验，本轮设置只接受 applied，拒绝后不走另一路径。
+- `web/src/packages/inbox/activity.tsx` 依赖 React、lucide-react 和局部样式。宿主给 `ActivityInbox` 提供 items、state、onOpen、onRefresh、onCreate，输入由 `lib/workMessages.ts` 从任务及在线会话映射。本机已读只记录标识、类型和时间，不同步为外部已读或关闭审批。
+- `ios/Sources/LifeCore` 是独立 Swift 包，使用 Foundation、Security 和 CryptoKit。配对及原生宿主职责见 [iOS](../ios.md)。私网 TLS 叶证书 180 天，在 90 天后首个握手换证，保留原公钥。Apple 系统实际拒绝旧十年期证书。
+
+### Hub 配对码和移动工作台（TASK-108、111）
 
 - `pkg/pairing` 使用 Go 标准库。用 `pairing.Invite(addrPort, pairing.Code())` 生成 12 位配对码，`pairing.ParseInvite(input)` 解析。仅支持私网 IPv4 或 100.64.0.0/10 及 32160–32191 端口。邀请不是访问凭证。宿主选择网络、建立加密监听、限制请求频率、设置 3 分钟单次邀请和 2 分钟核对期限。没有授权设备和有效邀请时关闭监听。节点在此通道里继续用前述双向身份校验。独立节点和内置节点各自保存选择，切换前检查并阻止并发接单。
 - `android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/Invite.kt` 仅依赖 Kotlin 标准库和 JDK。调用 `Invite.parse(text, qr)`，失效格式返回 null。二维码还带有 Hub 公钥指纹。首次配对只提交手机随机凭证的摘要。手机通过 `Invite.digits(pin, device, challenge)` 生成 8 位确认数字，电脑用 `pairing.PhoneDigits` 复核。核对后手机才向已固定公钥的 Hub 出示凭证。两端有相同的互操作测试向量。私网 HTTPS 的自签证书包含非空签发者名称和所选 IP。标准 Java 17 会在应用核对公钥前拒绝空签发者。重启时继续使用原公钥，更新证书元数据不要求手机重新配对。

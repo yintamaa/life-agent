@@ -1,7 +1,7 @@
 GO      ?= go
 export GOTOOLCHAIN ?= go1.27.2
 
-.PHONY: bundle start build web test test-packages run dev clean android android-test
+.PHONY: bundle start build web test test-packages run dev clean android android-test ios-test
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
@@ -40,6 +40,9 @@ dev:                  ## backend only; run `cd web && pnpm dev` in another shell
 
 android:              ## Android App → android/app/build/outputs/apk/release/app-release.apk (needs JDK 17 + Android SDK, see docs/android.md)
 	cd android && ./gradlew --console=plain assembleRelease
+
+ios-test:
+	sh scripts/ios-test.sh
 
 android-test:
 	cd android && ./gradlew --console=plain testDebugUnitTest lintRelease

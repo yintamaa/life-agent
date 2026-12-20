@@ -446,6 +446,12 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, err
 		}
 		return nil, c.node.Decide(p.ID, p.Allow, p.Reason)
+	case "model_catalog":
+		var runtime string
+		if err := json.Unmarshal(f.Params, &runtime); err != nil {
+			return nil, err
+		}
+		return c.node.Models(ctx, runtime), nil
 	case "outside_native":
 		var q NativeQuery
 		if err := json.Unmarshal(f.Params, &q); err != nil {

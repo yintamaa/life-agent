@@ -1,12 +1,15 @@
-// Only paired Android WebViews expose this origin-restricted message port.
+// Both native clients expose an origin-restricted port. WKWebView also
+// carries JSON reads and change notifications over the native connection.
 // Ordinary browsers and legacy HTTPS installations continue to use fetch.
 interface Port {
+  readonly ios?: boolean;
   postMessage(value: string): void;
   onmessage: ((event: { data: string }) => void) | null;
 }
 declare global { interface Window { LifeAgentPair?: Port } }
 export const pairedPhone = () => typeof window !== "undefined" && !!window.LifeAgentPair;
 
+export const nativeEvents = () => pairedPhone() && !!window.LifeAgentPair?.ios;
 export function phoneTransport(port: Port) {
   let sequence = 0;
   const pending = new Map<number, (value: {status?: number; body?: string; error?: string}) => void>();
@@ -16,7 +19,8 @@ export function phoneTransport(port: Port) {
   };
   return async (path: string, init: RequestInit) => {
     const method = init.method?.toUpperCase();
-    if (!path.startsWith("/api/") || !method || !["POST","PUT","DELETE"].includes(method)) {
+    if (!path.startsWith("/api/") || /[\\#]/.test(path) || !method ||
+        !(["POST","PUT","DELETE"].includes(method) || (port.ios && method === "GET" && !init.body))) {
       throw Error("无效的工作台操作");
     }
     let body = init.body;
@@ -54,9 +58,9 @@ export function phoneTransport(port: Port) {
 
 let send: ReturnType<typeof phoneTransport> | undefined;
 export function request(path: string, init?: RequestInit) {
-  if (pairedPhone() && init?.method && init.method !== "GET") {
+  if (pairedPhone() && (nativeEvents() || (init?.method && init.method !== "GET"))) {
     send ??= phoneTransport(window.LifeAgentPair!);
-    return send(path, init);
+    return send(path, { method: "GET", ...init });
   }
   return fetch(path, init);
 }

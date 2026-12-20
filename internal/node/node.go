@@ -83,8 +83,9 @@ type Info struct {
 	Workspaces    []WorkspaceInfo `json:"workspaces"`
 	MaxConcurrent int             `json:"max_concurrent,omitempty"`
 	// ForkTurns ensures an older node never silently starts an empty session.
-	ForkTurns bool `json:"fork_turns,omitempty"`
-	Effort    bool `json:"effort,omitempty"`
+	ForkTurns    bool `json:"fork_turns,omitempty"`
+	Effort       bool `json:"effort,omitempty"`
+	ModelCatalog bool `json:"model_catalog,omitempty"`
 	// ReadOnlyTurns: this node enforces TurnReq.ReadOnly. Older nodes ignore
 	// the field, so the hub must not run a read-only agent (小刺) on them.
 	ReadOnlyTurns bool `json:"read_only_turns,omitempty"`
@@ -291,7 +292,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name, Runtimes: []RuntimeInfo{}, Workspaces: []WorkspaceInfo{}, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true, Effort: true}
+	info := Info{Name: n.cfg.Name, Runtimes: []RuntimeInfo{}, Workspaces: []WorkspaceInfo{}, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true, Effort: true, ModelCatalog: true}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)
@@ -380,6 +381,9 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
 	nativeCLI := req.Runtime == "t3" || req.Runtime == "traecli"
+	if req.Runtime == "codex" && req.Effort != "" && !n.SupportsCodexEffort(req.Model, req.Effort) {
+		return errors.New("所选模型不支持此思考等级，请重新选择")
+	}
 	if nativeCLI && (req.ReadOnly || req.ForkFrom != "" || req.Effort != "" || req.Chat != nil) {
 		return errors.New("此工具不支持只读复核、分支、推理强度或轻量问答")
 	}

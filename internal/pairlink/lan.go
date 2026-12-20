@@ -20,6 +20,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -152,12 +153,32 @@ func lanCertificate(host string, key *ecdsa.PrivateKey) ([]byte, error) {
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "Life Agent Hub"},
 		NotBefore:    now.Add(-24 * time.Hour),
-		NotAfter:     now.AddDate(10, 0, 0),
-		IPAddresses:  []net.IP{net.ParseIP(host)},
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		// Apple TLS policy rejects the old ten-year LAN leaf. The pinned key survives renewal.
+		NotAfter:    now.AddDate(0, 0, 180),
+		IPAddresses: []net.IP{net.ParseIP(host)},
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	return x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+}
+
+func rotatingCertificate(host string, key *ecdsa.PrivateKey, der []byte, now func() time.Time) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	var mu sync.Mutex
+	current := &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	refresh := now().AddDate(0, 0, 90)
+	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !now().Before(refresh) {
+			next, err := lanCertificate(host, key)
+			if err != nil {
+				return nil, err
+			}
+			current = &tls.Certificate{Certificate: [][]byte{next}, PrivateKey: key}
+			refresh = now().AddDate(0, 0, 90)
+		}
+		return current, nil
+	}
 }
 
 func (h *Hub) listen(host string) error {
@@ -223,7 +244,8 @@ func (h *Hub) listen(host string) error {
 	h.lan.listener = ln
 	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(public))
 	h.lan.problem = ""
-	cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	// Refresh without stopping a long-lived listener or invalidating existing devices.
+	cfg := &tls.Config{GetCertificate: rotatingCertificate(host, key, der, time.Now), MinVersion: tls.VersionTLS12}
 	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.Lock()
 		current := h.lan.listener == ln
@@ -302,7 +324,7 @@ type phoneReply struct{ State, Key, Name string }
 func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != "POST" || r.Header.Get("Origin") != "" {
-		http.Error(w, "请在 Android 客户端配对", 403)
+		http.Error(w, "请在手机 App 中配对", 403)
 		return
 	}
 	var a phoneRequest

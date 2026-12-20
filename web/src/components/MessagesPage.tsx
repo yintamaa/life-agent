@@ -1,4 +1,6 @@
 import { PairingLink } from "../packages/desk";
+import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
+import { isAndroidApp, isIOSApp } from "../lib/push";
 import { InboxTriage } from "./InboxTriage";
 import { InboxFilters, parseView } from "../packages/inbox";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,7 +31,8 @@ const params = new URLSearchParams(location.search);
 const initialView = parseView(params.get("v"));
 const initialConv = params.get("c");
 
-export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
+export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
+  activity: ActivityProps;
   openChannels?: boolean;
   onCounts: (c: Counts) => void;
   /** From search (id only) or from the home page (the conversation itself). */
@@ -39,6 +42,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   agentReady?: boolean;
   onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
+  const [mode, setMode] = useState<"auto" | "work" | "external">(() => openChannels || initialConv || jumpTo ? "external" : "auto");
   const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<string[]>([]);
   const [historyOnly, setHistoryOnly] = useState(false);
@@ -116,6 +120,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   }, [loadList]);
 
   const filter = (ids: string[]) => {
+    setMode("external");
     jumpSeq.current++;
     listSeq.current++;
     setFilters(ids);
@@ -147,7 +152,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
     const refresh = () => { loadSources(); loadCounts(); };
     refresh();
     const timer = setInterval(() => { if (!document.hidden) refresh(); }, 15_000);
-    return () => { clearInterval(timer); inboxSeq.current++; };
+    return () => { clearInterval(timer); inboxSeq.current++; sourceSeq.current++; };
   }, [loadSources, loadCounts]);
 
   // Temporary bot reply permissions can expire even without new events.
@@ -170,10 +175,17 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   refreshAll.current = () => { loadSources(); loadCounts(); loadList(); setVersion((v) => v + 1); };
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const restore = () => { if (!document.hidden) refreshAll.current(); };
+    window.addEventListener("online", restore);
+    document.addEventListener("visibilitychange", restore);
     const unsub = subscribe(() => {
       if (!timer) timer = setTimeout(() => { timer = undefined; refreshAll.current(); }, 80);
     });
-    return () => { clearTimeout(timer); unsub(); };
+    return () => {
+      clearTimeout(timer); unsub();
+      window.removeEventListener("online", restore);
+      document.removeEventListener("visibilitychange", restore);
+    };
   }, [mock]);
 
   // Fetch by ID so search, alert and deep links also work outside the first page.
@@ -192,8 +204,24 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
     }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
   }, [jumpTo?.nonce]);
 
+  useEffect(() => {
+    function restoreDetail() {
+      if (!location.hash.startsWith("#/messages")) return;
+      const id = history.state?.inboxDetail;
+      const seq = ++jumpSeq.current;
+      if (!id) { setSelected(null); return; }
+      api.conversation(id).then(c => { if (seq === jumpSeq.current) open(c); })
+        .catch(() => { if (seq === jumpSeq.current) setNotice("无法恢复此会话，请从列表重试"); });
+    }
+    window.addEventListener("popstate", restoreDetail);
+    return () => window.removeEventListener("popstate", restoreDetail);
+  }, []);
   const open = (c: Conversation, manual = false) => {
     jumpSeq.current++;
+    setMode("external");
+    if (manual && matchMedia("(max-width: 760px), (pointer: coarse)").matches && !history.state?.inboxDetail) {
+      history.pushState({ ...history.state, inboxDetail: c.id }, "");
+    }
     setReceipt(manual && receipts && !isMock() && c.source === "extension:larkx:larkx"
       ? { at: Date.parse(c.last_message_at) } : undefined);
     setSelected(c);
@@ -201,7 +229,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       api.read(c.id, c.last_message_at).then(() => {
         setConvs((list) => list.map((x) => (x.id === c.id ? { ...x, unread: 0, mentions: 0 } : x)));
         loadCounts(); loadSources();
-      }).catch(() => {});
+      }).catch(() => setNotice("未能保存已读状态，重新打开会话可重试"));
     }
   };
 
@@ -223,6 +251,12 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const noSources = !sources.length && !selected && !convs.length;
   const empty = noSources && !listError && !loading && sourceState === "ready";
   const checking = noSources && !listError && (loading || sourceState === "loading");
+  const work = mode === "work" || (mode === "auto" && (empty || (noSources && (sourceState === "error" || listError))));
+  const switchMode = (target: "work" | "external") => {
+    jumpSeq.current++;
+    if (history.state?.inboxDetail) history.back();
+    setSelected(null); setMode(target);
+  };
   const retry = () => {
     setSourceState("loading");
     setLoading(true);
@@ -235,13 +269,17 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
           <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <div className="page-title-actions">
-            {sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
+            {!work && sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
             <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
-            {sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
+            {!work && sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
           </div>
           <PairingLink/>
         </div>
-        {(sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
+        <div className="inbox-tabs" role="group" aria-label="消息分类">
+          <button type="button" aria-pressed={work} onClick={() => switchMode("work")}>工作台</button>
+          <button type="button" aria-pressed={!work} onClick={() => switchMode("external")}>外部消息{counts?.unread ? " · " + counts.unread : ""}</button>
+        </div>
+        {!work && (sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
           <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>
           {sources.map((s) => {
             const active = filters.includes(s.id);
@@ -259,7 +297,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
             </button>;
           })}
         </div>}
-        {sources.length > 0 && !loginSource && !connectionNotice && <InboxFilters
+        {!work && sources.length > 0 && !loginSource && !connectionNotice && <InboxFilters
           value={view} counts={counts} sources={sources} selected={filters}
           onChange={next => { jumpSeq.current++; setView(next); }} />}
       </header>
@@ -268,13 +306,17 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       </div>}
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
-      {checking ? (
+      {work ? <ActivityInbox {...activity} /> : checking ? (
         <div className="thread-placeholder" role="status">正在检查消息来源…</div>
       ) : empty ? (
         <section className="thread-placeholder inbox-empty" role="status">
           <Hedgehog mood="idle" size={80} />
-          <strong>还没有消息来源</strong>
-          <span>当前没有开放的新渠道。若已在本机配置，请重新检查连接。</span>
+          <strong>尚未连接外部消息来源</strong>
+          <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>
+          {isAndroidApp() && <span>如需同步手机通知或短信，请先在「手机设置」查看采集范围和授权。</span>}
+          {isIOSApp() && <span>iOS 不允许读取其他 App 的通知和短信收件箱。可查看电脑已接入的消息。</span>}
+          {/LifeAgentSettings\/1\b/.test(navigator.userAgent) && <a className="btn btn-ghost" href="life-agent://phone/settings">打开手机设置</a>}
+          <button className="btn btn-primary" onClick={() => switchMode("work")}>查看工作台消息</button>
           <button className="btn btn-ghost" onClick={retry}>重新检查</button>
         </section>
       ) : noSources && sourceState === "error" && !listError ? null : loginSource ? (
@@ -310,7 +352,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
           <div className="pane-thread">
             {selected ? (
               <>
-                <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
+                <button className="back-mobile" onClick={() => history.state?.inboxDetail ? history.back() : setSelected(null)}>← 返回</button>
                 <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
                   receipt={receipt} onNotice={setNotice}
                   source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}

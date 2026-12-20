@@ -1,7 +1,7 @@
 import { Bell, BellOff, BellRing } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, isMock, pushApi } from "../api";
-import { disablePush, enablePush, pushState, type PushState } from "../lib/push";
+import { disablePush, enablePush, isIOSApp, pushState, type PushState } from "../lib/push";
 
 /** Compact per-device notification switch for the 待办 header. */
 export function PushControl({ showUnsupported = false }: { showUnsupported?: boolean } = {}) {
@@ -30,7 +30,9 @@ export function PushControl({ showUnsupported = false }: { showUnsupported?: boo
   if (st === "unsupported") return showUnsupported ? <div className="push-ctl"><span className="push-hint"><BellOff size={13} /> 这个浏览器收不到推送{isMock() ? "（示例数据模式）" : ""}</span></div> : null;
   return (
     <div className="push-ctl">
-      {st === "app" ? (
+      {st === "app" && isIOSApp() ? (
+        <span className="push-hint"><BellRing size={13} /> App 打开时可接收提醒。需要后台推送时，可在 Safari 将工作台添加到主屏幕并开启通知。</span>
+      ) : st === "app" ? (
         <>
           <span className="push-on"><BellRing size={13} /> 通知由 App 推送</span>
           <button className="btn btn-ghost btn-sm" disabled={busy}

@@ -1,5 +1,7 @@
 # Android App
 
+更新 Hub 后刷新即可使用[会话思考等级与消息](guide.md#会话思考等级与消息)。0.3.4 源码增加刷新确认，外部消息为空时可从页面跳转「手机设置」。旧版本可从右上角菜单打开。打开设置不会授予采集权限。iOS 与 Web 共用同一工作台，系统差异见 [iOS](ios.md)。
+
 > Android 8.0 及以上。0.3 系列需要支持「设备配对」的电脑工作台。已在 Android 15 模拟器验证，尚未验证实体手机和各品牌后台策略。
 
 ## 1. 它做什么
@@ -87,7 +89,7 @@ App 里「打开自启动 / 后台运行设置」会尝试直接跳到上面这�
 
 ## 6. 编译
 
-需要 JDK 17 和 Android SDK（platform 35、build-tools 35）。`android/local.properties` 写 `sdk.dir=`，或设置 `ANDROID_HOME`。
+需要 JDK 17 和 Android SDK（platform 35、build-tools 34.0.0）。`android/local.properties` 写 `sdk.dir=`，或设置 `ANDROID_HOME`。
 
 ```bash
 make android        # → android/app/build/outputs/apk/release/app-release.apk

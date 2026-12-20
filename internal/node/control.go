@@ -43,18 +43,21 @@ type OutsidePrompt struct {
 	Questions []OutsideQuestion `json:"questions,omitempty"`
 }
 type ControlRequest struct {
-	Channel string            `json:"channel,omitempty"`
-	ID      string            `json:"id"`
-	Images  []string          `json:"images,omitempty"`
-	Skill   string            `json:"skill,omitempty"`
-	TurnID  string            `json:"turn_id,omitempty"`
-	Action  string            `json:"action"`
-	Lease   string            `json:"lease"`
-	Text    string            `json:"text"`
-	Request string            `json:"request"`
-	Answers map[string]string `json:"answers"`
-	State   string            `json:"state"`
-	TurnAt  time.Time         `json:"turn_at"`
+	Effort         string            `json:"effort,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	PreviousEffort string            `json:"previous_effort,omitempty"`
+	Channel        string            `json:"channel,omitempty"`
+	ID             string            `json:"id"`
+	Images         []string          `json:"images,omitempty"`
+	Skill          string            `json:"skill,omitempty"`
+	TurnID         string            `json:"turn_id,omitempty"`
+	Action         string            `json:"action"`
+	Lease          string            `json:"lease"`
+	Text           string            `json:"text"`
+	Request        string            `json:"request"`
+	Answers        map[string]string `json:"answers"`
+	State          string            `json:"state"`
+	TurnAt         time.Time         `json:"turn_at"`
 }
 
 type waitingPrompt struct {
@@ -249,6 +252,9 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 	if paused {
 		return errors.New("节点已切换到其他 Hub")
 	}
+	if r.Action != "thread_effort" && r.Action != "turn_effort" && (r.Effort != "" || r.Model != "" || r.PreviousEffort != "") {
+		return errors.New("请单独调整思考等级")
+	}
 	if r.Action == "detach" && r.Request != "" && r.Lease == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -308,6 +314,14 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			return errors.New("原会话不支持该操作")
 		}
 		switch r.Action {
+		case "thread_effort", "turn_effort":
+			if !o.Control.supports("effort") || j.cx == nil || r.Channel != o.Control.Channel {
+				return errors.New("此原会话不支持调整思考等级")
+			}
+			if o.State == OutsideNeeds || r.State != o.State || r.TurnID != o.Control.TurnID || !r.TurnAt.Equal(o.TurnAt) {
+				return errors.New("会话状态已变化，请刷新后重试")
+			}
+			return j.cx.updateEffort(ctx, r)
 		case "detach":
 			if j.agy != nil && o.State != OutsideIdle {
 				return errors.New("请先中断 agy 当前轮次")

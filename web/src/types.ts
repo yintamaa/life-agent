@@ -104,6 +104,7 @@ export interface Task {
   workspace: string;
   runtime: RuntimeName;
   model: string;
+  effort?: string;
   conversation_id: string;
   session_id: string;
   workdir: string;
@@ -144,6 +145,7 @@ export interface AssistantGoal {
 }
 
 export interface TeamState {
+  selection?: ModelChoice;
   goal?: AssistantGoal;
   questions?: Record<string, string>;
   parked?: { runtime: string; choice: ModelChoice };
@@ -228,6 +230,7 @@ export interface Approval {
 }
 
 export interface CreateTaskReq {
+  effort?: string;
   personal_id?: string;
   team_id?: string;
   resident_id?: string;
@@ -309,6 +312,8 @@ export interface AssistantState {
 export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface NativeSkill { id: string; name: string; scope: string }
 export interface NativeView {
+  settings_revision?: number;
+  reasoning?: { model: string; thread: string; levels: string[] | null; applied_turn?: string; applied_effort?: string };
   failure?: string;
   revision: number;
   turn?: string;

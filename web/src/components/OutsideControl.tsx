@@ -6,6 +6,7 @@ import { outsideKey } from "../lib/agents";
 import { supports } from "../lib/outsideControl";
 import { api, ApiError, newOpKey } from "../api";
 import "./OutsideControl.css";
+import { OutsideEffort } from "./OutsideEffort";
 import type { NativeSkill, OutsideSession } from "../types";
 
 const outboxes = new Map<string, ReturnType<typeof createOutbox>>();
@@ -24,7 +25,7 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside }: { opened: { current: { manual: boolean; attempts: number; channel: string } }; sequence: number; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
+export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision }: { settingsRevision?: number; opened: { current: { manual: boolean; attempts: number; channel: string } }; sequence: number; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
   const c = o.control!;
   const box = forSession(JSON.stringify([outsideKey(o), o.session_id, o.cwd, c.channel]));
   const draft = useSyncExternalStore(box.subscribe, box.snapshot);
@@ -91,7 +92,9 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     finally { setLoading(false); }
   };
   const [pending, setPending] = useState<"attach" | "detach" | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const busy = sending || adjusting;
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -292,6 +295,10 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
             onKeyDown={e => { if (intent && e.key === "Escape") { e.preventDefault(); cancel("已取消发送"); } else sendOnEnter(e, submit); }} />
           {intent && <div className="delivery-wait" role="status">3 秒内恢复将发送 · 编辑即取消<button type="button" onClick={() => cancel("已取消发送")}>取消发送</button></div>}
+          {c.lease && supports(c, "effort") && <OutsideEffort key={JSON.stringify([o.node, o.id, c.lease, c.turn_id, o.state])}
+            session={o} revision={settingsRevision} disabled={busy || !!intent || !!pending || !!unknown}
+            onPending={setAdjusting} />}
+          {c.lease && !supports(c, "effort") && <span className="effort-hint">{c.channel === "app-server" ? "升级节点后可调整思考等级" : "请在原窗口调整思考等级"}</span>}
           <div className="native-buttons">
             {canImage && <>
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />

@@ -261,7 +261,11 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 					return store.Task{}, err
 				}
 			}
-			if err := m.continueWithOrigin(ctx, task.ID, req.Instruction, text, &req.ConversationID, &req.Automatic); err != nil {
+			var effort *string
+			if req.Effort != "" {
+				effort = &req.Effort
+			}
+			if err := m.continueInput(ctx, task.ID, req.Instruction, text, &req.ConversationID, &req.Automatic, effort); err != nil {
 				// A rejected first assignment (e.g. budget or offline node)
 				// must not permanently claim the resident's chat binding.
 				if binding {
@@ -281,7 +285,7 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 	if err := m.store.SaveTemplate(ctx, *t); err != nil {
 		return store.Task{}, err
 	}
-	task, err := m.Create(ctx, CreateReq{Automatic: req.Automatic, Agent: t.Agent, Title: t.Name, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
+	task, err := m.Create(ctx, CreateReq{Automatic: req.Automatic, Agent: t.Agent, Title: t.Name, Effort: req.Effort, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
 	if err != nil && task.ID == "" {
 		t.TaskID, t.BoundConversationID = "", ""
 		if saveErr := m.store.SaveTemplate(context.WithoutCancel(ctx), *t); saveErr != nil {

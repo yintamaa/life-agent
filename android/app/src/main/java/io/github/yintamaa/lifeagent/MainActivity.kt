@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
         web.settings.domStorageEnabled = true
-        web.settings.userAgentString = web.settings.userAgentString + " " + HubClient.userAgent
+        web.settings.userAgentString = web.settings.userAgentString + " " + HubClient.userAgent + " LifeAgentSettings/1"
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 if (!sameOrigin(Uri.parse(view.url.orEmpty()))) return false
@@ -77,6 +77,13 @@ class MainActivity : Activity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
+                if (u.toString() == "life-agent://phone/settings") {
+                    // A trusted page may open the settings UI after a tap. It
+                    // never receives permission to change collection settings.
+                    if (request.isForMainFrame && request.hasGesture() &&
+                        sameOrigin(Uri.parse(view.url.orEmpty())) && loadedHub == prefs.hub) openSettings()
+                    return true
+                }
                 if (sameOrigin(u)) return false
                 if (u.scheme != "http" && u.scheme != "https") return true
                 try {
@@ -262,7 +269,15 @@ class MainActivity : Activity() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        1 -> { load(currentRoute()); true }
+        1 -> {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("重新加载工作台？")
+                .setMessage("尚未发送的草稿可能丢失。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("刷新") { _, _ -> load(currentRoute()) }
+                .show()
+            true
+        }
         2 -> { openSettings(); true }
         3 -> { startActivity(Intent(this, NativeApprovalsActivity::class.java)); true }
         else -> super.onOptionsItemSelected(item)
