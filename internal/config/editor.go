@@ -34,23 +34,23 @@ func fields(c *Config) []configedit.Field {
 		result = append(result, configedit.Field{Key: key, Label: label, Hint: hint, Kind: kind, Group: group, Value: fmt.Sprint(value)})
 	}
 	t := c.Triage
-	add("triage.vip", "重要联系人", "按发送者昵称包含的文字匹配，每行一个。", "list", strings.Join(t.VIP, "\n"))
-	add("triage.mute_patterns", "静音会话", "按会话标题匹配正则，每行一条。仍计未读，优先于重要联系人。", "patterns", strings.Join(t.MutePatterns, "\n"))
-	add("triage.self_names", "我的昵称", "识别纯文本中的 @我。每行一个昵称，不含 @。", "list", strings.Join(t.SelfNames, "\n"))
-	add("triage.mention_all", "将 @所有人 视为提到我", "", "bool", t.MentionAll)
+	add("triage.vip", "重要联系人", "这些联系人发来的消息会进入「需要看」。每行填一个昵称或关键词。", "list", strings.Join(t.VIP, "\n"))
+	add("triage.mute_patterns", "静音会话", "每行填一个会话标题关键词或正则表达式。匹配后只计未读，重要联系人也会静音。", "patterns", strings.Join(t.MutePatterns, "\n"))
+	add("triage.self_names", "我的昵称", "用来识别消息里的 @我。每行填一个昵称，省略 @。", "list", strings.Join(t.SelfNames, "\n"))
+	add("triage.mention_all", "把 @所有人 算作 @我", "", "bool", t.MentionAll)
 	add("triage.mail_needs_attention", "新邮件进入「需要看」", "", "bool", t.MailNeedsAttention)
 	window := t.FreshWindow
 	if window == 0 {
 		window = 24 * time.Hour
 	}
-	add("triage.fresh_window", "补录消息时限", "超过此时长的历史消息不计未读，例如 24h、30m。", "duration", durationLabel(window))
+	add("triage.fresh_window", "历史消息的未读时限", "首次同步时，更早的消息不计入未读。", "duration", durationLabel(window))
 	if c.Node.Enabled {
-		add("node.max_concurrent", "本机后台并发数", "0 表示不限，小刺主会话另有一个名额。", "limit", c.Node.MaxConcurrent)
+		add("node.max_concurrent", "同时运行的任务数", "只计算后台任务，填 0 表示不限。小刺的主对话不占名额。", "limit", c.Node.MaxConcurrent)
 		timeout := c.Node.Approval.Timeout
 		if timeout == 0 {
 			timeout = 30 * time.Minute
 		}
-		add("node.approval.timeout", "审批等待时长", "超时自动拒绝，例如 30m、1h。", "duration", durationLabel(timeout))
+		add("node.approval.timeout", "审批等待时长", "超过这个时间仍未审批，工作台会自动拒绝请求。", "duration", durationLabel(timeout))
 	}
 	positive := func(key, label, hint string, n, fallback int) {
 		if n <= 0 {
@@ -58,12 +58,12 @@ func fields(c *Config) []configedit.Field {
 		}
 		add(key, label, hint, "number", n)
 	}
-	positive("team.max_subtasks", "每轮最多子任务数", "", c.Team.MaxSubtasks, 6)
+	positive("team.max_subtasks", "每轮最多分派的子任务数", "", c.Team.MaxSubtasks, 6)
 	positive("team.max_rounds", "最多协作轮数", "", c.Team.MaxRounds, 3)
-	positive("assistant.max_open", "同时督办的便签数", "", c.Assistant.MaxOpen, 8)
-	positive("assistant.max_rework", "最多返工次数", "超过后交给你处理。", c.Assistant.MaxRework, 2)
-	positive("assistant.stall_minutes", "无进展提醒（分钟）", "便签执行期间持续没有新事件时交给你处理。", c.Assistant.StallMinutes, 20)
-	positive("assistant.handoff_turns", "建议换代的对话轮数", "", c.Assistant.HandoffTurns, 40)
+	positive("assistant.max_open", "同时跟进的便签数", "", c.Assistant.MaxOpen, 8)
+	positive("assistant.max_rework", "最多返工次数", "达到上限仍未通过验收时，小刺会交给你处理。", c.Assistant.MaxRework, 2)
+	positive("assistant.stall_minutes", "无进展提醒（分钟）", "便签执行期间，超过这个时间没有进展就交给你处理。", c.Assistant.StallMinutes, 20)
+	positive("assistant.handoff_turns", "建议交接的对话轮数", "达到这个轮数后，小刺会建议开启新对话，并保留便签。", c.Assistant.HandoffTurns, 40)
 	return result
 }
 

@@ -26,33 +26,46 @@ export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "pe
   </section>;
 }
 
-function useProbe<T>(run: () => Promise<T>, revision: number) {
+function useProbe<T>(run: () => Promise<T>, revision: number, enabled = true) {
   const [state, set] = useState<{value?: T; error?: string}>({});
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     set({});
     run().then(value => { if (active) set({value}); }, error => {
       if (active) set({error: error instanceof Error ? error.message : "检查失败，请重试"});
     });
     return () => { active = false; };
-  }, [run, revision]);
+  }, [run, revision, enabled]);
   return state;
 }
 
-export function Setup({ probes, links, selected, paired = false }: {paired?: boolean; probes: Probes; links: Links; selected?: string | null}) {
+export function useConnectionStatus(probes: Probes, enabled: boolean) {
+  const nodes = useProbe(probes.agents, 0, enabled);
+  const messages = useProbe(probes.channels, 0, enabled);
+  return {
+    agent: nodes.value && inspectAgent(nodes.value),
+    channels: messages.value && inspectChannels(messages.value),
+    agentError: nodes.error, channelError: messages.error,
+  };
+}
+
+export function Setup({ probes, links, selected, paired = false, embedded = false }: {
+  paired?: boolean; probes: Probes; links: Links; selected?: string | null; embedded?: boolean;
+}) {
   const [revision, refresh] = useState(0);
-  const nodes = useProbe(probes.agents, revision);
-  const messages = useProbe(probes.channels, revision);
-  const device = useProbe(probes.phone, revision);
+  const nodes = useProbe(probes.agents, revision, !selected || selected === "agent");
+  const messages = useProbe(probes.channels, revision, !selected || selected === "channels");
+  const device = useProbe(probes.phone, revision, selected === "phone" && !paired);
   const agent = nodes.value && inspectAgent(nodes.value);
   const channels = messages.value && inspectChannels(messages.value);
   const [copied, setCopied] = useState("");
   const tools = agent?.tools.map(links.toolName).join("、");
   const choices = [
-    ["agent", Bot, "让 AI 帮我做事", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
+    ["agent", Bot, "AI 工具与项目", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
     ["channels", MessageSquare, "消息渠道", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "检查已有连接和同步状态"],
-    ["phone", Smartphone, "在手机上用", "扫码或输入配对码，查看进度、处理审批"],
-    ["history", Terminal, "查看以前的 AI 对话", "在电脑上只读查看 T3 和 TRAE 历史"],
+    ["phone", Smartphone, "手机安装指南", "扫码或输入配对码，查看进度、处理审批"],
+    ["history", Terminal, "查看历史对话", "在电脑上只读查看 T3 和 TRAE 历史"],
   ] as const;
   const available = choices.filter(([id]) => !paired || id !== "phone");
   const current = available.find(([id]) => id === selected);
@@ -69,9 +82,9 @@ export function Setup({ probes, links, selected, paired = false }: {paired?: boo
       </a>)}
       <a className="setup-row" href={links.personal}><ListChecks size={20}/><span>记一条待办<small>不用连接任何工具</small></span><ArrowRight size={16}/></a>
     </> : <>
-      <header><a href={links.settings}><ArrowLeft size={16}/>返回设置</a>
+      <header>{embedded ? <h2>{current[2]}</h2> : <a href={links.settings}><ArrowLeft size={16}/>返回设置</a>}
         {selected !== "history" && <button type="button" onClick={() => refresh(n => n+1)}><RefreshCw size={15}/>重新检查</button>}</header>
-      <h2>{current[2]}</h2>
+      {!embedded && <h2>{current[2]}</h2>}
       {selected === "agent" && (nodes.error ? <p role="alert">没能检查电脑连接。请确认工作台仍在运行，再点「重新检查」。</p>
         : !agent ? <p role="status">正在检查可用的工具…</p>
         : agent.state === "ready" ? <>
@@ -86,7 +99,7 @@ export function Setup({ probes, links, selected, paired = false }: {paired?: boo
         </> : <>
           {paired ? <>
             <p role="status">{agent.state === "offline" ? "运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。" :
-              "已经连上工作台。请在电脑上打开「设置 → 让 AI 帮我做事」，选择工具和项目。"}</p>
+              "已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。"}</p>
             <p>如果电脑另开了项目工作台，请在新窗口生成配对码，再从右上角「手机设置 → 重新配对」接入。</p>
           </> : agent.state === "empty" || agent.state === "workspace" ? <>
             <p>先在电脑上选一个项目，AI 才知道要处理哪些文件。</p>

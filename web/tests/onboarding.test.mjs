@@ -32,12 +32,13 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.doesNotMatch(phoneHome, /在手机上用/);
     assert.match(phoneHome, /直接用待办/);
     const paired = renderToStaticMarkup(createElement(Setup,{paired:true,links,probes:{}}));
-    assert.doesNotMatch(paired, /在手机上用|在本机只读/);
+    assert.doesNotMatch(paired, /手机安装指南|在手机上用|在本机只读/);
     assert.match(paired, /在电脑上只读查看/);
     assert.match(screen(null), /你想做什么/);
     assert.match(screen("agent"), /正在检查可用的工具/);
     assert.doesNotMatch(screen("agent"), /config.yaml|T3 Code|连接项目.command|在手机上用/);
     assert.match(screen("phone"), /手机浏览器/);
+    assert.match(screen("phone"), /手机安装指南/);
     const first = screen("phone").split("<details")[0];
     assert.match(first, /扫码或输入 12 位配对码/);
     assert.match(first, /打开设备配对/);

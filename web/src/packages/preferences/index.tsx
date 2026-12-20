@@ -18,9 +18,10 @@ export function readPreferences(pages: readonly Page[]): Preferences {
   };
 }
 
-export function PreferenceFields({ pages, value, onChange }: {
+export function PreferenceFields({ pages, value, onChange, mobile = false }: {
   pages: readonly Page[];
   value: Preferences;
+  mobile?: boolean;
   onChange: (next: Preferences) => void;
 }) {
   const [feedback, setFeedback] = useState<"saved" | "failed">();
@@ -31,23 +32,25 @@ export function PreferenceFields({ pages, value, onChange }: {
     setFeedback("saved");
   }
   return <div className="pref-fields">
-    <label>默认打开页
+    <label>默认打开
       <select value={value.start} onChange={e => update({ ...value, start: e.target.value })}>
         {pages.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
       </select>
     </label>
-    <label>桌面侧栏每组会话
+    {!mobile && <label>侧栏每组显示
       <select value={value.groupSize} onChange={e => update({ ...value, groupSize: Number(e.target.value) })}>
         {sizes.map(n => <option key={n} value={n}>{n} 条</option>)}
       </select>
-    </label>
-    <label>任务与节点刷新间隔
+    </label>}
+    <label>状态刷新间隔
       <select value={value.refreshSeconds} onChange={e => update({ ...value, refreshSeconds: Number(e.target.value) })}>
         {intervals.map(n => <option key={n} value={n}>{n} 秒</option>)}
       </select>
     </label>
     <small role="status">{feedback === "failed" ? "无法保存，已保留原值。请允许浏览器存储后重新选择。" :
-      feedback === "saved" ? "已保存到当前浏览器" : "更改会自动保存在当前浏览器"}</small>
+      feedback === "saved" ? "已保存在本机" : mobile ? "更改会自动保存在这台手机上" : "更改会自动保存在当前浏览器"}</small>
   </div>;
 }
-export { ConfigForm, changes, type Snapshot, type Change } from "./ConfigForm";
+export { ConfigForm, durationLabel, type Group } from "./ConfigForm";
+export { useConfigEditor, changes, type Snapshot, type Change, type Field } from "./editor";
+export { SettingsDirectory, filterCategories, type SettingLink, type Category } from "./SettingsDirectory";

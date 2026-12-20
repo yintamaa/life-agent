@@ -1,6 +1,48 @@
-.settings-page { flex: 1; overflow-y: auto; }
-.settings-page > div { width: min(100%, 744px); padding: 24px 18px 64px; margin: auto; }
-.settings-page h1 { font-size: 24px; margin: 0 0 20px; }
-.settings-page > div > details { border-top: 1px solid var(--border); }
-.settings-page > div > details summary { cursor: pointer; padding: 16px 0; font-size: 16px; font-weight: 600; }
-.settings-page [role=alert] button { text-decoration: underline; }
+.app > .main[hidden] { display:none; }
+.settings-heading { flex:none; gap:8px; }
+.settings-heading button {
+  display:inline-flex; flex:none; justify-content:center; align-items:center;
+  border-radius:10px; height:44px; gap:7px; font-size:14px; font-weight:550;
+}
+.settings-heading button:hover { color:var(--accent); background:var(--surface-2); }
+.settings-heading .settings-up { width:44px; margin-inline:-10px -4px; }
+.settings-heading .settings-return { padding:0 10px; margin-left:-10px; color:var(--accent); }
+.settings-page { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; outline:0; scroll-padding:14px 90px; }
+.settings-page > div { width:min(100%,792px); padding:26px 24px 60px; margin:auto; }
+.settings-detail > h1,.settings-page .setup-check header h2 {
+  font-size:23px; line-height:1.35; letter-spacing:-.02em; margin:0 0 10px;
+}
+.settings-state { color:var(--text-2); margin:20px 0; }
+.settings-page [role=alert] button { text-decoration:underline; min-height:44px; }
+.settings-page .setup-check header { margin:0 0 12px; gap:10px; }
+.settings-page .setup-check header h2 { margin:0; }
+.settings-page .setup-check header button { flex:none; min-height:44px; }
+.settings-page .setup-check > code { white-space:pre-wrap; background:var(--surface-2); border-radius:9px; }
+.settings-page .setup-check a.setup-primary { color:var(--surface); }
+.settings-page .setup-check .setup-tools { gap:8px; }
+.settings-page .setup-check .setup-primary:hover { filter:brightness(1.08); }
+.settings-page .setup-check a,.settings-page .setup-check button { overflow-wrap:anywhere; }
+.settings-page .setup-check :focus-visible,.settings-heading button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.pref-options { background:var(--surface); border:1px solid var(--border); border-radius:16px; margin:18px 0; padding:0 20px; }
+.pref-options > div {
+  min-height:64px; padding-block:10px; display:flex; align-items:center; flex-wrap:wrap;
+  justify-content:space-between; gap:10px; font-size:15px; font-weight:550;
+}
+.pref-options > div + div { border-top:1px solid var(--border); }
+.pref-options > div:first-child { position:relative; }
+.pref-options .appearance-open { width:44px; height:44px; background:var(--surface-2); }
+.pref-options .appearance-open::after { content:""; position:absolute; inset:0; }
+.pref-options .appearance-open:hover { background:var(--accent-soft); }
+.pref-options .push-ctl,.pref-options small { margin:0; color:var(--text-2); font-weight:400; font-size:13px; }
+.pref-options .push-ctl button { min-height:44px; }
+@media (max-width:760px) {
+  .settings-heading.desk-top { min-height:57px; padding:6px 14px; }
+  .settings-heading .settings-up { margin-left:-6px; }
+  .settings-heading .settings-return { margin-left:0; padding-inline:4px; }
+  .settings-page > div { padding:18px 14px 40px; }
+  .pref-options { padding:0 14px; }
+  .settings-detail > h1,.settings-page .setup-check header h2 { font-size:20px; }
+}
+@media (max-width:380px) {
+  .settings-page .setup-check header { flex-wrap:wrap; }
+}

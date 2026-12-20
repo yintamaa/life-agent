@@ -1,6 +1,6 @@
 # 知识库索引
 
-最近整理：2026-12-15
+最近整理：2026-12-21
 
 2026-12-17 起，本机在 `~/Project/life-agent` 的 `main` 开发、构建和运行。旧预览路径是指向主目录的兼容链接。飞书登录绑定数据目录路径，保留本机 `data_dir` 的旧路径和链接，直到重新登录或完成迁移。见 [TASK-068](../../tasks/context/TASK-068.md) 和[扩展说明](../extensions.md)。
 
@@ -16,6 +16,8 @@
 | [memory-dev.md](memory-dev.md) | 贡献知识、飞书目录与 Codebase 前缀同步、归纳、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [tech-stack.md](tech-stack.md) | 后端语言、性能判断、客户端形态与轻量约束 | 考虑换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、加新页面或空状态时 |
+| [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
+| [设备配对](../pairing.md) | Android 扫码、电脑切换 Hub、网络与授权 | 找二维码、切回本机或排查配对、直连与中继时 |
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [agent-coverage.md](agent-coverage.md) | Agent 全功能接入表、证据和已知缺口 | 新增或更换运行时、开发 Agent 功能、产品复核与验收时 |

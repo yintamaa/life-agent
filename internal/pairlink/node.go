@@ -92,7 +92,7 @@ func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local
 	}
 	return n, nil
 }
-func (n *Node) Panel() http.HandlerFunc { return management(n) }
+func (n *Node) Panel() http.HandlerFunc { return management(n, false) }
 func (n *Node) selected(id string) Peer {
 	if id == "local" && n.local != nil {
 		return Peer{ID: "local", Name: "本机 Hub"}

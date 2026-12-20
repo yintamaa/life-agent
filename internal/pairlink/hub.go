@@ -46,7 +46,7 @@ func NewHub(ctx context.Context, dir, name string, serve NodeHandler) (*Hub, err
 	h.Unlock()
 	return h, nil
 }
-func (h *Hub) Panel() http.HandlerFunc { return management(h) }
+func (h *Hub) Panel() http.HandlerFunc { return management(h, true) }
 func (h *Hub) view() View {
 	h.Lock()
 	defer h.Unlock()
