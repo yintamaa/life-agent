@@ -1,6 +1,6 @@
 # 独立 node（例如工作电脑）：lifeagent node -config node.yaml
 # 不填写 hub_url 时默认连接本机 127.0.0.1:7788。要切换，在日志中的本机 /pairing 输入目标 Hub 配对码。
-# 已启用内置 Node 时可直接在工作台右上角的「设备配对 → 这台电脑的 Node」切换，无需另起进程。
+# 已启用内置 Node 时可直接在工作台右上角点「设备配对 → 切换 Hub」，无需另起进程。
 # 已有 Tailscale 直连可继续填写原地址与 Token，启用后会作为“原配置”出现。
 # hub_url: https://mac-mini.your-tailnet.ts.net:8443
 # token: "与 hub 的 auth.tokens 之一相同"

@@ -1,11 +1,15 @@
-import { PairingURL } from "../packages/desk";
+import { PairingLink, PairingURL } from "../packages/desk";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp } from "../lib/push";
 import { pairedPhone } from "../packages/phone";
-import { useContext, useState, useEffect } from "react";
-import { Setup } from "../packages/onboarding";
+import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { api, ApiError, isMock, postJSON, req } from "../api";
-import { ConfigForm, PreferenceFields, type Preferences, type Snapshot, type Change } from "../packages/preferences";
+import { ArrowLeft, Bot, Clock3, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
+import { AppearancePicker } from "../packages/appearance";
+import { PushControl } from "./PushControl";
+import { ConfigForm, PreferenceFields, SettingsDirectory, durationLabel, useConfigEditor,
+  type Category, type Preferences, type Snapshot, type Change, type SettingLink } from "../packages/preferences";
 import "./settings.css";
 
 const setupProbes = {
@@ -29,58 +33,181 @@ const setupLinks = { downloads: "https://yintamaa.github.io/life-agent/", agent:
 const headers = { "X-Lifeagent-Admin": "1" };
 const load = () => req<Snapshot>("/api/settings", { headers });
 const save = (change: Change) => postJSON<Snapshot>("/api/settings", change, headers);
+const restart = "重启工作台后生效。请先等运行中的任务结束。";
 const groups = [
-  { id: "triage", title: "消息规则", hint: "保存后用于新收到的消息，已有分类保持不变。", expanded: true },
-  { id: "node", title: "本机并发与审批", hint: "保存后需重启服务。请等任务结束后再重启。" },
-  { id: "team", title: "团队任务上限", hint: "重启服务后生效。" },
-  { id: "assistant", title: "任务跟进与对话交接", hint: "重启服务后生效。" },
+  { id:"triage", title:"消息规则", icon:<Inbox/>, hint:"只影响新收到的消息，已有分类保持不变。",
+    summary:"重要联系人、静音会话和未读提醒", keywords:"分拣 通知 @我 正则" },
+  { id:"node", title:"任务与审批", icon:<Clock3/>, hint:restart, summary:"并发任务和审批等待时间", keywords:"后台 并发 上限 超时 node" },
+  { id:"team", title:"团队协作", icon:<Users/>, hint:restart, summary:"子任务数量和协作轮数", keywords:"团队任务上限" },
+  { id:"assistant", title:"小刺跟进", icon:<Sparkles/>, hint:restart, summary:"便签、返工和对话交接", keywords:"督办 换代" },
 ];
 
-export function SettingsPage({ pages, value, onChange }: {
+// Keep edits in this tab while switching workbench pages. The server checks
+// permissions on every read and write, even if the UI hasn't refreshed yet.
+export function useWorkspaceSettings(active: boolean, local: boolean) {
+  const paired = pairedPhone();
+  const mobile = isAndroidApp() || paired;
+  const [manager, setManager] = useState<boolean>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!active || !paired) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const info = await req<{ manage: boolean }>("/api/device/info");
+        if (alive) { setManager(info.manage); setFailed(false); }
+      } catch { if (alive) setFailed(true); }
+      if (alive) timer = setTimeout(refresh, 5000);
+    }
+    void refresh();
+    return () => { alive = false; clearTimeout(timer); setManager(undefined); };
+  }, [active, paired]);
+  const allowed = paired ? !!manager && !failed : local;
+  const editor = useConfigEditor({ load, save, active: active && allowed, authorized: !paired || manager !== false });
+  return { editor, mobile, paired, allowed, manager, failed };
+}
+
+const preferenceLink = "#/settings?section=general";
+const agentLink = setupLinks.step("agent");
+const sectionLink = (id: string) => "#/settings?section=" + id;
+
+export function SettingsPage({ pages, value, onChange, params, settings, open }: {
   pages: { key: string; label: string }[];
   value: Preferences;
   onChange: (next: Preferences) => void;
+  params: URLSearchParams;
+  settings: ReturnType<typeof useWorkspaceSettings>;
+  open: (target: string) => void;
 }) {
   const pairing = useContext(PairingURL);
-  const paired = pairedPhone();
-  const mobile = isAndroidApp() || paired;
-  const [manager,setManager] = useState(false);
-  useEffect(() => {
-    if (!paired) return;
-    let keep = true;
-    const refresh = () => req<{manage: boolean}>("/api/device/info").then(status => {
-      if (keep) setManager(status.manage);
-    }).catch(() => { if (keep) setManager(false); });
-    void refresh();
-    const handle = setInterval(refresh, 5000);
-    return () => { keep = false; clearInterval(handle); };
-  }, [paired]);
-  const selected = new URLSearchParams(location.hash.split("?")[1]).get("setup");
-  const step = mobile && selected === "phone" ? null : selected;
-  const focused = !isMock() && step && ["agent","channels","phone","history"].includes(step);
-  return <div className="settings-page" key={step}>
-    <div>
-      {!focused && !pairing && <h1>设置</h1>}
-      {!isMock() && <Setup paired={mobile} selected={step} probes={setupProbes} links={{ ...setupLinks, pair: pairing, phone: pairing }}/>}
-      {!focused && <>
-      {!isMock() && !mobile && <p>
-        {pairing && <><a href={pairing} target="_blank" rel="noopener noreferrer">设备配对</a>　·　</>}
-        <a href={setupLinks.guide} target="_blank" rel="noreferrer">配置说明 ↗</a>
-      </p>}
-      {mobile && <section className="setup-check">
-        <h2>已连接电脑工作台</h2>
-        <p>手机采集、通知和重新配对在右上角菜单的「手机设置」里。</p>
-        {paired && !manager && <p>要在手机管理工作台，请点电脑工作台右上角的「设备配对」，找到本机后点「允许管理」。</p>}
-        {!paired && <p>沿用旧版连接。要使用设备配对，请在电脑生成配对码，再在「手机设置」里重新配对。</p>}
-        <a href="#/agents">打开 Agent 工作台 →</a>
-      </section>}
-      {isMock() ? <p>示例模式不读取服务端配置。</p>
-        : (!paired || manager) && <ConfigForm groups={groups} load={load} save={save}/>}
-      <details>
-        <summary>{mobile ? "这台手机的偏好" : "当前浏览器"}</summary>
-        <PreferenceFields pages={pages} value={value} onChange={onChange}/>
-      </details>
-      </>}
+  const { editor, mobile, paired, manager, allowed, failed } = settings;
+  const section = params.get("section");
+  const setup = params.get("setup") || (section === "messages" ? "channels" : "");
+  const guide = !isMock() && ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
+  const preferences = section === "general" || section === "notifications";
+  const group = groups.find(g => g.id === section && allowed);
+  const phone = mobile && (section === "device" || setup === "phone");
+  const detail = guide || preferences || !!group || phone;
+  const [query, setQuery] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ y: number; href: string }>();
+  const { agent, channels, agentError, channelError } = useConnectionStatus(setupProbes, !detail && !isMock());
+  const start = pages.find(p => p.key === value.start)?.label;
+  const localTitle = mobile ? "手机偏好" : "本机偏好";
+  const connection: SettingLink[] = [];
+  if (mobile) connection.push({ title:"手机连接", icon:<Smartphone/>, href:sectionLink("device"),
+    hint:!paired ? "旧版连接" : failed ? "暂时无法检查权限" : manager === undefined ? "正在检查…" :
+      manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备" });
+  else if (pairing) connection.push({ title:"设备配对", icon:<QrCode/>, href:pairing, external:true,
+    hint:"连接手机、电脑或切换 Hub", keywords:"扫码 二维码 安卓 android node 连接 配对码 中继 权限" });
+  if (!isMock()) connection.push(
+    { title:"AI 工具与项目", icon:<Bot/>, href:agentLink, keywords:"让 AI 帮我做事 模型 设置工具 " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
+      hint:agentError ? "未能检查，点此重试" : !agent ? "正在检查…" : agent.state === "ready"
+        ? "已检测到 " + agent.tools.length + " 个工具" : agent.state === "offline" ? "运行工具的电脑已离线" : "连接电脑上的 AI 工具" },
+    { title:"消息渠道", icon:<MessageSquare/>, href:setupLinks.step("channels"), keywords:"飞书 微信 同步 登录",
+      hint:channelError ? "未能检查，点此重试" : !channels ? "正在检查…" : channels.failed ? channels.failed + " 个连接异常" :
+        channels.connected ? "已连接 " + channels.connected + " 个渠道" : "查看连接和同步状态" },
+  );
+  const rules: SettingLink[] = [];
+  const fields = editor.snapshot?.fields || [];
+  const get = (key: string) => fields.find(f => f.key === key)?.value;
+  const limit = get("node.max_concurrent");
+  const summaries: Record<string, string> = {
+    node: (limit === "0" ? "不限任务数" : "同时 " + limit + " 个任务") + " · 审批限时 " + durationLabel(get("node.approval.timeout") || ""),
+    team: "每轮最多 " + get("team.max_subtasks") + " 个子任务 · 最多 " + get("team.max_rounds") + " 轮",
+  };
+  if (allowed) for (const item of groups) {
+    const current = fields.filter(f => f.group === item.id);
+    if (!current.length) continue;
+    rules.push({ ...item, href:sectionLink(item.id), hint:summaries[item.id] || item.summary,
+      fields:current.map(f => f.label), badge:current.some(f => f.key in editor.draft) ? "未保存" :
+        current.some(f => f.pending) ? "待重启" : undefined });
+  }
+  const categories: Category[] = [
+    { title:"常用设置", links:[
+      { title:localTitle, icon:<Settings2/>, href:preferenceLink, hint:"默认打开「" + start + "」 · 外观与通知",
+        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 侧栏 刷新间隔 配色" },
+      ...connection,
+    ]},
+  ];
+  if (rules.length) categories.push({ title:"工作台规则", links:rules });
+  if (!isMock()) categories.push({ title:"使用帮助", compact:true, links:[
+    ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"下载 Android App 和扫码步骤", keywords:"安卓 配对 安装 在手机上用" }] : []),
+    { title:"查看历史对话", href:setupLinks.step("history"), icon:<History/>, hint:"在电脑上查看 T3 和 TRAE 历史" },
+    { title:"配置说明", href:setupLinks.guide, icon:<BookOpen/>, external:true, hint:"查看完整使用指南" },
+  ]});
+
+  const referrer = document.referrer && new URL(document.referrer);
+  const from = history.state?.settingsFrom;
+  const fromPairing = !detail && from === undefined && referrer &&
+    referrer.origin === location.origin && referrer.pathname === "/pairing";
+  const backLabel = detail && (typeof from !== "string" || from.startsWith("#/settings")) ? "返回设置"
+    : fromPairing ? "返回设备配对" : /^#\/new(?:\?|$)/.test(from || "") ? "返回新会话" : "返回工作台";
+  function visit(target: string) {
+    previous.current = { y: scroller.current?.scrollTop || 0, href:target };
+    open(target);
+  }
+  // Pasted detail URLs stay inside the app. Inline guides go back to the
+  // page that opened them, including an unsent new conversation.
+  function back() {
+    if ((fromPairing && history.length > 1) || typeof from === "string") history.back();
+    else location.replace(detail ? "#/settings" : "#/today");
+  }
+  useLayoutEffect(() => {
+    const container = scroller.current;
+    if (!container) return;
+    if (detail) {
+      container.scrollTop = 0;
+      container.focus({ preventScroll:true });
+    } else if (previous.current) {
+      container.scrollTop = previous.current.y;
+      const target = [...container.querySelectorAll("a")].find(a => a.getAttribute("href") === previous.current?.href);
+      target?.focus({preventScroll:true});
+    }
+  }, [detail, section, setup]);
+
+  return <>
+    <header className="desk-top settings-heading">
+      {detail ? <button className="settings-return" type="button" onClick={back}><ArrowLeft size={19}/>{backLabel}</button>
+        : <><button type="button" className="settings-up" onClick={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={20}/></button><h1>设置</h1></>}
+      <PairingLink/>
+    </header>
+    <div className="settings-page" ref={scroller} tabIndex={-1} role="region" aria-label={detail ? "设置详情" : "全部设置"}>
+      <div>
+        {!detail && <>
+          <SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={visit}/>
+          {allowed && !editor.snapshot && <p className="settings-state" role={editor.error ? "alert" : "status"}>
+            {editor.error ? <>{editor.error} <button onClick={editor.reload}>重新读取</button></> : "正在读取工作台规则…"}
+          </p>}
+          {isMock() && <p className="settings-state">示例模式不读取服务端配置。</p>}
+        </>}
+        {guide && <Setup embedded paired={mobile} selected={setup} probes={setupProbes}
+          links={{ ...setupLinks, pair:pairing, phone:pairing }}/>}
+        {!guide && preferences && <section className="settings-detail">
+          <h1>{localTitle}</h1>
+          <div className="pref-options">
+            <div><span>外观与主题</span><AppearancePicker/></div>
+            <div><span>设备通知</span>{mobile ? <small>在右上角菜单的「手机设置」中管理</small> : <PushControl showUnsupported/>}</div>
+          </div>
+          <PreferenceFields pages={pages} value={value} onChange={onChange} mobile={mobile}/>
+        </section>}
+        {!guide && !preferences && phone && <section className="setup-check">
+          <h2>已连接电脑工作台</h2>
+          <p>在右上角菜单的「手机设置」中管理通知、采集和重新配对。</p>
+          {paired && (failed ? <p role="alert">暂时无法检查管理权限，正在重试。</p> :
+            manager === undefined ? <p role="status">正在检查权限…</p> : manager ? <p>这台手机可以管理工作台。请在设置里选择要修改的规则。</p> :
+            <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}
+          {!paired && <p>正在使用旧版连接。请在电脑生成配对码，再从「手机设置」重新配对。</p>}
+          <a className="setup-primary" href="#/agents">打开 Agent 工作台</a>
+        </section>}
+        {!guide && !phone && group && <section className="settings-detail">
+          <h1>{group.title}</h1>
+          {editor.snapshot && !fields.some(f => f.group === group.id)
+            ? <p role="status">这台电脑没有启用此功能。请返回设置，查看可用选项。</p>
+            : <ConfigForm groups={[{...group, search:query}]} editor={editor}/>}
+        </section>}
+      </div>
     </div>
-  </div>;
+  </>;
 }

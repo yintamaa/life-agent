@@ -2,7 +2,6 @@ package pairlink
 
 import (
 	"crypto/rand"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/pairing"
+	"github.com/yintamaa/life-agent/pkg/pairpanel"
 )
 
 type Peer struct {
@@ -117,10 +117,15 @@ type controller interface {
 	act(Action) error
 }
 
-//go:embed panel.html
-var panel []byte
-
-func management(c controller) http.HandlerFunc {
+func management(c controller, workbench bool) http.HandlerFunc {
+	routes := pairpanel.Routes{API: "/api/pairing"}
+	if workbench {
+		routes.NodeAPI = "/api/this-node"
+		routes.Desk = "/?ui=2#/today"
+		routes.Settings = "/?ui=2#/settings"
+		routes.Download = "https://yintamaa.github.io/life-agent/"
+	}
+	panel := pairpanel.Page(routes)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")

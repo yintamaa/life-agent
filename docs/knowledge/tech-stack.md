@@ -147,7 +147,7 @@ assigned, err := worker.Assign(request)
 
 独立包 `github.com/yintamaa/life-agent/pkg/pairing` 只用 Go 标准库。首次用 `seed := pairing.NewSeed()` 创建设备身份，宿主私密保存并在重启时复用。调用 `id, err := pairing.FromSeed(seed)`，检查错误后用 `ch, err := id.Connect(ctx, conn, server, pin)` 建立双向 TLS 1.3。宿主提供有超时的 `net.Conn`，处理错误并关闭连接。第一次没有 pin 时只能进入待核对流程。双方通过独立可信页面交叉核对 `ch.Verify` 的前后六位，核对成功才允许信任 `ch.Peer`。后续节点固定 Hub 身份，Hub 按客户端证书指纹和节点名核对授权。宿主实现过期、撤销、原子存储与重连。
 
-`internal/pairlink` 复用项目现有 WebSocket 依赖。内嵌的 `panel.html` 不需要前端库，由宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。
+`internal/pairlink` 复用项目现有 WebSocket 依赖。宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。
 
 电脑配对页的 `View.ShortID` 取该端证书指纹前 10 个十六进制字符，便于用户对照同名目标。授权和切换仍使用完整身份，九位匹配码只用于首次找路。两个 Hub 可使用同一中继地址。切换前先探测已授权的目标，探测失败时保留当前连接。中继可部署在支持 WebSocket 的 HTTPS 隧道后，仅转发 `/link/wait` 和 `/link/join`。公网试用范围见 [TASK-109](../../tasks/context/TASK-109.md)。
 
@@ -162,6 +162,14 @@ assigned, err := worker.Assign(request)
 - `web/src/packages/desk` 依赖 React 和 lucide-react。用 `<PairingURL.Provider value={href}><PairingLink/></PairingURL.Provider>` 在各页标题栏共享配对入口。地址为空时不展示。宿主确认 `GET /api/device/info` 返回 `pairing: true` 且不在 Android 和演示模式后才传入 `/pairing?from=desk`。该字段仅做展示提示，独立管理页和接口仍由 `LocalPanel` 校验本机来源。同标签的 Hub 与 Node 切换不传递会话参数，原工作台保留草稿。`todo` 的 `Checklist` 默认显示标题，宿主另有页头时支持 `showTitle={false}`。未提供本机链接时，`onboarding` 只说明从哪里进入。
 - `web/src/packages/phone` 只使用浏览器标准 API。宿主通过 `request(path, init)` 调用。浏览器沿用 fetch，配对的 Android WebView 在按 Hub 隔离的来源中通过原生客户端请求资源和事件流。写操作使用 AndroidX WebKit 1.12.1 的 WebMessageListener，只接受指定来源的主框架和指定 API。宿主负责 TLS、公钥核对、按手机授权、避免凭证进入页面、重连和撤销。更新 Android System WebView 后再重试缺少该能力的设备。不得跳过 WebView 证书错误。
 - 模拟器与桌面验证步骤见 [TASK-108](../../tasks/context/TASK-108.md)。二维码的公开下载入口与本机配对入口分开。旧版已保存的直接连接仍由原授权机制处理。
+
+### 设备管理页与设置目录
+
+2026-12-21 按 [TASK-110](../../tasks/context/TASK-110.md) 核对。独立管理页 `pkg/pairpanel` 只依赖 Go 标准库，包含 HTML、局部样式和脚本。用 `pairpanel.Page(pairpanel.Routes{API: "/api/pairing"})` 生成独立节点页面。工作台另传 `NodeAPI`、`Desk`、`Settings`、`Download`。宿主 `internal/pairlink/state.go` 提供 View 与 Action 接口、禁止缓存和内容安全策略，路由由 `api.LocalPanel` 限制本机来源。页面不会在打开时生成邀请。独立验证与本页开头相同。
+
+工作台从 `web/src/packages/preferences` 导入 `SettingsDirectory`、`useConfigEditor` 和 `ConfigForm`，依赖 React、lucide-react 和包内 CSS。目录的最小调用为 `<SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={open}/>`。宿主提供可见项目、检索词和导航。规则编辑可单独用 `<ConfigForm groups={groups} load={load} save={save}/>`。要保留切页草稿，在宿主外层调用 `const editor = useConfigEditor({load, save, active, authorized})`，每个子页只传 `<ConfigForm groups={[group]} editor={editor}/>`。读取和写入函数保持稳定引用。草稿按组提交，撤权时传入 `authorized: false` 清空。宿主负责校验权限、版本和字段，发布实际配置与生效范围。
+
+`web/src/packages/onboarding` 的 `useConnectionStatus(probes, enabled)` 汇总工具和渠道状态，详情用 `<Setup embedded selected={id} probes={probes} links={links}/>`，导航由宿主提供。核对独立包可在 web 下对两个入口分别执行 `pnpm exec tsc --noEmit --strict --target ES2020 --module ESNext --moduleResolution bundler --jsx react-jsx --skipLibCheck src/packages/preferences/index.tsx`，另一个入口为 `src/packages/onboarding/index.tsx`。
 
 ### Android 扫码与更新（TASK-104）
 用户要求在原生入口扫码连接。采用 JourneyApps ZXing Embedded 4.3.0 和它的 AndroidX 依赖，复用取景、对焦、相机生命周期和本地二维码解码，不依赖 Play 服务，不上传照片。Hub 复用已有 go-qrcode。仅在手机主动检查时访问公开 GitHub Releases，下载和安装交给浏览器及系统。其余工作台继续复用 WebView。

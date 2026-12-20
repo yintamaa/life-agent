@@ -88,6 +88,39 @@ try {
     }
   }
   assert.equal(panelReads, 0, "navigating the desk should never read invitations");
+  for (const width of [1440, 761, 390, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(origin + "/?ui=2#/settings");
+    const search = page.getByRole("textbox", { name: "搜索设置" });
+    await search.fill("静音");
+    const rule = page.locator(".pref-index a").filter({ hasText: "静音会话" });
+    await rule.waitFor();
+    assert.equal(await page.locator(".pref-index a").count(), 1);
+    assert.equal(await page.locator(".cfg-form").count(), 0);
+    await search.press("Enter");
+    assert.equal(await page.locator(".cfg-match label").innerText(), "静音会话");
+    const vip = page.getByLabel("重要联系人", { exact:true });
+    await vip.fill("浏览器未保存的测试草稿");
+    await page.getByRole("button", { name:"返回设置" }).click();
+    await rule.waitFor();
+    assert.equal(await search.inputValue(), "静音");
+    assert(await rule.evaluate(a => a === document.activeElement));
+    assert.match(await rule.innerText(), /未保存/);
+    await search.fill("审批");
+    await page.locator(".pref-index a[href$='=node']").click();
+    await page.locator(".cfg-form").waitFor();
+    assert.equal(await page.locator(".cfg-form footer").count(), 0);
+    assert(await page.locator(".settings-page").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.goBack();
+    await search.fill("静音");
+    await rule.click();
+    assert.equal(await vip.inputValue(), "浏览器未保存的测试草稿");
+    await page.getByRole("button", { name: "撤销", exact:true }).click();
+    assert.equal(await page.locator(".cfg-form footer").count(), 0);
+    await page.getByRole("button", { name:"返回设置" }).click();
+    await search.fill("");
+  }
+  assert.equal(panelReads, 0, "settings should not read pairing invitations");
   await page.setViewportSize({ width: 1024, height: 640 });
   await page.goto(origin + "/?ui=2#/new");
   const draft = page.getByLabel("第一条消息");
@@ -101,6 +134,27 @@ try {
   await panel.locator("#generate").waitFor();
   assert(await panel.evaluate(() => window.opener === null));
   assert.equal(await panel.locator("#qr").getAttribute("src"), null);
+  assert.equal(await panel.locator("#back svg").count(), 1);
+  assert.equal(await panel.locator("#settings").getAttribute("href"), "/?ui=2#/settings");
+  assert.equal(await panel.locator("#brand").getAttribute("href"), "/?ui=2#/today");
+  assert.equal(await panel.locator("#host-tab").getAttribute("aria-current"), "page");
+  for (const width of [1440, 761, 390, 320]) {
+    await panel.setViewportSize({ width, height: 560 });
+    await panel.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
+    await panel.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const bar = await panel.locator("#back").evaluate(a => {
+      const r = a.getBoundingClientRect();
+      return r.top >= 0 && r.top < 24 && a.contains(document.elementFromPoint(r.left + 6, r.top + r.height / 2));
+    });
+    assert(bar, "return always visible and clickable " + width);
+    for (const id of ["brand","settings"]) {
+      assert(await panel.locator("#" + id).evaluate(a => {
+        const r = a.getBoundingClientRect();
+        return r.width > 0 && a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), id + " navigable at " + width);
+    }
+    assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   const label = await panel.locator("#identity").innerText();
   assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
   // Two saved Hubs may share both a computer name and a relay. Cancel
@@ -133,6 +187,21 @@ try {
   assert.equal(new URL(page.url()).hash, "#/new");
   assert.equal(await draft.inputValue(), "未发送的第一条消息");
   assert(await link.evaluate(a => document.activeElement === a));
+  await page.getByRole("link", { name: "怎么连接 AI？" }).click();
+  await page.getByRole("button", { name: "返回新会话" }).click();
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(), "未发送的第一条消息");
+  for (const [route, field] of [["new", "第一条消息"], ["personal", "新待办"]]) {
+    await page.goto(origin + "/?ui=2#/" + route);
+    const text = page.getByLabel(field, { exact:true });
+    await text.fill("去设置后要保留的文字");
+    await page.locator(".sidebar .nav-row").filter({ hasText:"设置" }).click();
+    await page.locator(".pref-index a[href$='=general']").click();
+    await page.locator(".settings-return").click();
+    await page.locator(".settings-up").click();
+    await text.waitFor();
+    assert.equal(await text.inputValue(), "去设置后要保留的文字");
+  }
   await page.goto(origin + "/?ui=2#/settings");
   await page.locator(".settings-page").evaluate(el => el.scrollTop = el.scrollHeight);
   await checkLink("scrolled settings");

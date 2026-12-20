@@ -287,7 +287,12 @@ export async function auditPages(page, origin, out, width, failures) {
     await tabs("dev");
   });
   await visit("settings", ".pref-browser, .settings-page", async () => {
-    if (await main.locator(".pref-browser").count()) {
+    if (await main.locator(".pref-index").count()) {
+      await main.locator(".pref-index a[href$='=general']").click();
+      await record("settings-browser", ".settings-page .pref-fields");
+      await main.getByRole("button", { name: "返回设置" }).click();
+      await main.locator(".pref-index").waitFor();
+    } else if (await main.locator(".pref-browser").count()) {
       for (const id of ["general", "assistant", "messages", "notifications"]) {
         await go("settings?section=" + id);
         await record("settings-" + id, ".pref-browser[data-detail=true] .pref-detail");

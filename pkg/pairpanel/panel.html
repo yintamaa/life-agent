@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备配对 · Life Agent</title>
+<style>{{.Styles}}</style>
+</head>
+<body data-api="{{.API}}" data-node-api="{{.NodeAPI}}">
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="symbols">
+  <defs>
+    <g id="arrow"><path d="M20 12H4m7-7-7 7 7 7"/></g>
+    <g id="gear"><circle cx="12" cy="12" r="3.5"/><path d="m10 2-.6 2.2-2 .9-2.1-1-2.1 2.2 1 2.1-.9 2-2.1.6v2l2.1.6.9 2-1 2.1 2.1 2.2 2.1-1 2 .9.6 2.2h4l.6-2.2 2-.9 2.1 1 2.1-2.2-1-2.1.9-2 2.1-.6v-2l-2.1-.6-.9-2 1-2.1-2.1-2.2-2.1 1-2-.9L14 2Z"/></g>
+    <g id="laptop"><rect x="3.5" y="4" width="17" height="13" rx="2"/><path d="M1.5 20h21"/></g>
+    <g id="mobile"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></g>
+    <g id="devices"><path d="M10 17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1M6 20h4"/><rect x="13" y="10" width="9" height="12" rx="1.5"/></g>
+    <g id="switch"><path d="M3 7h17l-4-4M21 17H4l4 4"/></g>
+    <g id="qricon"><rect x="3" y="3" width="6.5" height="6.5" rx="1"/><rect x="3" y="14.5" width="6.5" height="6.5" rx="1"/><rect x="14.5" y="3" width="6.5" height="6.5" rx="1"/><path d="M14 14h2v2h-2zm7 0v3m-7 4h2m4-1v1h1"/></g>
+    <g id="download"><path d="M12 3v12M7 10l5 5 5-5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></g>
+    <g id="wifi"><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0M12 20h.01"/></g>
+    <g id="globe"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></g>
+    <g id="check"><path d="m4 12 5 5L20 6"/></g>
+    <g id="copy"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></g>
+    <g id="mascot">
+      <path fill="#996344" stroke="#543c30" stroke-width="1.6" stroke-linejoin="round" d="M8 33 3 26l5-1-5-8 8 1-1-9 7 4 3-10 6 7 6-7 3 10 8-4-1 10 7-2-5 8 4 1-5 7c-3 6-9 9-17 9S11 39 8 33Z"/>
+      <path fill="#ffebcb" d="M12 30c0-7 4-12 10-10l4 2 4-2c6-2 10 3 10 10s-6 11-14 11-14-4-14-11"/>
+      <path fill="none" stroke="#523a2b" stroke-linecap="round" stroke-width="2" d="M17 29q2-3 4 0m10 0q2-3 4 0m-10 4h2"/>
+      <path stroke="#e89d85" stroke-width="2.5" stroke-linecap="round" d="M16 32h2m16 0h2"/>
+    </g>
+  </defs>
+</svg>
+
+{{if .Desk}}
+<header>
+  <nav class="bar wrap" aria-label="工作台导航">
+    <a id="back" href="{{.Desk}}"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#arrow"/></svg>返回工作台</a>
+    <a id="brand" href="{{.Desk}}" aria-label="Life Agent 首页" title="Life Agent 首页"><svg width="32" height="28" viewBox="0 0 52 46" aria-hidden="true"><use href="#mascot"/></svg><span>Life Agent</span></a>
+    {{if .Settings}}<a id="settings" href="{{.Settings}}"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#gear"/></svg>工作台设置</a>{{end}}
+  </nav>
+</header>
+{{end}}
+<main class="wrap">
+  <div class="top row">
+    <h1 id="title">设备配对</h1>
+    <div id="computer" hidden>
+      <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#laptop"/></svg>
+      <div><div class="computer-name"><b id="name"></b><span id="status"></span></div><small id="identity"></small></div>
+    </div>
+  </div>
+  <nav id="tabs" hidden aria-label="配对方式">
+    <a id="host-tab" href="?"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#devices"/></svg>连接新设备</a>
+    <a id="node-tab" href="?node=1" title="选择这台电脑的 Node 连接哪个 Hub"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>切换 Hub</a>
+  </nav>
+  <div id="offline" role="alert" hidden><span></span><button id="retry">重试</button></div>
+  <div id="notice" role="status" tabindex="-1"></div>
+  <div id="loading" role="status">正在读取设备…</div>
+  <div id="content" hidden>
+    <div id="requests" aria-label="待确认的设备" aria-live="polite"></div>
+    <section id="networkPanel" hidden>
+      <div id="before">
+        <div>
+          <h2>连接手机或另一台电脑</h2>
+          <p>让两台设备连上同一个 Wi-Fi。扫码或输入配对码后，回到这里确认。</p>
+          <div class="actions">
+            <button class="go" id="generate"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#qricon"/></svg>生成配对码</button>
+            {{if .Download}}<a class="download" href="{{.Download}}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#download"/></svg>下载 Android App</a>{{end}}
+          </div>
+        </div>
+        <svg class="art" viewBox="0 0 244 158" fill="none" aria-hidden="true">
+          <ellipse cx="120" cy="139" rx="112" ry="7" fill="#a46437" opacity=".14"/>
+          <circle cx="111" cy="75" r="69" fill="#f5c98d" opacity=".38"/>
+          <path d="M28 24h17m-8.5-8.5v17m180 32h10m-5-5v10" stroke="#d69850" stroke-width="3" stroke-linecap="round"/>
+          <path d="M191 27a46 46 0 0 0-46-3m37 11a33 33 0 0 0-28-1m19 9a16 16 0 0 0-11 0" stroke="#9e6341" stroke-width="4" stroke-linecap="round"/>
+          <g stroke="#674637" stroke-width="2.5">
+            <rect x="26" y="44" width="132" height="87" rx="8" fill="#c99b78"/>
+            <rect x="30" y="44" width="132" height="87" rx="8" fill="#fff9ec"/>
+            <rect x="37" y="51" width="118" height="72" rx="3" fill="#f7dbaf" stroke-width="1.5"/>
+            <path d="M12 128h166v2q-3 8-12 8H24q-10 0-12-8Z" fill="#fff8e9"/>
+            <path d="M82 128v3h27v-3" stroke-width="1.5"/>
+          </g>
+          <circle cx="129" cy="69" r="11" fill="#ebaa53"/>
+          <path d="M38 103q35-24 76-6t40-6v30H38Z" fill="#a8b58c"/>
+          <path d="M38 111q29 5 71-5t45 3v13H38Z" fill="#768e72"/>
+          <use href="#mascot" transform="translate(66 65) scale(1.1)"/>
+          <path d="M51 71h16m-10-4h6" stroke="#fff8e6" stroke-linecap="round" stroke-width="3"/>
+          <g transform="rotate(7 184 98)" stroke="#674637" stroke-width="2.5">
+            <rect x="160" y="54" width="47" height="84" rx="9" fill="#c38758"/>
+            <rect x="156" y="54" width="47" height="84" rx="9" fill="#fff9ee"/>
+            <path d="M174 61h11m-11 70h11" stroke-linecap="round"/>
+            <circle cx="179.5" cy="95" r="14" fill="#537c62" stroke="none"/>
+            <path d="m173 95 4.5 4 8.5-9" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+          </g>
+        </svg>
+      </div>
+      <div id="invite" hidden>
+        <img id="qr" alt="Hub 配对二维码">
+        <div><h2>扫码或输入配对码</h2>
+          <p>用 Android App 扫码或输码。要连接另一台电脑，请在那台电脑的「切换 Hub」里输入下方配对码。</p>
+          <div class="phrase"><strong id="phrase"></strong><button id="copyCode" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
+          <small id="expires"></small>
+          <div class="actions"><button id="refreshCode">换一个码</button><button id="cancelCode">取消配对</button></div>
+        </div>
+      </div>
+      <p id="problem" class="warn" role="status"></p>
+    </section>
+    <section id="peers">
+      <div class="row"><h2 id="heading"></h2><small id="count"></small></div>
+      <div id="list"></div>
+    </section>
+    <section id="node" hidden>
+      <h2>添加其他 Hub</h2>
+      <p>在另一台电脑的工作台点「设备配对 → 生成配对码」。配对后由你决定何时切换。</p>
+      <form id="nearby">
+        <label>Hub 配对码<input id="digits" required placeholder="输入 12 位配对码" autocapitalize="characters" autocomplete="off" maxlength="20" spellcheck="false"></label>
+        <button class="go">请求配对</button>
+      </form>
+      <small>一次只能连接一个 Hub。切换后，新 Hub 可以访问这台电脑已共享的工作区和会话。</small>
+    </section>
+    <div class="options" id="hub" hidden>
+      <details id="netopts">
+        <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#wifi"/></svg>选择网络<span id="networkHint"></span></summary>
+        <div><label>本机网络<select id="network"></select></label>
+        <small>一般用默认网络即可。更换后重新生成配对码，会断开旧网络上的连接。</small></div>
+      </details>
+      <details id="advanced">
+        <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>其他连接方式<span id="relayHint">Tailscale 与自建中继</span></summary>
+        <div>
+          <div class="row"><h3>直连与中继匹配码</h3><button id="rotate">更换旧版匹配码</button></div>
+          <strong id="code"></strong>
+          <p>仅用于电脑节点。请在另一台电脑输入这 9 位数字，再互相核对。请求两分钟后过期。</p>
+          <h3>Tailscale 直连</h3>
+          <p>在另一台电脑上填写本机的 Tailscale Serve 地址和上方匹配码。原有 Token 仍可用。</p>
+          <div class="row"><h3>公网中继</h3><button id="disable" hidden>停用中继</button></div>
+          <p id="relay-status" role="status"></p><p id="current"></p>
+          <details id="options"><summary>配置自建中继</summary>
+            <p>两端使用相同的中继地址。只转发加密的节点连接，管理页仅在本机可用。</p>
+            <form id="setup">
+              <label>中继地址<input id="server" type="url" placeholder="https://relay.example.org" required></label>
+              <label>注册密钥<input id="secret" type="password" autocomplete="off" required></label>
+              <button class="go">保存并连接</button>
+            </form>
+          </details>
+        </div>
+      </details>
+    </div>
+    <div class="options" id="nodeOptions" hidden>
+      <details id="advancedNode">
+        <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>使用旧版匹配码或自建中继</summary>
+        <div>
+          <div class="mode" role="group" aria-label="连接方式"><button id="direct">Tailscale 直连</button><button id="relay">公网中继</button></div>
+          <form id="pair">
+            <label><span id="addressLabel"></span><input id="address" type="url" required></label>
+            <label>直连与中继匹配码<input id="legacydigits" placeholder="9 位数字" inputmode="numeric" required autocomplete="off"></label>
+            <button class="go">请求配对</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </div>
+</main>
+<script>{{.Script}}</script>
+</body>
+</html>

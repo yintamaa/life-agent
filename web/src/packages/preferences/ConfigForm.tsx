@@ -1,102 +1,128 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useConfigEditor, type Backend, type Editor, type Field } from "./editor";
 import "./config.css";
 
-type Field = {
-  key: string; label: string; hint: string; group: string; value: string; pending?: boolean;
-  kind: "bool" | "list" | "patterns" | "duration" | "number" | "limit";
-};
-export type Snapshot = { version: string; fields: Field[] };
-export type Change = { version: string; values: Record<string, string> };
-type Group = { id: string; title: string; hint: string; expanded?: boolean };
+export type Group = { id: string; title: string; hint: string; expanded?: boolean; search?: string };
 
-export function changes(snapshot: Snapshot, draft: Record<string, string>): Change {
-  const values: Record<string, string> = {};
-  for (const field of snapshot.fields) {
-    const next = draft[field.key];
-    if (next !== undefined && next !== field.value) values[field.key] = next;
-  }
-  return { version: snapshot.version, values };
+const units: Record<string, string> = { m: "分钟", h: "小时", s: "秒" };
+export function durationLabel(value: string) {
+  const parts = /^(\d+)([smh])$/.exec(value);
+  return parts ? parts[1] + " " + units[parts[2]] : value;
 }
 
-export function ConfigForm({ groups, load, save }: {
-  groups: Group[];
-  load: () => Promise<Snapshot>;
-  save: (change: Change) => Promise<Snapshot>;
+function Duration({ id, field, value, edit, invalid }: {
+  id: string; field: Field; value: string; edit: (v: string) => void; invalid?: boolean;
 }) {
-  const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const [custom, setCustom] = useState(false);
+  const parts = /^(\d*)([smh])$/.exec(value);
+  const simple = parts && !custom;
+  return <div className="cfg-time">
+    {simple
+      ? <input id={id} aria-invalid={invalid} aria-describedby={id + "-hint"} type="number" min="1" required value={parts[1]}
+          onChange={e => edit(e.target.value + parts[2])}/>
+      : <input id={id} aria-invalid={invalid} aria-describedby={id + "-hint"} type="text" required value={value}
+          placeholder="例如 1h30m" onChange={e => edit(e.target.value)}/>}
+    <select aria-label={field.label + "的单位"} value={simple ? parts[2] : "custom"}
+      onChange={e => {
+        const unit = e.target.value;
+        setCustom(unit === "custom");
+        if (unit !== "custom") edit((parts?.[1] ?? "") + unit);
+      }}>
+      {Object.entries(units).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+      <option value="custom">自定义</option>
+    </select>
+    {!simple && <small>例如 1h30m 表示 1 小时 30 分钟</small>}
+  </div>;
+}
+
+function Control({ field: f, editor, match }: { field: Field; editor: Editor; match: boolean }) {
+  const id = useId();
+  const row = useRef<HTMLDivElement>(null);
+  const value = editor.draft[f.key] ?? f.value;
+  const edit = (v: string) => editor.edit(f, v);
+  const review = f.key in editor.draft && editor.review.includes(f.key);
+  const latest = f.kind === "bool" ? (f.value === "true" ? "开启" : "关闭")
+    : f.kind === "duration" ? durationLabel(f.value) : f.value;
+  const problem = editor.feedback?.error?.includes(f.label);
   useEffect(() => {
-    let alive = true;
-    setError("");
-    load().then(data => { if (alive) setSnapshot(data); })
-      .catch(e => { if (alive) setError(e.message); });
-    return () => { alive = false; };
-  }, [load, retry]);
-
-  const change = snapshot && changes(snapshot, draft);
-  const count = change ? Object.keys(change.values).length : 0;
+    if (match) row.current?.scrollIntoView({block:"nearest"});
+  }, [match]);
   useEffect(() => {
-    if (!count) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [count]);
+    if (problem) row.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [problem]);
+  const props = { id, "aria-describedby": id + "-hint", "aria-invalid": problem || undefined };
+  return <div ref={row} className={"cfg-row cfg-" + f.kind + (match ? " cfg-match" : "")}>
+    <div>
+      <label htmlFor={id}>{f.label}</label>
+      {f.pending && <small className="cfg-pending">待重启</small>}
+      <div id={id + "-hint"}>
+        {f.hint && <small>{f.hint}</small>}
+        {review && <small className="cfg-review">其他地方已改成「{latest || "未设置"}」</small>}
+      </div>
+    </div>
+    {f.kind === "bool"
+      ? <input {...props} type="checkbox" role="switch" checked={value === "true"} onChange={e => edit(String(e.target.checked))}/>
+      : f.kind === "list" || f.kind === "patterns"
+      ? <textarea {...props} rows={2} placeholder="未设置" value={value} onChange={e => edit(e.target.value)}/>
+      : f.kind === "duration" ? <Duration id={id} field={f} invalid={problem || undefined} value={value} edit={edit}/>
+      : <input {...props} type="number" required min={f.kind === "limit" ? 0 : 1}
+          max={1000000} value={value} onChange={e => edit(e.target.value)}/>}
+  </div>;
+}
 
-  function reload() {
-    if (count && !window.confirm("放弃未保存的改动并重新读取配置？")) return;
-    setDraft({}); setSaved(false); setSnapshot(undefined); setRetry(n => n + 1);
-  }
-
-  if (!snapshot || !change) return error
-    ? <p role="alert">{error} <button onClick={reload}>重新读取</button></p>
-    : <p role="status">读取配置中…</p>;
-
-  return <form className="cfg-form" onInvalid={e => { const section = (e.target as HTMLElement).closest("details"); if (section) section.open = true; }} onSubmit={async e => {
+function Section({ group, fields, editor }: { group: Group; fields: Field[]; editor: Editor }) {
+  const { feedback, saving, loading } = editor;
+  const count = fields.filter(f => f.key in editor.draft).length;
+  const info = feedback?.group === group.id ? feedback : null;
+  const busy = !!saving || loading;
+  const pending = fields.some(f => f.pending);
+  const term = group.search?.trim().toLowerCase();
+  const match = term && fields.find(f => f.label.toLowerCase().includes(term));
+  return <form className="cfg-form" aria-label={group.title} onSubmit={e => {
     e.preventDefault();
-    if (busy || !count) return;
-    setBusy(true); setError("");
-    try {
-      setSnapshot(await save(change));
-      setDraft({}); setSaved(true);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    void editor.submit(group.id);
   }}>
-    {groups.map(group => {
-      const fields = snapshot.fields.filter(f => f.group === group.id);
-      if (!fields.length) return null;
-      return <details key={group.id} open={group.expanded}>
-        <summary>{group.title}
-          {fields.some(f => f.pending) && <small>待重启</small>}
-          {fields.some(f => f.key in change.values) && <small>未保存</small>}
-        </summary>
-        <p>{group.hint}</p>
-        {fields.map(f => {
-          const value = draft[f.key] ?? f.value;
-          function edit(v: string) {
-            setDraft(d => ({ ...d, [f.key]: v })); setSaved(false); setError("");
-          }
-          const props = { disabled: busy, "aria-label": f.label };
-          return <label key={f.key}>
-            <span>{f.label}{f.pending && <em>待重启</em>}{f.hint && <small>{f.hint}</small>}</span>
-            {f.kind === "bool"
-              ? <input {...props} type="checkbox" checked={value === "true"} onChange={e => edit(String(e.target.checked))}/>
-              : f.kind === "list" || f.kind === "patterns"
-              ? <textarea {...props} rows={2} placeholder="未设置" value={value} onChange={e => edit(e.target.value)}/>
-              : <input {...props} type={f.kind === "duration" ? "text" : "number"} required min={f.kind === "limit" ? 0 : 1}
-                  max={1000000} value={value} onChange={e => edit(e.target.value)}/>}
-          </label>;
-        })}
-      </details>;
-    })}
-    <footer>
-      {error && <div role="alert">{error} <button type="button" onClick={reload}>重新读取</button></div>}
-      <span role="status">{busy ? "正在保存…" : count ? count + " 项未保存" : saved ? "已保存" : "服务端配置"}</span>
-      {count > 0 && <button type="button" disabled={busy} onClick={() => { setDraft({}); setError(""); }}>撤销</button>}
-      <button type="submit" disabled={busy || !count}>保存配置</button>
-    </footer>
+    <p>{group.hint}</p>
+    <fieldset disabled={busy}>
+      {fields.map(f => <Control key={f.key} field={f} editor={editor} match={match === f}/>)}
+    </fieldset>
+    {count > 0 && <footer>
+      {info?.error && <div role="alert">{info.error}
+        {!fields.some(f => info.error?.includes(f.label)) &&
+          <button type="button" disabled={busy} onClick={() => editor.compare(group.id)}>重新读取</button>}
+      </div>}
+      {info?.message && <div role="status">{info.message}</div>}
+      <span role="status">{loading ? "正在读取…" : saving === group.id ? "正在保存…" : count + " 项未保存"}</span>
+      <button type="button" disabled={busy} onClick={() => editor.clearGroup(group.id)}>撤销</button>
+      <button type="submit" disabled={busy}>保存更改</button>
+    </footer>}
+    {!count && (info?.message || pending) && <p className={info?.message ? "cfg-result cfg-saved" : "cfg-result"} role="status">
+      {info?.message}{pending && (info?.message ? "，" : "") + "重启工作台后生效"}
+    </p>}
   </form>;
+}
+
+function Sections({ editor, groups }: { editor: Editor; groups: Group[] }) {
+  const snapshot = editor.snapshot;
+  if (!snapshot) return editor.error
+    ? <p role="alert">{editor.error} <button onClick={editor.reload}>重新读取</button></p>
+    : <p role="status">正在读取设置…</p>;
+  return <>{groups.map(group => {
+    const fields = snapshot.fields.filter(f => f.group === group.id);
+    if (!fields.length) return null;
+    const section = <Section key={group.id} group={group} fields={fields} editor={editor}/>;
+    return groups.length === 1 ? section : <details key={group.id} open={group.expanded}>
+      <summary>{group.title}{fields.some(f => f.key in editor.draft) && " · 未保存"}</summary>
+      {section}
+    </details>;
+  })}</>;
+}
+
+function Standalone({ groups, load, save }: Backend & { groups: Group[] }) {
+  const editor = useConfigEditor({load, save});
+  return <Sections groups={groups} editor={editor}/>;
+}
+
+export function ConfigForm(props: { groups: Group[] } & (Backend | { editor: Editor })) {
+  return "editor" in props ? <Sections {...props}/> : <Standalone {...props}/>;
 }

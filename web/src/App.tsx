@@ -4,7 +4,7 @@ import { pairedPhone } from "./packages/phone";
 import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
-import { SettingsPage } from "./components/SettingsPage";
+import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -176,7 +176,27 @@ export default function App() {
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
   }, [preferences.start, handoff]);
 
+  // A detour through Settings should not unmount an unsent editor. Keep
+  // just these two local editors, never a running submission or live session.
+  const suspended = useRef<{ route: string; tool: string | null }>();
+  const openSettings = (target: string) => {
+    if (target === location.hash) return;
+    if (route === "personal" || (route === "new" && !document.querySelector('.new-session[aria-busy="true"]'))) {
+      suspended.current = { route, tool: hash.params.get("tool") };
+    }
+    history.pushState({ settingsFrom: location.hash }, "", target);
+    setHash(parseHash());
+  };
   const navigate = (k: string) => {
+    if (k === "settings") {
+      if (hash.route !== "settings") openSettings("#/settings");
+      else if (history.state?.settingsFrom === "#/settings") history.back();
+      else if (hash.params.size) {
+        history.replaceState(history.state, "", "#/settings");
+        setHash(parseHash());
+      }
+      return;
+    }
     location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
   };
   // Push a distinct entry for each selection, including previews. Only go back
@@ -241,6 +261,11 @@ export default function App() {
   const tabs = navigationTabs(counts, homeBadge, notesNeeds);
   const route = !hash.route ? preferences.start : session ? "session" : hash.route === "new" ? "new" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
+  const settings = useWorkspaceSettings(route === "settings", !!pairing);
+  const editor = route === "settings" ? suspended.current : undefined;
+  const contentRoute = editor?.route ?? route;
+  const tool = editor ? editor.tool : hash.params.get("tool");
+  useEffect(() => { if (route !== "settings") suspended.current = undefined; }, [route]);
   const primary = ["today", "xiaoci", "messages"];
   const extra = tabs.filter(tab => !primary.includes(tab.key));
   const currentExtra = extra.find(tab => tab.key === route);
@@ -249,18 +274,31 @@ export default function App() {
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   // These pages normally put their titles inside the scrolling content.
   const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
-    : route === "personal" || route === "settings" ? currentExtra?.label : undefined);
+    : route === "personal" ? currentExtra?.label : undefined);
   return (
     <PairingURL.Provider value={pairing}>
-    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
+    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}
+      onClick={event => {
+        // Inline setup links (e.g. “怎么连接 AI？”) need the same return path as the sidebar.
+        if (route === "settings" || event.defaultPrevented || event.button ||
+            event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="#/settings?"]');
+        if (!link || link.target) return;
+        event.preventDefault();
+        openSettings(link.hash);
+      }}>
       {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
-      {!session && <main className="main">
+      {route === "settings" && <main className="main">
+        <SettingsPage pages={pages} value={preferences} onChange={setPreferences}
+          params={hash.params} settings={settings} open={openSettings}/>
+      </main>}
+      {!session && contentRoute !== "settings" && <main className="main" hidden={!!editor}>
         {fixedTitle && <header className="desk-top"><h1>{fixedTitle}</h1><PairingLink/></header>}
-        {route === "new" ? (
-          <HandoffModal newSession key={hash.params.get("tool")} requestedTool={hash.params.get("tool")} onClose={closeDetail} onRun={() => {}} onCreated={t => {
+        {contentRoute === "new" ? (
+          <HandoffModal newSession key={tool} requestedTool={tool} onClose={closeDetail} onRun={() => {}} onCreated={t => {
             loadWork();
             const current = parseHash();
             if (current.route !== "new" || current.params.get("tool") !== hash.params.get("tool")) return;
@@ -268,13 +306,11 @@ export default function App() {
             history.replaceState(history.state, "", "#/session?id=" + encodeURIComponent(t.id));
             setHash(parseHash());
           }} />
-        ) : route === "settings" ? (
-          <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
           <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
-        ) : route === "personal" ? (
+        ) : contentRoute === "personal" ? (
           <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
