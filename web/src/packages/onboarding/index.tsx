@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Bot, MessageSquare, Smartphone, Terminal } from "lucide-react";
+import { ArrowRight, Bot, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
 import { inspectAgent, inspectChannels, type Device } from "./checks";
 import "./style.css";
 
@@ -9,30 +9,22 @@ interface Probes {
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
 }
 interface Links {
-  agent: string; channels: string; phone: string; personal: string; guide: string; releases: string; pair: string;
+  agent: string; channels: string; phone: string; personal: string; guide: string; pair: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
 }
 
 export function StartHere({ links }: {links: Pick<Links, "agent" | "channels" | "phone" | "personal">}) {
   return <section className="setup-start" aria-label="首次接入">
-    <h2>先连接一个工具</h2>
-    <p>选一种方式开始。只想记点事？<a href={links.personal}>直接用待办</a></p>
+    <h2>你想先做什么？</h2>
+    <p>只想记点事？<a href={links.personal}>直接用待办</a></p>
     <div>{([
-      [Bot, "接入电脑上的 Agent", links.agent],
-      [MessageSquare, "接收消息", links.channels],
-      [Smartphone, "连接手机", links.phone],
+      [Bot, "让 AI 帮我做事", links.agent],
+      [MessageSquare, "把消息收进来", links.channels],
+      [Smartphone, "在手机上用", links.phone],
     ] as const).map(([Icon, title, href]) => <a key={title} href={href}>
-      <Icon size={18} aria-hidden/>{title}<ArrowUpRight size={16} aria-hidden/>
+      <Icon size={18} aria-hidden/>{title}<ArrowRight size={16} aria-hidden/>
     </a>)}</div>
   </section>;
 }
-
-const hints = {
-  empty: "没有执行节点。可在这台电脑启用，也可配对另一台电脑。",
-  offline: "节点离线。请先在执行电脑启动节点，再重新检查。",
-  workspace: "节点在线，但没有工作目录。请配置你允许 Agent 访问的项目。",
-  runtime: "工作目录已配置。请安装并启用至少一个命令行工具，检查服务能否找到它。",
-  ready: "工作区和命令行工具已就绪。首次使用仍需在执行电脑完成工具登录。",
-};
 
 function useProbe<T>(run: () => Promise<T>, revision: number) {
   const [state, set] = useState<{value?: T; error?: string}>({});
@@ -54,27 +46,64 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
   const device = useProbe(probes.phone, revision);
   const agent = nodes.value && inspectAgent(nodes.value);
   const channels = messages.value && inspectChannels(messages.value);
-  const ready = agent?.state === "ready";
-  return <section className="setup-check" aria-label="接入指南">
-    <header><h2>接入指南</h2><button type="button" onClick={() => refresh(n => n+1)}>重新检查</button></header>
-    <details open={selected === "agent"}>
-      <summary><Bot size={18}/>电脑与 Agent<span>{nodes.error ? "检查失败" : !agent ? "检查中" : ready ? agent.tools.join(" · ") : "待连接"}</span></summary>
-      <p role="status">{nodes.error || (agent && hints[agent.state])}</p>
-      {ready ? <><p>试试输入「读一下这个项目的 README，概括怎么启动，不要改文件」。确认工作区和模型后再发送。</p>
-        <a href={links.agent}>新建会话 →</a></> :
-        <ol><li>在执行电脑安装并登录 Codex、Claude Code 或 Antigravity CLI。</li>
-        <li>在 Hub 的 <code>config.yaml</code> 将 <code>node.enabled</code> 设为 <code>true</code>。只启用需要的工具，将 <code>node.workspaces</code> 中的路径改为本机可信 Git 项目。不要填整个用户目录。</li>
-        <li>只想新建任务？将 <code>node.outside.disabled</code> 设为 <code>true</code>，避免扫描其他会话。</li>
-        <li>等现有任务结束，重启 Hub，再点「重新检查」。</li></ol>}
-      <a href={links.pair}>配对其他电脑</a>
-    </details>
-    <details open={selected === "channels"}>
-      <summary><MessageSquare size={18}/>消息渠道<span>{messages.error ? "检查失败" : !channels ? "检查中" : channels.failed ? channels.failed + " 个异常" : channels.connected ? channels.connected + " 个已连接" : channels.total ? "连接中" : "未接入"}</span></summary>
-      <p>{messages.error || "从一个常用渠道开始。在接入页选择渠道，按提示完成授权或配置。收到第一条真实消息后，可从原会话创建待办。"}</p>
-      <a href={links.channels}>查看渠道与连接状态 →</a>
-    </details>
-    <details open={selected === "history"}>
-      <summary><Terminal size={18}/>T3 Code 与 TRAE CLI<span>本机只读</span></summary>
+  const [copied, setCopied] = useState("");
+  const tools = agent?.tools.map(links.toolName).join("、");
+  const choices = [
+    ["agent", Bot, "让 AI 帮我做事", tools ? "可用工具 · " + tools : "用电脑上的 AI 读项目、写代码"],
+    ["channels", MessageSquare, "把消息收进来", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "在这里查看不同应用的消息"],
+    ["phone", Smartphone, "在手机上用", "出门也能查看进度、处理审批"],
+    ["history", Terminal, "查看以前的 AI 对话", "T3 Code 和 TRAE CLI · 只能查看"],
+  ] as const;
+  const current = choices.find(([id]) => id === selected);
+  const copy = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); setCopied("已复制"); }
+    catch { setCopied("请手动选择并复制上方内容"); }
+  };
+  const command = './bin/lifeagent -open -agent codex -project "/项目根目录"';
+  return <section className="setup-check" aria-label="使用指南">
+    {!current ? <>
+      <h2>你想做什么？</h2>
+      {choices.map(([id, Icon, title, desc]) => <a className="setup-row" key={id} href={links.step(id)}>
+        <Icon size={20}/><span>{title}<small>{desc}</small></span><ArrowRight size={16}/>
+      </a>)}
+      <a className="setup-row" href={links.personal}><ListChecks size={20}/><span>记一条待办<small>不用连接任何工具</small></span><ArrowRight size={16}/></a>
+    </> : <>
+      <header><a href={links.settings}><ArrowLeft size={16}/>返回设置</a>
+        {selected !== "history" && <button type="button" onClick={() => refresh(n => n+1)}><RefreshCw size={15}/>重新检查</button>}</header>
+      <h2>{current[2]}</h2>
+      {selected === "agent" && (nodes.error ? <p role="alert">没能检查电脑连接。请确认工作台仍在运行，再点「重新检查」。</p>
+        : !agent ? <p role="status">正在检查可用的工具…</p>
+        : agent.state === "ready" ? <>
+          <p className="setup-success" role="status"><CheckCircle2 size={18}/>已连接 {tools}</p>
+          <p>可以直接开始。新建会话后，选好项目，再输入你想让 AI 做的事。</p>
+          <blockquote>这个项目怎么启动？请先读说明，别改文件。</blockquote>
+          <a className="setup-primary" href={links.agent}>去新建会话 <ArrowRight size={17}/></a>
+          <p>第一次使用时，如果提示登录，请到运行工具的电脑上登录。</p>
+        </> : <>
+          {agent.state === "empty" ? <>
+            <p>先在电脑上选一个项目，AI 才知道要处理哪些文件。</p>
+            <h3>用新版 Mac 测试包？</h3>
+            <ol><li>在 Mac 上安装并登录一个 AI 工具，例如 <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">Codex 命令行版</a>。</li>
+              <li>打开解压后的文件夹，双击 <strong>连接项目.command</strong>。</li>
+              <li>选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。</li></ol>
+            <p>浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。</p>
+            <details><summary>找不到「连接项目.command」？</summary>
+              <p>旧包需要更新。使用最新版源码时，在 life-agent 目录打开终端，把下面的路径换成你的项目路径后运行。</p>
+              <code>{command}</code><button onClick={() => copy(command)}>复制命令</button>
+              <p>此方法适用于未改过默认配置的工作台。</p>
+            </details>
+          </> : <>
+            <p role="status">{{offline:"电脑已离线。请在原来的电脑上重新启动工作台，回来点「重新检查」。",workspace:"电脑已连接，还没选项目。请在电脑上指定允许 AI 访问的文件夹。",runtime:"项目已找到，但电脑上没有可用的 AI 工具。请确认已安装并启用了至少一个工具。"}[agent.state]}</p>
+            {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">查看电脑设置步骤 ↗</a>}
+          </>}
+          <a href={links.pair}>用另一台电脑运行 AI →</a>
+          <p>还没准备好项目？<a href={links.personal}>先记一条待办</a></p>
+        </>)}
+      {selected === "channels" && <>
+        <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channels.failed ? "有 " + channels.failed + " 个连接异常，请在渠道列表中查看原因。" : channels.connected ? "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。" : channels.total ? "正在连接，稍后点「重新检查」。" : "还没有收到其他应用的消息。先选一个常用应用，按提示登录或授权。"}</p>
+        <a className="setup-primary" href={links.channels}>{channels?.total ? "管理消息渠道" : "选择消息来源"} <ArrowRight size={16}/></a>
+      </>}
+      {selected === "history" && <>
       <p>只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。</p>
       <p><strong>T3 Code</strong> · 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。</p>
       <code>./bin/lifeagent t3 --project "/项目根目录"</code>
@@ -83,15 +112,20 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
       <code>./bin/lifeagent trae doctor</code>
       <p>在 macOS 或 Linux 安装 Python 3.11+ 后，可试读离线副本。把 <code>list</code> 换为 <code>show 会话ID</code> 查看详情。</p>
       <code>./bin/lifeagent trae --root "/离线副本目录" list</code>
-    </details>
-    <details open={selected === "phone"}>
-      <summary><Smartphone size={18}/>手机与通知<span>{device.error ? "检查失败" : !device.value ? "检查中" : device.value.ingest ? "已开放上报" : "未开放上报"}</span></summary>
-      <p>{device.error || (device.value && ("Hub 通知通道" + (device.value.stream ? "已开启" : "未开启") + "。手机是否在线请在 App 内确认。"))}</p>
-      <p>手机浏览器可打开已授权的 Hub HTTPS 地址。手机上的 127.0.0.1 指向手机自己。iPhone 可从 Safari 分享菜单添加到主屏幕。</p>
-      <p>Android 8.0 及以上可安装 APK，首次打开填写 Hub 地址并保存连接。若需要设备上报，在 Hub 开启 <code>device.enabled</code> 并重启。短信、联系人和通知使用权按需授权。</p>
-      <a href={links.phone} target="_blank" rel="noreferrer">Android 安装与连接</a>
-      <a href={links.releases} target="_blank" rel="noreferrer">查看发布版本</a>
-    </details>
-    <a href={links.guide} target="_blank" rel="noreferrer">完整配置说明 ↗</a>
+      </>}
+      {selected === "phone" && <>
+        <p>手机浏览器就能用，不必先装 App。</p>
+        {links.phoneURL ? <><p>用手机打开这个地址，按提示登录。</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>复制地址</button></> :
+          <><p>当前网址不能直接用来连接手机。需要一个手机能安全访问的工作台网址，以 https 开头。</p>
+          <a className="setup-primary" target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>怎么获取手机访问地址 ↗</a></>}
+        <p>打开后看到同一份待办，就连上了。iPhone 可在 Safari 的分享菜单里选「添加到主屏幕」。</p>
+        <details><summary>Android 安装和通知</summary>
+          <p>Android 8 及以上可安装测试包。首次打开时填入同一个工作台网址。</p>
+          <p>{device.error ? "暂时无法检查通知设置。" : device.value ? (device.value.stream ? "工作台已开启通知服务，还要在手机上允许通知。" : "工作台的通知服务还未开启。") : "正在检查通知设置…"}</p>
+          <a href={links.phone} target="_blank" rel="noreferrer">查看安装步骤 ↗</a>
+        </details>
+      </>}
+      {copied && <p role="status">{copied}</p>}
+    </>}
   </section>;
 }

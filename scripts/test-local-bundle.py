@@ -13,10 +13,10 @@ import zipfile
 archive = Path(sys.argv[1]).resolve()
 name = archive.stem
 launch = "Start.command" if sys.platform == "darwin" else "start.sh"
-with zipfile.ZipFile(archive) as bundle:
+with zipfile.ZipFile(archive, metadata_encoding="utf-8") as bundle:
     files = [i.filename for i in bundle.infolist() if not i.is_dir()]
     assert sorted(files) == sorted(name + "/" + f for f in (
-        launch, "config.example.yaml", "bin/lifeagent", "README.txt"
+        launch, *(["连接项目.command"] if sys.platform == "darwin" else []), "config.example.yaml", "bin/lifeagent", "README.txt"
     ))
 with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)

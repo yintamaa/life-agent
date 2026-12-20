@@ -17,3 +17,23 @@ test("channels still connecting do not inflate connected count", () => {
   assert.deepEqual(inspectChannels(["ok","disabled","error","connecting"].map(state=>({state}))),
     {connected:1,failed:1,total:3});
 });
+
+test("只有用户选中的任务出现在指南里，检查中不要求改配置", async () => {
+  const {createServer} = await import("vite");
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},esbuild:{jsx:"automatic"},appType:"custom"});
+  try {
+    const {Setup} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
+    const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
+    const screen = selected => renderToStaticMarkup(createElement(Setup,{selected,links,probes:{}}));
+    assert.match(screen(null), /你想做什么/);
+    assert.match(screen("agent"), /正在检查可用的工具/);
+    assert.doesNotMatch(screen("agent"), /config.yaml|T3 Code|连接项目.command|在手机上用/);
+    assert.match(screen("phone"), /手机浏览器/);
+    assert.doesNotMatch(screen("phone"), /T3 Code|连接项目.command|节点/);
+    assert.match(screen("history"), /T3 Code/);
+  } finally {
+    await server.close();
+  }
+});

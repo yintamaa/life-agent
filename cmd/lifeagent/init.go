@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,7 +33,11 @@ func prepare(agent, project string) error {
 	const target = "config.yaml"
 	if _, err := os.Lstat(target); err == nil {
 		if agent != "" || project != "" {
-			return errors.New("已有 config.yaml，未更改。使用 ./bin/lifeagent 启动，或在设置 → 接入指南查看已有配置的接入步骤")
+			tool, err := firststart.Select(agent)
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("已有 config.yaml，未更改。使用默认配置时可用 ./bin/lifeagent -open -agent %s -project \"可信 Git 根目录\" 打开独立项目工作台。自定义配置请看设置 → 配置说明", tool.Command)
 		}
 		fmt.Println("沿用已有 config.yaml")
 		return nil
@@ -47,42 +52,24 @@ func prepare(agent, project string) error {
 		}
 		data, err = os.ReadFile("config.example.yaml")
 	} else {
-		tool, e := firststart.Select(agent)
+		root, path, e := projectPaths(agent, project)
 		if e != nil {
 			return e
 		}
-		path, e := exec.LookPath(tool.Command)
-		if e != nil {
-			return fmt.Errorf("找不到 %s，请先安装并在终端登录，或运行 ./bin/lifeagent init 仅初始化工作台", tool.Command)
-		}
-		if project == "" {
-			project = "."
-		}
-		root, e := exec.Command("git", "-C", project, "rev-parse", "--show-toplevel").Output()
-		if e != nil {
-			return errors.New("PROJECT 需要是已提交过的 Git 项目根目录")
-		}
-		clean, e := filepath.Abs(project)
-		if e != nil {
-			return e
-		}
-		clean, e = filepath.EvalSymlinks(clean)
-		if e != nil {
-			return e
-		}
-		home, _ := os.UserHomeDir()
-		if clean == home || clean != strings.TrimSuffix(string(root), "\n") {
-			return errors.New("请明确选择可信 Git 项目的根目录，不可选择主目录或项目子目录")
-		}
-		if e = exec.Command("git", "-C", clean, "rev-parse", "--verify", "HEAD").Run(); e != nil {
-			return errors.New("请先在项目中完成首次提交")
-		}
-		data, err = firststart.Config(agent, clean, path)
+		data, err = firststart.Config(agent, root, path)
 	}
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(".", ".first-run-*")
+	if err := createConfig(target, data); err != nil {
+		return err
+	}
+	fmt.Println("已创建 config.yaml。启动后打开 http://127.0.0.1:7788/?ui=2#/today")
+	return nil
+}
+
+func createConfig(target string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".first-run-*")
 	if err != nil {
 		return err
 	}
@@ -101,6 +88,104 @@ func prepare(agent, project string) error {
 	if err = os.Link(tmp.Name(), target); err != nil {
 		return fmt.Errorf("未写入配置，保留现有文件: %w", err)
 	}
-	fmt.Println("已创建 config.yaml。启动后打开 http://127.0.0.1:7788/?ui=2#/today")
 	return nil
+}
+
+func projectPaths(agent, project string) (string, string, error) {
+	tool, e := firststart.Select(agent)
+	if e != nil {
+		return "", "", e
+	}
+	path, e := exec.LookPath(tool.Command)
+	if e != nil {
+		return "", "", fmt.Errorf("找不到 %s，请先安装并在终端登录，再重试，或用原命令打开工作台", tool.Command)
+	}
+	if project == "" {
+		project = "."
+	}
+	root, e := exec.Command("git", "-C", project, "rev-parse", "--show-toplevel").Output()
+	if e != nil {
+		return "", "", errors.New("PROJECT 需要是已提交过的 Git 项目根目录")
+	}
+	clean, e := filepath.Abs(project)
+	if e != nil {
+		return "", "", e
+	}
+	clean, e = filepath.EvalSymlinks(clean)
+	if e != nil {
+		return "", "", e
+	}
+	home, e := os.UserHomeDir()
+	if e != nil {
+		return "", "", e
+	}
+	home, e = filepath.EvalSymlinks(home)
+	if e != nil {
+		return "", "", e
+	}
+	if clean == home || clean != strings.TrimSuffix(string(root), "\n") {
+		return "", "", errors.New("请明确选择可信 Git 项目的根目录，不可选择主目录或项目子目录")
+	}
+	if e = exec.Command("git", "-C", clean, "rev-parse", "--verify", "HEAD").Run(); e != nil {
+		return "", "", errors.New("请选择已有提交的可信 Git 项目根目录后重试")
+	}
+
+	return clean, path, nil
+}
+
+func profilePath(agent, project string) (string, error) {
+	if agent == "" || project == "" {
+		return "", errors.New("请同时指定 -agent 和 -project 可信 Git 根目录")
+	}
+	current, err := os.ReadFile("config.yaml")
+	if err != nil {
+		return "", fmt.Errorf("请先运行 lifeagent init 初始化工作台：%w", err)
+	}
+	template, err := os.ReadFile("config.example.yaml")
+	if err != nil {
+		return "", fmt.Errorf("缺少原始示例，请使用原启动方式：%w", err)
+	}
+	if err := firststart.CheckBlank(current, template); err != nil {
+		return "", err
+	}
+	root, tool, err := projectPaths(agent, project)
+	if err != nil {
+		return "", err
+	}
+	dir, data, err := firststart.Profile(agent, root, tool)
+	if err != nil {
+		return "", err
+	}
+	// Never follow an existing profile directory link outside this installation.
+	for _, folder := range []string{filepath.Dir(dir), dir} {
+		if err = os.Mkdir(folder, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+		info, err := os.Lstat(folder)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("%s 需要是本地目录，未写入", folder)
+		}
+	}
+	path := filepath.Join(dir, "config.yaml")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return path, createConfig(path, data)
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("项目配置需要是普通文件")
+	}
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if !bytes.Equal(existing, data) {
+		return "", fmt.Errorf("项目配置或工具路径已变化，未覆盖。请核对 %s，确认后可用 -config 指定该文件启动", path)
+	}
+	return path, nil
 }

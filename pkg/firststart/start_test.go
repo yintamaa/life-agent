@@ -18,3 +18,18 @@ func TestConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestProfile(t *testing.T) {
+	if CheckBlank(nil, nil) == nil || CheckBlank([]byte("a"), []byte("b")) == nil || CheckBlank([]byte("a"), []byte("a")) != nil {
+		t.Fatal("template guard")
+	}
+	seen := map[string]bool{}
+	for _, pair := range [][2]string{{"codex", "/repo"}, {"claude", "/repo"}, {"agy", "/repo"}, {"codex", "/other"}} {
+		dir, b, err := Profile(pair[0], pair[1], "/bin/tool")
+		again, _, _ := Profile(pair[0], pair[1], "/another/tool")
+		if err != nil || seen[dir] || again != dir || !strings.HasPrefix(dir, "data/local-") || !strings.Contains(string(b), "data_dir: "+dir+"\n") || !strings.Contains(string(b), "disabled: true, control: false") {
+			t.Fatalf("profile %s: %v", dir, err)
+		}
+		seen[dir] = true
+	}
+}

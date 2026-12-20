@@ -37,7 +37,9 @@ make start AGENT=codex             # 使用已登录的 Codex，项目为当前 
 
 也可以指定 `AGENT=claude` 或 `AGENT=agy`，用 `PROJECT="/可信项目的根目录"` 选择其他 Git 项目。每个任务都有独立工作树。带 AGENT 的命令只用于首次创建配置，不会覆盖已有文件，默认关闭外部会话扫描和控制。
 
-打开 [今天](http://127.0.0.1:7788/?ui=2#/today) 或 [设置 → 接入指南](http://127.0.0.1:7788/?ui=2#/settings?setup=agent)，检查节点和渠道。已有配置用 `make run` 启动，按[节点与预设](docs/guide.md#agent-协同)调整。
+打开 [设置](http://127.0.0.1:7788/?ui=2#/settings)，选择「让 AI 帮我做事」「把消息收进来」或「在手机上用」。已有配置用 `make run` 启动，按[节点与预设](docs/guide.md#agent-协同)调整。
+
+已经打开了默认工作台，想让 AI 处理项目？新版 Mac 包里双击 `连接项目.command`，选一个已登录的命令行工具和有提交记录的 Git 项目。也可以在安装目录执行 `./bin/lifeagent -open -agent codex -project "/项目根目录"`。项目另开在本机 7791 端口，消息、待办与原工作台分开保存。下次选相同的工具和文件夹继续。自定义配置请按上方「节点与预设」设置。
 
 - **先跑 Agent**　点「新建会话」，核对项目和工具，试试「概括这个项目的启动步骤，不要改文件」。
 - **先收消息**　打开「消息 → 接入渠道」，按[渠道说明](docs/connectors.md)接入一个账号。飞书使用 [LarkAgentX 扩展](docs/extensions.md)。

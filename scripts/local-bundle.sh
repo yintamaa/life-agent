@@ -25,13 +25,18 @@ if [ "${LIFEAGENT_NO_OPEN:-}" != 1 ]; then set -- -open; else set --; fi
 exec ./bin/lifeagent -config config.yaml "$@"
 LAUNCH
 chmod 755 "$dir/$launch"
+if [ "$os" = Darwin ]; then
+  cp scripts/connect-project.command "$dir/连接项目.command"
+  chmod 755 "$dir/连接项目.command"
+fi
 cat > "$dir/README.txt" <<TXT
 解压至自己的可写目录。首次启动前请确认本机没有其他 Hub 占用 7788 端口。
 在终端进入本目录并运行 ./$launch ，Mac 也可以双击 Start.command。
 未自动打开时，请在浏览器打开 http://127.0.0.1:7788/?ui=2#/today
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
-要使用已登录的 Codex，可在第一次启动前先运行下方命令，替换为自己的 Git 项目。
-./bin/lifeagent init -agent codex -project "/可信项目根目录"
+默认工作台想用 AI？Mac 双击「连接项目.command」，选择已登录的工具和已有提交的 Git 项目文件夹。
+也可以从本目录运行 ./bin/lifeagent -open -agent codex -project "/项目根目录"
+项目会在 7791 端口另开工作台，和原来的待办、消息分开保存。下次用同一工具和文件夹继续。
 已有配置按设置中的接入指南调整。升级前请停止服务并备份 config.yaml 和 data。
 本机测试包，未经公证。只运行自己信任的构建。不要分享已经启动过的目录。
 TXT

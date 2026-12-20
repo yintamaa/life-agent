@@ -128,6 +128,8 @@ func main() {
 	}
 	cfgPath := flag.String("config", "config.yaml", "path to config file")
 	openPage := flag.Bool("open", false, "open the local workbench in a browser")
+	agent := flag.String("agent", "", "用独立项目工作台接入 codex、claude 或 agy，需默认空白配置和 -project")
+	project := flag.String("project", "", "可信 Git 根目录，需 -agent")
 	debug := flag.Bool("debug", false, "verbose logging")
 	defaultUsage := flag.Usage
 	flag.Usage = func() {
@@ -144,13 +146,40 @@ func main() {
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	if err := run(*cfgPath, *openPage); err != nil {
+	if *agent != "" || *project != "" {
+		if *cfgPath != "config.yaml" {
+			slog.Error("独立项目启动不能指定其他配置")
+			os.Exit(2)
+		}
+		path, err := profilePath(*agent, *project)
+		if err != nil {
+			slog.Error("未启动项目工作台", "err", err)
+			os.Exit(1)
+		}
+		*cfgPath = path
+		slog.Info("独立项目工作台，原配置不变。外部会话扫描和控制关闭。下次使用相同命令继续", "agent", *agent, "config", path)
+	}
+	if err := run(*cfgPath, *openPage, *agent != ""); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfgPath string, openPage bool) error {
+func listenError(err error, address, cfgPath string, projectMode bool) error {
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		return err
+	}
+	advice := "若确认是自己的原工作台，请等任务结束后在原终端按 Ctrl+C 停止，再重试。若是其他程序或来源不明，不要停止它，也不要改默认 config.yaml。"
+	if projectMode {
+		// profilePath generates this relative path from a fixed prefix and hex digits.
+		advice += fmt.Sprintf("确认该项目工作台未运行，核对独立配置 %s 的项目和工具。只修改该文件的 listen，保留 127.0.0.1 并换用空闲端口（例如 127.0.0.1:7790），之后用 ./bin/lifeagent -open -config %s 启动。", cfgPath, cfgPath)
+	} else {
+		advice += "若使用独立配置，请先确认同一工作台未运行，核对项目和工具后只调整独立配置的 listen 端口，再用 -config 指定该文件启动。"
+	}
+	return fmt.Errorf("地址 %s 已被占用。%s %w", address, advice, err)
+}
+
+func run(cfgPath string, openPage, projectMode bool) error {
 	githubToken := os.Getenv("LIFEAGENT_GITHUB_TOKEN")
 	if err := os.Unsetenv("LIFEAGENT_GITHUB_TOKEN"); err != nil {
 		return err
@@ -162,10 +191,7 @@ func run(cfgPath string, openPage bool) error {
 	// Acquire the address before opening the store or starting any jobs.
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
-		if errors.Is(err, syscall.EADDRINUSE) {
-			return fmt.Errorf("地址 %s 已被占用。若已启动工作台，请使用原窗口。也可在 config.yaml 更改 listen 端口后重试。%w", cfg.Listen, err)
-		}
-		return err
+		return listenError(err, cfg.Listen, cfgPath, projectMode)
 	}
 	defer listener.Close()
 	tri, err := triage.New(cfg.Triage)

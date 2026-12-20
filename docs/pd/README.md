@@ -12,7 +12,7 @@
 ## 首次接入组件
 
 - Go 标准库包 `pkg/firststart` 提供 `firststart.Select("codex")` 和 `firststart.Config("codex", root, executable)`。宿主 `lifeagent init` 检查可信 Git 根目录、命令路径、配置解析和排他创建。使用 `make start AGENT=codex`，既有配置改用 `make run`。
-- React 和 lucide-react 组件从 `web/src/packages/onboarding` 导入。首页渲染 `<StartHere links={links}/>`，设置页渲染 `<Setup probes={probes} links={links} selected="agent"/>`。宿主传入导航目标及节点、渠道、设备状态的异步读取函数。可单独使用 checks.ts 中的 inspectAgent 和 inspectChannels。就绪只表明同一在线节点有项目和可用工具，不推断登录或手机在线。
+- React 和 lucide-react 组件从 `web/src/packages/onboarding` 导入。首页渲染 `<StartHere links={links}/>`，设置页渲染 `<Setup probes={probes} links={links} selected="agent"/>`。宿主传入导航目标、step 路由和 toolName 显示名称、可选手机访问地址及节点、渠道、设备状态的异步读取函数。可单独使用 checks.ts 中的 inspectAgent 和 inspectChannels。就绪只表明同一在线节点有项目和可用工具，不推断登录或手机在线。
 
 ## 再跑一轮
 
@@ -35,7 +35,9 @@ install 只补缺失的角色，遇到同名不同配置会停止。status 显�
 | 顺序 | 用户在哪里停下 | 本轮进展 | 下一次如何验收 |
 | --- | --- | --- | --- |
 | 1 | 新人拿不到可直接运行的程序，手机还要自行编译 | Mac 本机包、Android 测试包、新手入口 | 干净设备从可信下载入口安装、配对、升级，已有数据保留 |
-| 2 | 先开空工作台后，启用 Agent 仍要编辑配置 | 首次可指定工具和项目，已配置用户可以重新检查 | 从空白工作台选可信项目和工具，看到第一条真实回复，失败能恢复，其他权限不变 |
+| 2 | 先开空工作台后，用户不知道怎么授权项目 | 首次可指定工具和项目，已配置用户可以重新检查 | 新版 Mac 包已支持双击选择工具和项目，下一步验证第一条真实回复，失败能恢复，其他权限不变 |
 | 3 | 在手机上无法继续 T3 或 TRAE 原会话 | [本机只读历史](history.md) | 在获准的真实项目按节点列出原线程，核对归属、消息与在线能力，只有确认协议和回执后才开放发送 |
 
 一次接续使用 `node scripts/pd-goal.mjs follow`。进程最多等待 30 分钟，绑定调用时的 PD 团队目标。仅在同一目标成功收尾并能开启新话题时再跑一轮。暂停、取消或切换话题会退出。不会自动确认权限、合并工作树或再次递归接续。
+
+已有默认配置时，宿主可调用 `firststart.Profile("codex", root, executable)` 生成独立目录与配置。用 `CheckBlank(current, template)` 验证默认配置未被修改，宿主检查工具、项目、链接与文件冲突。独立项目仅监听本机 7791，同一时间只能运行一个。

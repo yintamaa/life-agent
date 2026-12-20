@@ -1,3 +1,4 @@
+import { RUNTIME_LABEL } from "../lib/task";
 import { Setup } from "../packages/onboarding";
 import { api, ApiError, isMock, postJSON, req } from "../api";
 import { ConfigForm, PreferenceFields, type Preferences, type Snapshot, type Change } from "../packages/preferences";
@@ -16,7 +17,10 @@ const setupProbes = {
 };
 const repo = "https://github.com/yintamaa/life-agent";
 const setupLinks = { agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
-  pair: "/pairing", phone: repo + "/blob/main/docs/android.md", guide: repo + "/blob/main/docs/guide.md", releases: repo + "/releases" };
+  pair: "/pairing", phone: repo + "/blob/main/docs/android.md", guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
+  step: (id: string) => "#/settings?setup=" + id,
+  toolName: (id: string) => RUNTIME_LABEL[id] ?? id,
+  phoneURL: location.protocol === "https:" && !["localhost","127.0.0.1","[::1]"].includes(location.hostname) ? location.origin + location.pathname : undefined };
 
 const headers = { "X-Lifeagent-Admin": "1" };
 const load = () => req<Snapshot>("/api/settings", { headers });
@@ -33,17 +37,21 @@ export function SettingsPage({ pages, value, onChange }: {
   value: Preferences;
   onChange: (next: Preferences) => void;
 }) {
-  return <div className="settings-page">
+  const step = new URLSearchParams(location.hash.split("?")[1]).get("setup");
+  const focused = !isMock() && step && ["agent","channels","phone","history"].includes(step);
+  return <div className="settings-page" key={step}>
     <div>
-      <h1>设置</h1>
-      {!isMock() && <Setup selected={new URLSearchParams(location.hash.split("?")[1]).get("setup")} probes={setupProbes} links={setupLinks}/>}
-      {!isMock() && <p><a href="/pairing">节点连接与配对 →</a>　管理匹配码、已授权设备和公网中继</p>}
+      {!focused && <h1>设置</h1>}
+      {!isMock() && <Setup selected={step} probes={setupProbes} links={setupLinks}/>}
+      {!focused && <>
+      {!isMock() && <p><a href="/pairing">配对其他电脑</a>　·　<a href={setupLinks.guide} target="_blank" rel="noreferrer">配置说明 ↗</a></p>}
       {isMock() ? <p>示例模式不读取服务端配置。</p>
         : <ConfigForm groups={groups} load={load} save={save}/>}
       <details>
         <summary>当前浏览器</summary>
         <PreferenceFields pages={pages} value={value} onChange={onChange}/>
       </details>
+      </>}
     </div>
   </div>;
 }
