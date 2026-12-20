@@ -224,7 +224,7 @@ func TestProfilePortRecovery(t *testing.T) {
 	}
 }
 
-func TestTaskOnlyProfiles(t *testing.T) {
+func TestNativeMainProfiles(t *testing.T) {
 	root, _ := blankStart(t)
 	dir := t.TempDir()
 	exe, err := os.Executable()
@@ -241,9 +241,32 @@ func TestTaskOnlyProfiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := config.Load(path)
-		if err != nil || len(c.Agents) != 0 || !c.Node.Outside.Disabled || !c.Node.Workspaces[0].Worktree ||
+		if err != nil || len(c.Agents) != 1 || c.Agents[0].Runtime != tc.tool || c.Assistant.Agent != "xiaoci" || !c.Node.Outside.Disabled || !c.Node.Workspaces[0].Worktree ||
 			c.Node.T3.Enabled != (tc.tool == "t3") || c.Node.Trae.Enabled != (tc.tool == "traecli") || c.Node.T3.Model != tc.model {
 			t.Fatal("unexpected profile", err)
+		}
+		now, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _, ok := bytes.Cut(now, []byte("\nagents:\n"))
+		if !ok {
+			t.Fatal("no preset")
+		}
+		original := append(bytes.Clone(before), '\n')
+		if err := os.WriteFile(path, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			next, err := profileWithModel(tc.tool, root, tc.model)
+			if err != nil || next == path || filepath.Dir(next) != filepath.Dir(path) {
+				t.Fatal(next, err)
+			}
+			old, _ := os.ReadFile(path)
+			updated, _ := os.ReadFile(next)
+			if !bytes.Equal(old, original) || !bytes.Equal(now, updated) {
+				t.Fatal("legacy data lost")
+			}
 		}
 	}
 }

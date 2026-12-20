@@ -66,7 +66,7 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 }
 func (t *T3) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if s.ReadOnly || s.ForkFrom != "" || s.Effort != "" || s.PublishInput != nil {
-		return errors.New("T3 Code 仅支持普通任务和原线程追问")
+		return errors.New("T3 Code 不支持只读、分支、推理强度或轮中追加")
 	}
 	if err := t.project(ctx, s); err != nil {
 		return err

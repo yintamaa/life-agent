@@ -196,6 +196,21 @@ func profileWithModel(agent, project, model string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Keep the previous profile byte-for-byte and reuse its data directory.
+	if firststart.PreviousProfile(agent, existing, data) {
+		path = filepath.Join(dir, "config-assistant.yaml")
+		info, err = os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return path, createConfig(path, data)
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return "", errors.New("无法读取项目助手配置，原配置已保留")
+		}
+		existing, err = os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+	}
 	if !bytes.Equal(existing, data) {
 		return "", fmt.Errorf("项目配置或工具路径已变化，未覆盖。请核对 %s，确认后可用 -config 指定该文件启动", path)
 	}

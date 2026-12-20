@@ -79,14 +79,21 @@ node:
   outside: {disabled: true, control: false}
   max_concurrent: 2
 `, port, dir, t.Key, command, extra, project)
-	// These tools cannot dispatch or review. Do not bind them to the assistant.
-	if name != "t3" && name != "traecli" {
-		data += fmt.Sprintf(`agents:
+	data += fmt.Sprintf(`agents:
   - {name: xiaoci, title: 小刺, node: local, workspace: project, runtime: %s}
 assistant: {agent: xiaoci}
 `, t.Runtime)
-	}
 	return []byte(data), nil
+}
+
+// PreviousProfile recognizes the exact task-only profile emitted before
+// native main sessions. Never accept edits to paths, options or scope.
+func PreviousProfile(name string, current, generated []byte) bool {
+	if name != "t3" && name != "traecli" {
+		return false
+	}
+	prefix, _, ok := bytes.Cut(generated, []byte("\nagents:\n"))
+	return ok && bytes.Equal(current, append(bytes.Clone(prefix), '\n'))
 }
 
 // CheckBlank requires an exact match with a trusted installation template.

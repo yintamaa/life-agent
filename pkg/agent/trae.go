@@ -26,9 +26,22 @@ func (t *Trae) Detect(ctx context.Context) (string, error) {
 	}
 	return v, err
 }
+
+// CheckLogin never captures account information or opens a login flow.
+func (t *Trae) CheckLogin(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, t.path(), "login", "status").Run(); err != nil {
+		if ctx.Err() != nil {
+			return errors.New("暂时无法确认 TRAE CLI 登录状态，请重新检测")
+		}
+		return errors.New("请在运行 TRAE CLI 的电脑上执行 traecli login，登录后重新检测")
+	}
+	return nil
+}
 func (t *Trae) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if s.ReadOnly || s.ForkFrom != "" || s.Effort != "" || s.PublishInput != nil {
-		return errors.New("TRAE CLI 仅支持普通任务和原会话追问")
+		return errors.New("TRAE CLI 不支持只读、分支、推理强度或轮中追加")
 	}
 	args := []string{"exec", "--json", "--sandbox", "workspace-write", "-C", s.Workdir}
 	if s.Model != "" {

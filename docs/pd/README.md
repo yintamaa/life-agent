@@ -53,5 +53,5 @@ pkg/goal 的 Goal.Integrate(id, winner, receipt) 只接受当前目标和已复�
 ## 从工作台验证原生工具
 
 - 纯 Go 包 `pkg/agent` 仅用标准库，执行时依赖本机已登录的命令行工具。以 `rt := &agent.T3{Provider:"codex"}` 或 `rt := &agent.Trae{}` 创建执行器，调用 `rt.Detect(ctx)` 和 `rt.Run(ctx, spec, emit)`。宿主传入受信工作目录、模型、指令和超时，保存 EvSession 的 SessionID 供同会话追问，用 EvResult 作为最终回复。未收到原生会话编号时不要自动重试。
-- `firststart.ProfileWithModel("t3", root, executable, model)` 配置独立项目。TRAE 用 `firststart.Profile("traecli", root, executable)`。宿主校验项目和命令，禁止覆盖旧配置。命令行可用 `./bin/lifeagent -agent t3 -t3-model "模型ID" -project "项目根目录"` 或 `./bin/lifeagent -agent traecli -project "项目根目录"`。需要已有默认配置、可用的独立项目端口和至少一次 Git 提交。
+- `firststart.ProfileWithModel("t3", root, executable, model)` 配置独立项目。TRAE 用 `firststart.Profile("traecli", root, executable)`。宿主校验项目和命令，禁止覆盖旧配置。T3 和 TRAE 独立项目创建对应小刺预设。若已有与旧版完全匹配的独立项目配置，保留原文件，在同一数据目录生成带预设的配置。自定义配置继续受覆盖保护。命令行可用 `./bin/lifeagent -agent t3 -t3-model "模型ID" -project "项目根目录"` 或 `./bin/lifeagent -agent traecli -project "项目根目录"`。需要已有默认配置、可用的独立项目端口和至少一次 Git 提交。
 - 本机默认 Hub、Chrome、Node 22 和 playwright-core 就绪后，显式运行 `node web/scripts/verify-native.mjs --live t3 节点名 工作区名`，或将 t3 换成 traecli。必要时用 PLAYWRIGHT_CORE 指定模块路径。每次创建一个真实任务、发送两条短消息并消耗模型额度。只在已授权的项目运行。检查手机宽度下的工具选择、创建后跳转、同一原生线程、回复可见且匹配、页面没有 5xx。无账号时不通过，不使用样本补齐。

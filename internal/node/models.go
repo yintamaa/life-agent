@@ -32,6 +32,19 @@ type modelCache struct {
 }
 
 func (n *Node) Models(ctx context.Context, runtime string) ModelCatalog {
+	if runtime == "t3" {
+		return ModelCatalog{Default: n.cfg.T3.Model}
+	}
+	if runtime == "traecli" {
+		result := ModelCatalog{Default: n.cfg.Trae.Model}
+		if checker, ok := n.runtimes[runtime].(interface{ CheckLogin(context.Context) error }); ok {
+			if err := checker.CheckLogin(ctx); err != nil {
+				result.Warning = err.Error()
+				result.VerificationRequired = true
+			}
+		}
+		return result
+	}
 	if runtime == "agy" {
 		return n.agyCatalog(ctx)
 	}

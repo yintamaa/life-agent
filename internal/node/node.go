@@ -92,9 +92,11 @@ type Info struct {
 
 // RuntimeInfo describes one detected CLI.
 type RuntimeInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	Error   string `json:"error,omitempty"`
+	// Older T3/TRAE adapters accepted ordinary tasks but rejected Main.
+	MainTurns bool   `json:"main_turns,omitempty"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Error     string `json:"error,omitempty"`
 }
 
 // WorkspaceInfo describes one workspace.
@@ -296,7 +298,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	sort.Strings(names)
 	for _, name := range names {
 		rt := n.runtimes[name]
-		ri := RuntimeInfo{Name: name}
+		ri := RuntimeInfo{Name: name, MainTurns: name == "t3" || name == "traecli"}
 		if v, err := rt.Detect(ctx); err != nil {
 			ri.Error = err.Error()
 		} else {
@@ -376,8 +378,9 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
-	if (req.Runtime == "t3" || req.Runtime == "traecli") && (req.ReadOnly || req.Main || req.ForkFrom != "") {
-		return errors.New("此工具暂不支持只读复核、小刺主会话或分支")
+	nativeCLI := req.Runtime == "t3" || req.Runtime == "traecli"
+	if nativeCLI && (req.ReadOnly || req.ForkFrom != "" || req.Effort != "" || req.Chat != nil) {
+		return errors.New("此工具不支持只读复核、分支、推理强度或轻量问答")
 	}
 	var agyID string
 	if req.Runtime == "agy" {
@@ -457,7 +460,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 		HookCommand: n.hookCmd,
 	}
-	if req.Main && !req.ReadOnly {
+	if req.Main && !req.ReadOnly && !nativeCLI {
 		spec.Chat, spec.Preview = req.Chat, req.Preview
 		n.mu.Lock()
 		current := n.sessions[req.TaskID]

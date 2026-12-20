@@ -352,7 +352,7 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	} else if parked.Runtime == p.Runtime {
 		selected = parked.Choice
 	}
-	if choice != nil || switching {
+	if choice != nil || switching || nativeCLI(p.Runtime) {
 		if err := m.validateChoice(ctx, selected, p); err != nil {
 			return main, err
 		}
@@ -536,7 +536,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		tm.Briefing = ""
 		tm.AppliedResult, tm.TurnRetries = resSeq, 0
 		tm.Turns++
-	case toolErr != nil || toolSeq > tm.AppliedResult || t.Status == store.TaskCanceled || t.Runtime == "agy" || resSeq > tm.AppliedResult:
+	case toolErr != nil || toolSeq > tm.AppliedResult || t.Status == store.TaskCanceled || t.Runtime == "agy" || nativeCLI(t.Runtime) || resSeq > tm.AppliedResult:
 		tm.TurnRetries = 0
 		reason := orName(t.Error, "本轮中断")
 		_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": clip(reason, 400) + "。未自动重发，请核对执行进度。"}, time.Now())

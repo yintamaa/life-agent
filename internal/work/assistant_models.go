@@ -45,12 +45,17 @@ func (m *Manager) withRuntime(p Preset, target string) Preset {
 	return p
 }
 
+func nativeCLI(runtime string) bool { return runtime == "t3" || runtime == "traecli" }
+
 func assistantRuntimes(info node.Info, workspace string) []string {
 	if !hasWorkspace(info, workspace) {
 		return nil
 	}
 	var names []string
-	for _, runtime := range []string{"codex", "claude-code", "agy"} {
+	for _, runtime := range []string{"codex", "claude-code", "agy", "t3", "traecli"} {
+		if nativeCLI(runtime) && !slices.ContainsFunc(info.Runtimes, func(r node.RuntimeInfo) bool { return r.Name == runtime && r.MainTurns && r.Error == "" }) {
+			continue
+		}
 		if hasRuntime(info, runtime) {
 			names = append(names, runtime)
 		}
@@ -92,12 +97,15 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 	if !slices.Contains(assistantRuntimes(info, p.Workspace), p.Runtime) {
 		return AssistantModels{}, errors.New("此运行时在当前工作区不可用")
 	}
-	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort}
+	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort && !nativeCLI(p.Runtime)}
 	if local, ok := l.(LocalLink); ok {
 		out.ModelCatalog = local.N.Models(ctx, p.Runtime)
 	}
 	if p.Model != "" {
 		out.Default = p.Model
+	}
+	if nativeCLI(p.Runtime) {
+		return out, nil
 	}
 	for _, a := range m.Presets {
 		if a.Runtime != p.Runtime || a.Node != p.Node || a.Model == "" {
@@ -116,6 +124,19 @@ var modelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/+\[\]-]{0,127}$`)
 func ValidModelID(id string) bool { return id == "" || modelID.MatchString(id) }
 
 func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Preset) error {
+	if nativeCLI(p.Runtime) {
+		if c.Model != "" || c.Effort != "" {
+			return errors.New("此工具沿用节点和原线程的模型设置")
+		}
+		catalog, err := m.modelCatalog(ctx, p)
+		if err != nil {
+			return err
+		}
+		if catalog.VerificationRequired {
+			return errors.New(catalog.Warning)
+		}
+		return nil
+	}
 	if !ValidModelID(c.Model) {
 		return errors.New("模型 ID 格式不正确")
 	}

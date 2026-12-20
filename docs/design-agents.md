@@ -219,8 +219,9 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 「今天」和「小刺」输入框共用运行时、模型与推理强度选择器。选择在发送消息时生效。切换不修改全局 CLI 配置，也不改变节点、工作区或子任务的 Agent 预设。
 
-- `GET /api/assistant` 提供当前 `runtime` 和可选的 `runtimes`。在当前节点与工作区内列出已启用且能检测到的 Codex、Claude Code 和 agy。检测到 CLI 不代表账号已有调用权限。
+- `GET /api/assistant` 提供当前 `runtime` 和可选的 `runtimes`。在当前节点与工作区内列出已启用且能检测到的 Codex、Claude Code、agy、T3 Code 和 TRAE CLI。后两者还要求节点对对应运行时声明 `main_turns`，避免向只能运行普通任务的旧节点派发小刺主回合。检测到 CLI 不代表账号已有调用权限。
 - 第一句可以直接指定 `runtime`。有对话后切换需同时提交 `switch_from`（当前主任务 ID）。运行中、还有排队消息或会话已换代时拒绝切换。只改模型继续使用同一原生会话。
+- T3 和 TRAE 使用主回合并发名额，沿用节点模型及原线程设置，不注入交互审批或轮中追加接口。未获原生回执时不自动重发。T3 沿用其服务权限，停止客户端等待不保证停止服务器执行。TRAE 在本机选择工具和提交消息时用 `login status` 只检查退出码，不记录账号信息。检测失败保留当前运行时和草稿。远程节点无登录探测接口，以命令实际执行为准。
 - 同一代共用时间线与便签，各运行时分别保存原生会话 ID、模型和推理强度。切回时恢复对应的原生会话。切换时随本轮上下文提供最近最多 6 条用户和答复事件（每条最多 1200 字，跳过错误、工具事件和答复中的动作块）以及当前便签快照。换代后沿用同一 Agent 的运行时与选模，重新建立原生会话。
 - `GET /api/assistant/models?runtime=…` 独立加载，目录失败时仍能按默认设置聊天或填写模型 ID。本机 Codex 用短生命周期的原生 app-server 通过 stdio 读取 `model/list` 和 `config/read`，只返回模型与推理选项，缓存五分钟。Claude Code 提供 CLI 别名和自定义 ID。agy 调用 `agy models`，出现账号验证要求时只展示提示，不传递验证链接。远程节点使用同运行时的预设和手填 ID。模型是否可用仍取决于 CLI 版本和账号。旧节点未声明推理强度能力时隐藏对应选项。
 - `POST /api/assistant/messages` 的 `choice` 包含 `model` 和 `effort`。省略时继承最近选择，显式传空字符串恢复默认。默认模型依次取匹配当前运行时的预设、节点配置、原生 CLI 默认值。主会话 Codex 在 `turn/start` 传 `model` 与 `effort`，Claude Code 和 agy 传 `--model` 与 `--effort`。

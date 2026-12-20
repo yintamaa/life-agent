@@ -34,13 +34,13 @@ func TestProfile(t *testing.T) {
 	}
 }
 
-func TestTaskOnlyTools(t *testing.T) {
+func TestNativeMainTools(t *testing.T) {
 	if _, err := Config("t3", "/project", "/bin/t3"); err == nil {
 		t.Fatal("missing model")
 	}
 	for _, tc := range []struct{ tool, model string }{{"t3", "model\nlisten: public"}, {"traecli", ""}} {
 		data, err := ConfigWithModel(tc.tool, "/project", "/bin/tool", tc.model)
-		if err != nil || strings.Contains(string(data), "xiaoci") || strings.Count(string(data), "\nlisten:") != 1 || !strings.Contains(string(data), tc.tool+": {enabled: true") {
+		if err != nil || !strings.Contains(string(data), "assistant: {agent: xiaoci}") || strings.Count(string(data), "\nlisten:") != 1 || !strings.Contains(string(data), tc.tool+": {enabled: true") {
 			t.Fatal(err, string(data))
 		}
 	}

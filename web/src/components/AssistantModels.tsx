@@ -78,7 +78,8 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const manual = typing || (!!choice.model && !current && !!catalog);
   const efforts = current?.efforts ?? [...(runtime === "agy" ? ["none"] : []), "low", "medium", "high", "xhigh", "max"];
   const effort = catalog?.effort || current?.default_effort;
-  const incomplete = !state || (runtime === "agy" && ((!catalog && !failed) || !!catalog?.verification_required)) || available === false || (manual && !choice.model.trim()) || (switching && locked);
+  const native = runtime === "t3" || runtime === "traecli";
+  const incomplete = !state || (native && !catalog) || !!catalog?.verification_required || (runtime === "agy" && !catalog && !failed) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
     {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>
       <select aria-label="小刺运行时" value={runtime} disabled={busy || locked || !state?.runtimes?.length}
@@ -87,7 +88,10 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
         {state?.runtimes?.map(id => <option key={id} value={id}>{RUNTIME_LABEL[id] ?? id}</option>)}
       </select><ChevronDown size={12}/>
     </label>}
-    {catalog ? <>
+    {catalog && native ? <>
+      {catalog.warning ? <small className="runtime-hint" role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> :
+        <small className="runtime-hint">{catalog.default && catalog.default + " · "}{runtime === "t3" ? "沿用 T3 的权限和线程设置，停止等待后任务可能仍在运行。" : "使用 TRAE CLI 的工作区沙箱。"}</small>}
+    </> : catalog ? <>
       <label title="选择小刺下一条消息的模型">
         <select aria-label="小刺模型" disabled={busy} value={manual ? custom : choice.model}
           onChange={e => {
@@ -112,7 +116,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
       {catalog.warning ? <small role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> : !models.length && <small>未取得目录，可输入模型 ID</small>}
     </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>
       : <small>{choice.model || "跟随默认模型"}</small>}
-    {switching && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" : fresh ? "新话题将使用 " + RUNTIME_LABEL[runtime!] :
+    {switching && !catalog?.verification_required && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" : fresh ? "新话题将使用 " + RUNTIME_LABEL[runtime!] :
       "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和未完成任务。切回可继续原会话。"}</small>}
   </div>;
   return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
