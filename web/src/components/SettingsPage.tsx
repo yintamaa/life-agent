@@ -16,7 +16,7 @@ const setupProbes = {
   phone: () => req<{ingest: boolean; stream: boolean}>("/api/device/info"),
 };
 const repo = "https://github.com/yintamaa/life-agent";
-const setupLinks = { agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
+const setupLinks = { downloads: "https://yintamaa.github.io/life-agent/", agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
   pair: "/pairing", phone: "/api/device/connect", guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
   step: (id: string) => "#/settings?setup=" + id,
   toolName: (id: string) => RUNTIME_LABEL[id] ?? id,

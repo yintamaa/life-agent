@@ -32,7 +32,7 @@ App 访问 hub 的方式和网页相同：
 
 ## 3. 安装和首次设置
 
-1. 从 [GitHub Releases](https://github.com/yintamaa/life-agent/releases) 下载 Android 版本的 `life-agent.apk`。旧测试包签名不同时无法覆盖安装，先确认待上报数据已保存并记下连接设置，再自行决定是否卸载。正式包的[证书指纹](../android/release-cert.sha256)固定。
+1. 打开[下载页](https://yintamaa.github.io/life-agent/)，用手机直接下载 `life-agent.apk`。在电脑上可以用手机系统相机扫描下载页的二维码。安装包由 [GitHub Releases](https://github.com/yintamaa/life-agent/releases) 提供。旧测试包签名不同时无法覆盖安装，先确认待上报数据已保存并记下连接设置，再自行决定是否卸载。正式包的[证书指纹](../android/release-cert.sha256)固定。
    - 没有 Hub 时可点「离线体验」，用本地示例派活并退回草稿，无需授权。
    - 有 Hub 时，在电脑的「设置」里打开手机连接页（`/api/device/connect`），使用手机能访问的 HTTPS 地址生成二维码。App 点「扫码连接」，核对地址，验证后点「保存并连接」。扫码只传地址，手机须已通过 Tailscale 等网络授权。使用独立令牌请手动连接。
    - 连接后在顶部「待我审批」查看申请详情并确认批准或拒绝。设置里点「检查更新」访问 GitHub，发现新版后可用浏览器下载，安装由 Android 确认。

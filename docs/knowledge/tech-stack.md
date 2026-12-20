@@ -150,3 +150,9 @@ assigned, err := worker.Assign(request)
 ### Android 扫码与更新（TASK-104）
 用户要求在原生入口扫码连接。采用 JourneyApps ZXing Embedded 4.3.0 和它的 AndroidX 依赖，复用取景、对焦、相机生命周期和本地二维码解码，不依赖 Play 服务，不上传照片。Hub 复用已有 go-qrcode。仅在手机主动检查时访问公开 GitHub Releases，下载和安装交给浏览器及系统。其余工作台继续复用 WebView。
 ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，模拟器启动相机时验证该依赖不能省略。
+
+### Android 公开下载页（TASK-104）
+
+公开仓库使用 GitHub Pages 只发布生成的静态下载页，解决电脑端到手机端的安装交接。构建时用 GitHub Releases 的公开元数据和已签名附件，不公开 Hub、配置或工作树。页面不需要令牌、数据库或第三方脚本。版本选择、来源与校验规则放在独立 Python 标准库包，发版后由 GitHub Actions 刷新。
+
+调用 `site/downloads.catalogue(releases, repository, certificate, fetch)`，fetch 接收地址和字节上限并返回字节串。宿主 `python3 site/build.py OUTPUT` 负责网络和静态文件，`python3 -m unittest discover -s site` 测试版本及附件。安装包由 GitHub 直供，Android APK 工作流成功后触发 Downloads。失败保留上一版，可从 Actions 手动重跑。二维码固定指向公开下载页，工作台的连接码另行生成。页面复用项目内小刺像素图。

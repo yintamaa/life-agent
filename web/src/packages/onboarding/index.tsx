@@ -9,6 +9,7 @@ interface Probes {
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
 }
 interface Links {
+  downloads?: string;
   agent: string; channels: string; phone: string; personal: string; guide: string; pair: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
 }
 
@@ -122,10 +123,11 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
           <><p>当前网址不能直接用来连接手机。需要一个手机能安全访问的工作台网址，以 https 开头。</p>
           <a className="setup-primary" target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>怎么获取手机访问地址 ↗</a></>}
         <p>打开后看到同一份待办，就连上了。iPhone 可在 Safari 的分享菜单里选「添加到主屏幕」。</p>
-        <details><summary>Android 安装和通知</summary>
+        {links.downloads && <p><a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a> · 用手机相机扫码下载，或在手机上直接打开。</p>}
+        <a href={links.phone} target="_blank" rel="noreferrer">生成工作台连接码 ↗</a>
+        <details><summary>连接和通知设置</summary>
           <p>Android 8 及以上可安装 APK。用 App 扫描连接码，核对地址后保存。</p>
           <p>{device.error ? "暂时无法检查通知设置。" : device.value ? (device.value.stream ? "工作台已开启通知服务，还要在手机上允许通知。" : "工作台的通知服务还未开启。") : "正在检查通知设置…"}</p>
-          <a href={links.phone} target="_blank" rel="noreferrer">下载 Android 和生成连接码 ↗</a>
         </details>
       </>}
       {copied && <p role="status">{copied}</p>}
