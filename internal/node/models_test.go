@@ -8,6 +8,23 @@ import (
 	"testing"
 )
 
+func TestCodexResumeEffort(t *testing.T) {
+	catalog := ModelCatalog{Default: "first", Effort: "high", Models: []ModelOption{
+		{ID: "first", Efforts: []string{"low", "high"}, DefaultEffort: "low"},
+		{ID: "other", Efforts: []string{"medium", "high"}, DefaultEffort: "medium"},
+		{ID: "incomplete", Efforts: []string{"low"}, DefaultEffort: "high"},
+	}}
+	for model, want := range map[string]string{"": "high", "first": "high", "other": "medium", "unknown": "", "incomplete": ""} {
+		if got := catalog.ResumeEffort(model); got != want {
+			t.Errorf("model %q got %q, want %q", model, got, want)
+		}
+	}
+	catalog.Effort = "unsupported"
+	if catalog.ResumeEffort("") != "low" {
+		t.Error("unsupported override must not mask the model default")
+	}
+}
+
 func TestNativeModelCatalog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "codex")
 	script := `#!/bin/sh

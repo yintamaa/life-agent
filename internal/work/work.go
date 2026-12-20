@@ -751,11 +751,24 @@ func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string
 			return err
 		}
 	}
-	m.steerLead(ctx, t)
 	event := map[string]string{"text": text}
 	if turn.Effort != "" || effort != nil {
 		event["effort"] = turn.Effort
 	}
+	// Only an explicit reset changes the native thread. Old clients omit
+	// effort, and must retain the saved choice. Persist the empty override
+	// but send Codex the concrete default, since resume inherits by default.
+	if effort != nil && *effort == "" && turn.Runtime == "codex" && turn.SessionID != "" {
+		catalog, err := m.SessionModels(ctx, t.Node, t.Workspace, t.Runtime)
+		if err != nil {
+			return err
+		}
+		turn.Effort = catalog.ResumeEffort(turn.Model)
+		if !catalog.CanEffort || turn.Effort == "" {
+			return errors.New("未确认当前模型的默认思考等级，请重新读取或选择具体档位")
+		}
+	}
+	m.steerLead(ctx, t)
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	if automatic != nil {
 		queued.Automatic = automatic

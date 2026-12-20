@@ -546,6 +546,12 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 				return
 			}
 		}
+		// The foreground assistant queues default selections separately from
+		// explicit levels. Resolve at execution, outside the Hub's team lock,
+		// so an earlier queued turn cannot leak its override into this one.
+		if nativeCodex && req.Main && spec.SessionID != "" && spec.Effort == "" {
+			spec.Effort = n.Models(runCtx, "codex").ResumeEffort(spec.Model)
+		}
 		err := rt.Run(runCtx, spec, emit)
 		switch {
 		case errors.Is(err, context.Canceled):

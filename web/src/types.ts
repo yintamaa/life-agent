@@ -313,7 +313,7 @@ export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface NativeSkill { id: string; name: string; scope: string }
 export interface NativeView {
   settings_revision?: number;
-  reasoning?: { model: string; thread: string; levels: string[] | null; applied_turn?: string; applied_effort?: string };
+  reasoning?: { model: string; thread: string; levels: string[] | null; turn_switching?: boolean; applied_turn?: string; applied_effort?: string };
   failure?: string;
   revision: number;
   turn?: string;

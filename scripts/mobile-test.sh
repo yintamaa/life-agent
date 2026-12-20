@@ -19,7 +19,7 @@ cleanup() {
 }
 trap cleanup EXIT
 go test -c -tags mobiletest -o "$tmp/mobile.test" ./internal/pairlink
-"$tmp/mobile.test" -test.v -test.run '^TestPhoneSimulator$' -test.timeout=20m >"$tmp/hub.log" 2>&1 &
+"$tmp/mobile.test" -test.v -test.run '^TestPhoneSimulator$' -test.timeout=30m >"$tmp/hub.log" 2>&1 &
 pid=$!
 for _ in $(seq 1 100); do
   if grep -q "Simulator receiver ready" "$tmp/hub.log"; then break; fi

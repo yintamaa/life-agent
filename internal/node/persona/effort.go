@@ -5,6 +5,35 @@ import (
 	"errors"
 )
 
+// TurnSwitching checks the loaded thread because project-local configuration
+// can differ from that of the server. Nil means the flag is unavailable or
+// the runtime could not verify it. Future turns remain independently editable.
+func (call Call) TurnSwitching(ctx context.Context, id string) *bool {
+	params := map[string]any{"threadId": id, "limit": 500}
+	for range 5 {
+		var page struct {
+			Data []struct {
+				Name    string
+				Enabled *bool
+			}
+			NextCursor string
+		}
+		if call(ctx, "experimentalFeature/list", params, &page) != nil {
+			return nil
+		}
+		for _, feature := range page.Data {
+			if feature.Name == "step_model_switching" {
+				return feature.Enabled
+			}
+		}
+		if page.NextCursor == "" || page.NextCursor == params["cursor"] {
+			break
+		}
+		params["cursor"] = page.NextCursor
+	}
+	return nil
+}
+
 // SetEffort changes one explicit scope. Never fall back from a running turn
 // to a thread default, and never resend user input to change a setting.
 func (call Call) SetEffort(ctx context.Context, id, turn, scope, effort string) error {

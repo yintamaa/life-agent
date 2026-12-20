@@ -21,8 +21,9 @@ export function effortOptions(catalog: ModelCatalog, model = "") {
   const fallback = catalog.runtime === "agy" ? ["none", "low", "medium", "high", "xhigh", "max"]
     : catalog.runtime === "claude-code" ? ["low", "medium", "high", "xhigh", "max"] : [];
   const levels = selected?.efforts ?? fallback;
-  return { levels: [...new Set(levels.filter(Boolean))],
-    defaultLevel: (!model || model === catalog.default ? catalog.effort : "") || selected?.default_effort || "" };
+  const configured = !model || model === catalog.default ? catalog.effort : "";
+  const defaultLevel = [configured, selected?.default_effort].find(level => level && levels.includes(level)) || "";
+  return { levels: [...new Set(levels.filter(Boolean))], defaultLevel };
 }
 
 export function EffortPicker({ catalog, model, value, onChange, disabled, retry }: {

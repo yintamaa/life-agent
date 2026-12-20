@@ -58,7 +58,14 @@ final class PairingTests: XCTestCase {
         let selected = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "思考等级，低")).firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout: 10), app.debugDescription)
         web.buttons["关闭"].firstMatch.tap()
-        XCTAssertTrue(web.buttons["外部消息"].waitForExistence(timeout: 10), web.debugDescription)
+        // WebKit maps aria-pressed tabs to switches on current iOS versions.
+        let external = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "外部消息")).firstMatch
+        XCTAssertTrue(external.waitForExistence(timeout: 10), web.debugDescription)
+        external.tap()
+        let empty = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "尚未连接外部消息来源")).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), web.debugDescription)
+        web.buttons["查看工作台消息"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 20), app.debugDescription)

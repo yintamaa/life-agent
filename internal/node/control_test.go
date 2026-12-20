@@ -60,7 +60,7 @@ func TestLocalReadOnlyCodexEffort(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	s := outsideScanner{control: true}
-	var loaded, selectable, working, active, missing, changed int
+	var loaded, selectable, working, active, missing, changed, enabled, disabled int
 	for _, o := range s.scan(ctx) {
 		if o.Runtime != "codex" || o.Control == nil || !o.Control.supports("effort") {
 			continue
@@ -77,6 +77,13 @@ func TestLocalReadOnlyCodexEffort(t *testing.T) {
 				t.Error("failed to read current model metadata")
 			} else if v.Model != "" && len(v.Levels) > 0 {
 				selectable++
+				if v.TurnSwitching != nil {
+					if *v.TurnSwitching {
+						enabled++
+					} else {
+						disabled++
+					}
+				}
 			}
 			if o.State == OutsideWorking {
 				working++
@@ -92,7 +99,7 @@ func TestLocalReadOnlyCodexEffort(t *testing.T) {
 		}
 		w.conn.Close()
 	}
-	t.Log("loaded", loaded, "with levels", selectable, "working", working, "active turn IDs", active, "missing from file tail", missing, "different from file", changed)
+	t.Log("loaded", loaded, "with levels", selectable, "working", working, "active turn IDs", active, "missing from file tail", missing, "different from file", changed, "turn switching enabled", enabled, "disabled", disabled)
 	if loaded == 0 {
 		t.Skip("no active Codex window")
 	}
@@ -250,6 +257,10 @@ func TestOutsideCodexProtocol(t *testing.T) {
 				var args struct{ ThreadID string }
 				json.Unmarshal(msg.Params, &args)
 				result = map[string]any{"thread": map[string]any{"id": args.ThreadID, "model": "example", "reasoningEffort": effort, "status": map[string]string{"type": status}}}
+			case "experimentalFeature/list":
+				var args struct{ ThreadID string }
+				json.Unmarshal(msg.Params, &args)
+				result = map[string]any{"data": []any{map[string]any{"name": "step_model_switching", "enabled": args.ThreadID == tidLive}}}
 			case "model/list":
 				result = json.RawMessage(`{"data":[{"model":"example","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}`)
 			case "thread/turns/list":
@@ -341,6 +352,13 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	if err := other.call(ctx, "test/release", nil, &answer); err != nil || answer != "second" || <-wait != "first" {
 		t.Fatal("mixed RPC responses", err)
 	}
+	if v, err := other.effort(ctx); err != nil || v.TurnSwitching == nil || *v.TurnSwitching || len(v.Levels) != 2 {
+		t.Fatal("disabled turn feature must preserve future options", err)
+	}
+	unsupported := ControlRequest{Action: "turn_effort", Model: "example", PreviousEffort: "low", Effort: "high", State: OutsideWorking, TurnID: "turn-one"}
+	if err := other.updateEffort(ctx, unsupported); err == nil || !strings.Contains(err.Error(), "本轮调整") {
+		t.Fatal("disabled thread allowed a turn settings write", err)
+	}
 	other.close()
 	if msg := <-wire; msg.Method != "thread/unsubscribe" || !strings.Contains(string(msg.Params), tidExec) {
 		t.Fatal(msg)
@@ -368,7 +386,7 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	if msg := <-wire; msg.Method != "thread/settings/update" || strings.Contains(string(msg.Params), "turnId") {
 		t.Fatal("wrong settings scope", msg.Method)
 	}
-	if v, err := c.effort(ctx); err != nil || v.Thread != "high" || len(v.Levels) != 2 {
+	if v, err := c.effort(ctx); err != nil || v.Thread != "high" || len(v.Levels) != 2 || v.TurnSwitching == nil || !*v.TurnSwitching {
 		t.Fatal("incorrect settings readback", v, err)
 	}
 	o := OutsideSession{State: OutsideIdle}

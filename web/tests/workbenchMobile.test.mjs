@@ -19,6 +19,9 @@ test("模型目录控制等级，切换后不会把原模型的档位当作受�
     models:[{id:"one",efforts:["low","high","ultra","persistent","high"]},{id:"two",efforts:["low"]}]};
   assert.deepEqual(effortOptions(catalog).levels,["low","high","ultra","persistent"]);
   assert.deepEqual(effortOptions(catalog,"two"),{levels:["low"],defaultLevel:""});
+  const fallback = { ...catalog, effort: "unavailable", models: [{...catalog.models[0], default_effort:"low"}] };
+  assert.equal(effortOptions(fallback).defaultLevel,"low");
+  assert.equal(effortOptions({...fallback,effort:"high"}).defaultLevel,"high");
   assert.equal(effortName("persistent"),"持续");
   assert.equal(effortName("future"),"future");
   const html = renderToStaticMarkup(createElement(EffortPicker,{catalog,model:"two",value:"ultra",onChange(){}}));

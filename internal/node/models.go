@@ -25,6 +25,29 @@ type ModelCatalog struct {
 	Default              string        `json:"default,omitempty"`
 	Effort               string        `json:"effort,omitempty"`
 }
+
+// ResumeEffort returns the same default the picker presents. Codex resumes
+// the previous turn's effort when an override is simply omitted. Never carry
+// a configured level across to an unrelated model or guess a missing value.
+func (c ModelCatalog) ResumeEffort(model string) string {
+	if model == "" {
+		model = c.Default
+	}
+	for _, option := range c.Models {
+		if option.ID != model {
+			continue
+		}
+		if model == c.Default && slices.Contains(option.Efforts, c.Effort) {
+			return c.Effort
+		}
+		if slices.Contains(option.Efforts, option.DefaultEffort) {
+			return option.DefaultEffort
+		}
+		break
+	}
+	return ""
+}
+
 type modelCache struct {
 	sync.Mutex
 	until  time.Time

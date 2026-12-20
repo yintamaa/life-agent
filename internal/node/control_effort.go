@@ -14,6 +14,7 @@ type ThreadEffort struct {
 	Model         string   `json:"model"`
 	Thread        string   `json:"thread"`
 	Levels        []string `json:"levels"`
+	TurnSwitching *bool    `json:"turn_switching,omitempty"`
 	AppliedTurn   string   `json:"applied_turn,omitempty"`
 	AppliedEffort string   `json:"applied_effort,omitempty"`
 }
@@ -29,7 +30,8 @@ func (c *codexClient) effort(ctx context.Context) (*ThreadEffort, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &ThreadEffort{Model: thread.Model, Thread: thread.ReasoningEffort}
+	v := &ThreadEffort{Model: thread.Model, Thread: thread.ReasoningEffort,
+		TurnSwitching: persona.Call(c.call).TurnSwitching(ctx, c.id)}
 	for _, m := range catalog.Models {
 		if m.ID == v.Model {
 			v.Levels = m.Efforts
@@ -69,6 +71,9 @@ func (c *codexClient) updateEffort(ctx context.Context, r ControlRequest) error 
 	}
 	call := persona.Call(c.call)
 	if r.Action == "turn_effort" {
+		if v.TurnSwitching == nil || !*v.TurnSwitching {
+			return errors.New("原窗口未确认支持本轮调整，请重新读取。后续轮次未改变")
+		}
 		if r.State != OutsideWorking || r.TurnID == "" || call.ActiveTurn(ctx, c.id) != r.TurnID {
 			return errors.New("本轮已经结束或尚未同步，请刷新后重试")
 		}

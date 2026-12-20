@@ -78,7 +78,9 @@ func TestPhoneSimulator(t *testing.T) {
 	h.lan.listener = ln
 	h.lan.requests = map[string]map[*http.Request]context.CancelFunc{}
 	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(spki))
-	h.lan.code, h.lan.until = code, time.Now().Add(15*time.Minute)
+	// A cold Xcode runner can spend more than 15 minutes installing its
+	// simulator. This lifetime applies only to the loopback test fixture.
+	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		if manager || r.Method != http.MethodGet {
 			http.Error(w, "read only", 403)

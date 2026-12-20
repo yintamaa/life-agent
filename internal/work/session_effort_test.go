@@ -1,10 +1,75 @@
 package work
 
 import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
-	"testing"
 )
+
+func TestCodexResetSendsConcreteDefaultAndStoresNoOverride(t *testing.T) {
+	ctx := t.Context()
+	m, st, rt := assistantRig(t, func(agent.Spec) string { return "answer" })
+	path := filepath.Join(t.TempDir(), "codex")
+	script := `#!/bin/sh
+test "$1" = app-server || exit 1
+while read -r line; do
+ case "$line" in
+ *initialized*) ;;
+ *initialize*) echo '{"id":1,"result":{}}' ;;
+ *model/list*) echo '{"id":2,"result":{"data":[{"model":"sample","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}}' ;;
+ *config/read*) echo '{"id":3,"result":{"config":{"model":"sample","model_reasoning_effort":"high"}}}' ;;
+ esac
+done`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	executor, err := node.New(node.Config{Name: "reset", DataDir: t.TempDir(), Codex: node.RuntimeConfig{Path: path},
+		Workspaces: []node.Workspace{{Name: "repo", Path: t.TempDir()}}}, m, "/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor.RegisterRuntime(&codexMain{rt})
+	m.Attach(LocalLink{N: executor})
+	for _, model := range []string{"", "unknown"} {
+		task, err := m.Create(ctx, CreateReq{Node: "reset", Workspace: "repo", Runtime: "codex", Model: model, Instruction: "start", Effort: "low"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait := func() {
+			waitFor(t, "idle Codex", func() bool {
+				v, err := st.GetTask(ctx, task.ID)
+				return err == nil && v.Status == store.TaskIdle && v.SessionID != ""
+			})
+		}
+		wait()
+		err = m.ContinueWithEffort(ctx, task.ID, "reset", ptr(""))
+		if model == "unknown" {
+			saved, readErr := st.GetTask(ctx, task.ID)
+			if err == nil || readErr != nil || saved.Effort != "low" || len(rt.prompts(task.ID)) != 1 {
+				t.Fatal("reset with no verified default must not dispatch or clear the saved setting")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait()
+		saved, err := st.GetTask(ctx, task.ID)
+		if err != nil || saved.Effort != "" {
+			t.Fatal("default must not become a permanent explicit override")
+		}
+		rt.mu.Lock()
+		turn := rt.specs[len(rt.specs)-1]
+		rt.mu.Unlock()
+		if turn.Effort != "high" || turn.SessionID != saved.SessionID {
+			t.Fatal("resume did not receive the configured default in the original session")
+		}
+	}
+}
 
 func TestSessionEffortSurvivesFollowUpAndClear(t *testing.T) {
 	m, st, rt := assistantRig(t, func(agent.Spec) string { return "answer" })
