@@ -1,3 +1,4 @@
+import { PairingLink } from "../packages/desk";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { subscribe } from "../api";
@@ -46,11 +47,15 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
       <div className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
         aria-label={full ? "会话" : "Agent 实时过程"}>
         {full ? (
-          <button className="session-back icon-btn" aria-label="返回" title="返回" onClick={onClose}><ArrowLeft size={18}/></button>
+          <>
+            <button className="session-back icon-btn" aria-label="返回" title="返回" onClick={onClose}><ArrowLeft size={18}/></button>
+            <PairingLink/>
+          </>
         ) : (
           <div className="agent-panel-bar">
             <PanelResize />
             <span className="agent-panel-label">{ext ? "会话预览" : "Agent 实时过程"}</span>
+            <PairingLink/>
             <button className="btn btn-quiet btn-sm" onClick={() => onOpenFull(taskId)} title="在主区打开">
               <Maximize2 size={14}/>展开
             </button>

@@ -1,3 +1,4 @@
+import { PairingLink } from "../packages/desk";
 import { InboxTriage } from "./InboxTriage";
 import { InboxFilters, parseView } from "../packages/inbox";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -238,6 +239,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
             <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
             {sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
           </div>
+          <PairingLink/>
         </div>
         {(sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
           <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>

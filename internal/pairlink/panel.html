@@ -76,7 +76,7 @@ p,small{color:#70635b}section{box-shadow:0 2px 6px #583c2010;border-color:#e6ded
 <section><h2 id="heading"></h2><div id="list"></div></section>
 <section id="node" hidden>
 <h2>接入别的 Hub</h2>
-<p>在目标电脑打开「设置 → 设备配对」，生成配对码。配对时当前连接不中断。</p>
+<p>在目标电脑工作台右上角点「设备配对 → 生成配对码」。配对时当前连接不中断。</p>
 <form id="nearby">
 <label>Hub 配对码<input id="digits" required placeholder="XXXX XXXX XXXX" autocapitalize="characters" autocomplete="off" maxlength="18" spellcheck="false"></label>
 <button class="go">请求配对</button>
@@ -104,7 +104,27 @@ function button(text,fn,cls=''){
  b.onclick=fn
  return b
 }
-const localNode=new URLSearchParams(location.search).get('node')==='1'
+const params=new URLSearchParams(location.search)
+const localNode=params.get('node')==='1'
+if(params.get('from')==='desk'){
+ // The workbench opened this tab without an opener. Keep one history entry
+ // so browsers can close it even after switching between the Hub and Node.
+ for(const id of ['host-tab','node-tab']){
+  const link=el(id), url=new URL(link.href)
+  url.searchParams.set('from','desk')
+  link.href=url.href
+  link.onclick=e=>{
+   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+   e.preventDefault()
+   location.replace(link.href)
+  }
+ }
+ el('back').onclick=e=>{
+  e.preventDefault()
+  window.close()
+  setTimeout(()=>location.replace('/?ui=2'),250)
+ }
+}
 let expires=0, pendingHost='', previousCode=''
 function network(v){
  const n=v.Network

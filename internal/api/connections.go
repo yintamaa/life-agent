@@ -41,7 +41,7 @@ func workbenchManagement(next http.HandlerFunc) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		if !canManage(r) || r.Header.Get("X-Lifeagent-Admin") != "1" {
 			if UserFrom(r.Context()) == "android" {
-				writeErr(w, 403, "请在电脑的「设置 → 设备配对」为这台手机允许管理。")
+				writeErr(w, 403, "请点电脑工作台右上角的「设备配对」，为这台手机点「允许管理」。")
 			} else {
 				writeErr(w, 403, "请在运行服务的电脑上用本机地址管理连接")
 			}

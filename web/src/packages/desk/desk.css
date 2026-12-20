@@ -19,3 +19,12 @@
   .desk-art { width:47%; }
   .desk-landscape h1 { font-size:21px; max-width:72%; }
 }
+
+.desk-pair {
+  display:inline-flex; flex:none; align-items:center; justify-content:center; gap:7px;
+  min-height:36px; padding:0 12px; border:1px solid transparent; border-radius:10px;
+  background:var(--accent-soft,#f8eddf); color:var(--accent,#83472c);
+  font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap;
+}
+.desk-pair:hover { border-color:currentColor; }
+.desk-pair:focus-visible { outline:2px solid var(--focus,currentColor); outline-offset:2px; }

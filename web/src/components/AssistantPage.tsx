@@ -1,3 +1,4 @@
+import { PairingLink } from "../packages/desk";
 import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
@@ -480,6 +481,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               </button>
             )}
           </span>
+          <PairingLink/>
         </div>
         <ViewTabs<"chat" | "wall" | "team"> className="tabs assistant-tabs" label="小刺" value={tab} onChange={setTab}
           items={[

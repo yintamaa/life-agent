@@ -1,0 +1,63 @@
+/* Keep the link in the title row, outside each page's scrolling content. */
+.desk-top > h1 { margin:0; font-size:20px; }
+.desk-top > .desk-pair, .new-session header > .desk-pair { margin-left:auto; }
+.studio .page-title-row:has(> .desk-pair) h1 { margin-right:auto; }
+.agents-page .page-head:has(.desk-pair) { padding-right:26px; }
+.new-session > header:has(.desk-pair) {
+  position:sticky; top:-12px; padding-top:12px; margin-top:-12px; background:var(--canvas); z-index:1;
+}
+
+/* The preview owns the right edge when open. Leave Expand and Close together. */
+.app.has-panel .main .desk-pair { display:none; }
+.agent-panel-bar:has(.desk-pair) { min-height:48px; }
+.agent-panel-bar .desk-pair { margin-right:8px; }
+.session-page > .desk-pair { position:absolute; right:24px; top:14px; }
+.app:not(.has-panel) .session-page:has(> .desk-pair) .task-head { padding-right:140px; }
+@container (max-width:600px) {
+  .app:not(.has-panel) .session-page:has(> .desk-pair) .task-head {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; padding-right:12px;
+  }
+  .app:not(.has-panel) .session-page:has(> .desk-pair) .thread-title { display:contents; }
+  .app:not(.has-panel) .session-page:has(> .desk-pair) .thread-name {
+    grid-column:1/-1; margin-right:126px; line-height:40px;
+  }
+  .app:not(.has-panel) .session-page:has(> .desk-pair) .task-meta { min-width:0; overflow-wrap:anywhere; }
+}
+
+.app:not(.has-panel) .page-title-row:has(> .desk-pair) { flex-wrap:nowrap; }
+.page-title-row:has(> .desk-pair) > h1 { flex:none; }
+@media (max-width:1000px) {
+  .page-title-row:has(> .desk-pair) { gap:8px; }
+  .page-title-row:has(> .desk-pair) .assistant-hh { max-width:42px; height:auto; }
+  .page-title-row:has(> .desk-pair) .assistant-line { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+  .page-title-row:has(> .desk-pair) .page-title-actions { flex-wrap:wrap; justify-content:flex-end; }
+}
+@media (max-width:900px) {
+  .app:not(.has-panel) :is(.memory-page,.messages-page) .page-title-row:has(> .desk-pair) {
+    flex-wrap:wrap; justify-content:space-between;
+  }
+  .app:not(.has-panel) :is(.memory-page,.messages-page) .page-title-row:has(> .desk-pair) > :is(.page-title-actions,.studio-meta) {
+    order:1; flex-basis:100%; justify-content:flex-start;
+  }
+}
+@media (max-width:760px) {
+  .desk-pair { padding-inline:7px; gap:5px; }
+  .desk-top:has(.desk-pair) { padding-inline:10px; }
+  .desk-top:has(.desk-pair) strong { flex:none; }
+  .desk-tools:has(.desk-pair) .desk-trigger { white-space:nowrap; }
+  .app .messages-page.has-detail .page-head:has(.desk-pair) { display:block; padding-block:6px; }
+  .messages-page.has-detail .page-head:has(.desk-pair) > :not(.page-title-row),
+  .messages-page.has-detail .page-head:has(.desk-pair) .page-title-actions { display:none; }
+
+  .session-page > .desk-pair { right:12px; }
+}
+@media (max-width:480px) {
+  .app:not(.has-panel) .page-title-row:has(> .desk-pair) {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+  }
+  .page-title-row > .desk-pair { grid-area:1/3; }
+  .page-title-row:has(.desk-pair) > :is(.page-title-actions,.studio-meta,button) {
+    grid-column:1/-1; justify-self:start; margin-left:0;
+  }
+  .page-title-row:has(.desk-pair) > .page-title-actions:empty { display:none; }
+}

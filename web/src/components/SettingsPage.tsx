@@ -1,7 +1,8 @@
+import { PairingURL } from "../packages/desk";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp } from "../lib/push";
 import { pairedPhone } from "../packages/phone";
-import { useState, useEffect } from "react";
+import { useContext, useState, useEffect } from "react";
 import { Setup } from "../packages/onboarding";
 import { api, ApiError, isMock, postJSON, req } from "../api";
 import { ConfigForm, PreferenceFields, type Preferences, type Snapshot, type Change } from "../packages/preferences";
@@ -20,7 +21,7 @@ const setupProbes = {
 };
 const repo = "https://github.com/yintamaa/life-agent";
 const setupLinks = { downloads: "https://yintamaa.github.io/life-agent/", agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
-  pair: "/pairing", phone: "/pairing", guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
+  guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
   step: (id: string) => "#/settings?setup=" + id,
   toolName: (id: string) => RUNTIME_LABEL[id] ?? id,
   phoneURL: location.protocol === "https:" && !["localhost","127.0.0.1","[::1]"].includes(location.hostname) ? location.origin + location.pathname : undefined };
@@ -40,6 +41,7 @@ export function SettingsPage({ pages, value, onChange }: {
   value: Preferences;
   onChange: (next: Preferences) => void;
 }) {
+  const pairing = useContext(PairingURL);
   const paired = pairedPhone();
   const mobile = isAndroidApp() || paired;
   const [manager,setManager] = useState(false);
@@ -58,14 +60,17 @@ export function SettingsPage({ pages, value, onChange }: {
   const focused = !isMock() && step && ["agent","channels","phone","history"].includes(step);
   return <div className="settings-page" key={step}>
     <div>
-      {!focused && <h1>设置</h1>}
-      {!isMock() && <Setup paired={mobile} selected={step} probes={setupProbes} links={setupLinks}/>}
+      {!focused && !pairing && <h1>设置</h1>}
+      {!isMock() && <Setup paired={mobile} selected={step} probes={setupProbes} links={{ ...setupLinks, pair: pairing, phone: pairing }}/>}
       {!focused && <>
-      {!isMock() && !mobile && <p><a href="/pairing">设备配对</a>　·　<a href={setupLinks.guide} target="_blank" rel="noreferrer">配置说明 ↗</a></p>}
+      {!isMock() && !mobile && <p>
+        {pairing && <><a href={pairing} target="_blank" rel="noopener noreferrer">设备配对</a>　·　</>}
+        <a href={setupLinks.guide} target="_blank" rel="noreferrer">配置说明 ↗</a>
+      </p>}
       {mobile && <section className="setup-check">
         <h2>已连接电脑工作台</h2>
         <p>手机采集、通知和重新配对在右上角菜单的「手机设置」里。</p>
-        {paired && !manager && <p>要在手机管理工作台，请在电脑打开「设置 → 设备配对」，找到本机后点「允许管理」。</p>}
+        {paired && !manager && <p>要在手机管理工作台，请点电脑工作台右上角的「设备配对」，找到本机后点「允许管理」。</p>}
         {!paired && <p>沿用旧版连接。要使用设备配对，请在电脑生成配对码，再在「手机设置」里重新配对。</p>}
         <a href="#/agents">打开 Agent 工作台 →</a>
       </section>}

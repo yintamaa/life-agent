@@ -1,7 +1,7 @@
 import { isAndroidApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
 import { deskPreview } from "../lib/deskPreview";
-import { ActivityDrawer, Overview } from "../packages/desk";
+import { ActivityDrawer, Overview, PairingLink } from "../packages/desk";
 import { Plus, Sun } from "lucide-react";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendOnEnter } from "../packages/composer";
@@ -252,6 +252,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
           <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
           <button aria-label="新建会话" onClick={() => onNavigate("new")}><Plus size={18}/></button>
           <AppearancePicker/>
+          <PairingLink/>
         </div>
       </header>}
       <div className="home-scroll">
