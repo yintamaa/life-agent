@@ -64,6 +64,7 @@ p,small{color:#70635b}section{box-shadow:0 2px 6px #583c2010;border-color:#e6ded
 </section>
 <section>
 <div class="row"><h2>公网中继</h2><button id="disable" hidden>停用中继</button></div>
+<p id="relay-status" role="status"></p>
 <p id="current"></p>
 <details id="options"><summary>配置自建中继</summary>
 <p>两端使用相同的中继地址。加密连接只转发节点协议，管理页面仅在本机可用。</p>
@@ -199,6 +200,11 @@ function paint(v){
  el('role').textContent=hub?'Hub 设置':'Node 设置'
  el('name').textContent=v.Name
  el('status').textContent=hub?'本机 Hub':v.Status
+ if(hub){
+  const status=el('relay-status')
+  if(status.textContent!==v.Status)status.textContent=v.Status
+  status.className=v.Status==='中继在线'?'status':v.Address&&v.Status!=='中继连接中'?'warn':''
+ }
  el('code').textContent=v.Code.replace(/(\d{3})(?=\d)/g,'$1 ')
  el('current').textContent=v.Address||'可选。跨内网连接时，Hub 和节点都主动连接中继。'
  el('disable').hidden=!v.Address
@@ -300,7 +306,10 @@ async function update(a){
   paint(v)
  }catch(e){
   if(seq===version)el('notice').textContent=a?e.message:'无法连接本机服务，请检查进程。'
-  if(!a)el('status').textContent='本机服务离线'
+  if(!a&&seq===version){
+   el('status').textContent='本机服务离线'
+   el('relay-status').textContent=''
+  }
  }finally{if(a)busy=false}
 }
 update()

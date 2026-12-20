@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-109 | 使用自有域名验证公网中继 | blocked | P1 | agent | 2026-12-20 | [context](context/TASK-109.md) | 本机双工作台和 HTTPS 反代通过，待确认公网域名与服务器入口 |
 | TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 0.3.3 已发布并部署。电脑工作台右上角常驻设备配对，返回保留草稿。实体手机和部分工具路径待验 |
 | TASK-107 | 主动发现用户路径断点与交付复验 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-107.md) | 单任务复核拦截默认配对阻断，完整路径及 PD 目标回归通过 |
 | TASK-106 | 消息栏目与渠道端到端验收 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-106.md) | 已撤下 12 类推荐，修复手机来源误报。四平台真实接入待授权和真机验证 |

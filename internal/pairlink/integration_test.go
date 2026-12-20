@@ -155,3 +155,57 @@ func TestLegacyConfig(t *testing.T) {
 	must(t, n.act(Action{Op: "switch", ID: "legacy"}))
 	until(t, func() bool { return n.view().Status == "已连接" })
 }
+
+func TestRelayRegistrationRecovery(t *testing.T) {
+	h, err := NewHub(t.Context(), t.TempDir(), "test", nil)
+	must(t, err)
+	ts := httptest.NewServer(Relay("correct"))
+	defer ts.Close()
+	set := func(key string) {
+		t.Helper()
+		must(t, h.act(Action{Op: "relay", Address: ts.URL, Secret: key}))
+	}
+	set("wrong")
+	until(t, func() bool {
+		return h.view().Status == "中继拒绝注册，请核对注册密钥和代理访问权限"
+	})
+	set("correct")
+	until(t, func() bool { return h.view().Status == "中继在线" })
+	must(t, h.act(Action{Op: "relay"}))
+	if got := h.view().Status; got != "未启用中继" {
+		t.Fatal(got)
+	}
+}
+
+func TestRelayRegistrationDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		code     int
+		expected string
+	}{
+		{"gateway_auth", 401, "中继拒绝注册，请核对注册密钥和代理访问权限"},
+		{"wrong_path", 404, "中继握手失败，请检查地址和反向代理的 WebSocket 配置"},
+		{"busy", 503, "中继暂时不可用，正在重试"},
+		{"untrusted_certificate", 0, "无法验证中继证书，请检查域名和 HTTPS 证书"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.code == 0 {
+					t.Error("untrusted server received an HTTP request")
+					return
+				}
+				http.Error(w, "sensitive proxy response", tc.code)
+			})
+			start := httptest.NewServer
+			if tc.code == 0 {
+				start = httptest.NewTLSServer
+			}
+			ts := start(handler)
+			defer ts.Close()
+			_, err := dial(t.Context(), ts.URL, "/link/wait", "123456789", "test-secret")
+			if err == nil || err.Error() != tc.expected {
+				t.Fatalf("unexpected diagnostic: %v", err)
+			}
+		})
+	}
+}

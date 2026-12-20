@@ -30,6 +30,7 @@ type Hub struct {
 	sessions map[*stream]Peer
 	reset    context.CancelFunc
 	ready    map[string]bool
+	problems map[string]string
 	slots    chan struct{}
 	last     time.Time
 }
@@ -52,9 +53,14 @@ func (h *Hub) view() View {
 	h.prune()
 	v := View{Role: "hub", Network: h.networkView(), Embedded: h.embedded, Name: h.name, Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
 	if v.Address != "" {
-		v.Status = "中继连接中，请检查地址和注册密钥"
-		if h.ready[h.id.ID] && h.ready[v.Code] {
+		v.Status = "中继连接中"
+		switch {
+		case h.ready[h.id.ID] && h.ready[v.Code]:
 			v.Status = "中继在线"
+		case h.problems[h.id.ID] != "":
+			v.Status = h.problems[h.id.ID]
+		case h.problems[v.Code] != "":
+			v.Status = h.problems[v.Code]
 		}
 	}
 	for _, p := range h.data.Peers {
@@ -187,6 +193,7 @@ func (h *Hub) restart() {
 	ctx, cancel := context.WithCancel(h.ctx)
 	h.reset = cancel
 	h.ready = map[string]bool{}
+	h.problems = map[string]string{}
 	if h.data.Address != "" {
 		for _, route := range []string{h.data.Code, h.id.ID} {
 			go h.wait(ctx, h.data.Address, h.data.Secret, route)
@@ -209,6 +216,7 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string) {
 				h.Lock()
 				if ctx.Err() == nil {
 					h.ready[key] = true
+					delete(h.problems, key)
 				}
 				h.Unlock()
 				_, b, e = c.ReadMessage()
@@ -227,6 +235,14 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string) {
 			stop()
 			c.Close()
 		}
+		h.Lock()
+		if ctx.Err() == nil {
+			h.problems[key] = "中继连接已断开，正在重试"
+			if err != nil {
+				h.problems[key] = err.Error()
+			}
+		}
+		h.Unlock()
 		select {
 		case <-ctx.Done():
 			return

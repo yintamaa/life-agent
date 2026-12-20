@@ -246,7 +246,27 @@ func dialTransport(ctx context.Context, address, path, key, secret string, lan b
 		d.Proxy = nil
 		d.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
 	}
-	c, _, err := d.DialContext(ctx, base+path, h)
+	c, resp, err := d.DialContext(ctx, base+path, h)
+	if err != nil && path == "/link/wait" {
+		// Only send fixed, actionable diagnostics to the local UI. Avoid
+		// echoing response bodies, proxy URLs or credentials.
+		var certErr *tls.CertificateVerificationError
+		var dnsErr *net.DNSError
+		switch {
+		case resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden):
+			return nil, errors.New("中继拒绝注册，请核对注册密钥和代理访问权限")
+		case resp != nil && resp.StatusCode == http.StatusServiceUnavailable:
+			return nil, errors.New("中继暂时不可用，正在重试")
+		case resp != nil:
+			return nil, errors.New("中继握手失败，请检查地址和反向代理的 WebSocket 配置")
+		case errors.As(err, &certErr):
+			return nil, errors.New("无法验证中继证书，请检查域名和 HTTPS 证书")
+		case errors.As(err, &dnsErr):
+			return nil, errors.New("无法解析中继域名，请检查域名和 DNS 设置")
+		default:
+			return nil, errors.New("无法连接中继，请检查网络和服务状态，正在重试")
+		}
+	}
 	if err == nil {
 		c.SetReadLimit(frameLimit)
 	}
