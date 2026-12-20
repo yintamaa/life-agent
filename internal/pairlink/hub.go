@@ -16,8 +16,13 @@ import (
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
+const lanTransport = "lan"
+
 type NodeHandler func(string, http.ResponseWriter, *http.Request)
 type Hub struct {
+	lan       localNetwork
+	embedded  bool
+	localName string
 	*state
 	ctx      context.Context
 	name     string
@@ -45,7 +50,7 @@ func (h *Hub) view() View {
 	h.Lock()
 	defer h.Unlock()
 	h.prune()
-	v := View{Role: "hub", Name: h.name, Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
+	v := View{Role: "hub", Network: h.networkView(), Embedded: h.embedded, Name: h.name, Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
 	if v.Address != "" {
 		v.Status = "中继连接中，请检查地址和注册密钥"
 		if h.ready[h.id.ID] && h.ready[v.Code] {
@@ -58,10 +63,17 @@ func (h *Hub) view() View {
 				p.Online = true
 			}
 		}
+		if p.Mobile {
+			p.Online = len(h.lan.requests[p.ID]) > 0
+		}
 		v.Peers = append(v.Peers, p)
 	}
 	for _, q := range h.pending {
-		q.Verify = q.Verify[:6]
+		if !q.Mobile {
+			q.Verify = q.Verify[:6]
+		} else {
+			q.Verify = ""
+		}
 		v.Requests = append(v.Requests, q)
 	}
 	return v
@@ -73,6 +85,11 @@ func (h *Hub) act(a Action) error {
 	next := h.data
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
+	case "invite":
+		return h.invite(a.Address)
+	case "cancel-invite":
+		h.endInvite()
+		return nil
 	case "relay":
 		if a.Address != "" {
 			if _, err := pairing.Endpoint(a.Address); err != nil {
@@ -93,16 +110,32 @@ func (h *Hub) act(a Action) error {
 		if !ok {
 			return errors.New("请求已过期")
 		}
-		if a.Code != q.Verify[6:] {
+		if q.LAN && !time.Now().Before(h.lan.until) {
+			delete(h.pending, a.ID)
+			return errors.New("配对码已过期，请重新生成")
+		}
+		expected := q.Verify
+		if !q.Mobile {
+			expected = q.Verify[6:]
+		}
+		if a.Code != expected {
 			delete(h.pending, a.ID)
 			return errors.New("核对数字不一致，已拒绝")
 		}
 		for id, p := range next.Peers {
-			if id != q.ID && p.Name == q.Name {
+			if !q.Mobile && !p.Mobile && id != q.ID && p.Name == q.Name {
 				return errors.New("已存在同名节点，请先核实并撤销旧授权")
 			}
 		}
+		q.Manage = q.Mobile && a.Manage
 		next.Peers[q.ID] = q.Peer
+	case "manage":
+		p, ok := next.Peers[a.ID]
+		if !ok || !p.Mobile {
+			return errors.New("未找到此手机的配对记录")
+		}
+		p.Manage = a.Manage
+		next.Peers[a.ID] = p
 	case "revoke":
 		delete(next.Peers, a.ID)
 	default:
@@ -123,8 +156,17 @@ func (h *Hub) act(a Action) error {
 		clear(h.pending)
 		h.restart()
 	case "approve":
+		if h.pending[a.ID].LAN {
+			h.endInvite()
+		}
 		delete(h.pending, a.ID)
+	case "manage":
+		h.disconnectPhone(a.ID)
 	case "revoke":
+		h.disconnectPhone(a.ID)
+		if !h.hasLANPeer() && h.lan.code == "" {
+			h.closeNetwork()
+		}
 		for k, q := range h.pending {
 			if q.ID == a.ID {
 				delete(h.pending, k)
@@ -237,7 +279,7 @@ func receive(r io.Reader) (hello, error) {
 func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) error {
 	h.Lock()
 	defer h.Unlock()
-	if addr != "" && addr != h.data.Address {
+	if addr != "" && addr != lanTransport && addr != h.data.Address {
 		return errors.New("中继已停用")
 	}
 	if v.Op == "pair" {
@@ -246,18 +288,22 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 			return errors.New("请求频繁，请稍后重试")
 		}
 		h.last = time.Now()
-		if v.Code != h.data.Code || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
+		lan := addr == lanTransport
+		if v.Name == h.localName && h.localName != "" {
+			return errors.New("节点与本机同名，请在另一台电脑设置不同的节点名")
+		}
+		if (lan && !h.validInvite(v.Code)) || (!lan && v.Code != h.data.Code) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
 			return errors.New("匹配码或节点名无效")
 		}
-		h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: addr != ""}, ch.Verify)
+		h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: addr != "" && !lan, LAN: lan}, ch.Verify)
 		return nil
 	}
 	p, ok := h.data.Peers[ch.Peer]
-	if !ok || p.Name != v.Name {
+	if !ok || p.Mobile || p.Name != v.Name || p.LAN != (addr == lanTransport) {
 		return errors.New("节点尚未获准或已撤销")
 	}
 	if v.Op == "link" {
-		h.sessions[c] = Peer{ID: ch.Peer, Relay: addr != ""}
+		h.sessions[c] = Peer{ID: ch.Peer, Relay: addr != "" && addr != lanTransport, LAN: p.LAN}
 		return nil
 	}
 	if v.Op == "probe" {

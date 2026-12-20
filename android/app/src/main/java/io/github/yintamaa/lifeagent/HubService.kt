@@ -29,6 +29,7 @@ class HubService : Service() {
     private lateinit var worker: HandlerThread
     private lateinit var handler: Handler
     @Volatile private var running = false
+    private val reconnect = java.util.concurrent.Semaphore(0)
     @Volatile private var conn: HttpURLConnection? = null
     private var stream: Thread? = null
     private var smsObserver: ContentObserver? = null
@@ -74,7 +75,7 @@ class HubService : Service() {
                 Uploader.kick(this@HubService)
                 // A socket on the old network may hang until the read timeout;
                 // drop it so the stream reconnects on the new one right away.
-                if (switched) conn?.disconnect()
+                if (switched) reconnectNow()
             }
         }
         cm.registerDefaultNetworkCallback(netCallback!!)
@@ -97,13 +98,19 @@ class HubService : Service() {
         }
     }
 
+    private fun reconnectNow() {
+        reconnect.release()
+        val current = conn
+        if (current != null) handler.post { current.disconnect() }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SCAN -> {
                 ensureSmsObserver()
                 handler.postDelayed(scanSms, 2000)
             }
-            ACTION_RECONNECT -> conn?.disconnect()
+            ACTION_RECONNECT -> reconnectNow()
         }
         return START_STICKY
     }
@@ -128,7 +135,7 @@ class HubService : Service() {
             val started = System.currentTimeMillis()
             try {
                 if (!prefs.configured) {
-                    Notifier.updateStatus(this, "未设置 hub 地址")
+                    Notifier.updateStatus(this, "请先与电脑配对")
                     Thread.sleep(30_000)
                     continue
                 }
@@ -144,7 +151,11 @@ class HubService : Service() {
             Notifier.updateStatus(this, "已断开，重连中…" + if (Status.streamError.isNotEmpty()) "（${Status.streamError}）" else "")
             if (System.currentTimeMillis() - started > 60_000) backoff = 1_000L
             try {
-                Thread.sleep(backoff)
+                if (reconnect.tryAcquire(backoff, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    reconnect.drainPermits()
+                    backoff = 1_000L
+                    continue
+                }
             } catch (e: InterruptedException) {
                 return
             }
@@ -161,7 +172,9 @@ class HubService : Service() {
         if (last.isNotEmpty()) c.setRequestProperty("Last-Event-ID", last)
         conn = c
         try {
+            if (prefs.hub != hub) return
             val code = c.responseCode
+            if (code == 401) throw IllegalStateException("授权已失效，请重新配对")
             if (code != 200) {
                 val body = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
                 throw IllegalStateException(HubClient.errorText(HubClient.Response(code, body)))

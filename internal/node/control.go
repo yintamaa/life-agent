@@ -243,6 +243,12 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 	}
 	s.acting.RLock()
 	defer s.acting.RUnlock()
+	n.mu.Lock()
+	paused := n.paused
+	n.mu.Unlock()
+	if paused {
+		return errors.New("节点已切换到其他 Hub")
+	}
 	if r.Action == "detach" && r.Request != "" && r.Lease == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()

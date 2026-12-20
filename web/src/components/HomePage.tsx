@@ -1,3 +1,4 @@
+import { isAndroidApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
 import { deskPreview } from "../lib/deskPreview";
 import { ActivityDrawer, Overview } from "../packages/desk";
@@ -283,7 +284,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
         </section>
         )}
         {onboarding && <StartHere links={{ agent: "#/settings?setup=agent",
-          phone: "#/settings?setup=phone", personal: "#/personal" }}/>}
+          phone: isAndroidApp() ? "" : "#/settings?setup=phone", personal: "#/personal" }}/>}
         {!deskPreview && !onboarding && highlights}
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {

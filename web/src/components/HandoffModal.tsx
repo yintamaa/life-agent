@@ -102,7 +102,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   }, [presets, choice]);
 
   const options = useMemo(() => (nodes ?? []).filter((n) => n.online && n.info).flatMap((n) =>
-    n.info!.workspaces.map((w) => ({ key: `${n.name}\u0000${w.name}`, node: n, ws: w }))), [nodes]);
+    (n.info!.workspaces ?? []).map((w) => ({ key: `${n.name}\u0000${w.name}`, node: n, ws: w }))), [nodes]);
   useEffect(() => {
     if (target || !options.length) return;
     const preferred = requestedTool && options.find(o => o.node.info?.runtimes.some(r => !r.error && r.name === requestedTool));
@@ -187,7 +187,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
 
   const noNode = nodes !== null && options.length === 0;
   const title = template ? template.name : conv ? "交给 Agent" : "新建任务";
-  const recipient = selected?.name || (custom ? [RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
+  const showNode = chosen && (chosen.node.name !== "local" || options.some(o => o.node !== chosen.node));
+  const recipient = selected?.name || (custom ? [showNode ? chosen.node.name : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   const targetFields = <>
@@ -227,7 +228,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
         <div className="first-tools">
           <details>
-            <summary title="会话设置"><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
+            <summary title={recipient ? "会话设置 · " + recipient : "会话设置"} aria-label={recipient ? "会话设置 · " + recipient : "会话设置"}><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
             <div className="handoff-grid no-ctx">
               {targetFields}
               {!nativeNotice && chosen && runtimes.some(r => r.name === runtime) &&

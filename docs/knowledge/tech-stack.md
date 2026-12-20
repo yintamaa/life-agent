@@ -125,9 +125,9 @@ assigned, err := worker.Assign(request)
 | 小组件、锁屏实时活动 | ✗ | ✅ | ✅ |
 
 - **PWA**：现有 `web/` 前端，`web/public/manifest.webmanifest` 与 `web/public/sw.js`，hub 用 Web Push 推送（`internal/push/push.go`）。一套代码覆盖手机和电脑，界面功能都在这里做。
-- **Android App**：只做原生才能做的事，即短信采集、通知采集、保持在线、内嵌网页。不重写界面，避免同一功能在每个端各写一遍。2026-12-03 已实现（`android/`，Kotlin，无第三方依赖，release 包约 650 KB），详见 [android.md](../android.md)。
+- **Android App**　与电脑共用工作台，原生部分负责首次配对、固定 Hub 身份的网络连接、文件选择、移动审批、可选采集和提醒。Kotlin、WebView、ZXing 和 AndroidX 依赖见 [android.md](../android.md)。
   - 推送不走 FCM：App 用前台服务和 hub 保持 SSE 长连接（`GET /api/device/stream`），hub 的每条提醒同时发给 Web Push 和这条长连接（`internal/push/feed.go`）。
-  - 上报走 HTTP 批量接口（`POST /api/device/ingest`），没有复用 node 的 WS 协议：手机只上报数据、不执行任务，消息 ID 由 hub 按内容计算，重试天然幂等，HTTP 加本地队列就够了。
+  - 上报走 HTTP 批量接口（`POST /api/device/ingest`），没有复用 node 的 WS 协议：手机通过工作台派活和审批，电脑执行任务，消息 ID 由 hub 按内容计算，重试天然幂等，HTTP 加本地队列就够了。
   - **Android 15 会对第三方 App 隐藏“像验证码”的通知内容**，含“尾号 1234”的银行通知也会被隐藏（模拟器实测）。银行动账以短信为主，通知只作补充。
 - **iOS**：不做原生 App；短信和通知走快捷指令自动化推送到 hub。
 - **对照**：Persona 有 iOS / watchOS / visionOS、Android、HarmonyOS、Web 四套客户端，源码合计两百多万行（`601daadc10`，直接统计，含测试）。这是我们刻意不走的路。
@@ -148,6 +148,13 @@ assigned, err := worker.Assign(request)
 独立包 `github.com/yintamaa/life-agent/pkg/pairing` 只用 Go 标准库。首次用 `seed := pairing.NewSeed()` 创建设备身份，宿主私密保存并在重启时复用。调用 `id, err := pairing.FromSeed(seed)`，检查错误后用 `ch, err := id.Connect(ctx, conn, server, pin)` 建立双向 TLS 1.3。宿主提供有超时的 `net.Conn`，处理错误并关闭连接。第一次没有 pin 时只能进入待核对流程。双方通过独立可信页面交叉核对 `ch.Verify` 的前后六位，核对成功才允许信任 `ch.Peer`。后续节点固定 Hub 身份，Hub 按客户端证书指纹和节点名核对授权。宿主实现过期、撤销、原子存储与重连。
 
 `internal/pairlink` 复用项目现有 WebSocket 依赖。内嵌的 `panel.html` 不需要前端库，由宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。
+
+### Hub 配对码和 Android 工作台（TASK-108）
+
+- `pkg/pairing` 使用 Go 标准库。用 `pairing.Invite(addrPort, pairing.Code())` 生成 12 位配对码，`pairing.ParseInvite(input)` 解析。仅支持私网 IPv4 或 100.64.0.0/10 及 32160–32191 端口。邀请不是访问凭证。宿主选择网络、建立加密监听、限制请求频率、设置 3 分钟单次邀请和 2 分钟核对期限。没有授权设备和有效邀请时关闭监听。节点在此通道里继续用前述双向身份校验。独立节点和内置节点各自保存选择，切换前检查并阻止并发接单。
+- `android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/Invite.kt` 仅依赖 Kotlin 标准库和 JDK。调用 `Invite.parse(text, qr)`，失效格式返回 null。二维码还带有 Hub 公钥指纹。首次配对只提交手机随机凭证的摘要。手机通过 `Invite.digits(pin, device, challenge)` 生成 8 位确认数字，电脑用 `pairing.PhoneDigits` 复核。核对后手机才向已固定公钥的 Hub 出示凭证。两端有相同的互操作测试向量。
+- `web/src/packages/phone` 只使用浏览器标准 API。宿主通过 `request(path, init)` 调用。浏览器沿用 fetch，配对的 Android WebView 在按 Hub 隔离的来源中通过原生客户端请求资源和事件流。写操作使用 AndroidX WebKit 1.12.1 的 WebMessageListener，只接受指定来源的主框架和指定 API。宿主负责 TLS、公钥核对、按手机授权、避免凭证进入页面、重连和撤销。更新 Android System WebView 后再重试缺少该能力的设备。不得跳过 WebView 证书错误。
+- 模拟器与桌面验证步骤见 [TASK-108](../../tasks/context/TASK-108.md)。二维码的公开下载入口与本机配对入口分开。旧版已保存的直接连接仍由原授权机制处理。
 
 ### Android 扫码与更新（TASK-104）
 用户要求在原生入口扫码连接。采用 JourneyApps ZXing Embedded 4.3.0 和它的 AndroidX 依赖，复用取景、对焦、相机生命周期和本地二维码解码，不依赖 Play 服务，不上传照片。Hub 复用已有 go-qrcode。仅在手机主动检查时访问公开 GitHub Releases，下载和安装交给浏览器及系统。其余工作台继续复用 WebView。

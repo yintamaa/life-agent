@@ -8,14 +8,16 @@
 
 [![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
 
-Android 8.0+ · [手机扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iPhone 网页版](docs/guide.md#网页推送)
+Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iPhone 网页版](docs/guide.md#网页推送)
+
+**连上电脑**　手机和电脑连同一个 Wi-Fi，电脑打开「设置 → 设备配对」。在 App 扫码或输入 12 位配对码，回电脑确认就能派活、审批、续聊。
 
 <details>
 <summary>在电脑上看？展开下载二维码</summary>
 
 <a href="https://yintamaa.github.io/life-agent/"><img src="docs/assets/android-download-qr.png" width="185" alt="用手机系统相机扫码打开下载页"></a>
 
-<sub>用手机相机扫码。首次打开就能点「离线体验」，让小刺起草回复，无需登录或部署 Hub。</sub>
+<sub>用手机系统相机扫码打开下载页。安装后，请在 App 里扫电脑工作台生成的配对码。</sub>
 </details>
 
 ![新版「今天」页，左侧列出运行中的会话，右侧显示等待批准的命令和待确认的任务](docs/assets/today.png)
@@ -46,6 +48,8 @@ make start AGENT=codex             # 使用已登录的 Codex，项目为当前 
 ```
 
 也可以指定 `AGENT=claude` 或 `AGENT=agy`，用 `PROJECT="/可信项目的根目录"` 选择其他 Git 项目。每个任务都有独立工作树。带 AGENT 的命令只用于首次创建配置，不会覆盖已有文件，默认关闭外部会话扫描和控制。
+
+电脑的 Node 默认接入本机 Hub。要把这台电脑的项目交给另一台工作台管理，打开 [这台电脑的 Node](http://127.0.0.1:7788/pairing?node=1)，输入另一台电脑生成的配对码。[连接和切回说明](docs/pairing.md)
 
 打开 [设置](http://127.0.0.1:7788/?ui=2#/settings)，选择「让 AI 帮我做事」「消息渠道」或「在手机上用」。已有配置用 `make run` 启动，按[节点与预设](docs/guide.md#agent-协同)调整。
 

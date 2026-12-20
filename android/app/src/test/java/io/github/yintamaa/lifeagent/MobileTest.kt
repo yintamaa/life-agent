@@ -1,17 +1,22 @@
 package io.github.yintamaa.lifeagent
 
 import io.github.yintamaa.lifeagent.mobile.Mobile
-import io.github.yintamaa.lifeagent.mobile.Demo
+import io.github.yintamaa.lifeagent.mobile.Invite
 import org.junit.Assert.*
 import org.junit.Test
 
 class MobileTest {
-    @Test fun simulatedSendKeepsReviewedText() {
-        assertNull(Demo.INBOX.send().draft)
-        assertNotEquals(Demo.DRAFT.draft, Demo.REVISED.draft)
-        for (step in listOf(Demo.DRAFT, Demo.REVISED)) {
-            assertEquals(step.draft, step.send().draft)
-            assertEquals(step.send(), step.send().send())
+    @Test fun invitesMatchDesktop() {
+        assertEquals("45606514", Invite.digits("a".repeat(64), "b".repeat(64), "example"))
+        assertEquals("https://192.168.1.11:32160", Invite.parse("g008 b03n qk8n")?.origin)
+        assertEquals("https://10.0.0.1:32191", Invite.parse("00001Z3NQK8N")?.origin)
+        assertEquals("https://172.31.255.254:32172", Invite.parse("H1ZZYC3NQK8N")?.origin)
+        val raw = "life-agent:pair:1:H230173NQK8N:" + "f".repeat(64)
+        assertEquals("https://100.64.12.1:32167", Invite.parse(raw, true)?.origin)
+        assertNull(Invite.parse(raw))
+        assertNull(Invite.parse(raw + "x", true))
+        for (bad in listOf("", "ZZZZZZZZZZZZ","000000ZZZZZZ","A0000000000!","https://hub/")) {
+            assertNull(Invite.parse(bad))
         }
     }
     @Test fun addressOnly() {

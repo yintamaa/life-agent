@@ -5,14 +5,18 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Minimal HTTP client for the hub API (no third-party libraries). */
-class HubClient(private val base: String, private val token: String) {
+class HubClient(private val base: String, private val token: String, pin: String = "") {
+
+    private val trust = pin.takeIf { it.isNotEmpty() }?.let { HubTrust(it) }
 
     class Response(val code: Int, val body: String) {
         val ok: Boolean get() = code in 200..299
     }
 
     fun open(path: String, method: String = "GET"): HttpURLConnection {
-        val c = URL(base + path).openConnection() as HttpURLConnection
+        require(path.startsWith("/") && !path.startsWith("//"))
+        val url = URL(base + path)
+        val c = trust?.open(url) ?: (url.openConnection() as HttpURLConnection)
         c.instanceFollowRedirects = false
         c.requestMethod = method
         c.connectTimeout = 15_000
@@ -57,7 +61,7 @@ class HubClient(private val base: String, private val token: String) {
     companion object {
         val userAgent: String get() = "LifeAgentAndroid/${BuildConfig.VERSION_NAME}"
 
-        fun from(h: Hub) = HubClient(h.url, h.token)
+        fun from(h: Hub) = HubClient(h.url, h.token, h.pin)
         fun from(p: Prefs) = from(p.hub)
 
         /** The hub answers errors as {"error": "..."}; show that, not the raw JSON. */

@@ -3,7 +3,7 @@ package io.github.yintamaa.lifeagent
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -15,6 +15,9 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceResponse
+import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -29,7 +32,11 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var errorView: LinearLayout
     private lateinit var errorText: TextView
-    private var loadedKey = ""
+    private var loadedHub: Hub? = null
+    @Volatile private var paired: PairedWeb? = null
+    private var resetHistory = false
+    private var fileRequest: ValueCallback<Array<Uri>>? = null
+    private fun origin() = paired?.origin ?: prefs.hubUrl
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,12 +46,35 @@ class MainActivity : Activity() {
 
         web = WebView(this)
         web.settings.javaScriptEnabled = true
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
         web.settings.domStorageEnabled = true
         web.settings.userAgentString = web.settings.userAgentString + " " + HubClient.userAgent
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                if (!sameOrigin(Uri.parse(view.url.orEmpty()))) return false
+                fileRequest?.onReceiveValue(null)
+                fileRequest = callback
+                val open = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                return try { startActivityForResult(open, 420); true }
+                catch (_: Exception) { fileRequest = null; false }
+            }
+        }
         web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                paired?.read(request)
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (paired != null && sameOrigin(request.url) && (request.isForMainFrame || response.statusCode == 401)) {
+                    showError(if (response.statusCode == 401) "这台手机已失去授权，请重新配对。" else "暂时连不上工作台。")
+                }
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
                 if (sameOrigin(u)) return false
+                if (u.scheme != "http" && u.scheme != "https") return true
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, u))
                 } catch (e: Exception) {
@@ -53,35 +83,56 @@ class MainActivity : Activity() {
                 return true
             }
 
-            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                errorView.visibility = View.GONE
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (resetHistory && sameOrigin(Uri.parse(url.orEmpty()))) {
+                    view.clearHistory()
+                    resetHistory = false
+                }
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) showError("打不开 hub：${error.description}")
+                if (request.isForMainFrame && sameOrigin(request.url)) showError("暂时连不上工作台。")
             }
         }
 
+        val night = isNight()
+        val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
+        val ink = Color.parseColor(if (night) "#FFF4DC" else "#42291F")
+        val pad = (20 * resources.displayMetrics.density).toInt()
         errorText = TextView(this).apply {
-            textSize = 15f
+            textSize = 17f
+            setTextColor(ink)
+            setLineSpacing(0f, 1.18f)
             gravity = Gravity.CENTER
-            setPadding(48, 48, 48, 24)
+            setPadding(pad, pad, pad, pad)
         }
         errorView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             visibility = View.GONE
-            setBackgroundColor(if (isNight()) 0xFF111827.toInt() else 0xFFFFFFFF.toInt())
+            setBackgroundColor(paper)
+            isClickable = true
+            setPadding(pad, 0, pad, 0)
             addView(errorText)
-            addView(Button(context).apply { text = "重试"; setOnClickListener { load(currentRoute()) } })
-            addView(Button(context).apply { text = "设置"; setOnClickListener { openSettings() } })
+            fun action(label: String, primary: Boolean, run: () -> Unit) {
+                addView(Button(context).apply {
+                    text = label
+                    setTextColor(if (primary) paper else ink)
+                    backgroundTintList = android.content.res.ColorStateList.valueOf(if (primary) ink else
+                        Color.parseColor(if (night) "#40343B" else "#F5E5D3"))
+                    minHeight = pad * 3
+                    setOnClickListener { run() }
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            action("重试", true) { load(currentRoute()) }
+            action("重新配对", false) { startActivity(Intent(context, WelcomeActivity::class.java)) }
         }
         setContentView(FrameLayout(this).apply {
             addView(web)
             addView(errorView)
         })
 
-        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        if (savedInstanceState != null && prefs.hub.pin.isEmpty()) web.restoreState(savedInstanceState)
         handleIntent(intent, savedInstanceState == null)
     }
 
@@ -93,7 +144,7 @@ class MainActivity : Activity() {
         }
         // Reload when the address or the token changed (e.g. a fixed token
         // after a 401 page), not only the address.
-        if (loadedKey != prefs.hub.let { it.url + "\n" + it.token }) load("")
+        if (loadedHub != prefs.hub) load("")
         HubService.start(this)
     }
 
@@ -104,30 +155,74 @@ class MainActivity : Activity() {
     }
 
     private fun handleIntent(intent: Intent?, load: Boolean) {
-        val route = intent?.getStringExtra(EXTRA_ROUTE)
-        if (prefs.configured && (load || route != null)) load(route ?: "")
+        val route = intent?.getStringExtra(EXTRA_ROUTE)?.trimStart('/')
+        if (route != null && intent.getIntExtra(EXTRA_GENERATION, -1) != prefs.hub.gen) return
+        if (prefs.configured && (load || route != null)) load(route?.takeIf { it.startsWith("#/") }.orEmpty())
     }
 
     private fun load(route: String) {
         if (!prefs.configured) return
-        applyTokenCookie(prefs)
-        loadedKey = prefs.hub.let { it.url + "\n" + it.token }
-        val r = route.trimStart('/')
-        web.loadUrl(prefs.hubUrl + "/" + r)
+        val hub = prefs.hub
+        if (loadedHub != hub) {
+            web.stopLoading()
+            fileRequest?.onReceiveValue(null)
+            fileRequest = null
+            paired?.close()
+            paired = null
+            resetHistory = true
+            web.clearHistory()
+            if (hub.pin.isNotEmpty()) {
+                val bridge = PairedWeb(web, hub) { code ->
+                    if (prefs.hub == hub && loadedHub == hub) {
+                        showError(if (code == 401) "这台手机的授权已失效。" else "暂时连不上工作台。")
+                    }
+                }
+                if (!bridge.install()) {
+                    showError("请先更新 Android 系统 WebView，再重试。")
+                    return
+                }
+                paired = bridge
+            } else applyTokenCookie(prefs)
+            loadedHub = hub
+        }
+        errorView.visibility = View.GONE
+        web.visibility = View.VISIBLE
+        val hash = route.trimStart('/').takeIf { it.startsWith("#/") }.orEmpty()
+        web.loadUrl(origin() + "/?ui=2" + hash)
+    }
+
+    @Deprecated("Activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != 420) { super.onActivityResult(requestCode, resultCode, data); return }
+        val uris = mutableListOf<Uri>()
+        if (resultCode == RESULT_OK) {
+            data?.data?.let { uris.add(it) }
+            data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+        }
+        fileRequest?.onReceiveValue(uris.filter { it.scheme == "content" }.takeIf { it.isNotEmpty() }?.toTypedArray())
+        fileRequest = null
+    }
+
+    override fun onDestroy() {
+        paired?.close()
+        fileRequest?.onReceiveValue(null)
+        web.destroy()
+        super.onDestroy()
     }
 
     private fun currentRoute(): String {
-        val u = web.url ?: return ""
-        return if (u.startsWith(prefs.hubUrl)) u.removePrefix(prefs.hubUrl).trimStart('/') else ""
+        val u = Uri.parse(web.url ?: return "")
+        return if (sameOrigin(u)) u.encodedFragment?.let { "#$it" }.orEmpty() else ""
     }
 
     private fun sameOrigin(u: Uri): Boolean {
-        val base = Uri.parse(prefs.hubUrl)
+        val base = Uri.parse(origin())
         return u.scheme == base.scheme && u.host == base.host && u.port == base.port
     }
 
     private fun showError(msg: String) {
-        errorText.text = msg + "\n\n请确认手机已连上 Tailscale（或与 hub 在同一网络），并检查设置里的 hub 地址。"
+        errorText.text = msg + "\n\n请确认电脑工作台已启动，手机和电脑在同一网络。如果电脑更换了网络，或配对已撤销，请重新配对。"
+        web.visibility = View.INVISIBLE
         errorView.visibility = View.VISIBLE
     }
 
@@ -139,12 +234,12 @@ class MainActivity : Activity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 3, 0, "待我审批").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         menu.add(0, 1, 0, "刷新")
-        menu.add(0, 2, 1, "设置")
+        menu.add(0, 2, 1, "手机设置")
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        1 -> { web.reload(); true }
+        1 -> { load(currentRoute()); true }
         2 -> { openSettings(); true }
         3 -> { startActivity(Intent(this, NativeApprovalsActivity::class.java)); true }
         else -> super.onOptionsItemSelected(item)
@@ -152,16 +247,17 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity back handling; fine for this single-WebView app")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (!resetHistory && web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        if (prefs.hub.pin.isEmpty()) web.saveState(outState)
     }
 
     companion object {
         const val EXTRA_ROUTE = "route"
+        const val EXTRA_GENERATION = "hub_generation"
 
         /**
          * The page's own fetch/EventSource calls cannot carry an Authorization
@@ -170,6 +266,7 @@ class MainActivity : Activity() {
         fun applyTokenCookie(prefs: Prefs) {
             val cm = CookieManager.getInstance()
             val h = prefs.hub
+            if (h.pin.isNotEmpty()) return
             val secure = if (h.url.startsWith("https://")) "; Secure" else ""
             if (h.token.isNotEmpty()) {
                 cm.setCookie(h.url, "lifeagent_token=${h.token}; Path=/; HttpOnly; SameSite=Strict$secure")

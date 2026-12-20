@@ -150,6 +150,9 @@
   width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; pointer-events: none;
   border-radius: 10px; color: var(--text); background: var(--err-soft); box-shadow: 0 3px 16px #0002;
 }
+@media (max-width: 760px) {
+  .hub-error { bottom: auto; top: max(7px, env(safe-area-inset-top)); padding: 6px 10px; font-size: 13px; }
+}
 .topic-toolbar { display:flex; gap:6px; align-items:center; padding:6px clamp(10px,2vw,28px); color:var(--text-2); font-size:13px; }
 .topic-toolbar strong:first-child { margin-right:auto; }
 .topic-toolbar > button { display:flex; align-items:center; gap:5px; min-height:40px; padding:0 9px; border-radius:10px; }

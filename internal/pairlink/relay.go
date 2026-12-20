@@ -4,6 +4,7 @@ package pairlink
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -219,6 +220,10 @@ func (s *stream) Write(p []byte) (int, error) {
 }
 
 func dial(ctx context.Context, address, path, key, secret string) (*websocket.Conn, error) {
+	return dialTransport(ctx, address, path, key, secret, false)
+}
+
+func dialTransport(ctx context.Context, address, path, key, secret string, lan bool) (*websocket.Conn, error) {
 	base, err := pairing.Endpoint(address)
 	if err != nil {
 		return nil, err
@@ -231,6 +236,16 @@ func dial(ctx context.Context, address, path, key, secret string) (*websocket.Co
 		h.Set("Authorization", "Bearer "+secret)
 	}
 	d := websocket.Dialer{HandshakeTimeout: 8 * time.Second, Proxy: http.ProxyFromEnvironment}
+	if lan {
+		// LAN's outer WebSocket is only a transport. No credentials, names
+		// or RPCs are sent outside the inner mutually authenticated TLS 1.3
+		// channel with its own pairing comparison and permanent Hub pin.
+		if path != "/link/direct" || key != "" || secret != "" {
+			return nil, errors.New("invalid private link")
+		}
+		d.Proxy = nil
+		d.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
+	}
 	c, _, err := d.DialContext(ctx, base+path, h)
 	if err == nil {
 		c.SetReadLimit(frameLimit)

@@ -44,12 +44,23 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
             assert proc.poll() is None
             try:
                 with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=1) as response:
-                    assert json.load(response) == []
+                    nodes = json.load(response)
+                    assert len(nodes) == 1 and nodes[0]["name"] == "local" and nodes[0]["online"]
+                    assert nodes[0]["info"]["workspaces"] == [] and nodes[0]["info"]["runtimes"] == []
                 break
             except urllib.error.URLError:
                 time.sleep(.1)
         else:
             raise RuntimeError("Hub did not start")
+        for panel in ("pairing", "this-node"):
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/api/{panel}", headers={"X-Lifeagent-Admin": "1"})
+            with http.open(request, timeout=2) as response:
+                state = json.load(response)
+                assert state["Embedded"] and not state["Requests"]
+                if panel == "pairing":
+                    assert not state["Network"]["Host"] and not state["Network"]["Code"]
+                else:
+                    assert state["Active"] == "local" and state["Status"] == "已连接"
         assert cfg.read_text() == saved
     finally:
         proc.terminate()

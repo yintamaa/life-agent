@@ -1,3 +1,4 @@
+import { pairedPhone } from "./packages/phone";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
@@ -14,7 +15,7 @@ import { initAppearance } from "./packages/appearance";
 initAppearance();
 
 // Service worker = Web Push only (approvals / task results on any device).
-if ("serviceWorker" in navigator && !isMock()) {
+if ("serviceWorker" in navigator && !isMock() && !pairedPhone()) {
   navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch((e) => console.warn("[life-agent] SW", e));
 }
 

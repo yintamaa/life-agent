@@ -485,13 +485,7 @@ func (c *Client) Retire(commit func() error) error {
 		return errors.New("正在处理请求，请稍后切换")
 	}
 	defer c.gate.Unlock()
-	c.node.mu.Lock()
-	busy := len(c.node.sessions) > 0 || len(c.node.pending) > 0
-	c.node.mu.Unlock()
-	if busy {
-		return errors.New("请等待任务与审批结束后切换")
-	}
-	if err := commit(); err != nil {
+	if err := c.node.PauseForHubChange(commit); err != nil {
 		return err
 	}
 	c.retired = true

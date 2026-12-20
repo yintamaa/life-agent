@@ -31,7 +31,7 @@ ul{list-style:none;margin:0;padding:0}li{flex-wrap:wrap;gap:10px}li a:first-chil
 <div>
 <div class="eyebrow">Android {{version}} · 正式版</div>
 <h1>下载 life-agent</h1>
-<p>在手机上看进度、处理审批。</p>
+<p>连上电脑，在手机上派任务、看进度、处理审批。</p>
 <a class="download" href="{{url}}" download><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载 Android 安装包</a>
 <div class="meta">Android 8.0+ <span>·</span> APK {{size}} MB <span>·</span> {{date}}</div>
 </div>
@@ -47,10 +47,10 @@ ul{list-style:none;margin:0;padding:0}li{flex-wrap:wrap;gap:10px}li a:first-chil
 <img class="pet" src="xiaoci.svg" alt="">
 </div>
 <section id="start"><h2>第一次使用</h2>
-<div class="steps"><div><strong>还没有工作台？</strong><p>在小刺欢迎页点「离线体验」，试试起草回复、退回修改和模拟发送。无需登录，也不用授权读取短信。</p><p><a href="https://github.com/yintamaa/life-agent#快速开始">在电脑上启动 Hub ↗</a></p></div>
-<div><strong>已有工作台？</strong><p>在电脑上打开「设置」里的手机连接页。用 App 的「扫码连接」扫描工作台显示的连接码，核对地址后保存。</p><p><a href="https://github.com/yintamaa/life-agent/blob/main/docs/android.md#3-安装和首次设置">连接与权限说明 ↗</a></p></div></div>
+<div class="steps"><div><strong>1　电脑生成配对码</strong><p>让手机和电脑连同一个 Wi-Fi。打开新版工作台的「设置 → 设备配对」，点「生成配对码」。</p><p><a href="https://github.com/yintamaa/life-agent#快速开始">先在电脑上启动工作台 ↗</a></p></div>
+<div><strong>2　手机扫码或输码</strong><p>打开 App 扫电脑刚生成的二维码，也可以输入 12 位 Hub 配对码。回电脑输入手机显示的 8 位数字，确认后自动进入工作台。</p><p><a href="https://github.com/yintamaa/life-agent/blob/main/docs/android.md#3-安装和首次设置">连接与权限说明 ↗</a></p></div></div>
 </section>
-<details><summary>安装与升级</summary><p>下载后打开 life-agent.apk，按 Android 的提示确认安装。只在信任下载来源时允许安装。短信、联系人和通知权限可按需开启。</p><p>已有正式版可在 App 设置中检查更新。旧测试包若签名不同，请先保存连接设置并确认待上传数据已处理，再决定是否卸载。</p></details>
+<details><summary>安装与升级</summary><p>下载后打开 life-agent.apk，按 Android 的提示确认安装。只在信任下载来源时允许安装。短信、联系人和通知权限可按需开启。</p><p>已有正式版可在「手机设置」中检查更新。旧版工作台没有「设备配对」时，请先更新电脑端。旧测试包若签名不同，请先保存连接设置并确认待上传数据已处理，再决定是否卸载。</p></details>
 <details><summary>校验安装包</summary><p>APK 文件 SHA-256　<a href="{{url}}.sha256">下载校验文件</a></p><code>{{sha}}</code><p>签名证书 SHA-256</p><code>{{cert}}</code></details>
 <details><summary>历史版本</summary><ul>{{history}}</ul><p><a href="https://github.com/yintamaa/life-agent/releases">查看全部发布记录 ↗</a></p></details>
 </main>

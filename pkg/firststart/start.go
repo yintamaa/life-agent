@@ -98,7 +98,10 @@ func PreviousProfile(name string, current, generated []byte) bool {
 
 // CheckBlank requires an exact match with a trusted installation template.
 func CheckBlank(current, template []byte) error {
-	if len(template) == 0 || !bytes.Equal(current, template) {
+	// The last shipped blank config disabled the node. Continue to allow
+	// opening a separate project without rewriting the old configuration.
+	const previous = "d54b8c8a134f699308ab99b13cf0932895d9ed0151a6844c5515368ea247fb52"
+	if len(template) == 0 || (!bytes.Equal(current, template) && fmt.Sprintf("%x", sha256.Sum256(current)) != previous) {
 		return fmt.Errorf("已有自定义配置，未更改。请用原命令启动，在设置 → 接入指南查看步骤")
 	}
 	return nil

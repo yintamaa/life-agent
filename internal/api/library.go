@@ -15,7 +15,7 @@ import (
 
 func (s *Server) registerLibrary(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/library", s.library)
-	mux.HandleFunc("POST /api/library/{action}", localManagement(s.changeLibrary))
+	mux.HandleFunc("POST /api/library/{action}", workbenchManagement(s.changeLibrary))
 }
 
 func (s *Server) changeLibrary(w http.ResponseWriter, r *http.Request) {

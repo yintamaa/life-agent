@@ -24,13 +24,21 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
   const {renderToStaticMarkup} = await import("react-dom/server");
   const server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},esbuild:{jsx:"automatic"},appType:"custom"});
   try {
-    const {Setup} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
+    const {Setup,StartHere} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
     const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
     const screen = selected => renderToStaticMarkup(createElement(Setup,{selected,links,probes:{}}));
+    const phoneHome = renderToStaticMarkup(createElement(StartHere,{links:{agent:"#/agent",phone:"",personal:"#/personal"}}));
+    assert.doesNotMatch(phoneHome, /在手机上用/);
+    assert.match(phoneHome, /直接用待办/);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(Setup,{paired:true,links,probes:{}})), /在手机上用/);
     assert.match(screen(null), /你想做什么/);
     assert.match(screen("agent"), /正在检查可用的工具/);
     assert.doesNotMatch(screen("agent"), /config.yaml|T3 Code|连接项目.command|在手机上用/);
     assert.match(screen("phone"), /手机浏览器/);
+    const first = screen("phone").split("<details")[0];
+    assert.match(first, /扫码或输入 12 位配对码/);
+    assert.match(first, /打开设备配对/);
+    assert.doesNotMatch(first, /HTTPS|访问令牌|离线体验|工作台地址/);
     assert.doesNotMatch(screen("phone"), /T3 Code|连接项目.command|节点/);
     assert.match(screen("history"), /T3 Code/);
   } finally {

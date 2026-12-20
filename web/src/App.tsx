@@ -1,3 +1,4 @@
+import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
@@ -83,7 +84,7 @@ export default function App() {
   const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [emptyNodes, setEmptyNodes] = useState(false);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
-  const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
+  const agentReady = inspectAgent(nodes).state === "ready";
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const session = hash.route === "session" ? hash.params.get("id") : null;
   const preview = hash.params.get("agent");
@@ -126,7 +127,7 @@ export default function App() {
       }
     };
     const loadNodes = () => api.nodes().then(list => {
-      setNodes(list); setEmptyNodes(list.length === 0);
+      setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
     }).catch(() => { setNodes([]); setEmptyNodes(false); });
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
@@ -229,7 +230,7 @@ export default function App() {
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
-      {hubError && <div role="alert" className="hub-error">{hubError}，数据可能不完整，正在重试</div>}
+      {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />

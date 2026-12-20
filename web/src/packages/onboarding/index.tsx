@@ -20,7 +20,7 @@ export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "pe
     <div>{([
       [Bot, "让 AI 帮我做事", links.agent],
       [Smartphone, "在手机上用", links.phone],
-    ] as const).map(([Icon, title, href]) => <a key={title} href={href}>
+    ] as const).filter(([, , href]) => !!href).map(([Icon, title, href]) => <a key={title} href={href}>
       <Icon size={18} aria-hidden/>{title}<ArrowRight size={16} aria-hidden/>
     </a>)}</div>
   </section>;
@@ -39,7 +39,7 @@ function useProbe<T>(run: () => Promise<T>, revision: number) {
   return state;
 }
 
-export function Setup({ probes, links, selected }: {probes: Probes; links: Links; selected?: string | null}) {
+export function Setup({ probes, links, selected, paired = false }: {paired?: boolean; probes: Probes; links: Links; selected?: string | null}) {
   const [revision, refresh] = useState(0);
   const nodes = useProbe(probes.agents, revision);
   const messages = useProbe(probes.channels, revision);
@@ -51,10 +51,11 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
   const choices = [
     ["agent", Bot, "让 AI 帮我做事", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
     ["channels", MessageSquare, "消息渠道", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "检查已有连接和同步状态"],
-    ["phone", Smartphone, "在手机上用", "出门也能查看进度、处理审批"],
+    ["phone", Smartphone, "在手机上用", "扫码或输入配对码，查看进度、处理审批"],
     ["history", Terminal, "查看以前的 AI 对话", "在本机只读查看 T3 和 TRAE 历史"],
   ] as const;
-  const current = choices.find(([id]) => id === selected);
+  const available = choices.filter(([id]) => !paired || id !== "phone");
+  const current = available.find(([id]) => id === selected);
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied("已复制"); }
     catch { setCopied("请手动选择并复制上方内容"); }
@@ -63,7 +64,7 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
   return <section className="setup-check" aria-label="使用指南">
     {!current ? <>
       <h2>你想做什么？</h2>
-      {choices.map(([id, Icon, title, desc]) => <a className="setup-row" key={id} href={links.step(id)}>
+      {available.map(([id, Icon, title, desc]) => <a className="setup-row" key={id} href={links.step(id)}>
         <Icon size={20}/><span>{title}<small>{desc}</small></span><ArrowRight size={16}/>
       </a>)}
       <a className="setup-row" href={links.personal}><ListChecks size={20}/><span>记一条待办<small>不用连接任何工具</small></span><ArrowRight size={16}/></a>
@@ -83,7 +84,11 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
           <a className="setup-primary" href={links.agent}>去新建会话 <ArrowRight size={17}/></a>
           <p>第一次使用时，如果提示登录，请到运行工具的电脑上登录。</p>
         </> : <>
-          {agent.state === "empty" ? <>
+          {paired ? <>
+            <p role="status">{agent.state === "offline" ? "运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。" :
+              "已经连上工作台。请在电脑上打开「设置 → 让 AI 帮我做事」，选择工具和项目。"}</p>
+            <p>如果电脑另开了项目工作台，请在新窗口生成配对码，再从右上角「手机设置 → 重新配对」接入。</p>
+          </> : agent.state === "empty" || agent.state === "workspace" ? <>
             <p>先在电脑上选一个项目，AI 才知道要处理哪些文件。</p>
             <h3>用新版 Mac 测试包？</h3>
             <ol><li>在 Mac 上安装并登录一个 AI 工具，例如 <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">Codex 命令行版</a>。</li>
@@ -96,10 +101,10 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
               <p>此方法适用于未改过默认配置的工作台。</p>
             </details>
           </> : <>
-            <p role="status">{{offline:"电脑已离线。请在原来的电脑上重新启动工作台，回来点「重新检查」。",workspace:"电脑已连接，还没选项目。请在电脑上指定允许 AI 访问的文件夹。",runtime:"项目已找到，但电脑上没有可用的 AI 工具。请确认已安装并启用了至少一个工具。"}[agent.state]}</p>
+            <p role="status">{{offline:"电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。",runtime:"项目已找到，但电脑上没有可用的 AI 工具。请确认已安装并启用了至少一个工具。"}[agent.state]}</p>
             {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">查看电脑设置步骤 ↗</a>}
           </>}
-          <a href={links.pair}>用另一台电脑运行 AI →</a>
+          {!paired && <a href={links.pair}>用另一台电脑运行 AI →</a>}
           <p>还没准备好项目？<a href={links.personal}>先记一条待办</a></p>
         </>)}
       {selected === "channels" && <>
@@ -117,15 +122,16 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
       <code>./bin/lifeagent trae --root "/离线副本目录" list</code>
       </>}
       {selected === "phone" && <>
-        <p>手机浏览器就能用，不必先装 App。</p>
-        {links.phoneURL ? <><p>用手机打开这个地址，按提示登录。</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>复制地址</button></> :
-          <><p>当前网址不能直接用来连接手机。需要一个手机能安全访问的工作台网址，以 https 开头。</p>
-          <a className="setup-primary" target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>怎么获取手机访问地址 ↗</a></>}
-        <p>打开后看到同一份待办，就连上了。iPhone 可在 Safari 的分享菜单里选「添加到主屏幕」。</p>
-        {links.downloads && <p><a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a> · 用手机相机扫码下载，或在手机上直接打开。</p>}
-        <a href={links.phone} target="_blank" rel="noreferrer">生成工作台连接码 ↗</a>
-        <details><summary>连接和通知设置</summary>
-          <p>Android 8 及以上可安装 APK。用 App 扫描连接码，核对地址后保存。</p>
+        <p>在同一 Wi-Fi 下，把电脑工作台带到手机上。</p>
+        <ol>
+          <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a>}（Android 8.0 及以上）。</li>
+          <li>在电脑生成配对码。手机打开 App，扫码或输入 12 位配对码。</li>
+          <li>在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。</li>
+        </ol>
+        <a className="setup-primary" href={links.phone}>打开设备配对 →</a>
+        <details><summary>手机浏览器和通知</summary>
+          {links.phoneURL ? <><p>浏览器访问已授权的工作台</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>复制地址</button></> :
+           <a target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>手机浏览器访问指南 ↗</a>}
           <p>{device.error ? "暂时无法检查通知设置。" : device.value ? (device.value.stream ? "工作台已开启通知服务，还要在手机上允许通知。" : "工作台的通知服务还未开启。") : "正在检查通知设置…"}</p>
         </details>
       </>}

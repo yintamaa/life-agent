@@ -30,10 +30,11 @@ object Notifier {
     }
 
     /** Intent that opens the app at a hub route such as "#/todo?t=…". */
-    fun openIntent(context: Context, route: String, req: Int): PendingIntent {
+    fun openIntent(context: Context, route: String, req: Int, gen: Int = Prefs(context).hub.gen): PendingIntent {
         val i = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .putExtra(MainActivity.EXTRA_ROUTE, route)
+            .putExtra(MainActivity.EXTRA_GENERATION, gen)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(context, req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -69,7 +70,7 @@ object Notifier {
             .setContentText(o.optString("body"))
             .setStyle(Notification.BigTextStyle().bigText(o.optString("body")))
             .setAutoCancel(true)
-            .setContentIntent(openIntent(context, route, id))
+            .setContentIntent(openIntent(context, route, id, gen))
         if (kind == "approval") b.setCategory(Notification.CATEGORY_REMINDER)
         // Lock screen shows only the title; the body (commands, paths) needs unlock.
         b.setVisibility(Notification.VISIBILITY_PRIVATE)

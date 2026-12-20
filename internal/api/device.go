@@ -27,6 +27,7 @@ func (s *Server) registerDevice(mux *http.ServeMux) {
 			"ingest": s.Device != nil,
 			"stream": s.Feed != nil,
 			"user":   UserFrom(r.Context()),
+			"manage": phoneManager(r),
 		})
 	})
 }

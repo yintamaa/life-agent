@@ -1,0 +1,58 @@
+package api
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/yintamaa/life-agent/pkg/configedit"
+)
+
+func TestPhoneHandlerPrivileges(t *testing.T) {
+	s, _, _ := setup(t)
+	s.Auth = NewAuthenticator(AuthConfig{})
+	s.EditSettings = func(change *configedit.Change) (configedit.Snapshot, error) {
+		return configedit.Snapshot{Version: "ok"}, nil
+	}
+	h := s.PhoneHandler()
+	for _, tc := range []struct {
+		path   string
+		manage bool
+		marker string
+		want   int
+	}{
+		{"/api/settings", false, "1", 403},
+		{"/api/settings", true, "", 403},
+		{"/api/settings", true, "1", 200},
+		{"/api/connections", false, "1", 403},
+		{"/api/connections", true, "1", 200},
+		{"/api/node", true, "1", 404},
+		{"/api/device/connect", true, "1", 404},
+		{"/api/device/info", false, "", 200},
+		{"/api/device/info", true, "", 200},
+	} {
+		r := httptest.NewRequest("GET", "http://localhost:7788"+tc.path, nil)
+		r.RemoteAddr = "127.0.0.1:12345"
+		r.Header.Set("X-Lifeagent-Admin", tc.marker)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("X-Forwarded-For", "127.0.0.1")
+		w := httptest.NewRecorder()
+		h(tc.manage, w, r)
+		if w.Code != tc.want {
+			t.Errorf("%+v got %d %s", tc, w.Code, w.Body.String())
+		}
+		if tc.path == "/api/device/info" && (!strings.Contains(w.Body.String(), `"user":"android"`) || strings.Contains(w.Body.String(), `"manage":true`) != tc.manage) {
+			t.Error(w.Body.String())
+		}
+	}
+	r := httptest.NewRequest("GET", "http://localhost:7788/api/settings", nil)
+	r.Header.Set("X-Lifeagent-Admin", "1")
+	r.Header.Set("X-Lifeagent-User", "android")
+	r.Header.Set("X-Lifeagent-Manage", "1")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 403 && w.Code != 401 {
+		t.Fatalf("browser-supplied identity granted permissions: %d", w.Code)
+	}
+}

@@ -107,7 +107,7 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, map[string]any{"sources": ds, "events": es})
 	})
-	mux.HandleFunc("POST /api/dev/sources", localManagement(s.saveDev))
+	mux.HandleFunc("POST /api/dev/sources", workbenchManagement(s.saveDev))
 	mux.HandleFunc("POST /api/dev/manual", func(w http.ResponseWriter, r *http.Request) {
 		var e store.DevEvent
 		if !studioBody(w, r, &e) {

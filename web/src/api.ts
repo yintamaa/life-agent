@@ -1,3 +1,4 @@
+import { request } from "./packages/phone";
 import type { createDemoStore } from "./packages/demo";
 import { byOrigin, type Origin } from "./packages/origin";
 import type { mock } from "./mock";
@@ -19,7 +20,7 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
     demo ??= (await import("./packages/demo")).createDemoStore();
     return demo(path, init) as T;
   }
-  const r = await fetch(path, init);
+  const r = await request(path, init);
   if (!r.ok) {
     let msg = `${r.status}`;
     let body: unknown;

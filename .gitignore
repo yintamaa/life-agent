@@ -11,5 +11,6 @@ web/dist/*
 node.yaml
 hub-pairing.json
 node-pairing.json
+embedded-pairing.json
 .pair-*
 /data-node/

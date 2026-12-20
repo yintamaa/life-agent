@@ -17,7 +17,12 @@ import (
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
+const LocalHub = "http://127.0.0.1:7788"
+
 type Node struct {
+	local  *node.Node
+	attach func(bool)
+	self   string
 	*state
 	ctx                context.Context
 	cfg                node.Config
@@ -32,7 +37,25 @@ type runtime struct {
 }
 
 func NewNode(ctx context.Context, cfg node.Config, exe, url, token string) (*Node, error) {
-	s, err := open(cfg.DataDir, "node")
+	return newNode(ctx, cfg, exe, url, token, nil, nil, "")
+}
+
+// NewEmbedded retains the in-process node and all its native capabilities
+// until an explicit switch. Remote work uses an isolated node and outbox.
+func (h *Hub) NewEmbedded(cfg node.Config, exe string, local *node.Node, attach func(bool)) (*Node, error) {
+	h.Lock()
+	h.embedded = true
+	h.localName = local.Name()
+	h.Unlock()
+	return newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID)
+}
+
+func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local *node.Node, attach func(bool), self string) (*Node, error) {
+	role := "node"
+	if local != nil {
+		role = "embedded"
+	}
+	s, err := open(cfg.DataDir, role)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +65,20 @@ func NewNode(ctx context.Context, cfg node.Config, exe, url, token string) (*Nod
 		return nil, err
 	}
 	cfg.Name = sample.Name()
-	n := &Node{state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token}
+	if local != nil && cfg.Name == "local" {
+		cfg.Name = "node-" + s.id.ID[:8]
+	}
+	n := &Node{state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach, self: self}
+	if local != nil {
+		if n.data.Active == "" {
+			n.data.Active = "local"
+		}
+		if n.data.Active != "local" {
+			if err := local.PauseForHubChange(func() error { return nil }); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if n.data.Active == "" && url != "" {
 		n.data.Active = "legacy"
 	}
@@ -58,7 +94,13 @@ func NewNode(ctx context.Context, cfg node.Config, exe, url, token string) (*Nod
 }
 func (n *Node) Panel() http.HandlerFunc { return management(n) }
 func (n *Node) selected(id string) Peer {
+	if id == "local" && n.local != nil {
+		return Peer{ID: "local", Name: "本机 Hub"}
+	}
 	if id == "legacy" && n.legacy != "" {
+		if n.legacy == LocalHub {
+			return Peer{ID: id, Name: "本机 Hub"}
+		}
 		return Peer{ID: id, Name: "原配置 · " + n.legacy}
 	}
 	return n.data.Peers[id]
@@ -70,9 +112,13 @@ func (n *Node) view() View {
 	v := View{Role: "node", Name: n.cfg.Name, Active: n.data.Active, Status: "未连接"}
 	if n.running != nil {
 		v.Status = "连接中，离线时自动重试"
-		if n.running.Online() {
+		if n.running.Client == nil || n.running.Online() {
 			v.Status = "已连接"
 		}
+	}
+	if n.local != nil {
+		v.Embedded = true
+		v.Peers = append(v.Peers, n.selected("local"))
 	}
 	if n.legacy != "" {
 		v.Peers = append(v.Peers, n.selected("legacy"))
@@ -95,8 +141,11 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 		}
 		path = "/link/join"
 	}
-	ws, err := dial(ctx, p.Address, path, route, "")
+	ws, err := dialTransport(ctx, p.Address, path, route, "", p.LAN)
 	if err != nil {
+		if p.LAN {
+			return nil, "", errors.New("无法连接，请确认两台电脑在同一网络，配对码仍然有效")
+		}
 		return nil, "", err
 	}
 	raw := wrap(ws)
@@ -104,6 +153,11 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
 	defer stop()
 	ch, err := n.id.Connect(ctx, raw, false, p.ID)
+	// Never send a request to this computer's own Hub, even when its
+	// public display name differs from the name of the embedded node.
+	if err == nil && ch.Peer == n.self {
+		err = errors.New("此码属于本机，请输入另一台电脑的配对码")
+	}
 	if err == nil {
 		err = send(ch, hello{Op: op, Name: n.cfg.Name, Code: code})
 	}
@@ -137,10 +191,18 @@ func (n *Node) act(a Action) error {
 	switch a.Op {
 	case "pair":
 		code := strings.ReplaceAll(a.Code, " ", "")
-		if len(code) != 9 || !routePattern.MatchString(code) {
+		p := Peer{Address: a.Address, Relay: a.Relay}
+		if a.Address == "" && !a.Relay {
+			ap, suffix, err := pairing.ParseInvite(code)
+			if err != nil {
+				return err
+			}
+			code, _ = pairing.Invite(ap, suffix)
+			p.LAN = true
+			p.Address = "https://" + ap.String()
+		} else if len(code) != 9 || !routePattern.MatchString(code) {
 			return errors.New("请输入九位匹配码")
 		}
-		p := Peer{Address: a.Address, Relay: a.Relay}
 		ch, name, err := n.connect(n.ctx, p, "pair", code)
 		if err != nil {
 			return err
@@ -172,7 +234,7 @@ func (n *Node) act(a Action) error {
 		delete(n.pending, a.ID)
 		return nil
 	case "forget":
-		if a.ID == next.Active || a.ID == "legacy" {
+		if a.ID == next.Active || a.ID == "legacy" || a.ID == "local" {
 			return errors.New("请先断开连接")
 		}
 		delete(next.Peers, a.ID)
@@ -181,13 +243,16 @@ func (n *Node) act(a Action) error {
 		if a.ID == next.Active {
 			return nil
 		}
+		if a.ID == "off" && n.local != nil {
+			return errors.New("请选择本机 Hub")
+		}
 		var candidate *runtime
 		if a.ID != "off" {
 			p := n.selected(a.ID)
 			if p.ID == "" {
 				return errors.New("未保存此 Hub")
 			}
-			if p.ID != "legacy" {
+			if p.ID != "legacy" && p.ID != "local" {
 				if err := n.probe(p); err != nil {
 					return err
 				}
@@ -202,12 +267,16 @@ func (n *Node) act(a Action) error {
 		commit := func() error { return n.save(next) }
 		var err error
 		if n.running != nil {
-			err = n.running.Retire(commit)
+			if n.running.Client == nil {
+				err = n.local.PauseForHubChange(commit)
+			} else {
+				err = n.running.Retire(commit)
+			}
 		} else {
 			err = commit()
 		}
 		if err != nil {
-			if candidate != nil {
+			if candidate != nil && candidate.Client != nil {
 				candidate.Close()
 			}
 			return err
@@ -221,6 +290,9 @@ func (n *Node) act(a Action) error {
 	return errors.New("未知操作")
 }
 func (n *Node) prepare(p Peer) (*runtime, error) {
+	if p.ID == "local" && n.local != nil {
+		return &runtime{n: n.local}, nil
+	}
 	cfg := n.cfg
 	cfg.Workspaces = slices.Clone(cfg.Workspaces)
 	url, token := n.legacy, n.token
@@ -258,13 +330,23 @@ func (n *Node) start(rt *runtime) {
 		}
 	})
 	rt.wg.Go(func() { rt.n.WatchOutside(ctx) })
-	rt.wg.Go(func() { rt.Run(ctx) })
+	if rt.Client == nil {
+		n.local.ResumeLocal()
+		n.attach(true)
+	} else {
+		rt.wg.Go(func() { rt.Run(ctx) })
+	}
 }
 func (n *Node) stop() {
 	if r := n.running; r != nil {
+		if r.Client == nil {
+			n.attach(false)
+		}
 		r.cancel()
 		r.wg.Wait()
-		r.Close()
+		if r.Client != nil {
+			r.Close()
+		}
 		n.running = nil
 	}
 }

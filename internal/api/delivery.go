@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Server) registerDelivery(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/dev/deliveries", localManagement(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/dev/deliveries", workbenchManagement(func(w http.ResponseWriter, r *http.Request) {
 		if !s.workOK(w) {
 			return
 		}
@@ -19,7 +19,7 @@ func (s *Server) registerDelivery(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"profiles": s.Work.DeliveryProfiles(), "runs": runs})
 	}))
-	mux.HandleFunc("POST /api/dev/deliveries", localManagement(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/dev/deliveries", workbenchManagement(func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ Agent, Input string }
 		if !s.workOK(w) || !studioBody(w, r, &q) {
 			return
@@ -31,7 +31,7 @@ func (s *Server) registerDelivery(mux *http.ServeMux) {
 		}
 		writeJSON(w, run)
 	}))
-	mux.HandleFunc("POST /api/dev/deliveries/{id}", localManagement(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/dev/deliveries/{id}", workbenchManagement(func(w http.ResponseWriter, r *http.Request) {
 		var q work.DeliveryDecision
 		if !s.workOK(w) || !studioBody(w, r, &q) {
 			return

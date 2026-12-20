@@ -46,3 +46,16 @@ func TestPrepare(t *testing.T) {
 		t.Fatal("existing file changed")
 	}
 }
+
+func TestBlankConfigConnectsLocalNodeWithoutGrantingAccess(t *testing.T) {
+	blankStart(t)
+	c, err := config.Load("config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := c.Node
+	if !n.Enabled || n.Name != "local" || !n.Outside.Disabled || n.Outside.Control ||
+		n.Codex.Enabled || n.Claude.Enabled || n.T3.Enabled || n.Trae.Enabled || n.Agy.Enabled || len(n.Workspaces) > 0 {
+		t.Fatal("default node should be online with no tools, workspaces or outside access")
+	}
+}

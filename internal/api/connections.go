@@ -36,26 +36,30 @@ func directLocalRequest(r *http.Request) bool {
 		(origin == "" || origin == "http://"+r.Host || origin == "https://"+r.Host)
 }
 
-func localManagement(next http.HandlerFunc) http.HandlerFunc {
+func workbenchManagement(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if !directLocalRequest(r) || r.Header.Get("X-Lifeagent-Admin") != "1" {
-			writeErr(w, 403, "请在运行服务的电脑上用本机地址管理连接")
+		if !canManage(r) || r.Header.Get("X-Lifeagent-Admin") != "1" {
+			if UserFrom(r.Context()) == "android" {
+				writeErr(w, 403, "请在电脑的「设置 → 设备配对」为这台手机允许管理。")
+			} else {
+				writeErr(w, 403, "请在运行服务的电脑上用本机地址管理连接")
+			}
 			return
 		}
 		next(w, r)
 	}
 }
 func (s *Server) registerConnections(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/connections", localManagement(s.connections))
-	mux.HandleFunc("POST /api/connections/{id}/{action}", localManagement(s.changeConnection))
-	mux.HandleFunc("POST /api/conversations/{id}/attachment", localManagement(s.sendAttachment))
-	mux.HandleFunc("POST /api/conversations/{id}/reaction", localManagement(s.reaction))
-	mux.HandleFunc("POST /api/conversations/{id}/read-receipt", localManagement(s.readReceipt))
-	mux.HandleFunc("POST /api/conversations/{id}/history", localManagement(s.history))
-	mux.HandleFunc("POST /api/conversations/{id}/prepare-send", localManagement(s.prepareSend))
-	mux.HandleFunc("GET /api/conversations/{id}/commands", localManagement(s.commands))
-	mux.HandleFunc("POST /api/conversations/{id}/commands", localManagement(s.commands))
+	mux.HandleFunc("GET /api/connections", workbenchManagement(s.connections))
+	mux.HandleFunc("POST /api/connections/{id}/{action}", workbenchManagement(s.changeConnection))
+	mux.HandleFunc("POST /api/conversations/{id}/attachment", workbenchManagement(s.sendAttachment))
+	mux.HandleFunc("POST /api/conversations/{id}/reaction", workbenchManagement(s.reaction))
+	mux.HandleFunc("POST /api/conversations/{id}/read-receipt", workbenchManagement(s.readReceipt))
+	mux.HandleFunc("POST /api/conversations/{id}/history", workbenchManagement(s.history))
+	mux.HandleFunc("POST /api/conversations/{id}/prepare-send", workbenchManagement(s.prepareSend))
+	mux.HandleFunc("GET /api/conversations/{id}/commands", workbenchManagement(s.commands))
+	mux.HandleFunc("POST /api/conversations/{id}/commands", workbenchManagement(s.commands))
 }
 
 func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +84,7 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request) {
 func (s *Server) manualSend(id string, r *http.Request) bool {
 	ext, ok := s.Connectors[id].(*extension.Archive)
 	control := s.Controls[id]
-	return ok && ext.ManualSend() && (control == nil || control.Running()) && directLocalRequest(r)
+	return ok && ext.ManualSend() && (control == nil || control.Running()) && canManage(r)
 }
 
 func (s *Server) connections(w http.ResponseWriter, r *http.Request) {

@@ -30,15 +30,15 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 
 ### 跑 Agent 的机器（node）
 
-- **hub 本机**：在 `config.yaml` 里设置 `node.enabled: true`，配置运行时和工作区。
-- **其它机器**（比如工作电脑，公司代码只在这台机器上被读写）：
+- **Hub 本机**　新装工作台的 Node 默认连接本机，不自动读取项目或外部会话。用 `make start AGENT=codex` 首次启动并接入已登录的工具，或在现有配置里启用 `node.enabled`、所需运行时和工作区。
+- **其他电脑**　在目标 Hub 点「设置 → 设备配对 → 生成配对码」，回工作电脑的「设备配对 → 这台电脑的 Node」输入 12 位配对码。核对并保存后点「连接」。也可以按以下步骤启动独立节点。
 
   ```bash
   cp node.example.yaml node.yaml      # 设置节点名、工作区与运行时
   ./bin/lifeagent node -config node.yaml
   ```
 
-  - 打开节点日志中的本机管理地址，按[配对指南](pairing.md)选择 Tailscale 直连或公网中继。已有 `hub_url` 和 `token` 配置继续生效。
+  - 打开节点日志中的本机管理地址，按[配对指南](pairing.md)输入 Hub 配对码，或选择 Tailscale 直连、自建中继。已有 `hub_url` 和 `token` 配置继续生效。
   - node 主动外连 hub，不需要开放入站端口。
   - 事件先写进本地的 SQLite outbox，断线重连后从上次确认的位置续传，不丢也不重复。
 
@@ -72,7 +72,9 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7788
 
 ### Android App
 
-Android 手机建议装 App（`android/`）：界面就是上面的网页，另外做三件网页做不到的事：
+[下载 Android App](https://yintamaa.github.io/life-agent/)。手机与电脑连同一 Wi-Fi，在新版电脑工作台「设置 → 设备配对」生成配对码。打开 App 扫码或输入 12 位码，回到电脑输入手机显示的 8 位数字。手机和桌面使用相同的工作台，Agent 在选中的电脑上执行。电脑可单独授予手机管理权限。
+
+App 还支持以下原生功能。
 
 - 按授权采集短信和所选 App 的通知并上报 hub；
 - 和 hub 保持长连接接收审批和任务提醒，不依赖 Google 推送服务（国产手机通常没有）；

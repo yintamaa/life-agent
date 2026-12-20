@@ -12,7 +12,7 @@ import io.github.yintamaa.lifeagent.mobile.ChatNotifications
  * whenever the address does; queued items, the stream resume point and
  * notification buttons are bound to it.
  */
-data class Hub(val url: String, val token: String, val gen: Int) {
+data class Hub(val url: String, val token: String, val gen: Int, val pin: String = "", val name: String = "") {
     val configured: Boolean get() = url.isNotEmpty()
 }
 
@@ -29,7 +29,7 @@ class Prefs(context: Context) {
                 ?: return Hub(sp.getString("hub_url", "") ?: "", sp.getString("token", "") ?: "", sp.getInt("hub_generation", 0))
             return try {
                 val o = org.json.JSONObject(raw)
-                Hub(o.optString("url"), o.optString("token"), o.optInt("gen"))
+                Hub(o.optString("url"), o.optString("token"), o.optInt("gen"), o.optString("pin"), o.optString("name"))
             } catch (e: Exception) {
                 Hub("", "", 0)
             }
@@ -38,13 +38,17 @@ class Prefs(context: Context) {
     /** Replaces the connection in one commit; a new address gets a new generation. */
     @android.annotation.SuppressLint("ApplySharedPref") // must be on disk before the switch proceeds
     @Synchronized
-    fun setHub(url: String, token: String): Hub {
+    fun setHub(url: String, token: String, pin: String = "", name: String = ""): Hub {
         val old = hub
         val u = normalizeHubUrl(url)
-        val gen = if (old.url.isNotEmpty() && old.url != u) old.gen + 1 else old.gen
-        val h = Hub(u, token.trim(), gen)
-        val o = org.json.JSONObject().put("url", h.url).put("token", h.token).put("gen", h.gen)
-        sp.edit().putString("hub", o.toString()).commit()
+        val gen = if (old.url.isNotEmpty() && (old.url != u || old.pin != pin)) old.gen + 1 else old.gen
+        val h = Hub(u, token.trim(), gen, pin, name)
+        val o = org.json.JSONObject().put("url", h.url).put("token", h.token).put("gen", h.gen).put("pin", pin).put("name", name)
+        val edit = sp.edit().putString("hub", o.toString())
+        if (pin.isNotEmpty() && pin != old.pin) {
+            edit.putBoolean("sms_enabled", false).putBoolean("notify_enabled", false)
+        }
+        check(edit.commit())
         return h
     }
 

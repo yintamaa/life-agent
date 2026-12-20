@@ -34,6 +34,8 @@ cat > "$dir/README.txt" <<TXT
 在终端进入本目录并运行 ./$launch ，Mac 也可以双击 Start.command。
 未自动打开时，请在浏览器打开 http://127.0.0.1:7788/?ui=2#/today
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
+手机和电脑连接同一个 Wi-Fi。在电脑的「设置 → 设备配对」生成配对码，用 Android App 扫码或输入 12 位码，再回电脑确认。
+本机 Node 默认接入本机 Hub。在「设备配对 → 这台电脑的 Node」可以连接另一台电脑的 Hub。
 默认工作台想用 AI？Mac 双击「连接项目.command」，选择已登录的工具和已有提交的 Git 项目文件夹。
 也可以从本目录运行 ./bin/lifeagent -open -agent codex -project "/项目根目录"
 项目会在 7791 端口另开工作台，和原来的待办、消息分开保存。下次用同一工具和文件夹继续。

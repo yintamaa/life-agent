@@ -1,9 +1,7 @@
 package io.github.yintamaa.lifeagent
 
-import com.google.zxing.integration.android.IntentIntegrator
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
@@ -32,11 +30,8 @@ import java.util.Locale
 class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
-    private lateinit var hubUrl: EditText
-    private lateinit var token: EditText
     private lateinit var deviceName: EditText
     private lateinit var backfill: EditText
-    private lateinit var result: TextView
     private lateinit var status: TextView
     private lateinit var smsState: TextView
     private lateinit var notifyState: TextView
@@ -59,31 +54,37 @@ class SettingsActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { addView(root) })
 
-        section("连接工作台")
-        hint("在电脑上打开工作台的手机连接页，扫描二维码。也可以先用示例体验一次审批。")
-        button("扫码连接") { scanHub() }
-        button("离线体验") { tryOffline() }
+        section("工作台")
+        val hub = prefs.hub
+        hint(hub.name.ifBlank { "已保存的工作台" })
+        if (hub.pin.isNotEmpty()) {
+            val id = io.github.yintamaa.lifeagent.mobile.Invite.digest(hub.token.toByteArray()).take(10)
+            hint("配对标识 $id · 在电脑的设备配对页可管理或撤销此手机")
+        }
+        button("重新配对") { startActivity(Intent(this, WelcomeActivity::class.java)) }
         button("检查更新 · " + BuildConfig.VERSION_NAME) { checkUpdates() }
-        section("手动连接")
-        hint("填 hub 的网址，例如 https://mac.你的-tailnet.ts.net。手机需要先连上 Tailscale。")
-        hubUrl = field("hub 地址", prefs.hubUrl, InputType.TYPE_TEXT_VARIATION_URI)
-        token = field("访问令牌（可选，对应 hub 的 auth.tokens；走 Tailscale 时可留空）", prefs.hub.token,
-            InputType.TYPE_TEXT_VARIATION_PASSWORD)
         deviceName = field("设备名", prefs.deviceName, InputType.TYPE_CLASS_TEXT)
-        button("保存并连接") { save() }
-        result = text("")
+        button("保存设备名") {
+            prefs.deviceName = deviceName.text.toString().ifBlank { Build.MODEL ?: "android" }
+            deviceName.setText(prefs.deviceName)
+            Toast.makeText(this, "设备名已保存", Toast.LENGTH_SHORT).show()
+        }
         status = text("")
 
         section("短信")
         smsState = text("")
-        toggle("采集短信（收件箱和已发送）", prefs.smsEnabled) { prefs.smsEnabled = it }
+        toggle("采集短信（收件箱和已发送）", prefs.smsEnabled) {
+            prefs.smsEnabled = it
+            if (it) HubService.start(this, HubService.ACTION_SCAN)
+        }
+        hint("只有开启采集并授予读取权限后，短信才会上传到当前工作台。")
         button("授权读取短信和联系人") {
             requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS,
                 Manifest.permission.READ_CONTACTS), REQ_SMS)
         }
         backfill = field("首次补采最近多少天的短信", prefs.smsBackfillDays.toString(), InputType.TYPE_CLASS_NUMBER)
         button("立即扫描短信") { scanNow() }
-        hint("验证码短信不会存进 hub。小米/红米手机还需在本 App 的权限里允许「通知类短信」，否则读不到银行和快递短信。")
+        hint("工作台默认过滤常见验证码。小米/红米手机还需在本 App 的权限里允许「通知类短信」，否则读不到银行和快递短信。")
 
         section("其他 App 的通知")
         notifyState = text("")
@@ -117,104 +118,6 @@ class SettingsActivity : Activity() {
     override fun onNavigateUp(): Boolean {
         finish()
         return true
-    }
-
-    @Deprecated("Activity back handling")
-    override fun onBackPressed() {
-        if (!prefs.configured) {
-            // Nothing to show without a hub: leave the app instead of looping back here.
-            finishAffinity()
-            return
-        }
-        @Suppress("DEPRECATION") super.onBackPressed()
-    }
-
-    @Deprecated("Activity result callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        val scan = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
-        if (scan == null) { super.onActivityResult(requestCode, resultCode, data); return }
-        scan.contents?.let { code ->
-            verifyScan(code) { address ->
-                val switching = prefs.configured && prefs.hubUrl != address
-                AlertDialog.Builder(this).setTitle("连接已验证")
-                    .setMessage(address + if (switching)
-                        "\n切换将清除旧待上传队列并重置短信游标。已授权的采集会向新工作台补传，请先确认地址和权限。"
-                        else "\n将使用当前网络身份连接，不保存访问令牌。")
-                    .setPositiveButton("保存并连接") { _, _ ->
-                        token.setText("")
-                        apply(address)
-                    }.setNegativeButton("取消", null).show()
-            }
-        }
-    }
-
-    private fun save() {
-        val url = Prefs.normalizeHubUrl(hubUrl.text.toString())
-        if (url.isEmpty()) {
-            result.text = "请先填写 hub 地址"
-            return
-        }
-        // Ask before anything is sent: the token goes out with the first request.
-        val warn = cleartextWarning(url)
-        if (warn.isNotEmpty() && url != prefs.hubUrl) {
-            AlertDialog.Builder(this)
-                .setTitle("未加密的连接")
-                .setMessage(warn)
-                .setPositiveButton("仍然使用") { _, _ -> apply(url) }
-                .setNegativeButton("取消", null)
-                .show()
-            return
-        }
-        apply(url)
-    }
-
-    private fun apply(url: String) {
-        val oldGen = prefs.hub.gen
-        // Address, token and generation change in one commit (see Hub).
-        val hub = prefs.setHub(url, token.text.toString())
-        val switched = hub.gen != oldGen
-        prefs.deviceName = deviceName.text.toString().ifBlank { Build.MODEL ?: "android" }
-        backfill.text.toString().toIntOrNull()?.let { prefs.smsBackfillDays = it }
-        hubUrl.setText(prefs.hubUrl)
-        actionBar?.setDisplayHomeAsUpEnabled(true)
-        MainActivity.applyTokenCookie(prefs)
-        result.text = "正在连接…"
-        Thread {
-            if (switched) {
-                // A different hub: drop the old hub's backlog (items of the new
-                // generation, possibly queued already, stay) and backfill afresh.
-                // Wait for a scan still running for the old hub.
-                synchronized(SmsScanner) {
-                    Outbox.get(this).deleteOtherGens(hub.gen)
-                    prefs.smsCursor = -1
-                }
-            }
-            HubService.start(this, HubService.ACTION_RECONNECT)
-            HubService.start(this, HubService.ACTION_SCAN)
-            val msg = try {
-                val r = HubClient.from(prefs).get("/api/device/info")
-                if (r.ok) {
-                    val o = JSONObject(r.body)
-                    buildString {
-                        append("已连上 hub（身份：").append(o.optString("user")).append("）")
-                        if (!o.optBoolean("ingest")) append("\n⚠ hub 未开启设备接入：在 config.yaml 里设置 device.enabled: true 后重启 hub")
-                        if (!o.optBoolean("stream")) append("\n⚠ hub 关闭了推送（push.disabled），收不到审批提醒")
-                    }
-                } else if (r.code == 404) {
-                    "已连上，但这个 hub 版本太旧，没有设备接口，请先升级 hub"
-                } else {
-                    "连接失败：" + HubClient.errorText(r)
-                }
-            } catch (e: Exception) {
-                "连接失败：" + (e.message ?: e.javaClass.simpleName)
-            }
-            runOnUiThread {
-                if (!isDestroyed && !isFinishing && prefs.hub == hub) {
-                    result.text = msg
-                    if (msg.startsWith("已连上 hub（")) finish()
-                }
-            }
-        }.start()
     }
 
     private fun scanNow() {

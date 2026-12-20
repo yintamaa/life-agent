@@ -159,7 +159,7 @@ func (s *Server) triageSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"enabled": next.Enabled, "model": next.Model, "available": available, "editable": directLocalRequest(r)})
+	writeJSON(w, map[string]any{"enabled": next.Enabled, "model": next.Model, "available": available, "editable": canManage(r)})
 }
 
 func (s *Server) triageOnce(ctx context.Context) {

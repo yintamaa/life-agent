@@ -127,19 +127,39 @@ func (s *Server) fanout() {
 }
 
 // Handler returns the root handler.
-func (s *Server) Handler() http.Handler {
+func (s *Server) Handler() http.Handler { return s.handler(false) }
+
+// PhoneHandler is mounted strictly behind pairlink's TLS and per-phone
+// credential checks. It confers a workbench identity, never local admin.
+func (s *Server) PhoneHandler() func(bool, http.ResponseWriter, *http.Request) {
+	handler := s.handler(true)
+	return func(manage bool, w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), phoneGrant{}, manage)))
+	}
+}
+
+type phoneGrant struct{}
+
+func phoneManager(r *http.Request) bool {
+	enabled, _ := r.Context().Value(phoneGrant{}).(bool)
+	return enabled && UserFrom(r.Context()) == "android"
+}
+
+func canManage(r *http.Request) bool { return directLocalRequest(r) || phoneManager(r) }
+
+func (s *Server) handler(phone bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/sources", s.sources)
 	mux.HandleFunc("GET /api/counts", s.counts)
-	mux.HandleFunc("GET /api/settings", localManagement(s.settings))
-	mux.HandleFunc("POST /api/settings", localManagement(s.settings))
+	mux.HandleFunc("GET /api/settings", workbenchManagement(s.settings))
+	mux.HandleFunc("POST /api/settings", workbenchManagement(s.settings))
 	mux.HandleFunc("GET /api/triage", s.triageSettings)
 	mux.HandleFunc("GET /api/personal-todos", s.personalTodos)
 	mux.HandleFunc("POST /api/personal-todos", s.personalTodos)
 	mux.HandleFunc("GET /api/priorities", s.priorities)
 	mux.HandleFunc("POST /api/priorities", s.priorities)
-	mux.HandleFunc("GET /api/triage/models", localManagement(s.triageModels))
-	mux.HandleFunc("POST /api/triage", localManagement(s.triageSettings))
+	mux.HandleFunc("GET /api/triage/models", workbenchManagement(s.triageModels))
+	mux.HandleFunc("POST /api/triage", workbenchManagement(s.triageSettings))
 	mux.HandleFunc("GET /api/conversations", s.conversations)
 	mux.HandleFunc("GET /api/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.Store.ConversationDetail(r.Context(), r.PathValue("id"))
@@ -173,7 +193,17 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/", spa(s.Static))
 	}
 	var h http.Handler = mux
-	if s.Auth != nil {
+	if phone {
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, pattern := mux.Handler(r)
+			if pattern == "GET /api/node" || strings.HasSuffix(pattern, " /api/device/connect") {
+				http.NotFound(w, r)
+				return
+			}
+			r.RemoteAddr = "paired-phone"
+			mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, "android")))
+		})
+	} else if s.Auth != nil {
 		h = s.Auth.Middleware(h)
 	}
 	return logRequests(h)
@@ -224,10 +254,10 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 			row.ManualSend, row.CanSend = true, true
 		}
 		if control := s.Controls[snap.ID]; control != nil && !control.Running() {
-			row.CanStart = directLocalRequest(r)
+			row.CanStart = canManage(r)
 		}
 		if ext, ok := s.Connectors[snap.ID].(*extension.Archive); ok && ext.LoginAvailable() && ext.NeedsLogin() {
-			row.CanLogin = directLocalRequest(r)
+			row.CanLogin = canManage(r)
 		}
 		if gate, ok := s.Connectors[snap.ID].(interface{ SendBlockedReason() string }); ok && !row.CanSend {
 			row.SendBlocked = gate.SendBlockedReason()

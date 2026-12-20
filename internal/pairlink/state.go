@@ -15,9 +15,10 @@ import (
 )
 
 type Peer struct {
-	ID, Name, Address string
-	Relay             bool
-	Online            bool `json:",omitempty"`
+	ID, Name, Address   string
+	LAN, Mobile, Manage bool
+	Relay               bool
+	Online              bool `json:",omitempty"`
 }
 type Request struct {
 	Peer
@@ -25,6 +26,9 @@ type Request struct {
 	Until       time.Time
 }
 type book struct {
+	LANHost                       string
+	LANPort                       int
+	LANKey                        []byte
 	Seed                          []byte
 	Code, Address, Secret, Active string
 	Peers                         map[string]Peer
@@ -96,10 +100,13 @@ func (s *state) request(p Peer, verify string) Request {
 }
 
 type Action struct {
+	Manage                        bool
 	Op, ID, Address, Code, Secret string
 	Relay                         bool
 }
 type View struct {
+	Network                                   *Network
+	Embedded                                  bool
 	Role, Name, Code, Address, Active, Status string
 	Peers                                     []Peer
 	Requests                                  []Request
@@ -115,7 +122,7 @@ var panel []byte
 func management(c controller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 		if r.URL.Path == "/pairing" && r.Method == "GET" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(panel)

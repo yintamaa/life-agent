@@ -154,6 +154,7 @@ type Node struct {
 	sock     string
 
 	mu           sync.Mutex
+	paused       bool
 	sessions     map[string]*session
 	agyConnected map[string]bool
 	pending      map[string]chan hookResponse
@@ -290,7 +291,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	if n.info != nil {
 		return *n.info
 	}
-	info := Info{Name: n.cfg.Name, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true, Effort: true}
+	info := Info{Name: n.cfg.Name, Runtimes: []RuntimeInfo{}, Workspaces: []WorkspaceInfo{}, MaxConcurrent: n.cfg.MaxConcurrent, ForkTurns: true, ReadOnlyTurns: true, Effort: true}
 	names := make([]string, 0, len(n.runtimes))
 	for name := range n.runtimes {
 		names = append(names, name)
@@ -395,6 +396,10 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		}
 	}
 	n.mu.Lock()
+	if n.paused {
+		n.mu.Unlock()
+		return errors.New("节点已切换到其他 Hub")
+	}
 	if _, busy := n.sessions[req.TaskID]; busy {
 		n.mu.Unlock()
 		return errors.New("任务正在运行，等这一轮结束再继续")

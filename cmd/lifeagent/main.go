@@ -307,6 +307,12 @@ func run(cfgPath string, openPage, projectMode bool) error {
 			ps.Notify(pn)        // browsers / PWA (Web Push)
 		}
 	}
+	name, _ := os.Hostname()
+	hub, err := pairlink.NewHub(ctx, cfg.DataDir, name, srv.Work.ServePairedNode)
+	if err != nil {
+		return err
+	}
+	var embedded *pairlink.Node
 	if cfg.Node.Enabled {
 		exe, err := os.Executable()
 		if err != nil {
@@ -319,22 +325,27 @@ func run(cfgPath string, openPage, projectMode bool) error {
 		if err != nil {
 			return fmt.Errorf("node: %w", err)
 		}
-		go func() {
-			if err := n.Serve(ctx); err != nil {
-				slog.Error("node hook server", "err", err)
-			}
-		}()
 		if err := srv.Work.RecoverLocalAutomation(ctx, n.Name()); err != nil {
 			return fmt.Errorf("recover local automation: %w", err)
 		}
-		srv.Work.Attach(work.LocalLink{N: n})
+		link := work.LocalLink{N: n}
+		embedded, err = hub.NewEmbedded(cfg.Node.Config, exe, n, func(active bool) {
+			if active {
+				srv.Work.Attach(link)
+			} else {
+				srv.Work.Detach(link)
+			}
+		})
+		if err != nil {
+			return fmt.Errorf("本机节点连接: %w", err)
+		}
+		defer embedded.Close()
 		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, n.Info(ctx), cfg.Deliveries); err != nil {
 			return err
 		}
 		if cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
 			srv.RunInboxTriage(ctx, n, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
 		}
-		go n.WatchOutside(ctx)
 	}
 	go srv.Work.RunAutomation(ctx)
 	go srv.RunStudio(ctx)
@@ -370,15 +381,14 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	// Surface connector errors in the log as they change.
 	go logStatusErrors(ctx, stats)
 
-	name, _ := os.Hostname()
-	hub, err := pairlink.NewHub(ctx, cfg.DataDir, name, srv.Work.ServePairedNode)
-	if err != nil {
-		return err
-	}
+	hub.ConfigureNetwork(srv.PhoneHandler())
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/direct", hub.Direct)
 	mux.HandleFunc("/pairing", api.LocalPanel(hub.Panel()))
 	mux.HandleFunc("/api/pairing", api.LocalPanel(hub.Panel()))
+	if embedded != nil {
+		mux.HandleFunc("/api/this-node", api.LocalPanel(embedded.Panel()))
+	}
 	mux.Handle("/", srv.Handler())
 	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -450,6 +460,12 @@ func runNode(path string, port int) error {
 	defer ln.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.HubURL == "" {
+		if cfg.Token != "" {
+			return errors.New("配置 token 时必须同时指定 hub_url")
+		}
+		cfg.HubURL = pairlink.LocalHub
+	}
 	n, err := pairlink.NewNode(ctx, cfg.Config, exe, cfg.HubURL, cfg.Token)
 	if err != nil {
 		return err

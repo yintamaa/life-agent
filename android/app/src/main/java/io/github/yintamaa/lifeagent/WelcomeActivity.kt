@@ -1,8 +1,8 @@
 package io.github.yintamaa.lifeagent
 
-import io.github.yintamaa.lifeagent.mobile.Demo
+import io.github.yintamaa.lifeagent.mobile.Invite
 import android.app.Activity
-import android.app.AlertDialog
+import android.os.SystemClock
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -29,7 +29,12 @@ class WelcomeActivity : Activity() {
     private val muted by lazy { color("#795B49", "#DFC4B5") }
     private val soft by lazy { color("#F5E5D3", "#40343B") }
     private lateinit var column: LinearLayout
-    private var step = Demo.INBOX
+    private lateinit var page: LinearLayout
+    private lateinit var prefs: Prefs
+    private lateinit var previous: Hub
+    @Volatile private var enrollment: Enrollment? = null
+    private var manual = false
+    private var entry = ""
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
     override fun onCreate(state: Bundle?) {
@@ -39,19 +44,24 @@ class WelcomeActivity : Activity() {
         window.navigationBarColor = paper
         if (!dark) window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        val demo = intent.getBooleanExtra("demo", false)
-        val manual = intent.getBooleanExtra("manual", false)
-        step = Demo.values().getOrNull(state?.getInt("step") ?: 0) ?: Demo.INBOX
-        val page = LinearLayout(this).apply {
+        prefs = Prefs(this)
+        previous = prefs.hub
+        manual = state?.getBoolean("manual") ?: false
+        entry = state?.getString("entry") ?: ""
+        render()
+    }
+
+    private fun layout(hero: Boolean) {
+        page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        if (!demo && !manual) {
+        if (hero) {
             page.addView(ImageView(this).apply {
                 setImageResource(if (dark) R.drawable.sunset_night else R.drawable.sunset)
-                adjustViewBounds = true
                 scaleType = ImageView.ScaleType.CENTER_CROP
-            }, MATCH_PARENT, minOf(resources.displayMetrics.widthPixels * 5 / 8, dp(if (resources.configuration.screenHeightDp < 600) 130 else 280)))
+            }, MATCH_PARENT, minOf(resources.displayMetrics.widthPixels * 5 / 8,
+                dp(if (resources.configuration.screenHeightDp < 600) 130 else 280)))
         }
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -64,104 +74,162 @@ class WelcomeActivity : Activity() {
             setBackgroundColor(paper)
             addView(page)
         })
-        when {
-            demo -> showDemo()
-            manual -> showManual()
-            else -> {
-                label("你好，我是小刺", 28, true)
-                label("把待办交给我，重要决定由你确认。")
-                space(12)
-                action("扫码连接", true) { scanHub() }
-                label("电脑工作台 → 设置 → 在手机上用", 13)
-                space(12)
-                action("离线体验") { tryOffline() }
-                action("手动连接", plain = true) {
-                    startActivity(Intent(this, WelcomeActivity::class.java).putExtra("manual", true))
-                }
-            }
-        }
     }
 
-    private fun showManual() {
-        label("连接工作台", 26, true)
-        label("输入手机可以访问的工作台地址。")
-        space(16)
-        val address = field("工作台地址", "https://", android.R.id.edit, InputType.TYPE_TEXT_VARIATION_URI)
-        val token = field("访问令牌（可选）", "无需令牌时留空", android.R.id.input, InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        space(16)
-        action("保存并连接", true) {
-            val url = Prefs.normalizeHubUrl(address.text.toString())
-            val uri = runCatching { java.net.URI(url) }.getOrNull()
-            if (uri?.host == null || uri.userInfo != null || uri.query != null || uri.fragment != null ||
-                uri.port == 0 || uri.port > 65535) {
-                address.error = "请填写有效的工作台地址"
-                return@action
+    private fun render(error: String = "") {
+        layout(!manual)
+        if (manual) {
+            label("输入 Hub 配对码", 25, true)
+            label("在电脑的「设置 → 设备配对」生成 12 位配对码。")
+            space(16)
+            val input = EditText(this).apply {
+                id = android.R.id.edit
+                hint = "XXXX  XXXX  XXXX"
+                setText(entry)
+                setSelection(text.length)
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                setTextColor(ink)
+                setHintTextColor(muted)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                isSingleLine = true
+                minHeight = dp(60)
+                setOnEditorActionListener { _, _, _ -> submit(text.toString(), false); true }
             }
-            val secret = token.text.toString().trim()
-            fun connect() = verifyHub(url, secret) { enter(url, secret) }
-            val warning = cleartextWarning(url)
-            if (warning.isEmpty()) connect()
-            else AlertDialog.Builder(this).setTitle("未加密的连接").setMessage(warning)
-                .setNegativeButton("取消", null).setPositiveButton("仍然使用") { _, _ -> connect() }.show()
+            column.addView(input, MATCH_PARENT, WRAP_CONTENT)
+            if (error.isNotEmpty()) label(error, 15)
+            space(16)
+            action("请求配对", true) { submit(input.text.toString(), false) }
+            action("返回", plain = true) { manual = false; render() }
+            return
         }
-        action("返回", plain = true) { finish() }
-    }
-
-    private fun enter(address: String, token: String) {
-        val prefs = Prefs(this)
-        if (prefs.configured) return
-        prefs.setHub(address, token)
-        startActivity(Intent(this, MainActivity::class.java))
-        finish()
+        label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
+        label("在电脑上打开「设置 → 设备配对」\n生成配对码，让手机和电脑连同一个 Wi-Fi。", 15)
+        if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
+        if (error.isNotEmpty()) label(error, 15)
+        space(16)
+        action("扫码连接", true) { scanHub() }
+        action("输入 Hub 配对码") { manual = true; render() }
+        if (previous.configured) action("保留当前连接", plain = true) { finish() }
     }
 
     @Deprecated("Activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val scan = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (scan == null) super.onActivityResult(requestCode, resultCode, data)
-        else scan.contents?.let { raw ->
-            verifyScan(raw) { url ->
-                AlertDialog.Builder(this).setTitle("连接已验证").setMessage(url)
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("保存并连接") { _, _ -> enter(url, "") }.show()
-            }
+        else scan.contents?.let { submit(it, true) }
+    }
+
+    private fun submit(value: String, qr: Boolean) {
+        if (enrollment != null) return
+        if (!qr) entry = value
+        val invite = Invite.parse(value, qr)
+        if (invite == null) {
+            render(if (qr) "请扫描电脑工作台显示的配对码，下载页二维码只能用来安装。" else "请核对 12 位配对码。")
+            return
         }
+        val attempt = Enrollment(invite, prefs.deviceName)
+        enrollment = attempt
+        progress("正在连接电脑…")
+        Thread {
+            try {
+                val digits = attempt.begin()
+                post(attempt) { progress("在电脑上确认", digits) }
+                val end = SystemClock.elapsedRealtime() + 120000
+                while (SystemClock.elapsedRealtime() < end && enrollment === attempt) {
+                    Thread.sleep(1200)
+                    if (enrollment !== attempt) break
+                    val hub = attempt.poll() ?: continue
+                    post(attempt) { enter(hub) }
+                    return@Thread
+                }
+                attempt.cancel()
+                post(attempt) { fail("等待已超时，请重新发起配对。") }
+            } catch (e: Exception) {
+                attempt.cancel()
+                post(attempt) {
+                    fail(when (e) {
+                        is PairError -> e.message.orEmpty()
+                        is javax.net.ssl.SSLException -> "无法核实工作台身份，请在电脑重新生成配对码。"
+                        else -> "连不上电脑。请检查 Wi-Fi 和配对码，保持电脑工作台开启后重试。"
+                    })
+                }
+            }
+        }.start()
+    }
+
+    private fun progress(title: String, digits: String = "") {
+        layout(false)
+        label(title, 25, true)
+        if (digits.isNotEmpty()) {
+            label("在电脑的配对请求里输入下方数字。只在自己的电脑上确认。")
+            enrollment?.name?.takeIf { it.isNotBlank() }?.let { label(it, 14) }
+            space(18)
+            label(digits.chunked(4).joinToString("  "), 32, true)
+            label("确认后自动进入工作台", 14)
+        } else {
+            column.addView(ProgressBar(this))
+        }
+        space(24)
+        action("取消配对") { enrollment = null; render() }
+    }
+
+    private fun post(attempt: Enrollment, run: () -> Unit) = runOnUiThread {
+        if (!isDestroyed && !isFinishing && enrollment === attempt) run()
+    }
+
+    private fun fail(message: String) {
+        enrollment = null
+        render(message)
+    }
+
+    private fun enter(hub: Hub) {
+        if (prefs.hub != previous) { finish(); return }
+        val saved = try {
+            prefs.setHub(hub.url, hub.token, hub.pin, hub.name)
+        } catch (_: Exception) {
+            fail("无法保存配对，请检查手机存储空间。")
+            return
+        }
+        enrollment = null
+        if (previous.gen != saved.gen) {
+            val notifications = getSystemService(android.app.NotificationManager::class.java)
+            notifications.activeNotifications.filter { it.id != Notifier.STATUS_ID }.forEach {
+                notifications.cancel(it.tag, it.id)
+            }
+            Thread {
+                synchronized(SmsScanner) {
+                    if (prefs.hub == saved) {
+                        Outbox.get(applicationContext).deleteOtherGens(saved.gen)
+                        prefs.smsCursor = -1
+                    }
+                }
+            }.start()
+        }
+        HubService.start(this, HubService.ACTION_RECONNECT)
+        startActivity(Intent(this, MainActivity::class.java))
+        finish()
+    }
+
+    override fun onDestroy() {
+        enrollment = null
+        super.onDestroy()
     }
 
     @Deprecated("Activity back handling")
     override fun onBackPressed() {
-        if (intent.hasExtra("demo") || intent.hasExtra("manual")) finish() else finishAffinity()
+        when {
+            enrollment != null -> { enrollment = null; render() }
+            manual -> { manual = false; render() }
+            previous.configured -> finish()
+            else -> finishAffinity()
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
-        out.putInt("step", step.ordinal)
+        out.putBoolean("manual", manual)
+        out.putString("entry", findViewById<EditText>(android.R.id.edit)?.text?.toString() ?: entry)
         super.onSaveInstanceState(out)
-    }
-
-    private fun showDemo() {
-        column.removeAllViews()
-        label("离线体验  /  示例消息", 14)
-        label(step.title, 25, true)
-        space(16)
-        label("项目群  ·  09:30\n明天评审前，能帮忙列一下发布风险吗？", card = true)
-        space(12)
-        step.draft?.let { label("小刺的草稿\n$it", card = true) }
-        label("仅使用本地示例，不会发送真实消息。", 13)
-        space(16)
-        when (step) {
-            Demo.INBOX -> action("交给小刺", true) { advance(Demo.DRAFT) }
-            Demo.DRAFT, Demo.REVISED -> {
-                action("模拟发送", true) { advance(step.send()) }
-                if (step == Demo.DRAFT) action("退回修改 · 补上时间") { advance(Demo.REVISED) }
-            }
-            else -> action("再试一次", true) { advance(Demo.INBOX) }
-        }
-        action("退出体验", plain = true) { finish() }
-    }
-
-    private fun advance(next: Demo) {
-        step = next
-        showDemo()
     }
 
     private fun space(height: Int) = column.addView(View(this), MATCH_PARENT, dp(height))
@@ -170,15 +238,14 @@ class WelcomeActivity : Activity() {
         cornerRadius = dp(16).toFloat()
     }
 
-    private fun label(value: String, size: Int = 16, bold: Boolean = false, card: Boolean = false) {
+    private fun label(value: String, size: Int = 16, bold: Boolean = false) {
         column.addView(TextView(this).apply {
             text = value
             textSize = size.toFloat()
-            setTextColor(if (bold || card) ink else muted)
+            setTextColor(if (bold) ink else muted)
             if (bold) setTypeface(typeface, Typeface.BOLD)
-            if (card) background = rounded(soft)
-            gravity = if (card) Gravity.START else Gravity.CENTER
-            val pad = if (card) dp(18) else dp(6)
+            gravity = Gravity.CENTER
+            val pad = dp(6)
             setPadding(pad, pad, pad, pad)
             setLineSpacing(dp(3).toFloat(), 1f)
         }, MATCH_PARENT, WRAP_CONTENT)
@@ -187,6 +254,7 @@ class WelcomeActivity : Activity() {
     private fun action(title: String, primary: Boolean = false, plain: Boolean = false, run: () -> Unit) {
         column.addView(Button(this).apply {
             text = title
+            isAllCaps = false
             textSize = 16f
             setTextColor(if (primary) paper else ink)
             val fill = if (primary) ink else if (plain) Color.TRANSPARENT else soft
@@ -194,19 +262,5 @@ class WelcomeActivity : Activity() {
             minHeight = dp(54)
             setOnClickListener { run() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
-    }
-
-    private fun field(title: String, placeholder: String, viewId: Int, variation: Int): EditText {
-        label(title, 14)
-        return EditText(this).apply {
-            id = viewId
-            hint = placeholder
-            setTextColor(ink)
-            setHintTextColor(muted)
-            inputType = InputType.TYPE_CLASS_TEXT or variation
-            isSingleLine = true
-            minHeight = dp(52)
-            column.addView(this, MATCH_PARENT, WRAP_CONTENT)
-        }
     }
 }
