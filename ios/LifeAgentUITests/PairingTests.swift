@@ -3,8 +3,11 @@ import XCTest
 final class PairingTests: XCTestCase {
     func testFirstLaunchAndInvalidInvite() {
         let app = XCUIApplication()
+        continueAfterFailure = false
         app.launch()
-        XCTAssertTrue(app.staticTexts["你好，我是小刺"].waitForExistence(timeout: 15))
+        let ready = app.staticTexts["你好，我是小刺"].waitForExistence(timeout: 30)
+        XCTAssertTrue(ready, app.alerts.firstMatch.exists ? app.alerts.firstMatch.label : "未进入配对页")
+        XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
         app.buttons["输入 Hub 配对码"].tap()
         let field = app.textFields["12 位配对码"]

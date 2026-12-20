@@ -130,7 +130,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
                 }
                 try await client.events(device ? "/api/device/stream" : "/api/events", since: device ? lastNotice : version) { [weak self] event in
                     guard let self, !Task.isCancelled else { return }
-                    await self.handle(event, device: device)
+                    self.handle(event, device: device)
                 }
             } catch {
                 if Task.isCancelled { return }

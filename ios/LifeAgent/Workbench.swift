@@ -36,6 +36,7 @@ private struct WorkbenchScreen: View {
     @State private var approvals = false
     @State private var confirming = false
     @State private var refresh = false
+    @State private var replaceAfterDismiss = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,13 +95,18 @@ private struct WorkbenchScreen: View {
         .sheet(isPresented: $approvals) {
             ApprovalsView(client: session.client, onFailure: session.stopIfInvalid)
         }
-        .sheet(isPresented: $session.openSettings) {
+        .sheet(isPresented: $session.openSettings, onDismiss: {
+            if replaceAfterDismiss {
+                replaceAfterDismiss = false
+                replace()
+            }
+        }) {
             NavigationStack {
                 Form {
                     Section("已连接的工作台") {
                         Text(hub.name.isEmpty ? "Life Agent Hub" : hub.name)
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
-                        Button("重新配对") { session.openSettings = false; replace() }
+                        Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
                         Button("断开并移除本机配对", role: .destructive) { confirming = true }
                     }
                     Section("设备提醒") {
