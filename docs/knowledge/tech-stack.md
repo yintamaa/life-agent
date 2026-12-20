@@ -151,6 +151,8 @@ assigned, err := worker.Assign(request)
 
 电脑配对页的 `View.ShortID` 取该端证书指纹前 10 个十六进制字符，便于用户对照同名目标。授权和切换仍使用完整身份，九位匹配码只用于首次找路。两个 Hub 可使用同一中继地址。切换前先探测已授权的目标，探测失败时保留当前连接。中继可部署在支持 WebSocket 的 HTTPS 隧道后，仅转发 `/link/wait` 和 `/link/join`。公网试用范围见 [TASK-109](../../tasks/context/TASK-109.md)。
 
+可选的 [Linux 中继部署](../../deploy/relay/README.md) 使用独立的 systemd 服务和 Caddy。中继只监听回环，代理绑定指定网卡，用 TLS-ALPN-01 在 TCP 443 验证域名。检查端口占用要看具体绑定地址，已有程序监听回环时仍可在另一网卡绑定同一端口。云平台地址转换、DNS 指向和入站规则由宿主负责。隔离网络中的测试 CA 可验证签发流程和证书复用，正式域名仍需从外网验证。
+
 ### Hub 配对码和 Android 工作台（TASK-108）
 
 - `pkg/pairing` 使用 Go 标准库。用 `pairing.Invite(addrPort, pairing.Code())` 生成 12 位配对码，`pairing.ParseInvite(input)` 解析。仅支持私网 IPv4 或 100.64.0.0/10 及 32160–32191 端口。邀请不是访问凭证。宿主选择网络、建立加密监听、限制请求频率、设置 3 分钟单次邀请和 2 分钟核对期限。没有授权设备和有效邀请时关闭监听。节点在此通道里继续用前述双向身份校验。独立节点和内置节点各自保存选择，切换前检查并阻止并发接单。

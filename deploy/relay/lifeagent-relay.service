@@ -1,0 +1,21 @@
+[Unit]
+Description=Life Agent node relay
+After=network.target
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/lifeagent-relay/relay.env
+ExecStart=/opt/lifeagent-relay/lifeagent relay -listen 127.0.0.1:7790
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

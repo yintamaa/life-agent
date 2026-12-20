@@ -1,0 +1,34 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 8s
+			idle 2m
+		}
+	}
+	log default {
+		exclude http.log.access http.log.error
+	}
+}
+
+https://{$LIFEAGENT_RELAY_HOST} {
+	bind {$LIFEAGENT_RELAY_BIND:127.0.0.1}
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	@relay {
+		method GET
+		path /link/wait /link/join
+	}
+	handle @relay {
+		reverse_proxy 127.0.0.1:7790
+	}
+	handle {
+		respond 404
+	}
+}
