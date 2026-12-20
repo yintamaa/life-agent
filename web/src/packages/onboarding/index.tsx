@@ -52,7 +52,7 @@ export function Setup({ probes, links, selected, paired = false }: {paired?: boo
     ["agent", Bot, "让 AI 帮我做事", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
     ["channels", MessageSquare, "消息渠道", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "检查已有连接和同步状态"],
     ["phone", Smartphone, "在手机上用", "扫码或输入配对码，查看进度、处理审批"],
-    ["history", Terminal, "查看以前的 AI 对话", "在本机只读查看 T3 和 TRAE 历史"],
+    ["history", Terminal, "查看以前的 AI 对话", "在电脑上只读查看 T3 和 TRAE 历史"],
   ] as const;
   const available = choices.filter(([id]) => !paired || id !== "phone");
   const current = available.find(([id]) => id === selected);

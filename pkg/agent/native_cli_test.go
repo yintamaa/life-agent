@@ -3,8 +3,52 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestT3ReenterRegisteredProject(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "t3")
+	for _, tc := range []struct {
+		diagnostic string
+		ok         bool
+	}{
+		{"echo 'ERROR: ProjectAlreadyExistsError: An active project already exists'", true},
+		{"echo ProjectAlreadyExistsError >&2", true},
+		{"echo ServerUnavailable >&2", false},
+	} {
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+tc.diagnostic+"\nexit 1\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		err := (&T3{Path: bin}).project(context.Background(), Spec{Workdir: dir})
+		if (err == nil) != tc.ok {
+			t.Fatalf("diagnostic %q, got %v", tc.diagnostic, err)
+		}
+	}
+}
+
+func TestT3ModelFailureBeforeThreadCreation(t *testing.T) {
+	diagnostic := "Model private-id is not advertised by provider private-provider. Advertised models: private-list"
+	for _, tc := range []struct {
+		diagnostic, out, session, want string
+	}{
+		{diagnostic, "", "", "t3.model"},
+		{"no default model", "", "", "t3.model"},
+		{diagnostic, "", "existing-thread", "核对，避免重复提交"},
+		{diagnostic, "partial receipt", "", "核对，避免重复提交"},
+		{"lost connection", "", "", "核对，避免重复提交"},
+	} {
+		exit := &exec.ExitError{Stderr: []byte(tc.diagnostic)}
+		err := t3Result([]byte(tc.out), exit, tc.session, func(e Event) { t.Fatal(e) })
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-") {
+			t.Fatalf("diagnostic %q, got %v", tc.diagnostic, err)
+		}
+	}
+}
 
 func TestT3NeedsMatchingCompletion(t *testing.T) {
 	ok := []byte(`{"threadId":"mcp:a","runId":"run:a","status":"completed","reply":"answer","error":null}`)

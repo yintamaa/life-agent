@@ -112,6 +112,34 @@ try {
     await draft.waitFor();
     assert.equal(await draft.inputValue(), "对照草稿");
     const visit = route => page.evaluate(r => { location.hash = "/" + r; }, route);
+    if (width <= 760) {
+      const original = page.viewportSize();
+      await visit("xiaoci");
+      await page.setViewportSize({ width, height: 360 });
+      const composer = page.locator(".assistant-composer");
+      await composer.locator("textarea").fill("核对第一次点按");
+      const send = composer.locator('button[aria-label="发送"]');
+      // Cancel the click in capture phase. No message should reach the app.
+      // Record the original physical point, without a locator retry after blur.
+      await send.evaluate(button => {
+        document.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          button.dataset.hit = String(button.contains(event.target));
+        }, { once: true, capture: true });
+      });
+      // The example composer has fewer rows than a configured runtime.
+      // Catch a jumping header even when the example still has room.
+      const head = page.locator(".assistant-head");
+      const before = await head.boundingBox();
+      const rect = await send.boundingBox();
+      assert(rect && rect.y >= 0 && rect.y + rect.height <= 360);
+      await page.touchscreen.tap(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      assert.equal(await send.getAttribute("data-hit"), "true", "输入框失焦后发送按钮移位 " + width);
+      assert.equal((await head.boundingBox()).height, before.height, "失焦后页头跳动 " + width);
+      assert.equal(await composer.locator("textarea").inputValue(), "核对第一次点按");
+      await page.setViewportSize(original);
+    }
     await visit("personal");
     const todo = page.getByLabel("新待办");
     await todo.fill("检查草稿");

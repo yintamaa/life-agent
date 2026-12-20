@@ -115,7 +115,22 @@
   .desk-v2 .new-session .first-message { margin-block: auto; }
   .desk-v2 .new-session textarea { min-height: 52px; max-height: 26dvh; }
   .desk-v2 .assistant-chat { overflow-y: auto; }
-  .desk-v2 .assistant:has(.assistant-composer textarea:focus) .assistant-head .page-title-row { display: none; }
   .desk-v2 .assistant-chat .assistant-scroll { padding-block: 4px; }
   .desk-v2 .assistant-chat .goal-tools { margin-block: 2px 4px; }
+}
+
+/* A tap blurs the input before the click. Keep the header the same height
+   throughout the tap so the send button cannot move out from under it. */
+@media (max-height: 580px) and (max-width: 760px) {
+  .desk-v2 .assistant-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 6px; gap: 4px; overflow-x: auto; flex: none;
+  }
+  .desk-v2 .assistant-head .page-title-row { order: 1; min-height: 40px; }
+  .desk-v2 .assistant-head :is(.assistant-title, .assistant-hh) { display: none; }
+  .desk-v2 .assistant-head .page-title-actions { gap: 2px; }
+  .desk-v2 .assistant-head .page-title-actions .btn { padding-inline: 6px; min-height: 40px; }
+  .desk-v2 .assistant-head .assistant-tabs { margin: 0; padding: 0; gap: 2px; }
+  .desk-v2 .assistant-head .assistant-tabs .tab { padding-inline: 6px; }
+  .desk-v2 .assistant-chat .topic-toolbar { padding-block: 0; }
 }

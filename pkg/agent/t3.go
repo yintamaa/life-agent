@@ -35,7 +35,10 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 		cmd := exec.CommandContext(ctx, t.path(), "project", "add", s.Workdir)
 		cmd.Dir = s.Workdir
 		var diag strings.Builder
+		// T3 v0.1.11 reports an already registered workspace on stdout.
+		// Use the same bounded writer for both pipes, including older CLIs.
 		cmd.Stderr = &limitedWriter{w: &diag, n: 2048}
+		cmd.Stdout = cmd.Stderr
 		if err := cmd.Run(); err != nil && !strings.Contains(diag.String(), "ProjectAlreadyExistsError") {
 			return errors.New("无法登记项目，请确认 T3 Code 服务已启动且能访问此工作区")
 		}
@@ -91,13 +94,22 @@ func (t *T3) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("已停止等待，T3 Code 可能仍在执行，请在原线程检查：%w", ctx.Err())
 	}
-	if exit, ok := err.(*exec.ExitError); ok && strings.Contains(string(exit.Stderr), "no default model") {
-		return errors.New("T3 项目没有默认模型，请在节点配置 t3.model 和 t3.provider")
-	}
 	return t3Result(out, err, s.SessionID, emit)
 }
 
 func t3Result(out []byte, runErr error, expected string, emit func(Event)) error {
+	// A new thread can be rejected before it exists. Never infer this from
+	// a failed follow-up or ignore a receipt in favor of console diagnostics.
+	if exit, ok := runErr.(*exec.ExitError); ok && expected == "" && len(out) == 0 {
+		diagnostic := strings.TrimSpace(string(exit.Stderr))
+		switch {
+		case strings.HasPrefix(diagnostic, "Model ") && strings.Contains(diagnostic, " is not advertised by provider "):
+			return errors.New("T3 当前服务不提供这个模型，请在执行电脑核对 T3 可用模型，更新节点的 t3.model 和 t3.provider 后再新建会话")
+		case strings.Contains(diagnostic, "no default model"):
+			return errors.New("T3 项目没有默认模型，请在节点配置 t3.model 和 t3.provider")
+		}
+	}
+
 	var result struct {
 		ThreadID             string `json:"threadId"`
 		RunID                string `json:"runId"`

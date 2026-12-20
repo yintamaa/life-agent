@@ -30,7 +30,9 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     const phoneHome = renderToStaticMarkup(createElement(StartHere,{links:{agent:"#/agent",phone:"",personal:"#/personal"}}));
     assert.doesNotMatch(phoneHome, /在手机上用/);
     assert.match(phoneHome, /直接用待办/);
-    assert.doesNotMatch(renderToStaticMarkup(createElement(Setup,{paired:true,links,probes:{}})), /在手机上用/);
+    const paired = renderToStaticMarkup(createElement(Setup,{paired:true,links,probes:{}}));
+    assert.doesNotMatch(paired, /在手机上用|在本机只读/);
+    assert.match(paired, /在电脑上只读查看/);
     assert.match(screen(null), /你想做什么/);
     assert.match(screen("agent"), /正在检查可用的工具/);
     assert.doesNotMatch(screen("agent"), /config.yaml|T3 Code|连接项目.command|在手机上用/);
