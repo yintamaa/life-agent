@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 默认启动后的手机与电脑接入，端到端复验中 |
 | TASK-107 | 主动发现用户路径断点与交付复验 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-107.md) | 单任务复核拦截默认配对阻断，完整路径及 PD 目标回归通过 |
 | TASK-106 | 消息栏目与渠道端到端验收 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-106.md) | 已撤下 12 类推荐，修复手机来源误报。四平台真实接入待授权和真机验证 |
 | TASK-105 | 小刺日常对话减负与执行进度 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-105.md) | 主工作台真实首问 263 token，追问、升级、工具进度及重载通过 |
