@@ -28,6 +28,9 @@ echo '{"id":4,"method":"item/commandExecution/requestApproval","params":{"thread
 echo '{"id":4,"result":{"turnId":"round"}}'
 read -r decision
 case "$decision" in *decline*) ;; *) exit 4;; esac
+echo '{"id":5,"method":"item/commandExecution/requestApproval","params":{"threadId":"abc","turnId":"round","itemId":"opaque operation"}}'
+read -r decision
+case "$decision" in *decline*) ;; *) exit 5;; esac
 echo '{"method":"item/completed","params":{"threadId":"abc","item":{"type":"agentMessage","text":"done"}}}'
 echo '{"method":"turn/completed","params":{"threadId":"abc","turn":{"id":"round","status":"completed"}}}'
 `},

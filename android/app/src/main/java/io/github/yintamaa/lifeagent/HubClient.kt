@@ -13,6 +13,7 @@ class HubClient(private val base: String, private val token: String) {
 
     fun open(path: String, method: String = "GET"): HttpURLConnection {
         val c = URL(base + path).openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
         c.requestMethod = method
         c.connectTimeout = 15_000
         c.readTimeout = 30_000

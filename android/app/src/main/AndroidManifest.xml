@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <!-- SMS collection needs telephony, but the app still works without it (tablets: notifications only). -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -32,6 +34,8 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
+        <activity android:name=".PhoneScanner" android:exported="false" android:theme="@style/zxing_CaptureTheme" android:screenOrientation="fullSensor" />
+        <activity android:name=".NativeApprovalsActivity" android:exported="false" android:label="待我审批" />
 
         <activity
             android:name=".MainActivity"

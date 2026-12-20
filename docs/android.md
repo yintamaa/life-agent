@@ -12,7 +12,7 @@
 | 采集其他 App 的通知 | 通知使用权（NotificationListenerService），只收白名单里的 App | 同上 |
 | 接收审批和任务提醒 | 前台服务和 hub 保持长连接（SSE），通知上直接点「允许 / 拒绝」（Android 12 起有，且需先解锁；Android 8–11 点开通知在 App 里审批；锁屏上只显示标题） | 国产手机多数没有 Google 推送服务，PWA 的 Web Push 收不到 |
 
-不依赖任何第三方库，只用系统 API。代码在 `android/`。
+扫码使用 ZXing 和 AndroidX Core，其余界面使用系统控件和 WebView。代码在 `android/`。
 
 ## 2. hub 侧配置
 
@@ -32,8 +32,11 @@ App 访问 hub 的方式和网页相同：
 
 ## 3. 安装和首次设置
 
-1. 安装 APK（见第 6 节编译；自用直接装，不上架应用商店）。
-2. 打开 App，进入设置页，填 hub 地址，点「保存并连接」。看到“已连上 hub”即可；如果提示 hub 未开启设备接入，按第 2 节改配置后重启 hub。
+1. 从 [GitHub Releases](https://github.com/yintamaa/life-agent/releases) 下载 Android 版本的 `life-agent.apk`。旧测试包签名不同时无法覆盖安装，先确认待上报数据已保存并记下连接设置，再自行决定是否卸载。正式包的[证书指纹](../android/release-cert.sha256)固定。
+   - 没有 Hub 时可点「离线体验」，用本地示例派活并退回草稿，无需授权。
+   - 有 Hub 时，在电脑的「设置」里打开手机连接页（`/api/device/connect`），使用手机能访问的 HTTPS 地址生成二维码。App 点「扫码连接」，核对地址，验证后点「保存并连接」。扫码只传地址，手机须已通过 Tailscale 等网络授权。使用独立令牌请手动连接。
+   - 连接后在顶部「待我审批」查看申请详情并确认批准或拒绝。设置里点「检查更新」访问 GitHub，发现新版后可用浏览器下载，安装由 Android 确认。
+2. 如需手动设置，打开 App，进入设置页，填 hub 地址，点「保存并连接」。看到“已连上 hub”即可；如果提示 hub 未开启设备接入，按第 2 节改配置后重启 hub。
 3. **短信**：点「授权读取短信和联系人」。联系人只用来把号码显示成名字，可以拒绝。
 4. **通知**：点「打开通知使用权」，在系统页面里允许 life-agent；再点「选择采集哪些 App」调整白名单。
 5. **保持在线**：允许显示通知、关闭电池优化、打开自启动。三项缺一项，国产系统都可能在锁屏后杀掉后台。
@@ -125,3 +128,12 @@ App 侧的可靠性：
 - 真机和国产系统（后台存活、MIUI「通知类短信」权限）；
 - 通知上的「允许 / 拒绝」按钮（需要真实的 Agent 审批）；
 - 经 Tailscale 和令牌 Cookie 访问（令牌 Cookie 有 Go 单元测试）。
+
+## 发布 Android 安装包
+
+维护者使用 JDK 17 和 Android SDK 35。先确认原签名证书，换签后无法直接覆盖安装。正式密钥和密码只保存在仓库外，另做加密备份。
+
+1. 在 GitHub Actions 配置 Secrets `ANDROID_KEYSTORE_BASE64`（单个签名条目的密钥库经 Base64 编码）、`ANDROID_KEYSTORE_PASSWORD`（库与条目共用密码）。在 Variables 设置 `ANDROID_CERT_SHA256`，用既有可信证书的 SHA-256，64 位小写十六进制，不带冒号。
+2. 更新 `android/app/build.gradle.kts` 的 versionName，每次升级递增 versionCode。先运行 `make android-test android`。本地未配置签名时产物仅供测试。
+3. 在审核过的提交上推送 `android-v<versionName>` 标签会触发公开发布。工作流运行测试和 lint，重新签名，验证对齐、证书、包名、版本和调试标志，再上传 `life-agent.apk`、`life-agent.apk.sha256` 和 `android.json`。缺少签名配置时发布失败。
+4. 下载两个文件并运行 `shasum -a 256 -c life-agent.apk.sha256`。可用 `scripts/android-verify.sh life-agent.apk 0.1.0 "$ANDROID_CERT_SHA256"` 独立复核，版本按实际替换。指定 `ANDROID_HOME`，Build Tools 默认 35.0.0，可用 `BUILD_TOOLS_VERSION` 覆盖。

@@ -17,7 +17,7 @@ const setupProbes = {
 };
 const repo = "https://github.com/yintamaa/life-agent";
 const setupLinks = { agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
-  pair: "/pairing", phone: repo + "/blob/main/docs/android.md", guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
+  pair: "/pairing", phone: "/api/device/connect", guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
   step: (id: string) => "#/settings?setup=" + id,
   toolName: (id: string) => RUNTIME_LABEL[id] ?? id,
   phoneURL: location.protocol === "https:" && !["localhost","127.0.0.1","[::1]"].includes(location.hostname) ? location.origin + location.pathname : undefined };

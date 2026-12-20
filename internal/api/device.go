@@ -18,6 +18,8 @@ import (
 //	GET  /api/device/stream   SSE of notifications ("notify" events), id "<epoch>-<seq>"
 //	GET  /api/device/info     what the hub supports, for the app's setup screen
 func (s *Server) registerDevice(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/device/connect", phoneConnect)
+	mux.HandleFunc("POST /api/device/connect", phoneConnect)
 	mux.HandleFunc("POST /api/device/ingest", s.deviceIngest)
 	mux.HandleFunc("GET /api/device/stream", s.deviceStream)
 	mux.HandleFunc("GET /api/device/info", func(w http.ResponseWriter, r *http.Request) {

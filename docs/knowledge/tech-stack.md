@@ -146,3 +146,7 @@ assigned, err := worker.Assign(request)
 独立包 `github.com/yintamaa/life-agent/pkg/pairing` 只用 Go 标准库。首次用 `seed := pairing.NewSeed()` 创建设备身份，宿主私密保存并在重启时复用。调用 `id, err := pairing.FromSeed(seed)`，检查错误后用 `ch, err := id.Connect(ctx, conn, server, pin)` 建立双向 TLS 1.3。宿主提供有超时的 `net.Conn`，处理错误并关闭连接。第一次没有 pin 时只能进入待核对流程。双方通过独立可信页面交叉核对 `ch.Verify` 的前后六位，核对成功才允许信任 `ch.Peer`。后续节点固定 Hub 身份，Hub 按客户端证书指纹和节点名核对授权。宿主实现过期、撤销、原子存储与重连。
 
 `internal/pairlink` 复用项目现有 WebSocket 依赖。内嵌的 `panel.html` 不需要前端库，由宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。
+
+### Android 扫码与更新（TASK-104）
+用户要求在原生入口扫码连接。采用 JourneyApps ZXing Embedded 4.3.0 和它的 AndroidX 依赖，复用取景、对焦、相机生命周期和本地二维码解码，不依赖 Play 服务，不上传照片。Hub 复用已有 go-qrcode。仅在手机主动检查时访问公开 GitHub Releases，下载和安装交给浏览器及系统。其余工作台继续复用 WebView。
+ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，模拟器启动相机时验证该依赖不能省略。

@@ -4,3 +4,13 @@
 
 - 以远端 main 为基线隔离构建。Android 0.1.0，最低 Android 8，11 项单测通过，lint 无错误，图标目录版本限定有一项冗余警告。默认调试签名包仅供本机测试，未做实体机验证。
 - 新增按 android-v 标签执行的 GitHub Actions 发布流程，构建、签名和发布权限分开。独立校验入口和宿主配置见 Android 文档。临时测试证书重签通过，错误证书和版本均被拒绝。原签名未定位，未设置正式密钥、发布标签或公开 APK，未在 GitHub 运行工作流。
+
+## Android Goal
+
+用户要求按 Persona 的方案用 Goal 模式正式落地，允许新签名，暂缓 Apple。验收包括公开下载和升级、手机扫码连接与失败恢复、离线演示、原生操作、GitHub Actions 发版和首页链接。团队 Goal 负责原生审批页与独立复核，宿主负责集成、发布和最终验收。扫码依赖在相机读取后仅解析 QR 内容，不上传图像，配对沿用已有授权边界。
+
+- 新签名保存在仓库外，CI 使用 Actions 机密与公开证书指纹，核验包名、证书、版本和 zipalign 后上传 APK、SHA-256 与 android.json。旧调试或自签包仍有换签卸载风险，未卸载用户设备上的任何包。
+- 复用 pkg/mobilelink.Encode(origin) 验证纯 HTTPS 地址，标准库，无凭据，宿主用现有 go-qrcode 生成 PNG。GET/POST /api/device/connect 受原 Hub 鉴权约束。Android mobile.Mobile.origin 与 newer 仅依赖 JVM，宿主负责扫码、探测、确认切换与查询 GitHub。Android approvals.ApprovalInbox(client, worker, ui) 注入绑定 Hub 版本的请求和执行器，依赖 org.json 和 java.time。旧手动连接、WebView 保留。设置页主动检查更新，按正式语义版本比较后交给系统安装。
+- 隔离 Android 15 模拟器从同签 0.1.0 升级，手动连接本机隔离 Hub 并打开原生待审批，离线派活与退回草稿通过。相机初次测试发现 Activity 注册和 AndroidX Core 缺失，补齐后通过取景、取消和对 Hub 输出二维码的虚拟相机扫描。不可达地址显示失败且保留原配置。无获授权的实体手机、双端 Tailscale 成功扫码或真实任务审批证据。
+
+- Goal 首次复核要求返工。对不明确的标识、截断内容或路径摘要限制批准。Bash 需明确核对完整命令。pkg/agent 的 Codex 交互入口不再以 ItemID 代替缺失命令或授权范围，缺失时拒绝，原有完整请求不变。增加协议回归。410 提示送达不明，时钟校正可恢复未发送项。隔离 Hub 中的离线节点样本验证批准取消、拒绝确认与未送达提示，非用户真实审批。单包 agent 和 mobilelink、内部 API 和节点测试、前端与 Hub 构建通过。
