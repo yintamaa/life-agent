@@ -8,6 +8,8 @@
 
 运行 `make test-packages` 会将每个 Go 能力包分别复制到临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
 
+**结构化正文**从 `web/src/packages/richtext` 导入 `Md`，用 `<Md text={reply} />` 显示回复，依赖 React、lucide-react、marked 和包内 CSS。TASK-112 需要同时处理表格中的链接、转义、强调、代码和分段回复，采用无运行时依赖的 marked 做 Markdown 分词，避免多套正则分别处理嵌套语法。只用分词结果创建 React 节点，不注入 HTML、不加载远端图片。宿主保留原文，负责选择可显示的消息、工具与审批边界，以及链接和卡片偏好。
+
 **任务来源**从 `web/src/packages/origin` 导入 `byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主负责状态、导航与数据。`OriginFilter` 在两种来源上增加 `all`，只在前端合并已载入的会话，不作为接口参数。自动提交任务时显式传 `automatic: true`，现有客户端缺省归手动。列表支持 `origin=manual|automatic|approvals`，不传仍返回混合结果。按来源查询后再限量。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。任务调度或审批权限不依赖这个标记。
 
 **个人待办**使用标准库包 `pkg/todo`，例如 `c, err := (todo.Change{ID: "a", Title: "提交报销"}).Normalize()`。版本 0 创建，后续提交携带原版本。宿主负责鉴权、去重、版本检查和 SQLite 持久化。创建任务可选传 `personal_id`，在派发前同一事务写入任务及关联，个人完成状态单独维护。
@@ -180,3 +182,9 @@ ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，�
 公开仓库使用 GitHub Pages 只发布生成的静态下载页，解决电脑端到手机端的安装交接。构建时用 GitHub Releases 的公开元数据和已签名附件，不公开 Hub、配置或工作树。页面不需要令牌、数据库或第三方脚本。版本选择、来源与校验规则放在独立 Python 标准库包，发版后由 GitHub Actions 刷新。
 
 调用 `site/downloads.catalogue(releases, repository, certificate, fetch)`，fetch 接收地址和字节上限并返回字节串。宿主 `python3 site/build.py OUTPUT` 负责网络和静态文件，`python3 -m unittest discover -s site` 测试版本及附件。安装包由 GitHub 直供，Android APK 工作流成功后触发 Downloads。失败保留上一版，可从 Actions 手动重跑。二维码固定指向公开下载页，工作台的连接码另行生成。页面复用项目内小刺像素图。
+
+## 结构化正文的集成与验证（TASK-112）
+
+工作台保留 `web/src/lib/md.tsx` 作为导出入口。移植时复制 `web/src/packages/richtext` 即可。在消息列表中用 `<Md text={text} links={prefs.links} cards={prefs.cards} fallback={plainBody}/>` 保留原先的普通消息与媒体处理。不给 `fallback` 时按 Markdown 解析。小刺历史通过 `TopicHistory` 可选的 `renderLine` 回调交给宿主渲染，原调用方式不变。
+
+独立检查在 web 目录运行 `pnpm exec tsc --strict --noEmit --target ES2020 --module ESNext --moduleResolution bundler --jsx react-jsx --skipLibCheck src/packages/richtext/index.tsx`。集成测试为 `node --experimental-strip-types --test tests/richtext.test.mjs`。只读摘要协议见[插件说明](../extensions.md)。

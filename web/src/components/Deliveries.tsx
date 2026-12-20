@@ -3,6 +3,7 @@ import { Check, Circle, CircleDot } from "lucide-react";
 import { postJSON, req } from "../api";
 import type { WorkflowRun } from "../types";
 import { admin } from "./Knowledge";
+import { Md } from "../lib/md";
 import "./deliveries.css";
 
 type Profile = { agent: string; project?: string; repo?: string; target?: string; test: string[] };
@@ -47,7 +48,7 @@ function DeliveryRun({ r, busy, peek, post }: {
             </div>
             {s.output && <details key={String(waiting || failed)} open={i === r.current || (waiting && !merge && i > 0) || (merge && i >= r.current - 4)}>
               <summary>{i === 1 ? "技术方案" : "查看结果"}</summary>
-              <div className="studio-body">{s.output}</div>
+              <div className="studio-body"><Md text={s.output}/></div>
             </details>}
           </div>
         </li>;

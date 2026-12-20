@@ -1,5 +1,6 @@
 import { createReplyDrafts, type Outgoing } from "../packages/composer/replyDraft";
 import { sendOnEnter } from "../packages/composer";
+import { Md } from "../lib/md";
 import { collect } from "./PersonalPage";
 import { Gallery, AttachmentPicker } from "./ChatMedia";
 import "./ChatTools.css";
@@ -428,7 +429,9 @@ function MessageRow({ onCollect, m, thread, showName, compact, images, video, on
       {video && <VideoPreview m={m} />}
       {prefs ? <FeishuBody message={m} images={images} prefs={prefs}
         renderImage={(i, enabled) => <Preview key={i + "-" + enabled} m={m} index={i} enabled={enabled} />} /> : <>
-        {!video && (!images || m.text !== "[图片]") && <span className="bubble-text">{m.text}</span>}
+        {!video && (!images || m.text !== "[图片]") && (m.type === "text" || m.type === "card"
+          ? <Md text={m.text} fallback={<span className="bubble-text">{m.text}</span>}/>
+          : <span className="bubble-text">{m.text}</span>)}
         {Array.from({ length: images }, (_, i) => <Preview key={i} m={m} index={i} />)}
       </>}
     </div>

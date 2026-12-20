@@ -213,7 +213,7 @@ function ReplyProgress({ events, state }: { events: TaskEvent[]; state: Assistan
   const line = waiting ? "等你批准操作" : queued ? "正在排队" : label;
   const duration = queued ? "" : elapsed(state.main?.turn_at, now);
   return <div className="chat-bubble reply-progress">
-    {text && <div>{text}</div>}
+    {text && <Md text={text}/>}
     <small role="status">{line}{count > 0 && ` · 已调用工具 ${count} 次`}{duration && <span aria-hidden="true"> · {duration}</span>}</small>
   </div>;
 }
@@ -230,7 +230,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble">{p.text}{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">已排队</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? "已追加" : "后台执行"}</span>}</div>
+                <div className="chat-bubble"><Md text={p.text ?? ""} fallback={p.text ?? ""}/>{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">已排队</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? "已追加" : "后台执行"}</span>}</div>
               </div>
             );
           case "result": {
@@ -333,7 +333,7 @@ async function readTopic(id: string) {
     for (const e of batch) {
       if (!["user", "result", "error"].includes(e.type)) continue;
       const text = e.payload.text || "";
-      lines.push({ author: e.type === "user" ? "我" : e.type === "error" ? "错误" : "小刺",
+      lines.push({ type: e.type, author: e.type === "user" ? "我" : e.type === "error" ? "错误" : "小刺",
         text: e.type === "result" ? stripActions(text) : text });
     }
     if (batch.length < 500) return lines;
@@ -502,7 +502,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               setView("new"); draft.current?.focus();
             }}><Plus size={16}/>新话题</button>}
             {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
-              list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}/>}
+              list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}
+              renderLine={line => line.type === "error" ? <p>{line.text}</p> :
+                <Md text={line.text} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
           <div className="assistant-scroll" ref={scroller} onScroll={e => {

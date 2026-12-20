@@ -1,4 +1,5 @@
 import { sendOnEnter } from "../packages/composer";
+import { Md } from "../lib/md";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supports } from "../lib/outsideControl";
@@ -126,9 +127,9 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [events, native?.text, native?.tool]);
 
-  // agy can return an ACP reply before exporting it to the JSONL transcript.
+  // A completed native reply can arrive before its transcript export.
   const lastEvent = events[events.length - 1];
-  const exported = agyACP && !native?.turn && lastEvent?.type === "text" && lastEvent.payload.text?.trim() === native?.text?.trim();
+  const exported = !native?.turn && lastEvent?.type === "text" && lastEvent.payload.text?.trim() === native?.text?.trim();
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const o = session ?? last;
   // Listed again (a node that reconnected) wins over an earlier 404.
@@ -166,7 +167,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} /> : <EventView ev={r.it.ev} />}
           </Fragment>
         ))}
-        {native?.text && !exported && <div className="native-stream" key={native.item}>{native.text}</div>}
+        {native?.text && !exported && <div className="native-stream" key={native.item}><Md text={native.text}/></div>}
         {native?.failure && <div role="alert" className="tl-error">{native.failure}</div>}
       </div>
 

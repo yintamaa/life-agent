@@ -1,13 +1,14 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, History, X } from "lucide-react";
 import "./topics.css";
 
 export type Topic = { id: string; title: string; created: number };
-export type Line = { author: string; text: string };
+export type Line = { author: string; text: string; type?: string };
 
-export function TopicHistory({ current, resume, list, read }: {
+export function TopicHistory({ current, resume, list, read, renderLine }: {
   current?: string; resume: () => void;
   list: () => Promise<Topic[]>; read: (id: string) => Promise<Line[]>;
+  renderLine?: (line: Line) => ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const version = useRef(0);
@@ -46,7 +47,7 @@ export function TopicHistory({ current, resume, list, read }: {
       <section key={selected?.id}>
         {loading ? <p role="status">读取中…</p> : error ? <p role="alert">{error}<button onClick={() => show(selected)}>重试</button></p>
           : selected ? lines.length ? lines.map((line, i) =>
-            <article key={i}><b>{line.author}</b><p>{line.text}</p></article>) : <p>暂无对话内容</p>
+            <article key={i}><b>{line.author}</b>{renderLine?.(line) ?? <p>{line.text}</p>}</article>) : <p>暂无对话内容</p>
           : topics.length ? topics.map(topic =>
             <button key={topic.id} onClick={() => {
               if (topic.id !== current) return void show(topic);

@@ -1,0 +1,204 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const server = await createServer({ configFile: false, envFile: false,
+  esbuild: { jsx: "automatic" }, server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true } });
+let Md, FeishuBody, EventView, appointments, toItems;
+before(async () => {
+  ({ Md } = await server.ssrLoadModule("/src/packages/richtext/index.tsx"));
+  ({ appointments } = await server.ssrLoadModule("/src/packages/richtext/calendar.ts"));
+  ({ FeishuBody } = await server.ssrLoadModule("/src/components/FeishuContent.tsx"));
+  ({ EventView, toItems } = await server.ssrLoadModule("/src/components/TaskDetail.tsx"));
+});
+after(() => server.close());
+const html = (component, props) => renderToStaticMarkup(createElement(component, props));
+const md = (text, props = {}) => html(Md, { text, ...props });
+const feishu = (text, prefs = {}, type = "text") => html(FeishuBody, {
+  message: { type, text }, images: 0, prefs: { cards: true, links: true, ...prefs },
+});
+const event = (type, text) => html(EventView, { ev: { type, payload: { text } } });
+const visible = markup => markup.replace(/<details class="md-source">[\s\S]*?<\/details>/g, "");
+const fence = (language, body) => ["\x60\x60\x60" + language, body, "\x60\x60\x60"].join("\n");
+const table = [
+  "| 酒店 | 每晚含税 | 两晚总价 | 特色 |",
+  "| --- | ---: | ---: | :--- |",
+  "| [海湾花园酒店](https://example.org/rooms/a(b)?room=1&guests=2) | ¥510 | **¥1,020** | 有窗，含早 |",
+  "| [河畔旅馆](https://example.org/b) | ¥420 | ¥840 | 室内泳池<br>近地铁 |",
+].join("\n");
+
+test("only immediately repeated successful results replace the preceding copy", () => {
+  const turn = { type: "text", payload: { text: table } };
+  const result = { type: "result", payload: { text: table, cost_usd: 2 } };
+  assert.deepEqual(toItems([turn, result]).map(row => row.ev), [result]);
+  for (const middle of ["user", "state", "tool", "session"]) {
+    const items = toItems([turn, { type: middle, payload: {} }, result]);
+    assert.equal(items.at(0).ev, turn);
+    assert.equal(items.at(-1).ev, result);
+  }
+  for (const payload of [{ text: table, is_error: true }, { text: table + " " }]) {
+    assert.equal(toItems([turn, { ...result, payload }]).length, 2);
+  }
+});
+
+test("comparison tables in replies, user selections, team and saved results keep links and prices", () => {
+  for (const type of ["text", "result", "user", "team_results"]) {
+    const output = visible(event(type, "可选房间\n" + table + "\n按含税价比较。"));
+    assert.equal(output.match(/<th /g)?.length, 4);
+    assert.equal(output.match(/<td /g)?.length, 8);
+    assert.equal(output.match(/data-align="right"/g)?.length, 6);
+    assert.match(output, /<a href="https:\/\/example.org\/rooms\/a\(b\)\?room=1&amp;guests=2"[^>]+>海湾花园酒店<\/a>/);
+    assert.match(output, /<strong>¥1,020<\/strong>/);
+    assert.match(output, /室内泳池<br\/>近地铁/);
+    assert.doesNotMatch(output, /[|]|---:|]\(https:/);
+    assert.match(output, /<\/table>.*<p>按含税价比较。<\/p>/);
+  }
+});
+
+test("escaped pipes and pipes inside code or a link don't discard the last column", () => {
+  const markup = visible(md("字段 | 值\r\n:---: | ---\r\nA\\|B | \x60a|b\x60\r\n[详情](https://example.org/a|b) | **末列**"));
+  assert.equal(markup.match(/<td /g)?.length, 4);
+  assert.match(markup, /data-align="center"/);
+  assert.match(markup, /A\|B/);
+  assert.match(markup, /<code class="md-code">a\|b<\/code>/);
+  assert.match(markup, /href="https:\/\/example.org\/a\|b"/);
+  assert.match(markup, /<strong>末列<\/strong>/);
+  assert.match(visible(md("甲|乙\n---|---\n1|2|3")), /1\|2\|3/);
+});
+
+test("a clipped table never treats the first hotel as a heading, or a shell pipeline as a table", () => {
+  const fragment = visible(md(table.split("\n").slice(2).join("\n")));
+  assert.match(fragment, /<table/);
+  assert.doesNotMatch(fragment, /<thead>/);
+  assert.equal(fragment.match(/<tr>/g)?.length, 2);
+  const clipped = visible(md(table.slice(table.indexOf("https://"), table.lastIndexOf(" |"))));
+  assert.equal(clipped.match(/<td /g)?.length, 8);
+  assert.doesNotMatch(clipped, /<thead>/);
+  assert.match(clipped, /¥510/);
+  assert.match(clipped, /河畔旅馆/);
+  for (const literal of ["甲 | 乙", "git log | head\nls | sort", "| 甲 | 乙 |", "| 甲 | 乙 |\n| 部分", "ls | sed 's/a/b/'"]) {
+    assert.doesNotMatch(md(literal), /<table/);
+    assert.equal(md(literal, { fallback: "plain" }), "plain");
+  }
+});
+
+test("completed markdown previews are distinct from code examples, busy output, and ordinary JSON", () => {
+  assert.match(md(fence("markdown", table)), /<table/);
+  for (const raw of [fence("bash", table), fence("", table), fence("json", '{"data":[1,2]}'), fence("md", table).slice(0, -3)]) {
+    const markup = md(raw);
+    assert.match(markup, /<pre class="md-pre"/);
+    assert.doesNotMatch(markup, /<table|<a |md-event/);
+  }
+  for (let i = 1; i < table.length; i += 5) {
+    const markup = md(table.slice(0, i));
+    assert.doesNotMatch(markup, /<pre class="md-pre"><p>/);
+    if (i > table.indexOf("海湾") + 4) assert.match(markup, /海湾/);
+  }
+  const prose = md("### 需求\n- **标题**\n- \x60git log | head\x60\n\n> 提醒");
+  for (const tag of ["strong", "li", "code", "blockquote"]) assert.ok(prose.includes("<" + tag));
+});
+
+test("untrusted content cannot inject HTML, open a credential-bearing URL, or fetch an image", () => {
+  for (const url of ["javascript:alert(1)", "data:text/html,bad", "//example.org", "https://u:p@example.org", "file:///tmp", "https://example.org\\a"]) {
+    const output = md("[入口](" + url + ")");
+    assert.doesNotMatch(output, /<a /, url);
+  }
+  assert.doesNotMatch(md('<img src="bad" onerror="a()">\n\n![封面](https://example.org/p.png)\n\n<script>alert(1)</script>'), /<img|<script/);
+  assert.match(md("访问 https://example.org/item。下一句"), /href="https:\/\/example.org\/item"[^>]*rel="noopener noreferrer"[^>]*>https:\/\/example.org\/item<\/a>。下一句/);
+  assert.match(md("[**详情**](https://example.org)"), /<strong>详情<\/strong><\/a>/);
+  assert.match(md("[日程](https://example.org)"), /<a href="https:\/\/example.org"/);
+  assert.doesNotMatch(md("[未完成](https://example.org/en"), /<a /);
+  assert.doesNotMatch(visible(md(table, { links: false })), /<a |https:/);
+});
+
+const start = { timestamp: "1735689600", timezone: "Asia/Shanghai" };
+const end = { timestamp: "1735693200000", timezone: "Asia/Shanghai" };
+const sample = { summary: "产品同步", start_time: start, end_time: end, location: { name: "青松", address: "三层" },
+  app_link: "https://example.org/event" };
+const json = JSON.stringify({ code: 0, data: { items: [sample] } }, null, 2);
+
+test("Feishu v4 JSON and fenced results have a readable agenda and retain the source", () => {
+  for (const text of [json, fence("json", json), "今天的安排\n\n" + fence("", json) + "\n\n以上为本地时间。"]) {
+    const markup = event("text", text);
+    const body = visible(markup);
+    assert.match(body, /产品同步/);
+    assert.match(body, /2025-01-01 08:00–09:00 Asia\/Shanghai/);
+    assert.match(body, /青松 · 三层/);
+    assert.match(body, /<a href="https:\/\/example.org\/event"/);
+    assert.doesNotMatch(body, /<pre|timestamp|start_time|app_link/);
+    assert.match(markup, /查看原文[\s\S]*start_time/);
+  }
+});
+
+test("all-day end is exclusive, zones stay explicit, inactive cards never advertise stale details", () => {
+  const days = { summary: "出行", start_time: { date: "2026-04-01" }, end_time: { date: "2026-04-04" } };
+  const rows = appointments(JSON.stringify({ data: { events: [days, sample] } }));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].when, "2026-04-01 至 2026-04-03 全天");
+  const cross = { ...sample, end_time: { ...end, timezone: "America/New_York" } };
+  assert.equal(appointments(JSON.stringify(cross))[0].when, "2025-01-01 08:00 Asia/Shanghai – 2024-12-31 20:00 America/New_York");
+  for (const status of ["cancelled", "invalid"]) {
+    const body = visible(md(JSON.stringify({ ...sample, status })));
+    assert.match(body, /取消|失效/);
+    assert.doesNotMatch(body, /青松|Shanghai|查看日程/);
+  }
+  for (const bad of [
+    { title: "测试", start_time: 1735689600 }, { ...sample, start_time: { ...start, timezone: "Bad/Zone" } },
+    { items: [sample, { id: 1 }] }, { ...days, start_time: { date: "2026-02-31" } },
+    { ...days, end_time: { date: "2026-02-03" } }, { ...sample, start_time: "2025-01-01T73:00" },
+  ]) {
+    const text = JSON.stringify(bad);
+    assert.equal(appointments(text), undefined);
+    assert.doesNotMatch(md(fence("json", text)), /md-event/);
+  }
+});
+
+test("general calendar payloads can be updated, expired, or all-day without inventing a location", () => {
+  const basicEventInfo = { summary: "培训", startTime: 1735689600, endTime: 1735776000, isAllDay: true,
+    startTimezone: "Asia/Shanghai", meetingRooms: ["礼堂", "礼堂"] };
+  const body = cardStatus => visible(md(JSON.stringify({ rsvpCardInfo: { basicEventInfo, cardStatus } })));
+  assert.match(body("UPDATED"), /日程已更新.*培训.*2025-01-01 全天.*礼堂/);
+  assert.doesNotMatch(body("INVALID"), /2025|礼堂/);
+  assert.match(body("INVALID"), /已失效/);
+  const typed = { summary: "会议", start_time: "2025-01-01T02:30:00+02:00", timezone: "Asia/Shanghai" };
+  assert.match(visible(md(JSON.stringify(typed))), /2025-01-01 08:30 Asia\/Shanghai/);
+  assert.doesNotMatch(visible(md(JSON.stringify({ ...sample, app_link: "javascript:alert(1)" }))), /<a /);
+});
+
+test("LarkAgentX summary, placeholder and display preferences work inside message bubbles", () => {
+  const summary = "[日程已更新] 例会\n2026-04-09 09:00–09:30 Asia/Shanghai\n一层会议室";
+  assert.match(visible(feishu(summary)), /<details open="" class="md-event".*日程已更新.*例会.*09:30.*一层会议室/);
+  assert.match(visible(feishu("[GENERAL_CALENDAR类型消息]")), /请在飞书中查看详情/);
+  assert.doesNotMatch(visible(feishu("[日程卡片已失效] 例会\n2026-04-09 09:00–09:30\n旧地址")), /09:30|旧地址/);
+  for (const raw of [json, summary, "[卡片] " + json]) {
+    const closed = feishu(raw, { cards: false, links: false });
+    assert.match(closed, /<details class="md-event"/);
+    assert.doesNotMatch(closed, /<a |<details open/);
+  }
+  for (const raw of [table, "[富文本] " + table, "[卡片] 比较\n" + table]) {
+    const markup = feishu(raw, { links: false });
+    assert.match(markup, /<table/);
+    assert.doesNotMatch(markup, /<a /);
+  }
+  assert.match(feishu("[卡片] 发布成功\n报告", {}, "card"), /class="im-card".*发布成功.*报告/);
+  assert.match(feishu("普通正文 [表情:OK]"), /bubble-text.*普通正文 👌/);
+  assert.match(feishu("[图片]", {}, "image"), /暂无可用预览/);
+  const rich = html(FeishuBody, { message: { type: "text", text: "[富文本] [图片]" + table }, images: 1,
+    prefs: { cards: true, links: false, inline: true }, renderImage: (index, enabled) => "media " + index + " " + enabled });
+  assert.match(rich, /media 0 true.*<table/);
+  assert.doesNotMatch(rich, /<a /);
+});
+
+test("the same visible event is formatted for each runtime and only in the intended contexts", () => {
+  for (const runtime of ["codex", "claude-code", "agy", "t3", "traecli"]) {
+    const output = type => html(EventView, { ev: { type, payload: { runtime, text: table } } });
+    assert.match(output("text"), /<table/);
+    assert.match(output("result"), /<table/);
+    for (const type of ["thinking", "log", "tool_result", "error"]) {
+      assert.doesNotMatch(output(type), /<table|<a /);
+    }
+  }
+});

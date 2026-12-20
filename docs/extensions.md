@@ -133,3 +133,7 @@ scripts/test-persona-extensions.sh ../persona-extensions
 使用已构建的二进制运行 `python3 scripts/test-larkx-messages.py bin/lifeagent ../persona-extensions/extensions/larkx --preview 7790`，可打开本机 7790 端口的消息页试用离线收发。附加 `--qr` 参数可模拟扫码确认。非预览模式下还会测试强制终止、断网恢复、登录过期、重新扫码以及退出后的重启。演示二维码不能用于真实登录。只输入测试数据。测试数据放在临时目录，正常退出后清除。
 
 宿主代码在 `internal/extension/`。Persona 的生产宿主位于其 Go `internal` 目录，SDK 的传输实现未导出。这里沿用 [SDK 的 RPC 实现](https://github.com/nwverse/persona/blob/d8de80f70715088b81db0fc5806f0978044073bb/sdk/go/ext/rpc.go) 和所需的 wire 字段，保留 MIT 许可。升级时对照源码头中的版本更新并复跑上述验证。新增能力先核对上游扩展点和授权约定，再映射到现有应用接口。
+
+### 飞书日程在工作台的显示（TASK-112）
+
+工作台沿用 LarkAgentX 的文本摘要，也识别会话中以 JSON 返回的飞书日程记录。带时区的秒、毫秒时间戳按指定时区显示，缺省的绝对时间标明 UTC。多条结果中有无法解释的记录时保留整段原文。卡片不会执行回调。失效或取消的日程只显示状态和标题，历史占位消息提示回飞书查看。已丢失的详情仍需由插件补全，页面不会自行查询飞书。飞书内容中的展开卡片和可点击链接选项仍然有效。

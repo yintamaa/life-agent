@@ -18,19 +18,12 @@ import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, sp
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
 
-/** Renders text with ``` fences as <pre>, everything else pre-wrapped. */
+/** Preserve literal user text and fences unless it contains a table or schedule. */
 export function RichText({ text }: { text: string }) {
-  return (
-    <>
-      {splitFences(text).map((s, i) =>
-        s.kind === "code" ? (
-          <pre key={i} className="tl-pre" data-lang={s.lang || undefined}><code>{s.text}</code></pre>
-        ) : (
-          <span key={i} className="tl-prose">{s.text}</span>
-        ),
-      )}
-    </>
-  );
+  const fallback = splitFences(text).map((s, i) => s.kind === "code"
+    ? <pre key={i} className="tl-pre" data-lang={s.lang || undefined}><code>{s.text}</code></pre>
+    : <span key={i} className="tl-prose">{s.text}</span>);
+  return <Md text={text} fallback={fallback}/>;
 }
 
 const TOOL_ICON: Record<string, typeof Terminal> = { Bash: Terminal, shell: Terminal, exec: Terminal, Read: FileText, Edit: FileText, Write: FileText };
@@ -42,8 +35,13 @@ type Item =
 /** Pair each tool call with the tool_result that follows it. */
 export function toItems(events: TaskEvent[]): Item[] {
   const items: Item[] = [];
-  for (const ev of events) {
+  for (const [i, ev] of events.entries()) {
     if (ev.type === "session") continue;
+    // Some runtimes finish a turn with the full answer in both events.
+    // Prefer the result, which also carries the cost and save action.
+    const next = events[i + 1];
+    if (ev.type === "text" && ev.payload.text && next?.type === "result" &&
+        !next.payload.is_error && ev.payload.text === next.payload.text) continue;
     if (ev.type === "tool") { items.push({ kind: "tool", ev }); continue; }
     if (ev.type === "tool_result") {
       const id = ev.payload.call_id;
@@ -254,7 +252,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
       return (
         <details className="tl-thinking tl-team-results">
           <summary><Users size={13} /> 第 {p.round} 轮结果已交给主 Agent 汇总</summary>
-          <div className="tl-thinking-body"><RichText text={p.text ?? ""} /></div>
+          <div className="tl-thinking-body"><Md text={p.text ?? ""}/></div>
         </details>
       );
     case "result":

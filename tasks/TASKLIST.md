@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-112 | 对话表格和飞书日程的结构化展示 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-112.md) | 表格和日程已接入，构建和交互测试通过，待正式环境复验 |
 | TASK-110 | 设备配对导航与设置页交互 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-110.md) | 9d7adef 已部署。双工作台切换、设置冲突恢复、安装包和双版本只读检查通过，待浏览器复验 |
 | TASK-109 | 使用自有域名验证公网中继 | blocked | P1 | agent | 2026-12-21 | [context](context/TASK-109.md) | 临时 HTTPS 公网试用通过。独立网卡配置、测试 CA 签发及重连通过，待添加专用 DNS 记录并确认云端 TCP 443 入站 |
 | TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 0.3.3 已发布并部署。电脑工作台右上角常驻设备配对，返回保留草稿。实体手机和部分工具路径待验 |

@@ -1,4 +1,5 @@
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
+import { Md } from "../lib/md";
 import { useEffect, useState } from "react";
 import { BookOpen, FileText, GitBranch, Link2 } from "lucide-react";
 import { postJSON, req } from "../api";
@@ -145,7 +146,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
           {g.reports.map((r,i) => <div key={r.id}>
             <small>第 {i+1} 批 · {({running:"整理中",queued:"排队中",failed:"整理失败",done:"模型归纳，请核对原文"} as Record<string,string>)[r.state]} {r.task && <a href={"#/session?id=" + encodeURIComponent(r.task)}>查看会话</a>}</small>
             {r.state === "failed" && data?.auto && <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => act("retry",r.id)}>重试</button>}
-            {r.result && <><div className="studio-body">{r.result}</div><Contribute project={g.project} title={g.topic + " · 归纳"} text={r.result} source={"归纳任务 " + r.task} onSaved={refresh}/></>}
+            {r.result && <><div className="studio-body"><Md text={r.result}/></div><Contribute project={g.project} title={g.topic + " · 归纳"} text={r.result} source={"归纳任务 " + r.task} onSaved={refresh}/></>}
           </div>)}
         </details> : null)}
         {data && !data.items.length && <div className="studio-empty"><BookOpen size={28}/>

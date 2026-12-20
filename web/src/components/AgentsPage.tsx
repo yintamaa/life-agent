@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { StepSummary } from "./WorkflowStep";
+import { Md } from "../lib/md";
 import { RuleInfo } from "./MessageRules";
 import { STATUS, TEAM_PHASE, isLive } from "../lib/task";
 import { relTime } from "../lib/time";
@@ -250,7 +251,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
         <StepSummary step={step} display={display} onPeek={onPeek} />
         {step.task_id && <button className="btn btn-ghost btn-sm" onClick={() => onPeek(step.task_id!)}>{i === r.current && phase === "plan_ready" ? "查看并批准计划" : "查看任务"}</button>}
         {step.previous?.map((id, j) => <button className="btn btn-ghost btn-sm" key={id} onClick={() => onPeek(id)}>第 {j + 1} 次尝试</button>)}
-        {step.output && <details><summary>查看结果</summary><pre className="tl-pre">{step.output}</pre></details>}
+        {step.output && <details><summary>查看结果</summary><Md text={step.output}/></details>}
       </li>)}
     </ol>
     {r.state === "draft" && <ReviewReply run={r} busy={busy} send={send} discard={() => act("discard")} />}

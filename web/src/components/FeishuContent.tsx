@@ -1,4 +1,5 @@
 import { cardLink, feishuCard } from "../lib/feishuCard";
+import { Md } from "../lib/md";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CheckCheck, ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
 import { inlineEmotions } from "../lib/feishuEmoji";
@@ -128,7 +129,9 @@ function MessageCard({ text, prefs }: { text: string; prefs: Preferences }) {
   return <details className="im-card" data-tone={card.tone} open={prefs.cards}>
     <summary>{card.title}</summary>
     <div>
-      {rows.map((line, i) => line === "——" ? <hr key={i} /> : <p key={i}>{cardLine(line, prefs.links)}</p>)}
+      <Md text={card.body} links={prefs.links} fallback={
+        rows.map((line, i) => line === "——" ? <hr key={i} /> : <p key={i}>{cardLine(line, prefs.links)}</p>)
+      }/>
       {card.incomplete && <small>历史卡片仅保留了部分内容</small>}
       {!rows.length && !card.incomplete && <small>原消息未提供可预览的正文</small>}
     </div>
@@ -144,15 +147,18 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
     return <>{Array.from({ length: images }, (_, i) => renderImage(i, sticker ? prefs.stickers : prefs.images))}</>;
   }
   if (m.type === "card" || m.text.startsWith("[卡片]")) {
-    return <MessageCard text={m.text} prefs={prefs} />;
+    const source = m.text.replace(/^\[卡片\]\s*/, "");
+    const card = <MessageCard text={m.text} prefs={prefs} />;
+    return /^[{[]/.test(source) ? <Md text={source} links={prefs.links} cards={prefs.cards} fallback={card}/> : card;
   }
   const text = feishuPreview(m.text).replace(/^\[富文本\]\s*/, "");
-  if (!images) return <span className="bubble-text">{linked(text, prefs.links)}</span>;
+  if (!images) return <Md text={text} links={prefs.links} cards={prefs.cards}
+    fallback={<span className="bubble-text">{linked(text, prefs.links)}</span>}/>;
   const parts = text.split("[图片]");
   const used = Math.min(parts.length - 1, images);
   return <>{parts.map((part, i) => <Fragment key={i}>
     {i > 0 && (i <= images ? renderImage(i - 1, prefs.inline) : "[图片]")}
-    {linked(part, prefs.links)}
+    <Md text={part} links={prefs.links} cards={prefs.cards} fallback={linked(part, prefs.links)}/>
   </Fragment>)}
     {Array.from({ length: images - used }, (_, i) => renderImage(used + i, prefs.inline))}
   </>;
