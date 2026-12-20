@@ -47,19 +47,30 @@ class ApprovalInbox(
             val value = input.trim()
             return when {
                 value.isEmpty() -> Detail.MISSING
-                value.endsWith("…") || value.endsWith("...") -> Detail.SUMMARY
+                value.endsWith("…") || (value.endsWith("...") && !value.endsWith("/...")) -> Detail.SUMMARY
                 value == id || value == taskId -> Detail.REFERENCE
                 tool in setOf("Edit", "Write", "MultiEdit") -> Detail.SCOPE
                 tool == "Bash" -> {
                     // A bare token (including a real no-argument command) cannot be
                     // distinguished from an opaque call reference with this contract.
                     if (value.none { it == ' ' || it == '\t' || it == '\n' } ||
-                        value.startsWith("{") || value.startsWith("[")) Detail.REFERENCE
+                        value.startsWith("{") || (value.startsWith("[") && !value.startsWith("[ ") && !value.startsWith("[[ "))) Detail.REFERENCE
                     else Detail.COMMAND
                 }
                 else -> {
                     val args = try { parse(value) as? JSONObject } catch (_: Exception) { null }
-                    if (args != null && args.length() > 0) Detail.ARGUMENTS else Detail.MISSING
+                    // Only recognize tools whose operation and target can both be checked.
+                    // A path, identifier or arbitrary object is insufficient evidence.
+                    fun has(key: String) = !(args?.opt(key) as? String).isNullOrBlank()
+                    val sufficient = when (tool) {
+                        "Append" -> has("path") && has("text")
+                        "NotebookEdit" -> has("notebook_path") && has("cell_id") && has("new_source") &&
+                            args?.opt("edit_mode") == "replace"
+                        "WebFetch" -> has("url") && has("prompt")
+                        "WebSearch" -> has("query")
+                        else -> false
+                    }
+                    if (sufficient) Detail.ARGUMENTS else Detail.MISSING
                 }
             }
         }
