@@ -16,7 +16,7 @@ const setupProbes = {
 };
 const repo = "https://github.com/yintamaa/life-agent";
 const setupLinks = { agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
-  pair: "/pairing", phone: repo + "/blob/main/docs/android.md", guide: repo + "/blob/main/docs/guide.md", releases: repo + "/releases" };
+  pair: "/pairing", phone: "/api/device/connect", guide: repo + "/blob/main/docs/guide.md", releases: repo + "/releases" };
 
 const headers = { "X-Lifeagent-Admin": "1" };
 const load = () => req<Snapshot>("/api/settings", { headers });

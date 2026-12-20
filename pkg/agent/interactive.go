@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 )
@@ -259,8 +260,8 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 				continue
 			}
 			var p struct {
-				ThreadID, TurnID, Command, Reason, GrantRoot, ItemID string
-				Turn                                                 struct {
+				ThreadID, TurnID, Command, Reason, GrantRoot string
+				Turn                                         struct {
 					ID, Status string
 					Error      struct{ Message string }
 				}
@@ -280,10 +281,10 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 							if m.Method == "item/fileChange/requestApproval" {
 								tool, detail = "Edit", p.GrantRoot
 							}
-							if detail == "" {
-								detail = p.ItemID
+							// An opaque item ID cannot tell the approver what will run.
+							if strings.TrimSpace(detail) != "" {
+								allowed = s.Approve(ctx, tool, detail, p.Reason)
 							}
-							allowed = s.Approve(ctx, tool, detail, p.Reason)
 						}
 						select {
 						case decisions <- decision{m.ID, allowed}:

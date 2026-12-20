@@ -1,5 +1,6 @@
 package io.github.yintamaa.lifeagent
 
+import com.google.zxing.integration.android.IntentIntegrator
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -58,7 +59,16 @@ class SettingsActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { addView(root) })
 
-        section("连接 hub")
+        section("连接工作台")
+        hint("在电脑上打开工作台的手机连接页，扫描二维码。也可以先用示例体验一次审批。")
+        button("扫码连接") {
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("扫描工作台手机连接码").setBeepEnabled(false).setOrientationLocked(false)
+                .setCaptureActivity(PhoneScanner::class.java).initiateScan()
+        }
+        button("离线体验") { tryOffline() }
+        button("检查更新 · " + BuildConfig.VERSION_NAME) { checkUpdates() }
+        section("手动连接")
         hint("填 hub 的网址，例如 https://mac.你的-tailnet.ts.net。手机需要先连上 Tailscale。")
         hubUrl = field("hub 地址", prefs.hubUrl, InputType.TYPE_TEXT_VARIATION_URI)
         token = field("访问令牌（可选，对应 hub 的 auth.tokens；走 Tailscale 时可留空）", prefs.hub.token,
@@ -123,6 +133,25 @@ class SettingsActivity : Activity() {
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 
+    @Deprecated("Activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val scan = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (scan == null) { super.onActivityResult(requestCode, resultCode, data); return }
+        scan.contents?.let { code ->
+            verifyScan(code) { address ->
+                val switching = prefs.configured && prefs.hubUrl != address
+                AlertDialog.Builder(this).setTitle("连接已验证")
+                    .setMessage(address + if (switching)
+                        "\n切换将清除旧待上传队列并重置短信游标。已授权的采集会向新工作台补传，请先确认地址和权限。"
+                        else "\n将使用当前网络身份连接，不保存访问令牌。")
+                    .setPositiveButton("保存并连接") { _, _ ->
+                        token.setText("")
+                        apply(address)
+                    }.setNegativeButton("取消", null).show()
+            }
+        }
+    }
+
     private fun save() {
         val url = Prefs.normalizeHubUrl(hubUrl.text.toString())
         if (url.isEmpty()) {
@@ -183,7 +212,12 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
                 "连接失败：" + (e.message ?: e.javaClass.simpleName)
             }
-            runOnUiThread { result.text = msg }
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && prefs.hub == hub) {
+                    result.text = msg
+                    if (msg.startsWith("已连上 hub（")) finish()
+                }
+            }
         }.start()
     }
 
@@ -363,3 +397,5 @@ class SettingsActivity : Activity() {
         private const val REQ_NOTIFY = 2
     }
 }
+
+class PhoneScanner : com.journeyapps.barcodescanner.CaptureActivity()

@@ -137,6 +137,7 @@ class MainActivity : Activity() {
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, 3, 0, "待我审批").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         menu.add(0, 1, 0, "刷新")
         menu.add(0, 2, 1, "设置")
         return true
@@ -145,6 +146,7 @@ class MainActivity : Activity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         1 -> { web.reload(); true }
         2 -> { openSettings(); true }
+        3 -> { startActivity(Intent(this, NativeApprovalsActivity::class.java)); true }
         else -> super.onOptionsItemSelected(item)
     }
 
