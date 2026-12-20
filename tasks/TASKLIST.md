@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-109 | 使用自有域名验证公网中继 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-109.md) | 指定云主机临时 HTTPS 与跨机切换、重连、撤销通过，修复同名目标核对与失败重试。自有域名待确认 |
+| TASK-109 | 使用自有域名验证公网中继 | blocked | P1 | agent | 2026-12-21 | [context](context/TASK-109.md) | 云主机临时 HTTPS 配对、跨机切换、重连及撤销通过。Mac 已更新，试用环境已撤下，待确认自有域名入口 |
 | TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 0.3.3 已发布并部署。电脑工作台右上角常驻设备配对，返回保留草稿。实体手机和部分工具路径待验 |
 | TASK-107 | 主动发现用户路径断点与交付复验 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-107.md) | 单任务复核拦截默认配对阻断，完整路径及 PD 目标回归通过 |
 | TASK-106 | 消息栏目与渠道端到端验收 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-106.md) | 已撤下 12 类推荐，修复手机来源误报。四平台真实接入待授权和真机验证 |
