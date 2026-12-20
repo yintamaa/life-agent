@@ -47,7 +47,7 @@ class HubService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         Notifier.ensureChannels(this)
-        val n = Notifier.status(this, "正在连接 hub…")
+        val n = Notifier.status(this, "正在连接工作台…")
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(Notifier.STATUS_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -125,7 +125,7 @@ class HubService : Service() {
         netCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         handler.removeCallbacksAndMessages(null)
         worker.quitSafely()
-        Status.streamConnected = false
+        Status.stream = null
         super.onDestroy()
     }
 
@@ -143,12 +143,15 @@ class HubService : Service() {
             } catch (e: InterruptedException) {
                 return
             } catch (e: Exception) {
-                Status.streamError = e.message ?: e.javaClass.simpleName
-                Log.w(TAG, "stream", e)
+                Log.w(TAG, "Notification stream interrupted: " + e.javaClass.simpleName)
             }
-            Status.streamConnected = false
+            if (running) Status.stream = null
             if (!running) return
-            Notifier.updateStatus(this, "已断开，重连中…" + if (Status.streamError.isNotEmpty()) "（${Status.streamError}）" else "")
+            Notifier.updateStatus(this, when (prefs.hub) {
+                Status.rejected -> "授权已失效，请重新配对"
+                Status.remindersUnavailable -> "工作台暂未提供提醒"
+                else -> "正在重连，请确认电脑和手机能互访"
+            })
             if (System.currentTimeMillis() - started > 60_000) backoff = 1_000L
             try {
                 if (reconnect.tryAcquire(backoff, java.util.concurrent.TimeUnit.MILLISECONDS)) {
@@ -174,11 +177,9 @@ class HubService : Service() {
         try {
             if (prefs.hub != hub) return
             val code = c.responseCode
-            if (code == 401) throw IllegalStateException("授权已失效，请重新配对")
-            if (code != 200) {
-                val body = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                throw IllegalStateException(HubClient.errorText(HubClient.Response(code, body)))
-            }
+            if (code == 401) Status.rejected = hub
+            if (code == 503) Status.remindersUnavailable = hub
+            if (code != 200) throw IllegalStateException("HTTP $code")
             // A proxy's login page can answer 200 too: insist on the event stream.
             if (c.contentType?.startsWith("text/event-stream") != true) {
                 throw IllegalStateException("地址上的服务不是 life-agent hub（${c.contentType ?: "无内容类型"}）")
@@ -186,18 +187,20 @@ class HubService : Service() {
             val parser = SseParser { id, event, data ->
                 // A connection to a hub that has since been replaced must not show
                 // its notifications or move the new hub's resume point.
-                if (prefs.hub.gen != hub.gen) throw IllegalStateException("hub 已切换")
+                if (prefs.hub != hub || !running) throw IllegalStateException("连接已更换")
                 if (event == "hello") {
-                    Status.streamConnected = true
-                    Status.streamError = ""
-                    Notifier.updateStatus(this, "已连接 hub")
+                    val target = runCatching { org.json.JSONObject(data).optString("test_target") }.getOrDefault("")
+                    Status.stream = Status.Stream(hub, target)
+                    Status.rejected = null
+                    Status.remindersUnavailable = null
+                    Notifier.updateStatus(this, "已连接工作台")
                     Uploader.kick(this) // the hub is reachable: drain anything queued offline
                 }
                 if (event == "notify") {
                     try {
                         Notifier.show(this, data, hub.gen)
                     } catch (e: Exception) {
-                        Log.w(TAG, "bad notification: $data", e)
+                        Log.w(TAG, "Cannot show notification: " + e.javaClass.simpleName)
                     }
                 }
                 if (id.isNotEmpty()) prefs.setStreamLastId(hub.gen, id)

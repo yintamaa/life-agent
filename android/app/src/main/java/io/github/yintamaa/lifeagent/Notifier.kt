@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import io.github.yintamaa.lifeagent.mobile.ReminderCheck
 import org.json.JSONObject
 
 /** Shows hub notifications (approvals, task results) and the service's own status. */
@@ -14,6 +16,7 @@ object Notifier {
     const val CH_TASK = "task"
     const val CH_STATUS = "status"
     const val STATUS_ID = 1
+    private const val TEST_ID = "io.github.yintamaa.lifeagent.test_id"
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -72,6 +75,9 @@ object Notifier {
             .setAutoCancel(true)
             .setContentIntent(openIntent(context, route, id, gen))
         if (kind == "approval") b.setCategory(Notification.CATEGORY_REMINDER)
+        if (kind == "test") {
+            b.addExtras(Bundle().apply { putString(TEST_ID, data?.optString("test_id")) })
+        }
         // Lock screen shows only the title; the body (commands, paths) needs unlock.
         b.setVisibility(Notification.VISIBILITY_PRIVATE)
         // Allow / deny straight from the notification only where the system can
@@ -82,6 +88,11 @@ object Notifier {
         }
         context.getSystemService(NotificationManager::class.java).notify(id, b.build())
     }
+
+    fun testVisible(context: Context, expected: String): Boolean =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any {
+            it.id == idFor("test") && ReminderCheck.received(expected, it.notification.extras.getString(TEST_ID))
+        }
 
     /** Approving must not work from a locked phone. */
     @android.annotation.TargetApi(31)

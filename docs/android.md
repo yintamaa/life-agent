@@ -28,7 +28,7 @@ push:
 
 ## 3. 安装和首次设置
 
-1. 手机打开[下载页](https://yintamaa.github.io/life-agent/)，或用系统相机扫该页的下载二维码。安装 `life-agent.apk`。正式包从 [GitHub Releases](https://github.com/yintamaa/life-agent/releases) 下载，使用同一份[签名证书](../android/release-cert.sha256)。
+1. 手机打开[下载页](https://yintamaa.github.io/life-agent/)，或用系统相机扫该页的下载二维码。打开下载的 `life-agent.apk`。若系统提示此来源未获允许，先核实下载地址和来源应用，仅对本次使用的浏览器或下载管理器临时允许安装，装完即可关闭。已安装的用户选择「更新」即可保留配对。正式包从 [GitHub Releases](https://github.com/yintamaa/life-agent/releases) 下载，使用同一份[签名证书](../android/release-cert.sha256)。
 2. [启动电脑工作台](../README.md#快速开始)，两台设备连同一个能互访的 Wi-Fi。在电脑「设置 → 设备配对」点「生成配对码」。如果打开的是独立项目工作台，请在那个窗口生成。
 3. 在 App 点「扫码连接」，对准电脑刚生成的二维码。也可以点「输入 Hub 配对码」，填写电脑上的 12 位码。0.3.1 起，拒绝相机权限会直接打开输码页。两种方式都不要求填写网址或令牌。
 4. 电脑会显示手机发来的请求。请在两分钟内输入手机显示的 8 位确认数字，点「允许配对」。手机自动进入工作台，下次打开直接连接。若连不上，见[配对故障恢复](pairing.md#连不上时)。
@@ -51,7 +51,9 @@ push:
 
 - **短信**　选好首次补采天数，打开「采集短信」，授权读取短信。联系人只用于显示名字，可以拒绝。
 - **通知采集**　先「选择采集哪些 App」，再启用采集和系统「通知使用权」。
-- **审批提醒**　允许显示通知，点「发送测试通知」。锁屏后收不到时，再按机型检查电池优化和自启动。
+- **审批和任务提醒**　点「允许显示通知」，再点「测试本机提醒」。只需允许本 App 显示通知，无需开启短信、联系人或其他 App 的通知使用权。若只关闭了一类提醒，按提示进入对应的系统开关。通知栏收到测试后，点它回到「今天」。锁屏后收不到时，再按机型检查电池优化和自启动。
+
+0.3.3 和新版电脑工作台只测试这台手机。仍用旧版电脑工作台时，会先询问是否通知所有设备。可以取消，更新电脑工作台后再试。
 
 ### 小刺的移动界面
 
@@ -100,7 +102,8 @@ make android-test   # JVM 单元测试 + lint
 | --- | --- |
 | `POST /link/phone` | 配对请求、确认轮询和取消，只在所选私网加密端口开放 |
 | `POST /api/device/ingest` | 批量上报：`{device, items:[{kind:"sms", at, address, contact?, body, sent?} \| {kind:"notification", at, package, app, title, text}]}`，一次最多 500 条，返回 `{stored, skipped}` |
-| `GET /api/device/stream` | SSE。`hello` 事件告知续传位置；`notify` 事件的 data 是 `push.Notification` JSON；事件 id 为 `<epoch>-<seq>`，断线后带 `Last-Event-ID` 补发；每 25 秒一次心跳 |
+| `GET /api/device/stream` | SSE。`hello` 告知续传位置和仅本次连接有效的 `test_target`。`notify` 携带 `push.Notification` JSON。日常提醒带事件 id `<epoch>-<seq>`，断线后用 `Last-Event-ID` 补发。每 25 秒一次心跳 |
+| `POST /api/device/test` | 提交 `{"target":"<test_target>"}`，仅向对应在线连接投递测试。响应和通知的 `data` 带同一个 `test_id`。测试不进入补发历史，不改变续传位置。失效或队列满时返回 409 |
 | `GET /api/device/info` | 设置页检测 hub 是否开启了设备接入和推送 |
 | `POST /api/approvals/{id}` | 通知上的允许 / 拒绝，和网页相同 |
 
@@ -113,6 +116,10 @@ App 侧的可靠性：
 - 通知上的允许 / 拒绝只在 hub 返回同一审批 ID 和最终状态时才显示“已允许 / 已拒绝”。
 
 ## 8. 验证记录
+
+2026-12-20，0.3.3 官网 APK 复制到 Android 15 模拟器后，从「下载」通过系统安装器更新。原配对保留。另一次清空数据后分别扫码和拒绝相机后输码，均进入今天。系统通知栏批准了真实 Claude Code 命令，点完成通知回到原会话，追问后再拒绝另一条命令。下图依次是审批通知、完成通知和 App 中的结果。
+
+![Android 系统通知批准命令，完成提醒和点开后原会话中的同一执行结果](assets/android-notifications.png)
 
 2026-12-20，Android 15 模拟器通过官网正式包验证。0.3.1 升级到 0.3.2 保留连接。0.3.2 在同一私网完成扫码、拒绝相机后输码、电脑核对、临时断开后重试、撤销后重新配对。手机发起的 Codex 团队复核完成执行、只读复核和验收。上图为该版本的模拟器截图，已裁掉系统栏。
 
@@ -130,10 +137,10 @@ App 侧的可靠性：
 - 推送：`POST /api/push/test` 在手机上弹出通知，hub 返回 `stream: 1`。
 - 界面：WebView 正常打开 hub 网页，状态栏显示「短信」「手机通知」两个来源为正常。
 
-未验证：
+当时未验证的项目
 
 - 真机和国产系统（后台存活、MIUI「通知类短信」权限）；
-- 通知上的「允许 / 拒绝」按钮（需要真实的 Agent 审批）；
+- 通知上的「允许 / 拒绝」按钮（后续已在 0.3.3 的模拟器上通过，见上方记录）；
 - 经 Tailscale 和令牌 Cookie 访问（令牌 Cookie 有 Go 单元测试）。
 
 ## 发布 Android 安装包

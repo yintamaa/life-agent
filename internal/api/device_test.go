@@ -181,3 +181,47 @@ func TestPushTestReachesStream(t *testing.T) {
 		t.Fatalf("entry = %+v", e)
 	}
 }
+
+func TestDeviceTestTargetsOnlyCurrentStream(t *testing.T) {
+	srv, _, _ := setup(t)
+	h := srv.Handler()
+	const path = "/api/device/test"
+	if w := do(h, "POST", path, "{}", nil); w.Code != 503 {
+		t.Fatalf("disabled: %d", w.Code)
+	}
+	srv.Feed = push.NewFeed()
+	for body, status := range map[string]int{"{}": 400, "invalid": 400, `{"target":"stale"}`: 409} {
+		if w := do(h, "POST", path, body, nil); w.Code != status {
+			t.Fatalf("bad target %q: %d", body, w.Code)
+		}
+	}
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	srv.Feed.Publish(push.Notification{Kind: "past"})
+	sc, closeA := openStream(t, ts.URL, "")
+	defer closeA()
+	_, other, cancel := srv.Feed.Subscribe(0)
+	defer cancel()
+	hello := readEvents(t, sc, 1)[0]
+	var data map[string]string
+	if json.Unmarshal([]byte(hello.data), &data) != nil || data["test_target"] == "" {
+		t.Fatal("no target in hello")
+	}
+	body, _ := json.Marshal(map[string]string{"target": data["test_target"]})
+	w := do(h, "POST", path, string(body), nil)
+	var ack map[string]string
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ack) != nil || ack["test_id"] == "" {
+		t.Fatalf("request failed: %d", w.Code)
+	}
+	if len(other) != 0 || srv.Feed.Seq() != 1 {
+		t.Fatal("test reached another device or modified history")
+	}
+	srv.Feed.Publish(push.Notification{Kind: "approval"})
+	events := readEvents(t, sc, 2)
+	var test push.Notification
+	if events[0].id != "" || events[0].name != "notify" || json.Unmarshal([]byte(events[0].data), &test) != nil ||
+		test.Kind != "test" || test.Data["test_id"] != ack["test_id"] || test.URL != "#/today" ||
+		!strings.HasSuffix(events[1].id, "-2") {
+		t.Fatal("wrong notification, receipt or replay cursor")
+	}
+}
