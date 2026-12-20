@@ -52,6 +52,55 @@ func TestLocalControlDiscovery(t *testing.T) {
 	t.Log("listed", len(list), "peer sockets", peer, "loaded threads", loaded, "turn IDs", active)
 }
 
+// Reads model metadata only. Never attach to, resume or submit a user's thread.
+func TestLocalReadOnlyCodexEffort(t *testing.T) {
+	if os.Getenv("LIFEAGENT_CHECK_LOCAL") != "1" {
+		t.Skip("requires local CLI registrations")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	s := outsideScanner{control: true}
+	var loaded, selectable, working, active, missing, changed int
+	for _, o := range s.scan(ctx) {
+		if o.Runtime != "codex" || o.Control == nil || !o.Control.supports("effort") {
+			continue
+		}
+		w, err := dialCodex(ctx, s.codexSocket())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &codexClient{codexWire: w, id: o.SessionID, join: &joinedSession{}}
+		if err := w.inventory.Check(ctx, w.call, o.SessionID); err == nil {
+			loaded++
+			v, err := c.effort(ctx)
+			if err != nil {
+				t.Error("failed to read current model metadata")
+			} else if v.Model != "" && len(v.Levels) > 0 {
+				selectable++
+			}
+			if o.State == OutsideWorking {
+				working++
+				if turn := persona.Call(w.call).ActiveTurn(ctx, o.SessionID); turn != "" {
+					active++
+					if o.turnID == "" {
+						missing++
+					} else if turn != o.turnID {
+						changed++
+					}
+				}
+			}
+		}
+		w.conn.Close()
+	}
+	t.Log("loaded", loaded, "with levels", selectable, "working", working, "active turn IDs", active, "missing from file tail", missing, "different from file", changed)
+	if loaded == 0 {
+		t.Skip("no active Codex window")
+	}
+	if selectable == 0 {
+		t.Fatal("no catalog matched a loaded session")
+	}
+}
+
 func TestOutsideClaudeControl(t *testing.T) {
 	ctx := context.Background()
 	root, err := os.MkdirTemp("/tmp", "la-control-")
@@ -183,7 +232,7 @@ func TestOutsideCodexProtocol(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		status := "idle"
+		status, effort := "idle", "low"
 		var delayed json.RawMessage
 		for {
 			var msg rpcMessage
@@ -200,7 +249,22 @@ func TestOutsideCodexProtocol(t *testing.T) {
 			case "thread/resume", "thread/read":
 				var args struct{ ThreadID string }
 				json.Unmarshal(msg.Params, &args)
-				result = map[string]any{"thread": map[string]any{"id": args.ThreadID, "status": map[string]string{"type": status}}}
+				result = map[string]any{"thread": map[string]any{"id": args.ThreadID, "model": "example", "reasoningEffort": effort, "status": map[string]string{"type": status}}}
+			case "model/list":
+				result = json.RawMessage(`{"data":[{"model":"example","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}`)
+			case "thread/turns/list":
+				result = json.RawMessage(`{"data":[{"id":"turn-one","status":"inProgress"}]}`)
+			case "thread/settings/update", "turn/settings/update":
+				var args struct{ ThreadID, TurnID, Effort string }
+				json.Unmarshal(msg.Params, &args)
+				wire <- msg
+				if msg.Method == "thread/settings/update" && args.ThreadID == tidLive && args.TurnID == "" {
+					effort = args.Effort
+				} else if args.TurnID == "turn-one" && args.ThreadID == tidLive && args.Effort == "low" {
+					result = map[string]string{"status": "applied"}
+				} else {
+					result = map[string]string{"status": "notApplied"}
+				}
 			case "test/delay":
 				delayed = msg.ID
 				wire <- msg
@@ -281,6 +345,32 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	if msg := <-wire; msg.Method != "thread/unsubscribe" || !strings.Contains(string(msg.Params), tidExec) {
 		t.Fatal(msg)
 	}
+	set := ControlRequest{Action: "thread_effort", Model: "example", PreviousEffort: "low", Effort: "high", State: OutsideIdle}
+	for _, field := range []string{"stale", "unsupported", "other-model", "mixed"} {
+		wrong := set
+		switch field {
+		case "stale":
+			wrong.PreviousEffort = "high"
+		case "unsupported":
+			wrong.Effort = "unknown"
+		case "other-model":
+			wrong.Model = "other"
+		case "mixed":
+			wrong.Text = "unrelated"
+		}
+		if c.updateEffort(ctx, wrong) == nil {
+			t.Fatal("accepted", field)
+		}
+	}
+	if err := c.updateEffort(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if msg := <-wire; msg.Method != "thread/settings/update" || strings.Contains(string(msg.Params), "turnId") {
+		t.Fatal("wrong settings scope", msg.Method)
+	}
+	if v, err := c.effort(ctx); err != nil || v.Thread != "high" || len(v.Levels) != 2 {
+		t.Fatal("incorrect settings readback", v, err)
+	}
 	o := OutsideSession{State: OutsideIdle}
 	cmd := ControlRequest{Action: "send", Text: "hi"}
 	if err = c.act(ctx, cmd, o, persona.Start); err != nil {
@@ -291,7 +381,12 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	}
 	j.mu.Lock()
 	p := j.pending["43"]
+	j.native.Turn = "turn-one"
 	j.mu.Unlock()
+	set = ControlRequest{Action: "turn_effort", Model: "example", PreviousEffort: "high", Effort: "low", State: OutsideWorking, TurnID: "turn-one"}
+	if c.updateEffort(ctx, set) == nil {
+		t.Fatal("changed level while awaiting approval")
+	}
 	if err = j.resolve(ControlRequest{Action: "allow", Request: p.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -305,6 +400,31 @@ func TestOutsideCodexProtocol(t *testing.T) {
 	}
 	o.State = OutsideWorking
 	o.turnID = "turn-one"
+	wrong := set
+	wrong.TurnID = "previous-turn"
+	if c.updateEffort(ctx, wrong) == nil {
+		t.Fatal("accepted a stale turn")
+	}
+	denied := set
+	denied.Effort = "high"
+	if c.updateEffort(ctx, denied) == nil {
+		t.Fatal("trusted a refused settings receipt")
+	}
+	if msg := <-wire; msg.Method != "turn/settings/update" {
+		t.Fatal(msg.Method)
+	}
+	if v, err := c.effort(ctx); err != nil || v.AppliedTurn != "" {
+		t.Fatal("recorded a denied change")
+	}
+	if err := c.updateEffort(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if msg := <-wire; msg.Method != "turn/settings/update" {
+		t.Fatal(msg.Method)
+	}
+	if v, err := c.effort(ctx); err != nil || v.AppliedTurn != o.turnID || v.AppliedEffort != "low" || v.Thread != "high" {
+		t.Fatal("turn override leaked into a future turn", v, err)
+	}
 	for _, pair := range [][2]string{{"send", "turn/steer"}, {"interrupt", "turn/interrupt"}} {
 		cmd.Action = pair[0]
 		if err = c.act(ctx, cmd, o, persona.Route(pair[1])); err != nil {

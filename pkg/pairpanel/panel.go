@@ -11,7 +11,7 @@ import (
 // Routes are provided by the host, never by a query parameter. A standalone
 // node needs only API. The embedded node has its own endpoint on the Hub.
 type Routes struct {
-	API, NodeAPI, Desk, Settings, Download string
+	API, NodeAPI, Desk, Settings, Download, IOSGuide string
 }
 
 //go:embed panel.html

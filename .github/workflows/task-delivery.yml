@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - name: Check agent entry points
         run: go test ./internal/work -run 'TestAgentEntryParity|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit'
 
@@ -62,6 +63,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -76,7 +78,16 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager "$image" emulator
-          echo no | avdmanager create avd -n life-mobile-ci -k "$image" --device pixel_6
+          export ANDROID_USER_HOME="$RUNNER_TEMP/emulator-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/life-mobile-ci.avd"
+          echo no | avdmanager create avd -n life-mobile-ci -k "$image" --device pixel_6 --path "$avd"
+          test -s "$avd/config.ini"
+          # Recent command-line tools and emulator versions may use different
+          # XDG defaults for the ini file. Point both at the disposable AVD.
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/life-mobile-ci.ini"
+          emulator -list-avds | grep -Fx life-mobile-ci
           if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -un)" /dev/kvm; fi
           adb start-server
           emulator -avd life-mobile-ci -port 5580 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -87,6 +98,7 @@ jobs:
             if ! kill -0 "$emulator_pid"; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
             sleep 2
           done
+          adb -s emulator-5580 shell getprop sys.boot_completed | grep -q 1
           adb -s emulator-5580 shell input keyevent KEYCODE_WAKEUP
           adb -s emulator-5580 shell wm dismiss-keyguard
           sh scripts/mobile-test.sh android
@@ -101,6 +113,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22

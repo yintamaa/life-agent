@@ -64,6 +64,7 @@
           <div class="actions">
             <button class="go" id="generate"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#qricon"/></svg>生成配对码</button>
             {{if .Download}}<a class="download" href="{{.Download}}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#download"/></svg>下载 Android App</a>{{end}}
+            {{if .IOSGuide}}<a class="download" href="{{.IOSGuide}}" target="_blank" rel="noopener noreferrer">iOS 安装指南（Xcode）</a>{{end}}
           </div>
         </div>
         <svg class="art" viewBox="0 0 244 158" fill="none" aria-hidden="true">
@@ -95,7 +96,7 @@
       <div id="invite" hidden>
         <img id="qr" alt="Hub 配对二维码">
         <div><h2>扫码或输入配对码</h2>
-          <p>用 Android App 扫码或输码。要连接另一台电脑，请在那台电脑的「切换 Hub」里输入下方配对码。</p>
+          <p>用 Android 或 iOS App 扫码或输入 12 位码。要连接另一台电脑，请在那台电脑的「切换 Hub」里输入下方配对码。</p>
           <div class="phrase"><strong id="phrase"></strong><button id="copyCode" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
           <small id="expires"></small>
           <div class="actions"><button id="refreshCode">换一个码</button><button id="cancelCode">取消配对</button></div>

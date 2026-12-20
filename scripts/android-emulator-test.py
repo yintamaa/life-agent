@@ -26,7 +26,7 @@ def find(label, tap=False, match="exact"):
         nodes = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + 12])
         labels = []
         for node in nodes.iter("node"):
-            values = [node.get("text", ""), node.get("content-desc", "")]
+            values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", "")]
             labels.extend(v for v in values if v)
             if not any((label in v if match == "contains" else label == v) for v in values):
                 continue
@@ -51,7 +51,7 @@ adb("install", "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
 find("输入 Hub 配对码", tap=True)
-find("XXXX  XXXX  XXXX", tap=True)
+find("android:id/edit", tap=True)
 shell("input", "text", sys.argv[1])
 shell("input", "keyevent", "KEYCODE_ENTER")
 find("消息", tap=True)
