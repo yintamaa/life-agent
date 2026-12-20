@@ -303,6 +303,12 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 		}
 		var err error
 		goal, err = m.newGoal(ctx, text, goalMode, limit)
+		if err == nil && (input.Integration || strings.HasPrefix(strings.TrimSpace(text), "TASK-103 · PD RSI")) {
+			if !goal.RequiresReview() {
+				return main, errors.New("落地验收需要团队复核")
+			}
+			goal.Integration = true
+		}
 		if err != nil {
 			return main, err
 		}
@@ -565,7 +571,11 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 			} else if err := m.finishGoal(ctx, &tm, acts[0]); err != nil {
 				errs = append(errs, err.Error())
 			} else {
-				applied = append(applied, "目标交付完成")
+				if tm.Goal.State == "candidate" {
+					applied = append(applied, "候选通过，待落地")
+				} else {
+					applied = append(applied, "目标交付完成")
+				}
 				if err := m.setTeam(ctx, t.ID, tm); err != nil {
 					return
 				}
@@ -575,7 +585,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		}
 		if found {
 			record := map[string]any{"applied": applied, "errors": errs, "notes": started}
-			if len(acts) == 1 && acts[0].Op == "finish" && len(errs) == 0 && tm.Goal != nil && tm.Goal.State == "done" {
+			if len(acts) == 1 && acts[0].Op == "finish" && len(errs) == 0 && tm.Goal != nil && (tm.Goal.State == "done" || tm.Goal.State == "candidate") {
 				record["goal"] = tm.Goal
 			}
 			_, _ = m.store.AppendTaskEvent(ctx, t.ID, EvActions, record, time.Now())

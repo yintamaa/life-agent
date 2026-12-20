@@ -5,19 +5,29 @@ import (
 	"strings"
 )
 
+// Receipt is supplied by the integrating host, never by the candidate author.
+type Receipt struct {
+	Version  string `json:"version"`
+	Entry    string `json:"entry"`
+	Result   string `json:"result"`
+	Recovery string `json:"recovery"`
+}
+
 type Goal struct {
-	ID       string   `json:"id"`
-	Mode     string   `json:"mode"`
-	Target   string   `json:"target"`
-	State    string   `json:"state"`
-	Reason   string   `json:"reason,omitempty"`
-	Turns    int      `json:"turns"`
-	Limit    int      `json:"limit"`
-	Idle     int      `json:"idle,omitempty"`
-	Notes    []string `json:"notes,omitempty"`
-	Evidence string   `json:"evidence,omitempty"`
-	Lesson   string   `json:"lesson,omitempty"`
-	Winner   string   `json:"winner,omitempty"`
+	Integration bool     `json:"integration,omitempty"`
+	Receipt     *Receipt `json:"receipt,omitempty"`
+	ID          string   `json:"id"`
+	Mode        string   `json:"mode"`
+	Target      string   `json:"target"`
+	State       string   `json:"state"`
+	Reason      string   `json:"reason,omitempty"`
+	Turns       int      `json:"turns"`
+	Limit       int      `json:"limit"`
+	Idle        int      `json:"idle,omitempty"`
+	Notes       []string `json:"notes,omitempty"`
+	Evidence    string   `json:"evidence,omitempty"`
+	Lesson      string   `json:"lesson,omitempty"`
+	Winner      string   `json:"winner,omitempty"`
 }
 
 func (goal *Goal) Open() bool {
@@ -190,6 +200,24 @@ func (goal *Goal) Finish(delivery Delivery) error {
 		goal.Winner = delivery.Winner
 	}
 	goal.State, goal.Reason = "done", ""
+	if goal.Integration {
+		goal.State, goal.Reason = "candidate", "候选已复核，等待整合和真实入口验收"
+	}
 	goal.Evidence, goal.Lesson = delivery.Evidence, delivery.Lesson
+	return nil
+}
+
+// Integrate records verification of the selected candidate only.
+func (g *Goal) Integrate(id, winner string, receipt Receipt) error {
+	if g == nil || !g.Integration || g.State != "candidate" || g.ID != id || g.Winner == "" || winner != g.Winner {
+		return errors.New("当前目标或候选已变化，不能确认落地")
+	}
+	for _, field := range []string{receipt.Version, receipt.Entry, receipt.Result, receipt.Recovery} {
+		if strings.TrimSpace(field) == "" || len(field) > 2048 {
+			return errors.New("需提供实际版本、正式入口、真实结果和失败恢复验证")
+		}
+	}
+	g.Receipt = &receipt
+	g.State, g.Reason = "done", ""
 	return nil
 }

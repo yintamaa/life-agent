@@ -101,10 +101,11 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
     finally { setPending(false); }
   };
   if (goal.state === "ended") return null;
-  const done = goal.state === "done";
+  const candidate = goal.state === "candidate" || (goal.state === "done" && goal.target.startsWith("TASK-103 · PD RSI") && !goal.receipt);
+  const done = goal.state === "done" || candidate;
   return <section className="goal-panel" aria-label="目标进度">
     <div className="goal-row">
-      <strong>{labels[goal.mode]} · {done ? "已交付" : goal.state === "paused" ? "暂停" : busy ? "推进中" : "跟进中"}</strong>
+      <strong>{labels[goal.mode]} · {candidate ? "待落地" : done ? "已交付" : goal.state === "paused" ? "暂停" : busy ? "推进中" : "跟进中"}</strong>
       <span>第 {goal.turns} / {goal.limit} 轮</span>
       {!done && <>
         {goal.state === "paused" ? <button className="btn btn-ghost btn-sm" disabled={pending || busy} onClick={() => control("resume")}>
@@ -113,7 +114,7 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
         <button className="btn btn-quiet btn-sm" disabled={pending || busy} onClick={() => control("end")}>退出目标</button>
       </>}
     </div>
-    <details><summary title={goal.target}>{done ? "交付证据与复盘 · " : ""}{goal.target}</summary>
+    <details><summary title={goal.target}>{candidate ? "候选复核 · " : done ? "交付证据与复盘 · " : ""}{goal.target}</summary>
       <p>{goal.target}</p>
       {assigned.map(note => <button className="btn btn-quiet btn-sm" key={note.id} onClick={() => peek(note.task_id)}>
         {winner === note ? "选中 · " : ""}{note.title} · {note.outcome === "accepted" ? "通过" : note.outcome ? "取消" : note.state === "review" ? "待验收" : note.state === "needs_user" ? "待决定" : "执行中"}
@@ -123,6 +124,8 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
         <button className="btn btn-quiet btn-sm" onClick={() => exportLesson(goal)}>下载 Skill 草稿</button>
       </>}
     </details>
+    {goal.receipt && <p>{goal.receipt.version} · {goal.receipt.entry} · {goal.receipt.result} · {goal.receipt.recovery}</p>}
+    {candidate && !goal.reason && <p>历史候选没有正式入口验收记录。</p>}
     {goal.reason && <div role="status">{goal.reason}</div>}
   </section>;
 }

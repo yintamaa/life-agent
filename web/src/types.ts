@@ -132,7 +132,8 @@ export interface AssistantGoal {
   id: string;
   mode: GoalMode;
   target: string;
-  state: "active" | "paused" | "done" | "ended";
+  state: "active" | "paused" | "done" | "ended" | "candidate";
+  receipt?: {version:string; entry:string; result:string; recovery:string};
   turns: number;
   limit: number;
   reason?: string;

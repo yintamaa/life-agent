@@ -10,16 +10,17 @@ import (
 )
 
 type AssistantInput struct {
-	GoalMode   string             `json:"goal_mode"`
-	GoalLimit  int                `json:"goal_limit"`
-	Text       string             `json:"text"`
-	Choice     *store.ModelChoice `json:"choice"`
-	Runtime    string             `json:"runtime"`
-	SwitchFrom string             `json:"switch_from"`
-	Mode       string             `json:"mode"`
-	MainID     string             `json:"main_id"`
-	Ticket     string             `json:"ticket"`
-	Question   string             `json:"question"`
+	Integration bool               `json:"require_integration"`
+	GoalMode    string             `json:"goal_mode"`
+	GoalLimit   int                `json:"goal_limit"`
+	Text        string             `json:"text"`
+	Choice      *store.ModelChoice `json:"choice"`
+	Runtime     string             `json:"runtime"`
+	SwitchFrom  string             `json:"switch_from"`
+	Mode        string             `json:"mode"`
+	MainID      string             `json:"main_id"`
+	Ticket      string             `json:"ticket"`
+	Question    string             `json:"question"`
 }
 
 func (m *Manager) InputTicket(main store.Task) string {

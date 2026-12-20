@@ -7,6 +7,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/goal"
 )
 
 // 小刺 (main session) endpoints:
@@ -58,6 +59,30 @@ func (s *Server) registerAssistant(mux *http.ServeMux) {
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/assistant/messages", s.assistantAsk)
+	mux.HandleFunc("POST /api/assistant/goals/{id}/integrate", func(w http.ResponseWriter, r *http.Request) {
+		if !s.workOK(w) {
+			return
+		}
+		if UserFrom(r.Context()) != "local" || r.Header.Get("X-Lifeagent-Admin") != "1" || r.Header.Get("Origin") != "" {
+			writeErr(w, 403, "仅允许本机验收程序提交")
+			return
+		}
+		var body struct {
+			Winner  string       `json:"winner"`
+			Receipt goal.Receipt `json:"receipt"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&body) != nil {
+			writeErr(w, 400, "验收记录格式错误")
+			return
+		}
+		if err := s.Work.IntegrateGoal(r.Context(), r.PathValue("id"), body.Winner, body.Receipt); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/assistant/goals/{id}/{command}", func(w http.ResponseWriter, r *http.Request) {
 		if !s.workOK(w) {
 			return

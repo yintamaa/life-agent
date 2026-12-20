@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 const roles = JSON.parse(readFileSync(new URL("../docs/pd/roles.json", import.meta.url)));
 const target = `TASK-103 · PD RSI 产品缺口巡检。按 docs/pd/README.md 工作，读取 tasks/context/TASK-103.md 和当前实现。优先消除不熟悉配置文件的新用户从启动到第一条真实回复之间的阻断。不重复本轮只读历史或分发工作，避开并行 UX 巡检的改动。
 从第一次安装、连上手机、接入已有工具、完成首个真实任务的路径出发。先对照 Persona 找出三个有证据的缺口，按阻断程度和验证成本排序，排除其他进行中任务，自动选一项最影响成功使用的问题。
-主会话负责调度和验收，给「产品负责人 · PD RSI」派隔离实现便签，交付可运行改进、测试和脱敏复现步骤。给「产品验收 · 独立复核」派同一版只读复核，失败针对性返工，返工后再次复核。只在任务工作树交付候选，不提交、不发布、不操作账号、凭证、用户私有内容或改变权限，不引入演示数据。总结改前改后、未验证项、候选位置和下一优先项。`;
+主会话负责调度和验收，给「产品负责人 · PD RSI」派隔离实现便签，交付可运行改进、测试和脱敏复现步骤。给「产品验收 · 独立复核」派同一版只读复核，失败针对性返工，返工后再次复核。按用户原始目标逐项列出正式入口、真实操作结果、失败恢复和未验证项。隔离复核仅为待落地候选，不允许宣称已上线。只在任务工作树交付候选，不提交、不发布、不操作账号、凭证、用户私有内容或改变权限，不引入演示数据。总结改前改后、未验证项、候选位置和下一优先项。`;
 
 // Follow exactly one team goal. A pause, cancellation or topic switch ends the watch.
 export async function follow(request, sleep = wait) {
@@ -18,9 +18,10 @@ export async function follow(request, sleep = wait) {
       throw Error("当前没有 PD 团队目标");
     expected ??= {main:state.main.id, goal:goal.id};
     if (expected.main !== state.main.id || expected.goal !== goal.id) throw Error("当前目标已变化");
+    if (goal.state === "done" && !goal.receipt) throw Error("缺少正式入口验收记录");
     if (goal.state === "done" && state.can_start_topic && !state.busy)
       return run("start", request, expected);
-    if (!["active","done"].includes(goal.state)) throw Error("目标已暂停或结束，停止接续");
+    if (!["active","candidate","done"].includes(goal.state)) throw Error("目标已暂停或结束，停止接续");
     await sleep(15000);
   }
   throw Error("等待超过 30 分钟，本次不再接续");
@@ -40,7 +41,7 @@ export async function run(action, request, expected) {
   }
   const state = await request("assistant");
   const goal = state.main?.team?.goal;
-  if (expected && (state.main?.id !== expected.main || goal?.id !== expected.goal || goal.state !== "done"))
+  if (expected && (state.main?.id !== expected.main || goal?.id !== expected.goal || goal.state !== "done" || !goal.receipt))
     throw Error("当前目标已变化");
   const ready = roles.every(role => {
     const matches = state.roles.filter(r => r.name === role.name);
@@ -54,7 +55,7 @@ export async function run(action, request, expected) {
   if (!ready || !state.agent_ready || state.review_issue) throw Error("请检查角色预设、执行节点与独立复核配置");
   if (state.busy || state.queued || (state.main && !state.can_start_topic) || state.notes.some(n => n.state !== "closed"))
     throw Error("已有会话或目标未收尾，不重复启动");
-  await request("assistant/messages", {main_id: state.main?.id, runtime: state.runtime, mode:"new_topic", goal_mode:"team", goal_limit:24, text:target});
+  await request("assistant/messages", {main_id: state.main?.id, runtime: state.runtime, mode:state.main ? "new_topic" : undefined, require_integration:true, goal_mode:"team", goal_limit:24, text:target});
   return "已提交团队目标";
 }
 

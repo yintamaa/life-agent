@@ -57,7 +57,10 @@ test("只在指定团队目标成功后接续一次，切换话题或暂停即�
   await assert.rejects(follow(request, async () => { goal.state = "paused"; }), /暂停/);
   assert.equal(sent.length,0);
   goal.state = "active";
-  await follow(request,async () => { goal.state = "done"; });
+  await assert.rejects(follow(request,async () => {goal.state="done"}), /验收记录/);
+  assert.equal(sent.length,0);
+  goal.state="candidate";
+  await follow(request,async () => { goal.state = "done"; goal.receipt={version:"v1",entry:"UI",result:"ok",recovery:"ok"}; });
   assert.equal(sent.length,1);
   let reads = 0;
   await assert.rejects(follow(async path => {

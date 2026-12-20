@@ -47,6 +47,9 @@ func (m *Manager) goalPrompt(ctx context.Context, goal *store.AssistantGoal) str
 	out.WriteString(`持续推进到能交付。每轮先看已有证据，只做下一步，禁止重复派活。用户追加要求优先。需要授权或关键决策用 ask，等待审批时不要绕过。不要自行发布、发送消息或改变权限。
 交付时先给用户说明结果、验证和遗留问题，最后单独用 xiaoci 数组 [{"op":"finish","evidence":"具体交付物和验证结果","lesson":"可复用的步骤及适用条件","winner":"选中的执行便签 ID"}]。所有便签须先关闭。未验证的结论不要当成证据。
 `)
+	if goal.Integration {
+		out.WriteString("这是产品实现任务。按用户点名的每项能力分别核对正式入口、真实执行结果、失败恢复和未验证项。禁止自行缩小验收范围。finish 仅提交隔离候选，不能声称已上线或代替宿主验收。\n")
+	}
 	if goal.RequiresReview() {
 		out.WriteString("必须用 role_id 派执行便签，预留复核名额。每份执行回报先派独立 reviewer 便签，review_of 指向原便签。先验收复核便签，再验收原件；返工后重新复核。winner 必填。\n")
 		if goal.Mode == "compare" {
@@ -155,4 +158,18 @@ func (m *Manager) ControlGoal(ctx context.Context, id, command string) error {
 		return m.deliver(ctx, main)
 	}
 	return nil
+}
+
+func (m *Manager) IntegrateGoal(ctx context.Context, id, winner string, receipt goal.Receipt) error {
+	m.teamMu.Lock()
+	defer m.teamMu.Unlock()
+	main, ok := m.Main(ctx)
+	if !ok || main.Team.Retired || mainBusy(main) {
+		return errors.New("主会话已变化或仍在运行")
+	}
+	team := *main.Team
+	if err := team.Goal.Integrate(id, winner, receipt); err != nil {
+		return err
+	}
+	return m.setTeam(ctx, main.ID, team)
 }

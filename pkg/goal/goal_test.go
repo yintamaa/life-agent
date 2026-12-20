@@ -53,3 +53,22 @@ func TestCompareDistinctCurrentResults(t *testing.T) {
 		t.Fatal(err, current)
 	}
 }
+
+func TestCandidateCannotSelfCertify(t *testing.T) {
+	g, _ := New("g", "ship", "team", 10)
+	g.Integration = true
+	g.Notes = []string{"a", "r"}
+	if err := g.Finish(Delivery{Evidence: "reviewed", Lesson: "lesson", Winner: "a", Results: []Result{
+		{ID: "a", RoleID: "dev", Version: 3, Accepted: true},
+		{ID: "r", RoleID: "reviewer", ReviewOf: "a", ReviewVersion: 3, Accepted: true},
+	}}); err != nil || g.State != "candidate" || g.Receipt != nil {
+		t.Fatal(g, err)
+	}
+	r := Receipt{"v1", "session", "reply", "retry"}
+	if g.Integrate("old", "a", r) == nil || g.Integrate("g", "b", r) == nil || g.Integrate("g", "a", Receipt{}) == nil || g.Finish(Delivery{}) == nil {
+		t.Fatal("invalid completion")
+	}
+	if err := g.Integrate("g", "a", r); err != nil || g.State != "done" || *g.Receipt != r || g.Integrate("g", "a", r) == nil {
+		t.Fatal(g, err)
+	}
+}

@@ -41,3 +41,9 @@ install 只补缺失的角色，遇到同名不同配置会停止。status 显�
 一次接续使用 `node scripts/pd-goal.mjs follow`。进程最多等待 30 分钟，绑定调用时的 PD 团队目标。仅在同一目标成功收尾并能开启新话题时再跑一轮。暂停、取消或切换话题会退出。不会自动确认权限、合并工作树或再次递归接续。
 
 已有默认配置时，宿主可调用 `firststart.Profile("codex", root, executable)` 生成独立目录与配置。用 `CheckBlank(current, template)` 验证默认配置未被修改，宿主检查工具、项目、链接与文件冲突。独立项目仅监听本机 7791，同一时间只能运行一个。
+
+## 候选与正式交付
+
+PD 启动时显式传 require_integration，也兼容旧版脚本的 PD 目标前缀。团队 finish 通过后进入 candidate。工作树的复核只证明候选，不能推动下一轮。执行角色无权通过 finish 填写正式验收记录。宿主负责逐项对照用户原始目标，整合后从正式入口实测，保留失败恢复证据。缺登录、回执或其他必需条件时保留待落地状态，不提交验收。
+
+pkg/goal 的 Goal.Integrate(id, winner, receipt) 只接受当前目标和已复核候选。宿主验收程序在本机向 POST /api/assistant/goals/{id}/integrate 提交 winner 和 receipt 对象，使用 X-Lifeagent-Admin 请求头值 1。receipt 必须包含 version、entry、result、recovery 四个字段。仅适用于受信任的本机进程。它检查身份、状态和字段完整性，实际证据的真实性由验收程序核实。follow 要求 done 及宿主验收记录，旧目标无记录不会被当作已落地。
