@@ -1,7 +1,7 @@
 GO      ?= go
 export GOTOOLCHAIN ?= go1.27.2
 
-.PHONY: bundle start build web test test-packages run dev clean android android-test ios-test
+.PHONY: bundle start build web test test-packages run dev clean android android-test ios-test ios-source
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
@@ -40,6 +40,13 @@ dev:                  ## backend only; run `cd web && pnpm dev` in another shell
 
 android:              ## Android App → android/app/build/outputs/apk/release/app-release.apk (needs JDK 17 + Android SDK, see docs/android.md)
 	cd android && ./gradlew --console=plain assembleRelease
+
+ios-source:            ## committed Xcode sources and the shared welcome images
+	mkdir -p bin
+	git archive --format=zip --prefix=life-agent-ios/ -o bin/life-agent-ios-source.zip HEAD \
+		ios scripts/ios-test.sh docs/ios.md docs/guide.md AGENTS.md \
+		android/app/src/main/res/drawable-nodpi/sunset.png \
+		android/app/src/main/res/drawable-nodpi/sunset_night.png
 
 ios-test:
 	sh scripts/ios-test.sh

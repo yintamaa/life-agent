@@ -121,4 +121,12 @@ jobs:
         with:
           version: 9
       - run: cd web && pnpm install --frozen-lockfile && pnpm build
+      - name: Check the standalone Xcode source package on the iOS device SDK
+        run: |
+          make ios-source
+          unzip -q bin/life-agent-ios-source.zip -d "$RUNNER_TEMP"
+          xcodebuild -project "$RUNNER_TEMP/life-agent-ios/ios/LifeAgent.xcodeproj" \
+            -scheme LifeAgent -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/unsigned-build" CODE_SIGNING_ALLOWED=NO build
+          test -x "$RUNNER_TEMP/unsigned-build/Build/Products/Release-iphoneos/LifeAgent.app/LifeAgent"
       - run: sh scripts/mobile-test.sh ios
