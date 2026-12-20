@@ -22,7 +22,10 @@ test("模型目录控制等级，切换后不会把原模型的档位当作受�
   assert.equal(effortName("persistent"),"持续");
   assert.equal(effortName("future"),"future");
   const html = renderToStaticMarkup(createElement(EffortPicker,{catalog,model:"two",value:"ultra",onChange(){}}));
-  assert.match(html,/思考等级/);
+  assert.match(html,/aria-label="思考等级，超高（请重选）"/);
+  const pick = value => renderToStaticMarkup(createElement(EffortPicker,{catalog,value,onChange(){}}));
+  assert.match(pick("low"), /aria-label="思考等级，低"/);
+  assert.match(pick(""), /aria-label="思考等级，默认（高）"/);
   assert.match(html,/请重选/);
   assert.doesNotMatch(html,/persistent/);
   for (const runtime of ["t3","traecli"]) {

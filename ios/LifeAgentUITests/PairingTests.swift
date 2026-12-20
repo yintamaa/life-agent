@@ -48,9 +48,17 @@ final class PairingTests: XCTestCase {
         let row = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "模拟器会话")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         row.tap()
-        let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "思考等级", "high")).firstMatch
+        let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "思考等级，高")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertTrue(web.textViews["继续会话"].waitForExistence(timeout: 8), web.debugDescription)
+        picker.tap()
+        let low = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "低 / low")).firstMatch
+        XCTAssertTrue(low.waitForExistence(timeout: 10), app.debugDescription)
+        low.tap()
+        let selected = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "思考等级，低")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 10), app.debugDescription)
+        web.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["外部消息"].waitForExistence(timeout: 10), web.debugDescription)
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 20), app.debugDescription)

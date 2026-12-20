@@ -35,7 +35,7 @@ def find(label, tap=False, match="exact"):
                 if left == right or top == bottom:
                     continue
                 shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-            print("Checked", label)
+            print("Checked", label, flush=True)
             return
         time.sleep(0.35)
     raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {labels[-18:]}")
@@ -57,9 +57,9 @@ shell("input", "keyevent", "KEYCODE_ENTER")
 find("消息", tap=True)
 find("外部消息")
 find("模拟器会话", tap=True, match="contains")
-find("思考", tap=True, match="contains")
+find("思考等级，高", tap=True, match="contains")
 find("低 / low", tap=True, match="contains")
-find("低 / low", match="contains")
+find("思考等级，低", match="contains")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("外部消息")
 shell("am", "force-stop", package)

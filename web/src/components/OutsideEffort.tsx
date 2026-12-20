@@ -70,7 +70,7 @@ export function OutsideEffort({ session, revision, disabled, onPending }: {
           <option value="thread_effort">后续轮次</option>
           <option value="turn_effort">仅本轮</option>
         </select>}
-        <select aria-label="思考等级" disabled={disabled || loading} value={level} onChange={e => {
+        <select aria-label={level ? "思考等级，待应用 " + effortName(level) : "思考等级"} disabled={disabled || loading} value={level} onChange={e => {
           setLevel(e.target.value); setReceipt(""); setError("");
         }}>
           <option value="">选择等级</option>
