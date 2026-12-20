@@ -1,3 +1,4 @@
+import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
 import { sendOnEnter } from "../packages/composer";
@@ -203,7 +204,20 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
   );
 }
 
-function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; busy: boolean; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
+function ReplyProgress({ events, state }: { events: TaskEvent[]; state: AssistantState }) {
+  const now = useNow(true);
+  const { text, label, count } = turnProgress(events, state.preview);
+  const waiting = !!state.approvals?.length;
+  const queued = state.main?.status === "queued";
+  const line = waiting ? "等你批准操作" : queued ? "正在排队" : label;
+  const duration = queued ? "" : elapsed(state.main?.turn_at, now);
+  return <div className="chat-bubble reply-progress">
+    {text && <div>{text}</div>}
+    <small role="status">{line}{count > 0 && ` · 已调用工具 ${count} 次`}{duration && <span aria-hidden="true"> · {duration}</span>}</small>
+  </div>;
+}
+
+function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[]; state: AssistantState; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error"].includes(e.type));
@@ -267,10 +281,10 @@ function Timeline({ events, busy, notes, onPeek, peek }: { events: TaskEvent[]; 
         }
         return null;
       })}
-      {busy && (
+      {state.busy && (
         <div className="chat-row is-xiaoci">
           <Hedgehog mood="thinking" size={32} className="chat-avatar" />
-          <div className="chat-bubble chat-typing"><span /><span /><span /></div>
+          <ReplyProgress events={events} state={state} />
         </div>
       )}
     </div>
@@ -391,15 +405,18 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   useEffect(() => {
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refresh.current(), 300); });
+    const unsub = subscribe(() => {
+      if (!timer) timer = setTimeout(() => { timer = undefined; refresh.current(); }, 150);
+    });
     const poll = setInterval(() => refresh.current(), isMock() ? 1500 : 15_000);
     return () => { request.current++; clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
+  const follow = useRef(true);
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [events.length, state?.busy, blank]);
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [events.length, state?.preview, state?.busy, blank]);
 
   const questions = state?.main?.team?.questions ?? {};
   useEffect(() => {
@@ -422,6 +439,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     const t = text.trim();
     if (!t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused") return;
     setErr("");
+    follow.current = true;
     void submission.run(
       () => models.send(t, mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined),
       () => { setText(""); setReplyTo(""); chooseGoal(""); },
@@ -485,8 +503,11 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}/>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
-          <div className="assistant-scroll" ref={scroller}>
-            {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} busy={state.busy} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
+          <div className="assistant-scroll" ref={scroller} onScroll={e => {
+            const el = e.currentTarget;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          }}>
+            {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />
                 <h2>有什么交给我？</h2>

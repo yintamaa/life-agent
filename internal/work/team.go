@@ -527,7 +527,9 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	if err := m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(store.TaskQueued), Error: ptr("")}); err != nil {
 		return err
 	}
-	if err := l.RunTurn(ctx, taskTurn(lead, prompt, false)); err != nil {
+	turn := taskTurn(lead, prompt, false)
+	m.prepareAssistant(ctx, lead, &turn)
+	if err := l.RunTurn(ctx, turn); err != nil {
 		_ = m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(lead.Status)})
 		return err
 	}

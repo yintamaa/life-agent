@@ -96,6 +96,30 @@ type followup struct {
 // The foreground Codex owns a private stdio app-server for a single turn.
 // Only the native thread ID persists. No desktop or outside thread is joined.
 func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (err error) {
+	if s.Chat != nil && s.SessionID == "" && s.Chat.Escalate != "" && s.Chat.Prompt != "" {
+		err := c.interactiveTurn(ctx, s, emit)
+		if !errors.Is(err, errNativeRequired) || ctx.Err() != nil {
+			return err
+		}
+		if s.Preview != nil {
+			s.Preview("")
+		}
+	}
+	s.Chat = nil
+	if s.NativeWorkdir != nil {
+		dir, err := s.NativeWorkdir(ctx)
+		if err != nil {
+			return err
+		}
+		if dir == "" {
+			return errors.New("缺少执行工作区")
+		}
+		s.Workdir = dir
+	}
+	return c.interactiveTurn(ctx, s, emit)
+}
+
+func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.path(), "app-server")
@@ -134,12 +158,18 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 	call := func(id int, method string, p any) error {
 		return enc.Encode(map[string]any{"id": id, "method": method, "params": p})
 	}
-	if err = call(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "life_agent", "version": "1"}}); err != nil {
+	initParams := map[string]any{"clientInfo": map[string]string{"name": "life_agent", "version": "1"}}
+	if s.Chat != nil {
+		initParams["capabilities"] = map[string]bool{"experimentalApi": true}
+	}
+	if err = call(1, "initialize", initParams); err != nil {
 		return err
 	}
 	startup := time.NewTimer(45 * time.Second)
 	defer startup.Stop()
 	var thread, turn, answer string
+	var partial draft
+	var firstInput int64
 	requests := make(chan followup)
 	defer s.PublishInput(nil)
 	steer := func(caller context.Context, text string) error {
@@ -212,6 +242,9 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 					continue
 				}
 				if m.Error != nil {
+					if s.Chat != nil && (id == "1" || id == "2") {
+						return errNativeRequired
+					}
 					return errors.New(m.Error.Message)
 				}
 				switch id {
@@ -221,6 +254,9 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 					}
 					p := map[string]any{"cwd": s.Workdir, "sandbox": "workspace-write", "approvalPolicy": "on-request"}
 					method := "thread/start"
+					if s.Chat != nil {
+						p = s.Chat.params()
+					}
 					if s.SessionID != "" {
 						method = "thread/resume"
 						p["threadId"] = s.SessionID
@@ -232,12 +268,32 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 						return err
 					}
 				case "2":
-					var res struct{ Thread struct{ ID string } }
-					if json.Unmarshal(m.Result, &res) != nil || res.Thread.ID == "" || s.SessionID != "" && res.Thread.ID != s.SessionID {
+					var res struct {
+						Thread               struct{ ID string }
+						IsolatedDynamicTools bool
+					}
+					// An older server may silently ignore unknown keys. Do not send the
+					// lightweight request until it explicitly confirms tool isolation.
+					decodeErr := json.Unmarshal(m.Result, &res)
+					if s.Chat != nil && (decodeErr != nil || !res.IsolatedDynamicTools) {
+						return errNativeRequired
+					}
+					if decodeErr != nil || res.Thread.ID == "" || s.SessionID != "" && res.Thread.ID != s.SessionID {
 						return errors.New("Codex 会话 ID 不匹配")
 					}
 					thread = res.Thread.ID
-					emit(Event{Type: EvSession, SessionID: thread})
+					if s.Chat == nil {
+						session := Event{Type: EvSession, SessionID: thread}
+						if s.NativeWorkdir != nil {
+							session.Workdir = s.Workdir
+						}
+						emit(session)
+					} else {
+						s.Prompt = s.Chat.Prompt
+						if s.Effort == "" {
+							s.Effort = "low"
+						}
+					}
 					p := map[string]any{"threadId": thread, "input": input(s.Prompt)}
 					if s.Model != "" {
 						p["model"] = s.Model
@@ -255,13 +311,16 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 					}
 					turn = res.Turn.ID
 					startup.Stop()
-					s.PublishInput(steer)
+					if s.Chat == nil {
+						s.PublishInput(steer)
+					}
 				}
 				continue
 			}
 			var p struct {
-				ThreadID, TurnID, Command, Reason, GrantRoot string
-				Turn                                         struct {
+				ThreadID, TurnID, Command, Reason, GrantRoot, Delta, ItemID string
+				TokenUsage                                                  struct{ Last struct{ InputTokens int64 } }
+				Turn                                                        struct {
 					ID, Status string
 					Error      struct{ Message string }
 				}
@@ -276,7 +335,7 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 					matches := thread != "" && p.ThreadID == thread && turn != "" && p.TurnID == turn
 					go func() {
 						allowed := false
-						if s.Approve != nil && matches {
+						if s.Chat == nil && s.Approve != nil && matches {
 							tool, detail := "Bash", p.Command
 							if m.Method == "item/fileChange/requestApproval" {
 								tool, detail = "Edit", p.GrantRoot
@@ -302,6 +361,14 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 				continue
 			}
 			switch m.Method {
+			case "thread/tokenUsage/updated":
+				if firstInput == 0 && p.TurnID == turn {
+					firstInput = p.TokenUsage.Last.InputTokens
+				}
+			case "item/agentMessage/delta":
+				if turn != "" && p.TurnID == turn {
+					partial.add(p.ItemID, p.Delta, s)
+				}
 			case "item/started":
 				if p.Item.Type != "agentMessage" && p.Item.Type != "userMessage" && p.Item.Type != "reasoning" {
 					emit(Event{Type: EvTool, Tool: p.Item.Type, Input: clip(p.Item.Command, 2000), CallID: p.Item.ID})
@@ -309,7 +376,9 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 			case "item/completed":
 				if p.Item.Type == "agentMessage" {
 					answer = p.Item.Text
-					emit(Event{Type: EvText, Text: answer})
+					if s.Chat == nil {
+						emit(Event{Type: EvText, Text: answer})
+					}
 				}
 			case "turn/completed":
 				if turn == "" || p.Turn.ID != turn {
@@ -318,7 +387,14 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 				if p.Turn.Status != "completed" {
 					return fmt.Errorf("Codex %s: %s", p.Turn.Status, p.Turn.Error.Message)
 				}
-				emit(Event{Type: EvResult, Text: answer, SessionID: thread})
+				if s.Chat != nil {
+					if strings.TrimSpace(answer) == "" || strings.TrimSpace(answer) == s.Chat.Escalate {
+						return errNativeRequired
+					}
+					emit(Event{Type: EvResult, Text: answer, Chat: true, InputTokens: firstInput})
+				} else {
+					emit(Event{Type: EvResult, Text: answer, SessionID: thread, InputTokens: firstInput})
+				}
 				return nil
 			}
 		}

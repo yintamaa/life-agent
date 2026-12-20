@@ -13,3 +13,6 @@
 .topic-history small,.topic-history article b { color:var(--text-2,#555); }
 .topic-history article { padding:8px; }
 .topic-history p { white-space:pre-wrap; line-height:1.65; margin:6px; }
+
+.reply-progress small { display: block; color: var(--muted); font-size: 13px; }
+.reply-progress div + small { margin-top: 6px; }

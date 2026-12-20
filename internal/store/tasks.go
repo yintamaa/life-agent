@@ -709,9 +709,14 @@ func (s *Store) UnsettledLeads(ctx context.Context) ([]Task, error) {
 
 // RecentDialogue excludes tool inputs, raw CLI events and errors.
 func (s *Store) RecentDialogue(ctx context.Context, id string) ([]TaskEvent, error) {
+	return s.DialogueThrough(ctx, id, 0)
+}
+
+// DialogueThrough excludes pending messages after a completed turn. Zero means latest.
+func (s *Store) DialogueThrough(ctx context.Context, id string, through int64) ([]TaskEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT type,payload FROM (
- SELECT seq,type,payload FROM task_events WHERE task_id=? AND type IN ('user','result')
- ORDER BY seq DESC LIMIT 6) ORDER BY seq`, id)
+ SELECT seq,type,payload FROM task_events WHERE task_id=? AND (?=0 OR seq<=?) AND type IN ('user','result')
+ ORDER BY seq DESC LIMIT 6) ORDER BY seq`, id, through, through)
 	if err != nil {
 		return nil, err
 	}

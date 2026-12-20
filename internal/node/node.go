@@ -106,6 +106,8 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
+	Chat    *agent.Chat  `json:"chat,omitempty"`
+	Preview func(string) `json:"-"`
 	// Only set in-process for a server-generated, isolated delivery checkout.
 	DeliveryDir string `json:"-"`
 	ForkFrom    string `json:"fork_from,omitempty"`
@@ -417,10 +419,18 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if req.DeliveryDir != "" {
 		ws.Path, ws.Worktree = req.DeliveryDir, false
 	}
-	workdir, err := n.prepareWorkdir(ctx, ws, req.TaskID)
-	if err != nil {
-		release()
-		return err
+	// An isolated chat has no environment or tools. Avoid creating a Git
+	// branch for a greeting. Only the real Codex adapter supports lazy checkout.
+	_, nativeCodex := rt.(*agent.Codex)
+	lazy := nativeCodex && ws.Worktree && req.Main && !req.ReadOnly && req.Chat != nil && req.SessionID == "" && req.ForkFrom == ""
+	var workdir string
+	if !lazy {
+		dir, err := n.prepareWorkdir(ctx, ws, req.TaskID)
+		if err != nil {
+			release()
+			return err
+		}
+		workdir = dir
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.mu.Lock()
@@ -448,9 +458,22 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		HookCommand: n.hookCmd,
 	}
 	if req.Main && !req.ReadOnly {
+		spec.Chat, spec.Preview = req.Chat, req.Preview
 		n.mu.Lock()
 		current := n.sessions[req.TaskID]
 		n.mu.Unlock()
+		if lazy {
+			spec.Workdir = ws.Path
+			spec.NativeWorkdir = func(ctx context.Context) (string, error) {
+				dir, err := n.prepareWorkdir(ctx, ws, req.TaskID)
+				if err == nil {
+					n.mu.Lock()
+					current.workdir = dir
+					n.mu.Unlock()
+				}
+				return dir, err
+			}
+		}
 		spec.PublishInput = func(fn agent.LiveInput) {
 			n.mu.Lock()
 			defer n.mu.Unlock()
@@ -571,6 +594,10 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 	}
 	n.mu.Lock()
 	s, ok := n.sessions[req.TaskID]
+	var dir string
+	if ok {
+		dir = s.workdir
+	}
 	n.mu.Unlock()
 	if !ok {
 		reply(Deny, "任务不在运行中")
@@ -581,7 +608,7 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 		reply(approval.DecideReadOnly(req.ToolName, req.ToolInput))
 		return
 	}
-	decision, reason := n.cfg.Approval.Decide(req.ToolName, req.ToolInput, s.workdir)
+	decision, reason := n.cfg.Approval.Decide(req.ToolName, req.ToolInput, dir)
 	if decision != Ask {
 		reply(decision, reason)
 		return

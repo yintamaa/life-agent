@@ -104,7 +104,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
       {catalog.can_effort && <label title="推理强度">
         <select aria-label="推理强度" value={choice.effort} disabled={busy}
           onChange={e => setDraft({ ...choice, effort: e.target.value })}>
-          <option value="">推理 · 默认{effort ? " (" + effort + ")" : ""}</option>
+          <option value="">{runtime === "codex" ? "推理 · 自动" : "推理 · 默认" + (effort ? " (" + effort + ")" : "")}</option>
           {choice.effort && !efforts.includes(choice.effort) && <option value={choice.effort}>{choice.effort}</option>}
           {efforts.map(v => <option key={v} value={v}>{levels[v] ? levels[v] + " · " : ""}{v}</option>)}
         </select><ChevronDown size={12}/>

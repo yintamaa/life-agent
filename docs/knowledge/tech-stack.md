@@ -60,6 +60,8 @@ if !immediate {
 
 **执行适配器**从 `pkg/agent` 导入。`agent.Runtime` 的 `Name`、`Detect`、`Run` 统一 CLI 调用及 `agent.Event` 事件。`var runtime agent.Runtime = &agent.Codex{}` 可替换为 `&agent.ClaudeCode{}` 或 `&agent.Agy{}`。执行单轮用 `runtime.Run(ctx, spec, emit)`。实际执行依赖已安装、已登录的对应 CLI。移植时宿主须提供工作目录、权限策略、审批通道和取消上下文，尤其是 Claude Code 的 `Spec.HookCommand`。原生外部会话接管仍由节点负责。
 
+**日常对话**用标准库包 `pkg/dialog` 的 `dialog.Eligible(text)` 初筛，`dialog.Prompt(text, history, memory)` 组装对话，`dialog.Visible(partial)` 隐藏动作块。宿主检查目标与工作状态、限制记忆与历史、保留升级提示并校验结果来源。独立的 `pkg/agent` 通过 `spec.Chat = &agent.Chat{Instructions: identity, Prompt: prompt, Escalate: marker}` 给交互式 Codex 提供可选无工具尝试。仍须设置完整的 `spec.Prompt` 和 `PublishInput`，可传 `Preview` 回调和 `NativeWorkdir` 延迟创建执行目录。前端 `web/src/packages/topics/progress.ts` 的 `turnProgress(events, preview)` 只依赖 TypeScript，宿主提供按序事件、刷新、滚动和最终答案。协议和回退见[小刺](../design-agents.md#36-小刺常驻主会话)。
+
 **目标调度**用 `github.com/yintamaa/life-agent/pkg/goal`，仅依赖 Go 标准库。以下代码在返回 `error` 的函数中完成一次提交。
 
 ```go

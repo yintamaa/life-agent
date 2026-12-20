@@ -112,6 +112,7 @@ type noteView struct {
 }
 
 type assistantState struct {
+	Preview              string               `json:"preview,omitempty"`
 	IntegrationSupported bool                 `json:"integration_supported"`
 	ReviewIssue          string               `json:"review_issue,omitempty"`
 	Roles                []work.AssistantRole `json:"roles,omitempty"`
@@ -148,6 +149,9 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	out.Runtime, out.Runtimes = s.Work.RuntimeOptions(ctx)
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
+		if main.Status == store.TaskRunning {
+			out.Preview = s.Work.AssistantPreview(main.ID)
+		}
 		out.CanStartTopic = work.CanStartTopic(main)
 		out.Ticket = s.Work.InputTicket(main)
 		if main.PendingApprovals > 0 {

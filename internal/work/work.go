@@ -90,6 +90,7 @@ type Manager struct {
 	inputMu      sync.Mutex
 	// activity caches each task's last activity line to skip redundant writes.
 	activity sync.Map
+	previews sync.Map       // latest transient assistant message per active turn
 	bg       sync.WaitGroup // background team work, see Wait
 }
 
@@ -468,6 +469,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	turn := taskTurn(t, prompt, readOnly)
+	m.prepareAssistant(ctx, t, &turn)
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
@@ -814,6 +816,9 @@ func (m *Manager) SessionEvent(ctx context.Context, taskID string, ev agent.Even
 }
 
 func (m *Manager) sessionReceipt(ctx context.Context, taskID string, ev agent.Event, cursor *store.NodeCursor) error {
+	if ev.Type == node.EvState || ev.Type == agent.EvResult || ev.Type == agent.EvTool || ev.Type == agent.EvText {
+		m.previews.Delete(taskID)
+	}
 	var p store.TaskPatch
 	r := store.TaskReceipt{TaskID: taskID, Type: ev.Type, Payload: ev, At: ev.At, Cursor: cursor, Patch: &p}
 	switch ev.Type {
@@ -830,6 +835,9 @@ func (m *Manager) sessionReceipt(ctx context.Context, taskID string, ev agent.Ev
 		}
 	case agent.EvSession:
 		p.SessionID = &ev.SessionID
+		if ev.Workdir != "" {
+			p.Workdir = &ev.Workdir
+		}
 	case node.EvState:
 		p.Activity = ptr("")
 		switch ev.Text {

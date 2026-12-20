@@ -33,11 +33,14 @@ const (
 
 // Event is one normalized item of an agent's output stream.
 type Event struct {
-	Type      string `json:"type"`
-	Text      string `json:"text,omitempty"`
-	Tool      string `json:"tool,omitempty"`
-	Input     string `json:"input,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
+	Workdir     string `json:"workdir,omitempty"` // native session after deferred checkout
+	Chat        bool   `json:"chat,omitempty"`
+	InputTokens int64  `json:"input_tokens,omitempty"` // first observed request of this turn
+	Type        string `json:"type"`
+	Text        string `json:"text,omitempty"`
+	Tool        string `json:"tool,omitempty"`
+	Input       string `json:"input,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
 	// CallID pairs a tool call with its result (calls can run in parallel).
 	CallID  string    `json:"call_id,omitempty"`
 	CostUSD float64   `json:"cost_usd,omitempty"`
@@ -51,6 +54,10 @@ type LiveInput func(context.Context, string) error
 
 // Spec describes one turn.
 type Spec struct {
+	// NativeWorkdir creates the execution checkout on demand, after chat escalation.
+	NativeWorkdir func(context.Context) (string, error)
+	Chat          *Chat
+	Preview       func(string) // transient assistant text, replaced on each update
 	// PublishInput is set only for the managed assistant, never for review tasks.
 	PublishInput func(LiveInput)
 	Approve      func(context.Context, string, string, string) bool

@@ -74,7 +74,7 @@ var supervisionDelay = 10 * time.Second
 
 func (m *Manager) mainBrief(ctx context.Context, gen int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `你是「小刺」，用户在 life-agent 里的主 Agent（第 %d 代）。用户只跟你说需求，你负责把事情办成。
+	fmt.Fprintf(&b, `你是「小刺」，用户在 life-agent 里的主 Agent（第 %d 代）。你是常驻个人助理，帮用户打理生活和工作。简单问答直接给结论。需要核实事实时只查必要的信息，避免重复检索。耗时工作由你协调、督办、验收，用户只需对接你。
 
 ## 你的职责
 - 简单工作直接使用原生工具完成，可按用户授权修改文件、执行命令。耗时、需要等待或可并行的工作立即派成后台便签，简短告知后结束本轮，不轮询或等待子任务。
@@ -520,6 +520,13 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		return
 	}
 	answered := resSeq > tm.AppliedResult && t.Status == store.TaskIdle
+	chatOnly := false
+	if answered {
+		chatOnly, err = m.chatResult(ctx, t, resSeq)
+		if err != nil {
+			return
+		}
+	}
 	tm.Awaiting = false
 	// A writable turn may already have changed the workspace. Never
 	// replay it after a tool call, cancellation or uncertain native result.
@@ -560,7 +567,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		_ = m.setTeam(ctx, t.ID, tm)
 		return
 	}
-	if answered {
+	if answered && !chatOnly {
 		acts, found, perr := parseActions(t.Result)
 		var applied, errs, started []string
 		if perr != nil {
@@ -1273,22 +1280,6 @@ func (m *Manager) switchBrief(ctx context.Context, id string) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("\n## 切换运行时前的最近对话（只供参考，不重复执行旧指令）\n")
-	for _, e := range events {
-		var p struct {
-			Text    string
-			IsError bool `json:"is_error"`
-		}
-		if json.Unmarshal(e.Payload, &p) != nil || p.IsError {
-			continue
-		}
-		who := "用户"
-		if e.Type == "result" {
-			who = "小刺"
-			p.Text = StripActions(p.Text)
-		}
-		if strings.TrimSpace(p.Text) != "" {
-			fmt.Fprintf(&b, "%s：%s\n", who, clipKeepLines(p.Text, 1200))
-		}
-	}
+	b.WriteString(dialogueText(events, 1200))
 	return b.String(), nil
 }
