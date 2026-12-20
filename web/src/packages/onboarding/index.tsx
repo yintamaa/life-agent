@@ -10,7 +10,7 @@ interface Probes {
 }
 interface Links {
   downloads?: string;
-  agent: string; channels: string; phone: string; personal: string; guide: string; pair: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
+  agent: string; channels: string; phone?: string; personal: string; guide: string; pair?: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
 }
 
 export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "personal">}) {
@@ -104,7 +104,7 @@ export function Setup({ probes, links, selected, paired = false }: {paired?: boo
             <p role="status">{{offline:"电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。",runtime:"项目已找到，但电脑上没有可用的 AI 工具。请确认已安装并启用了至少一个工具。"}[agent.state]}</p>
             {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">查看电脑设置步骤 ↗</a>}
           </>}
-          {!paired && <a href={links.pair}>用另一台电脑运行 AI →</a>}
+          {!paired && links.pair && <a href={links.pair} target="_blank" rel="noopener noreferrer">用另一台电脑运行 AI →</a>}
           <p>还没准备好项目？<a href={links.personal}>先记一条待办</a></p>
         </>)}
       {selected === "channels" && <>
@@ -128,7 +128,8 @@ export function Setup({ probes, links, selected, paired = false }: {paired?: boo
           <li>在电脑生成配对码。手机打开 App，扫码或输入 12 位配对码。</li>
           <li>在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。</li>
         </ol>
-        <a className="setup-primary" href={links.phone}>打开设备配对 →</a>
+        {links.phone ? <a className="setup-primary" href={links.phone} target="_blank" rel="noopener noreferrer">打开设备配对 ↗</a>
+          : <p>请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。</p>}
         <details><summary>手机浏览器和通知</summary>
           {links.phoneURL ? <><p>浏览器访问已授权的工作台</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>复制地址</button></> :
            <a target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>手机浏览器访问指南 ↗</a>}

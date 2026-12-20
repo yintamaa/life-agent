@@ -1,3 +1,4 @@
+import { PairingLink } from "../packages/desk";
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -94,7 +95,7 @@ export function MemoryPage() {
         {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>复盘</button>}
         <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>挂链接</button>
         <Contribute onSaved={() => { select("active"); search(""); refresh(); }}/>
-      </div></div>
+      </div><PairingLink/></div>
       <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); fail(""); say(""); }}>{label}</button>)}</div>
     </header>
     {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">

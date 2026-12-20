@@ -9,6 +9,7 @@ import "./components/SessionList.css";
 import "./workspace.css";
 import "./packages/composer/composer.css";
 import "./desk-preview.css";
+import "./pairing.css";
 
 import { initAppearance } from "./packages/appearance";
 

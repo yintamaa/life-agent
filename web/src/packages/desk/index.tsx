@@ -1,6 +1,18 @@
-import { useRef, type ReactNode } from "react";
-import { Activity, X } from "lucide-react";
+import { createContext, useContext, useRef, type ReactNode } from "react";
+import { Activity, QrCode, X } from "lucide-react";
 import "./desk.css";
+
+// Only the host knows whether this browser can manage local devices.
+export const PairingURL = createContext<string | undefined>(undefined);
+
+export function PairingLink() {
+  const href = useContext(PairingURL);
+  if (!href) return null;
+  return <a className="desk-pair" href={href} target="_blank" rel="noopener noreferrer"
+    title="扫码或输入配对码连接手机、电脑（在新标签页打开）">
+    <QrCode size={17} aria-hidden/>设备配对
+  </a>;
+}
 
 export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);

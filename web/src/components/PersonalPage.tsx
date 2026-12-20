@@ -53,7 +53,8 @@ export function DueToday({ open }: { open: () => void }) {
   </button>;
 }
 
-export function PersonalPage({ delegate, openTask, openChat }: {
+export function PersonalPage({ showTitle, delegate, openTask, openChat }: {
+  showTitle: boolean;
   delegate: (item: Entry) => void; openTask: (id: string) => void; openChat: (id: string) => void;
 }) {
   const { items, error, load } = usePersonal();
@@ -61,7 +62,7 @@ export function PersonalPage({ delegate, openTask, openChat }: {
     {isMock() && <p className="notice">示例数据 · 待办仅保留到本页刷新</p>}
     {error && <p role="alert" className="notice">待办刷新失败 · {error} <button onClick={load}>重试</button></p>}
     {!items && !error && <p className="muted">正在读取待办…</p>}
-    {items && <Checklist {...{ items, delegate, openTask, openChat }} today={date(new Date())} newID={newOpKey}
+    {items && <Checklist showTitle={showTitle} {...{ items, delegate, openTask, openChat }} today={date(new Date())} newID={newOpKey}
       save={async change => { try { await write(change); } finally { await load(); } }} />}
   </div>;
 }

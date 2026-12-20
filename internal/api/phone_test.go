@@ -41,7 +41,8 @@ func TestPhoneHandlerPrivileges(t *testing.T) {
 		if w.Code != tc.want {
 			t.Errorf("%+v got %d %s", tc, w.Code, w.Body.String())
 		}
-		if tc.path == "/api/device/info" && (!strings.Contains(w.Body.String(), `"user":"android"`) || strings.Contains(w.Body.String(), `"manage":true`) != tc.manage) {
+		if tc.path == "/api/device/info" && (!strings.Contains(w.Body.String(), `"user":"android"`) ||
+			!strings.Contains(w.Body.String(), `"pairing":false`) || strings.Contains(w.Body.String(), `"manage":true`) != tc.manage) {
 			t.Error(w.Body.String())
 		}
 	}

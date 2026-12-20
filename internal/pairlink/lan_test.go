@@ -3,7 +3,11 @@ package pairlink
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -16,6 +20,27 @@ import (
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
+
+func TestLANCertificateKeepsPhoneIdentity(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(t, err)
+	pinned, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(t, err)
+	for _, host := range []string{"192.0.2.1", "192.0.2.2"} {
+		der, err := lanCertificate(host, key)
+		must(t, err)
+		cert, err := x509.ParseCertificate(der)
+		must(t, err)
+		if cert.Issuer.String() == "" || !bytes.Equal(cert.RawIssuer, cert.RawSubject) {
+			t.Fatal("missing issuer on self-signed LAN certificate")
+		}
+		must(t, cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature))
+		must(t, cert.VerifyHostname(host))
+		if !bytes.Equal(cert.RawSubjectPublicKeyInfo, pinned) {
+			t.Fatal("LAN certificate changed the key pinned by paired phones")
+		}
+	}
+}
 
 // Exercise authorization without opening a private-network port on CI.
 func TestPhoneEnrollment(t *testing.T) {

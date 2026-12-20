@@ -1,3 +1,6 @@
+import { PairingLink, PairingURL } from "./packages/desk";
+import { isAndroidApp } from "./lib/push";
+import { pairedPhone } from "./packages/phone";
 import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
@@ -5,7 +8,7 @@ import { SettingsPage } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, subscribe } from "./api";
+import { api, ApiError, isMock, req, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
 import { AgentsPage } from "./components/AgentsPage";
@@ -54,7 +57,23 @@ const parseHash = () => {
   return { route: path || fallback, params };
 };
 
+function useLocalPairing() {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    if (isMock() || isAndroidApp() || pairedPhone()) return;
+    let active = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const check = () => req<{ pairing?: boolean }>("/api/device/info").then(info => {
+      if (active) setAvailable(info.pairing === true);
+    }).catch(() => { if (active) retry = setTimeout(check, 10000); });
+    void check();
+    return () => { active = false; clearTimeout(retry); };
+  }, []);
+  return available ? "/pairing?from=desk" : undefined;
+}
+
 export default function App() {
+  const pairing = useLocalPairing();
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
@@ -228,13 +247,18 @@ export default function App() {
   const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
   const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
+  // These pages normally put their titles inside the scrolling content.
+  const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
+    : route === "personal" || route === "settings" ? currentExtra?.label : undefined);
   return (
+    <PairingURL.Provider value={pairing}>
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
       {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
+        {fixedTitle && <header className="desk-top"><h1>{fixedTitle}</h1><PairingLink/></header>}
         {route === "new" ? (
           <HandoffModal newSession key={hash.params.get("tool")} requestedTool={hash.params.get("tool")} onClose={closeDetail} onRun={() => {}} onCreated={t => {
             loadWork();
@@ -251,7 +275,7 @@ export default function App() {
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
-          <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
+          <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
@@ -332,5 +356,6 @@ export default function App() {
           }} />
       )}
     </div>
+    </PairingURL.Provider>
   );
 }

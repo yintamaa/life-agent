@@ -26,7 +26,8 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
   try {
     const {Setup,StartHere} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
     const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
-    const screen = selected => renderToStaticMarkup(createElement(Setup,{selected,links,probes:{}}));
+    const screen = (selected, phone = "/pairing?from=desk") =>
+      renderToStaticMarkup(createElement(Setup,{selected,links:{...links,phone,pair:phone},probes:{}}));
     const phoneHome = renderToStaticMarkup(createElement(StartHere,{links:{agent:"#/agent",phone:"",personal:"#/personal"}}));
     assert.doesNotMatch(phoneHome, /在手机上用/);
     assert.match(phoneHome, /直接用待办/);
@@ -40,6 +41,10 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     const first = screen("phone").split("<details")[0];
     assert.match(first, /扫码或输入 12 位配对码/);
     assert.match(first, /打开设备配对/);
+    assert.match(first, /href="\/pairing\?from=desk" target="_blank" rel="noopener noreferrer"/);
+    const remote = screen("phone", "");
+    assert.doesNotMatch(remote, /href="\/pairing|打开设备配对/);
+    assert.match(remote, /运行工作台的电脑/);
     assert.doesNotMatch(first, /HTTPS|访问令牌|离线体验|工作台地址/);
     assert.doesNotMatch(screen("phone"), /T3 Code|连接项目.command|节点/);
     assert.match(screen("history"), /T3 Code/);

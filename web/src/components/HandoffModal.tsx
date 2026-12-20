@@ -1,3 +1,4 @@
+import { PairingLink } from "../packages/desk";
 import { deskPreview } from "../lib/deskPreview";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
@@ -210,7 +211,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   </>;
   if (newSession) return (
     <section className="new-session" aria-label="新建会话" aria-busy={busy}>
-      <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button>新会话</header>
+      <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button>新会话<PairingLink/></header>
       {deskPreview && <div className="desk-intro">
         <Hedgehog mood="idle" size={66}/>
         <h1>想从哪里开始？</h1>

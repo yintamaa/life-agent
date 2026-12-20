@@ -1,3 +1,4 @@
+import { PairingLink } from "../packages/desk";
 import { ActionMenu } from "../packages/controls";
 import { Bot, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -86,6 +87,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         <div className="page-title-actions">
           {kind !== "runs" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />新建{tab.label}</button>}
         </div>
+        <PairingLink/>
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(({ key, icon: Icon, label }) => <button key={key} role="tab" aria-selected={kind === key}

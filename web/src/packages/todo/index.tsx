@@ -9,6 +9,7 @@ export type Entry = {
 };
 export type Change = Omit<Entry, "tasks">;
 type Props = {
+  showTitle?: boolean;
   items: Entry[];
   save: (change: Change) => Promise<void>;
   newID: () => string;
@@ -35,7 +36,7 @@ function Editor({ item, busy, submit, cancel }: {
   </form>;
 }
 
-export function Checklist({ items, save, newID, delegate, openChat, openTask, today }: Props) {
+export function Checklist({ showTitle = true, items, save, newID, delegate, openChat, openTask, today }: Props) {
   const [done, setDone] = useState(false);
   const [editing, setEditing] = useState<Entry>();
   const [busy, setBusy] = useState(false);
@@ -53,7 +54,7 @@ export function Checklist({ items, save, newID, delegate, openChat, openTask, to
   };
   const visible = items.filter(item => item.done === done);
   return <section className="pt-list" aria-label="个人待办">
-    <h1>待办</h1>
+    {showTitle && <h1>待办</h1>}
     <Editor busy={busy || !!editing} submit={(title, due) => commit({ id: draftID, revision: 0, title, due, done: false })}/>
     <nav>{[false, true].map(value => <button key={String(value)} aria-pressed={done === value}
       onClick={() => { setDone(value); setEditing(undefined); setError(""); }}>

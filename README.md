@@ -10,7 +10,7 @@
 
 Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iPhone 网页版](docs/guide.md#网页推送)
 
-**连上电脑**　手机和电脑连同一个 Wi-Fi，电脑打开「设置 → 设备配对」。在 App 扫码或输入 12 位配对码，回电脑确认就能派活、审批、续聊。
+**连上电脑**　手机和电脑连同一个 Wi-Fi。在电脑工作台右上角点「设备配对 → 生成配对码」，用 App 扫码或输入 12 位码，再回电脑确认。
 
 <details>
 <summary>在电脑上看？展开下载二维码</summary>
@@ -20,7 +20,7 @@ Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-ag
 <sub>用手机系统相机扫码打开下载页。安装后，请在 App 里扫电脑工作台生成的配对码。</sub>
 </details>
 
-![新版「今天」页，左侧列出运行中的会话，右侧显示等待批准的命令和待确认的任务](docs/assets/today.png)
+![新版「今天」页，右上角有设备配对，左侧列出会话，右侧显示待审批的命令和待确认的任务](docs/assets/today.png)
 
 <sub>新版「今天」页 · 示例数据</sub>
 

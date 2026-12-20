@@ -79,7 +79,7 @@ auth:                         # 多端访问：hub 保持 127.0.0.1，前面挂 
     allowed_logins: ["you@github"]   # 只放行你自己的 Tailscale 账号（用 tailscale whois 反查验证）
   tokens: []                  # 脚本/远程 agent 用的 Bearer token
 
-node:                         # 初次启动连接本机 Hub。在设置 → 设备配对切换到另一台电脑
+node:                         # 初次启动连接本机 Hub。在工作台右上角的「设备配对」切换到另一台电脑
   enabled: true
   name: local
   claude_code: { enabled: false, path: claude }

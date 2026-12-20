@@ -1,0 +1,140 @@
+// Run after make build. Only use a fresh local Hub, with no projects, grants or invitations.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const config = await readFile(join(root, "config.example.yaml"), "utf8");
+const socket = createServer().listen(0, "127.0.0.1");
+await once(socket, "listening");
+const host = "127.0.0.1:" + socket.address().port;
+const origin = "http://" + host;
+socket.close();
+const cwd = await mkdtemp(join(tmpdir(), "desk-pair-"));
+const failures = [];
+let hub, browser;
+try {
+  await writeFile(join(cwd, "config.yaml"), config.replace("127.0.0.1:7788", host));
+  hub = spawn(join(root, "bin/lifeagent"), ["-config", "config.yaml"], {
+    cwd, env: { HOME: cwd, LIFEAGENT_NO_OPEN: "1" }, stdio: "ignore",
+  });
+  await once(hub, "spawn");
+  for (let i = 0; ; i++) {
+    assert(hub.exitCode === null && i < 100, "isolated Hub unavailable");
+    if (await fetch(origin + "/api/device/info").then(r => r.json()).then(info => info.pairing).catch(() => false)) break;
+    await delay(60);
+  }
+  browser = await chromium.launch({ channel: "chrome" });
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  context.setDefaultTimeout(5000);
+  context.on("page", p => p.on("pageerror", e => failures.push(e.message)));
+  let panelReads = 0;
+  await context.route("**/*", route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin || request.method() !== "GET") {
+      failures.push(request.method() + " " + url.pathname);
+      return route.abort();
+    }
+    if (url.pathname === "/api/pairing") panelReads++;
+    if (url.pathname === "/api/tasks/example") return route.fulfill({ json: {
+      id: "example", title: "较长的任务标题".repeat(12), node: "local", workspace: "sample",
+      runtime: "codex", status: "idle", session_id: "test",
+    }});
+    if (url.pathname === "/api/tasks/example/events") return route.fulfill({ json: [] });
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const link = page.locator(".desk-pair:visible");
+  async function checkLink(label) {
+    await link.waitFor();
+    assert.equal(await link.innerText(), "设备配对");
+    const result = await link.evaluate(a => {
+      const r = a.getBoundingClientRect();
+      const covers = (x,y) => a.contains(document.elementFromPoint(x,y));
+      const row = a.closest("header,.agent-panel-bar") || document.querySelector(".task-head");
+      const obstructed = [...row.querySelectorAll("a,button")].some(el => {
+        const box = el.getBoundingClientRect();
+        return box.width && !el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
+      });
+      return { top: r.top, right: innerWidth - r.right, height: r.height, obstructed,
+        clickable: [r.left+4, r.left+r.width/2, r.right-4].every(x => covers(x, r.top+r.height/2)) };
+    });
+    assert(result.top >= 0 && result.top < 55 && result.right >= 0 && result.right < 115 &&
+      result.height >= 36 && result.clickable && !result.obstructed, label + " " + JSON.stringify(result));
+  }
+  for (const width of [1440, 1024, 761, 390, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.emulateMedia({ colorScheme: width === 761 ? "dark" : "light" });
+    for (const ui of ["?ui=2", ""]) {
+      for (const route of ["today", "xiaoci", "personal", "messages", "agents", "memory", "dev", "settings",
+        "settings?setup=phone", "new", "session?id=example", "session?id=x:local:example", "today?agent=example"]) {
+        const url = origin + "/" + ui + "#/" + route;
+        await page.goto(url);
+        const screen = { today: ".home", xiaoci: ".assistant", personal: ".pt-list", messages: ".messages-page",
+          agents: ".agents-page", memory: ".memory-page", dev: ".studio:not(.memory-page)",
+          settings: ".settings-page", new: ".new-session" };
+        await page.locator(route.includes("example") ? ".task-head" : screen[route.split("?")[0]]).waitFor();
+        await checkLink([width, ui, route].join(" "));
+      }
+    }
+  }
+  assert.equal(panelReads, 0, "navigating the desk should never read invitations");
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await page.goto(origin + "/?ui=2#/new");
+  const draft = page.getByLabel("第一条消息");
+  await draft.fill("未发送的第一条消息");
+  await page.locator(".new-session > header button").focus();
+  await page.keyboard.press("Tab");
+  assert(await link.evaluate(a => document.activeElement === a));
+  const opened = context.waitForEvent("page");
+  await page.keyboard.press("Enter");
+  const panel = await opened;
+  await panel.locator("#generate").waitFor();
+  assert(await panel.evaluate(() => window.opener === null));
+  assert.equal(await panel.locator("#qr").getAttribute("src"), null);
+  await panel.locator("#node-tab").click();
+  await panel.locator("#digits").waitFor();
+  const closed = panel.waitForEvent("close");
+  await panel.locator("#back").click();
+  await closed;
+  assert.equal(new URL(page.url()).hash, "#/new");
+  assert.equal(await draft.inputValue(), "未发送的第一条消息");
+  assert(await link.evaluate(a => document.activeElement === a));
+  await page.goto(origin + "/?ui=2#/settings");
+  await page.locator(".settings-page").evaluate(el => el.scrollTop = el.scrollHeight);
+  await checkLink("scrolled settings");
+  const openedFromSettings = context.waitForEvent("page");
+  await page.locator(".settings-page a[href^='/pairing']").click();
+  const second = await openedFromSettings;
+  await second.locator("#generate").waitFor();
+  await second.close();
+  const state = await fetch(origin + "/api/pairing", {headers: {"X-Lifeagent-Admin":"1"}}).then(r => r.json());
+  assert(!state.Network.Code && !state.Network.Host && !state.Requests?.length && !state.Peers?.length);
+  for (const type of ["android", "forwarded"]) {
+    const other = await context.newPage();
+    if (type === "android") await other.addInitScript(() => { window.LifeAgentPair = {}; });
+    else await other.route("**/api/device/info", route => route.fulfill({ json: { pairing: false } }));
+    await other.goto(origin + "/?ui=2#/settings?setup=phone");
+    await other.locator(".setup-check").first().waitFor();
+    assert.equal(await other.locator("a[href^='/pairing']").count(), 0);
+  }
+  assert.deepEqual(failures, []);
+  console.log("Pairing entry, keyboard return, unsent draft and client restrictions passed.");
+} finally {
+  await browser?.close();
+  if (hub?.pid && hub.exitCode === null && hub.signalCode === null) {
+    const done = once(hub, "exit");
+    hub.kill();
+    await done;
+  }
+  await rm(cwd, { recursive: true, force: true });
+}
