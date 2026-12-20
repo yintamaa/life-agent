@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-110 | 设备配对导航与设置页交互 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-110.md) | 已改配对导航、设置目录与按组编辑。双工作台切换、冲突恢复和安装包通过，待浏览器复验 |
+| TASK-110 | 设备配对导航与设置页交互 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-110.md) | 9d7adef 已部署。双工作台切换、设置冲突恢复、安装包和双版本只读检查通过，待浏览器复验 |
 | TASK-109 | 使用自有域名验证公网中继 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-109.md) | 用户指定云主机，已完成资源与入口预检，验证独立公网链路 |
 | TASK-108 | Hub 扫码与配对码、电脑节点切换、Android 工作台 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-108.md) | 0.3.3 已发布并部署。电脑工作台右上角常驻设备配对，返回保留草稿。实体手机和部分工具路径待验 |
 | TASK-107 | 主动发现用户路径断点与交付复验 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-107.md) | 单任务复核拦截默认配对阻断，完整路径及 PD 目标回归通过 |
