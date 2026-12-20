@@ -107,6 +107,7 @@ type Action struct {
 type View struct {
 	Network                                   *Network
 	Embedded                                  bool
+	ShortID                                   string
 	Role, Name, Code, Address, Active, Status string
 	Peers                                     []Peer
 	Requests                                  []Request

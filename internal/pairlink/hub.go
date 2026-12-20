@@ -51,7 +51,8 @@ func (h *Hub) view() View {
 	h.Lock()
 	defer h.Unlock()
 	h.prune()
-	v := View{Role: "hub", Network: h.networkView(), Embedded: h.embedded, Name: h.name, Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
+	v := View{Role: "hub", Network: h.networkView(), Embedded: h.embedded, Name: h.name,
+		ShortID: h.id.ID[:10], Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
 	if v.Address != "" {
 		v.Status = "中继连接中"
 		switch {

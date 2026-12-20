@@ -48,6 +48,8 @@
 
 从已有会话、正在编辑的新会话和已滚动的设置页分别进入。新标签页的「返回工作台」应能回到原位置，保留草稿。查看配对设备不触发生成或替换邀请。对照手机和经转发的远程访问，不能展示无法使用的本机管理入口。执行 `make build` 后运行 `node web/scripts/ux-pairing.mjs`，使用 Chrome 和现有 Playwright Core（可通过 `PLAYWRIGHT_CORE` 指定），独立临时目录运行空白工作台。验收条件和示例见 [TASK-108](../tasks/context/TASK-108.md) 和[首页截图](assets/today.png)。
 
+多台同名电脑可以共用一个中继。只看名称和地址，切换前无法确认会把工作区分享给谁。目标电脑、保存列表和确认框须能核对同一个短标识。用上述脚本在窄屏和桌面分别选择两个同名目标并取消，检查确认框与所点条目的标识相同。另用两台电脑分别试验输错数字和先在 Node 确认，前者立即移除已失效的请求，后者保留可重试的输入。实测见 [TASK-109](../tasks/context/TASK-109.md)。
+
 ## 3. 视觉系统
 
 [外观包](../web/src/packages/appearance/index.tsx)依赖 React、lucide-react、原生 dialog 和 CSS color-mix。宿主从 `./packages/appearance` 导入 `initAppearance` 和 `AppearancePicker`，渲染前调用一次 `initAppearance()`，在桌面侧栏搜索旁和手机今天页问候栏放置 `<AppearancePicker />`。宿主负责入口布局、字体、圆角和使用颜色变量。包内样式提供根颜色变量，明暗与配色分开保存到浏览器本地。点选即预览，取消或 Esc 回退，应用后记住。默认栗子跟随系统，另有松林、海湾、紫藤和莓果。以下为栗子浅色。

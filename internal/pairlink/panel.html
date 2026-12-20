@@ -33,7 +33,7 @@ p,small{color:#70635b}section{box-shadow:0 2px 6px #583c2010;border-color:#e6ded
 <header><b>Life Agent　/　<span id="role"></span></b><a id="back" href="/" hidden>返回工作台</a></header>
 <h1 id="title">设备配对</h1>
 <nav id="tabs" hidden><a href="/pairing" id="host-tab">连接新设备</a>　<a id="node-tab" href="/pairing?node=1">这台电脑的 Node →</a></nav>
-<div class="row"><b id="name"></b><span id="status" class="status"></span></div>
+<div class="row"><div><b id="name"></b><small id="identity"></small></div><span id="status" class="status"></span></div>
 <div id="notice" role="alert"></div>
 <div id="requests"></div>
 <div id="hub" hidden>
@@ -199,6 +199,7 @@ function paint(v){
  el('node').hidden=hub
  el('role').textContent=hub?'Hub 设置':'Node 设置'
  el('name').textContent=v.Name
+ el('identity').textContent=(hub?'Hub':'Node')+' 标识 '+v.ShortID
  el('status').textContent=hub?'本机 Hub':v.Status
  if(hub){
   const status=el('relay-status')
@@ -264,7 +265,9 @@ function paint(v){
   const active=v.Active===p.ID
   left.append(make('b',p.Name))
   const kind=p.Mobile?'Android':p.Relay?'中继':p.LAN?'配对码':'直连'
-  if(p.ID!=='legacy'&&p.ID!=='local')left.append(make('small',[hub?(p.Online?'在线':'离线'):p.Address,kind,p.ID.slice(0,10)].join(' · ')))
+  const saved=p.ID!=='legacy'&&p.ID!=='local'
+  const identity=(hub?(p.Mobile?'配对':'Node'):'Hub')+' 标识 '+p.ID.slice(0,10)
+  if(saved)left.append(make('small',[hub?(p.Online?'在线':'离线'):p.Address,kind,identity].join(' · ')))
   row.append(left)
   const actions=make('nav','')
   if(hub&&p.Mobile){
@@ -274,12 +277,18 @@ function paint(v){
   if(hub)actions.append(button('撤销授权' ,()=>confirm('断开此设备，重新接入需再次配对。确认撤销？')&&update({Op:'revoke',ID:p.ID}),'warn'))
   else if(active){actions.append(make('span','当前 Hub','status'));if(!v.Embedded)actions.append(button('断开',()=>update({Op:'switch',ID:'off'})))}
   else{
-   actions.append(button('连接',()=>confirm('连接 '+p.Name+' 并分享此节点配置的工作区和会话？原 Hub 将断开。')&&update({Op:'switch',ID:p.ID}),'go'))
-   if(p.ID!=='legacy'&&p.ID!=='local')actions.append(button('移除',()=>confirm('从本机移除此 Hub？')&&update({Op:'forget',ID:p.ID})))
+   const target=saved?p.Name+'（'+identity+'）':p.Name
+   actions.append(button('连接',()=>confirm('连接 '+target+' 并分享此节点配置的工作区和会话？原 Hub 将断开。')&&update({Op:'switch',ID:p.ID}),'go'))
+   if(saved)actions.append(button('移除',()=>confirm('从本机移除 '+target+'？')&&update({Op:'forget',ID:p.ID})))
   }
   row.append(actions)
   el('list').append(row)
  }
+}
+async function readPanel(action){
+ const r=await fetch(localNode?'/api/this-node':'/api/pairing',{method:action?'POST':'GET',headers:{'X-Lifeagent-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(action),cache:'no-store'})
+ if(!r.ok)throw Error(r.status===404?'本机未启用 Node，请先在工作台配置节点。':await r.text())
+ return r.json()
 }
 async function update(a){
  if(busy)return
@@ -287,9 +296,7 @@ async function update(a){
  if(a){busy=true;el('notice').textContent='正在处理…'}
  try{
   const reminder=a?.Op==='approve'?el('requests').querySelector('[data-request="'+a.ID+'"] strong')?.textContent:''
-  const r=await fetch(localNode?'/api/this-node':'/api/pairing',{method:a?'POST':'GET',headers:{'X-Lifeagent-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(a),cache:'no-store'})
-  if(!r.ok)throw Error(r.status===404?'本机未启用 Node，请先在工作台配置节点。':await r.text())
-  const v=await r.json()
+  const v=await readPanel(a)
   if(seq!==version)return
   if(a){
    el('notice').textContent=({approve:reminder?'已允许，请在节点端输入 '+reminder+' 确认保存。':'配对成功，请在手机上继续。',confirm:'已保存，请在下方选择连接。',pair:'请求已发出，请在两端核对数字。'})[a.Op]||''
@@ -305,6 +312,11 @@ async function update(a){
   }
   paint(v)
  }catch(e){
+  // A rejected code consumes the request. A failed connection can still be retried.
+  if(a?.Op==='approve'||a?.Op==='confirm'){
+   const fresh=await readPanel().catch(()=>null)
+   if(fresh&&seq===version)paint(fresh)
+  }
   if(seq===version)el('notice').textContent=a?e.message:'无法连接本机服务，请检查进程。'
   if(!a&&seq===version){
    el('status').textContent='本机服务离线'

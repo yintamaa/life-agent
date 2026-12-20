@@ -56,6 +56,9 @@ func TestSwitch(t *testing.T) {
 		}
 		must(t, n.act(Action{Op: "pair", Address: ts.URL, Relay: relay, Code: h.view().Code}))
 		q := h.view().Requests[0]
+		if q.ID[:10] != n.view().ShortID || n.view().Requests[0].ID[:10] != h.view().ShortID {
+			t.Fatal("local identifiers do not match the other device's view")
+		}
 		confirm := Action{Op: "confirm", ID: n.view().Requests[0].Key, Code: q.Verify}
 		if err := n.act(confirm); err == nil {
 			t.Fatal("accepted without approval")
@@ -74,12 +77,31 @@ func TestSwitch(t *testing.T) {
 			until(t, func() bool { return h.view().Status == "中继在线" })
 			must(t, h.act(Action{Op: "revoke", ID: q.ID}))
 			until(t, func() bool { return n.view().Status != "已连接" })
-			if n.probe(n.selected(h.id.ID)) == nil {
-				t.Fatal("revoked credential")
+			if err := n.probe(n.selected(h.id.ID)); err == nil || err.Error() != "节点尚未获准或已撤销" {
+				t.Fatalf("expected explicit revocation, got %v", err)
 			}
 			must(t, n.act(Action{Op: "switch", ID: first.id.ID}))
 			until(t, func() bool { return first.view().Peers[0].Online })
 		}
+	}
+}
+
+func TestRelayMissingTarget(t *testing.T) {
+	ts := httptest.NewServer(Relay("test"))
+	defer ts.Close()
+	n, err := NewNode(t.Context(), node.Config{Name: "trial", DataDir: t.TempDir()}, "/bin/true", "", "")
+	must(t, err)
+	defer n.Close()
+	err = n.act(Action{Op: "pair", Address: ts.URL, Relay: true, Code: "123456789"})
+	if err == nil || err.Error() != "未连上目标 Hub，请核对九位匹配码和中继地址，并确认对方显示「中继在线」" {
+		t.Fatalf("missing code: %v", err)
+	}
+	if len(n.view().Requests) != 0 || len(n.view().Peers) != 0 {
+		t.Fatal("missing route created a pending or saved device")
+	}
+	err = n.probe(Peer{ID: n.id.ID, Address: ts.URL, Relay: true})
+	if err == nil || err.Error() != "未连上目标 Hub，请确认对方显示「中继在线」后重试" {
+		t.Fatalf("offline target: %v", err)
 	}
 }
 
@@ -179,14 +201,14 @@ func TestRelayRegistrationRecovery(t *testing.T) {
 
 func TestRelayRegistrationDiagnostics(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		code     int
-		expected string
+		name              string
+		code              int
+		expected, joining string
 	}{
-		{"gateway_auth", 401, "中继拒绝注册，请核对注册密钥和代理访问权限"},
-		{"wrong_path", 404, "中继握手失败，请检查地址和反向代理的 WebSocket 配置"},
-		{"busy", 503, "中继暂时不可用，正在重试"},
-		{"untrusted_certificate", 0, "无法验证中继证书，请检查域名和 HTTPS 证书"},
+		{"gateway_auth", 401, "中继拒绝注册，请核对注册密钥和代理访问权限", "中继拒绝连接，请检查中继地址和代理访问权限"},
+		{"wrong_path", 404, "中继握手失败，请检查地址和反向代理的 WebSocket 配置", ""},
+		{"busy", 503, "中继暂时不可用，正在重试", "中继暂时不可用，请稍后重试"},
+		{"untrusted_certificate", 0, "无法验证中继证书，请检查域名和 HTTPS 证书", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,9 +224,18 @@ func TestRelayRegistrationDiagnostics(t *testing.T) {
 			}
 			ts := start(handler)
 			defer ts.Close()
-			_, err := dial(t.Context(), ts.URL, "/link/wait", "123456789", "test-secret")
-			if err == nil || err.Error() != tc.expected {
-				t.Fatalf("unexpected diagnostic: %v", err)
+			for _, role := range []string{"wait", "join"} {
+				secret, want := "test-secret", tc.expected
+				if role == "join" {
+					secret = ""
+					if tc.joining != "" {
+						want = tc.joining
+					}
+				}
+				_, err := dial(t.Context(), ts.URL, "/link/"+role, "123456789", secret)
+				if err == nil || err.Error() != want {
+					t.Fatalf("unexpected %s diagnostic: %v", role, err)
+				}
 			}
 		})
 	}

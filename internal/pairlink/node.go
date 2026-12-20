@@ -109,7 +109,7 @@ func (n *Node) view() View {
 	n.Lock()
 	defer n.Unlock()
 	n.prune()
-	v := View{Role: "node", Name: n.cfg.Name, Active: n.data.Active, Status: "未连接"}
+	v := View{Role: "node", Name: n.cfg.Name, ShortID: n.id.ID[:10], Active: n.data.Active, Status: "未连接"}
 	if n.running != nil {
 		v.Status = "连接中，离线时自动重试"
 		if n.running.Client == nil || n.running.Online() {
@@ -164,6 +164,13 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 	var reply hello
 	if err == nil {
 		reply, err = receive(ch)
+	}
+	if err != nil && p.Relay && relayInterrupted(err) {
+		if op == "pair" {
+			err = errors.New("未连上目标 Hub，请核对九位匹配码和中继地址，并确认对方显示「中继在线」")
+		} else {
+			err = errors.New("未连上目标 Hub，请确认对方显示「中继在线」后重试")
+		}
 	}
 	if err == nil && reply.Error != "" {
 		err = errors.New(reply.Error)

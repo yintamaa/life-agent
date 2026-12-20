@@ -101,8 +101,32 @@ try {
   await panel.locator("#generate").waitFor();
   assert(await panel.evaluate(() => window.opener === null));
   assert.equal(await panel.locator("#qr").getAttribute("src"), null);
+  const label = await panel.locator("#identity").innerText();
+  assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
+  // Two saved Hubs may share both a computer name and a relay. Cancel
+  // each confirmation without granting or switching any real devices.
+  const ids = ["a".repeat(64), "b".repeat(64)];
+  await panel.route("**/api/this-node", async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const data = await response.json();
+    data.Peers = ids.map(ID => ({ID, Name: "工作电脑", Address: "https://relay.example.org", Relay: true}));
+    return route.fulfill({ response, json: data });
+  });
   await panel.locator("#node-tab").click();
   await panel.locator("#digits").waitFor();
+  for (const [i, id] of ids.entries()) {
+    await panel.setViewportSize({ width: i ? 1024 : 320, height: 720 });
+    const identity = "Hub 标识 " + id.slice(0, 10);
+    const row = panel.locator("#list .line").filter({ hasText: identity });
+    const confirmation = panel.waitForEvent("dialog").then(async dialog => {
+      await dialog.dismiss();
+      return dialog.message();
+    });
+    await row.getByRole("button", { name: "连接", exact: true }).click();
+    assert((await confirmation).includes(identity));
+    assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   const closed = panel.waitForEvent("close");
   await panel.locator("#back").click();
   await closed;
@@ -118,6 +142,7 @@ try {
   await second.locator("#generate").waitFor();
   await second.close();
   const state = await fetch(origin + "/api/pairing", {headers: {"X-Lifeagent-Admin":"1"}}).then(r => r.json());
+  assert.equal(label, "Hub 标识 " + state.ShortID);
   assert(!state.Network.Code && !state.Network.Host && !state.Requests?.length && !state.Peers?.length);
   for (const type of ["android", "forwarded"]) {
     const other = await context.newPage();
