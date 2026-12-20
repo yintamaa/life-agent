@@ -1,7 +1,9 @@
 package io.github.yintamaa.lifeagent
 
 import io.github.yintamaa.lifeagent.mobile.Invite
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.content.Intent
 import android.content.res.Configuration
@@ -80,7 +82,7 @@ class WelcomeActivity : Activity() {
         layout(!manual)
         if (manual) {
             label("输入 Hub 配对码", 25, true)
-            label("在电脑的「设置 → 设备配对」生成 12 位配对码。")
+            label("在电脑「设置 → 设备配对」生成 12 位码。")
             space(16)
             val input = EditText(this).apply {
                 id = android.R.id.edit
@@ -108,9 +110,32 @@ class WelcomeActivity : Activity() {
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
         if (error.isNotEmpty()) label(error, 15)
         space(16)
-        action("扫码连接", true) { scanHub() }
+        action("扫码连接", true) {
+            when {
+                !packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) -> useCode()
+                checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> scanHub()
+                else -> requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
+            }
+        }
         action("输入 Hub 配对码") { manual = true; render() }
         if (previous.configured) action("保留当前连接", plain = true) { finish() }
+    }
+
+    // Get permission before handing off to ZXing: otherwise a denial is
+    // reported as a hardware error, leaving users without a way to pair.
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != CAMERA_REQUEST || isFinishing || isDestroyed) return
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanHub() else useCode()
+    }
+
+    private fun useCode() {
+        manual = true
+        render("无需相机权限，直接输入电脑显示的配对码即可。")
+    }
+
+    private companion object {
+        const val CAMERA_REQUEST = 381
     }
 
     @Deprecated("Activity result callback")

@@ -105,3 +105,17 @@
   .desk-v2 .desk-summary { font-size:11px; }
   .desk-v2 .ask-actions .btn { padding-inline:7px; }
 }
+
+/* With the mobile keyboard open, leave room for the actual target and send
+   control. Keep the full welcome panel when the viewport is tall enough. */
+@media (max-height: 580px) {
+  .desk-v2 .new-session .desk-intro { display: none; }
+  .desk-v2 .new-session { padding-block: 6px 10px; }
+  .desk-v2 .new-session header { padding-bottom: 6px; }
+  .desk-v2 .new-session .first-message { margin-block: auto; }
+  .desk-v2 .new-session textarea { min-height: 52px; max-height: 26dvh; }
+  .desk-v2 .assistant-chat { overflow-y: auto; }
+  .desk-v2 .assistant:has(.assistant-composer textarea:focus) .assistant-head .page-title-row { display: none; }
+  .desk-v2 .assistant-chat .assistant-scroll { padding-block: 4px; }
+  .desk-v2 .assistant-chat .goal-tools { margin-block: 2px 4px; }
+}

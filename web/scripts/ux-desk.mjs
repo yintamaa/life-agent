@@ -94,6 +94,20 @@ try {
     await first.waitFor();
     assert(await first.evaluate(e => document.activeElement === e));
     await first.fill("未发送");
+    if (width <= 760) {
+      const original = page.viewportSize();
+      await page.setViewportSize({ width, height: 360 });
+      await page.locator(".desk-intro").waitFor({ state: "hidden" });
+      for (const selector of [".first-tools summary", ".first-tools .btn-primary"]) {
+        const visible = await page.locator(selector).evaluate(e => {
+          const box = e.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight &&
+            e.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        });
+        assert(visible, "软键盘挡住会话操作 " + width + selector);
+      }
+      await page.setViewportSize(original);
+    }
     await page.locator(".new-session header button").click();
     await draft.waitFor();
     assert.equal(await draft.inputValue(), "对照草稿");

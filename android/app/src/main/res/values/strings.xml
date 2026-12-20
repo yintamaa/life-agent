@@ -3,4 +3,8 @@
     <string name="app_name">life-agent</string>
     <string name="settings">设置</string>
     <string name="pick_apps">采集哪些 App 的通知</string>
+    <!-- CaptureManager reads these library overrides if the camera fails to open. -->
+    <string name="zxing_app_name">扫描配对码</string>
+    <string name="zxing_button_ok">返回</string>
+    <string name="zxing_msg_camera_framework_bug">暂时打不开相机。请返回并选择「输入 Hub 配对码」。</string>
 </resources>
