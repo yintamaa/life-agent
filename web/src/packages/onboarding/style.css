@@ -35,3 +35,6 @@
 .setup-check a.setup-primary { display:inline-flex; gap:8px; align-items:center; justify-content:center; padding:10px 18px; border-radius:12px; min-height:46px; color:white; background:var(--accent,#83532c); text-decoration:none; }
 .setup-check > code { display:block; padding:10px; font-size:13px; user-select:all; }
 @media(max-width:570px){.setup-check a.setup-primary { width:100%; }}
+.setup-check .setup-tools { display:flex; flex-wrap:wrap; gap:8px; margin-block:14px; }
+.setup-check .setup-tools a { display:inline-flex; gap:8px; align-items:center; min-height:44px; padding:8px 12px; border:1px solid var(--border,#ddd); border-radius:10px; text-decoration:none; }
+.setup-check .setup-tools a:hover { background:var(--accent-soft,#fff4ed); }

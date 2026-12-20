@@ -63,7 +63,7 @@ export interface SearchHit extends Message {
 
 // ---------- agent orchestration ----------
 
-export type RuntimeName = "claude-code" | "codex" | "agy";
+export type RuntimeName = "claude-code" | "codex" | "agy" | "t3" | "traecli";
 export type TaskStatus = "queued" | "running" | "waiting_approval" | "idle" | "failed" | "cancelled" | "done";
 
 export interface NodeInfo {

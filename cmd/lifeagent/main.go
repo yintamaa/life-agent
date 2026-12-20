@@ -128,7 +128,8 @@ func main() {
 	}
 	cfgPath := flag.String("config", "config.yaml", "path to config file")
 	openPage := flag.Bool("open", false, "open the local workbench in a browser")
-	agent := flag.String("agent", "", "用独立项目工作台接入 codex、claude 或 agy，需默认空白配置和 -project")
+	agent := flag.String("agent", "", "用独立项目工作台接入 codex、claude、agy、t3 或 traecli，需默认空白配置和 -project")
+	model := flag.String("t3-model", "", "T3 中的 Codex 模型 ID")
 	project := flag.String("project", "", "可信 Git 根目录，需 -agent")
 	debug := flag.Bool("debug", false, "verbose logging")
 	defaultUsage := flag.Usage
@@ -146,12 +147,12 @@ func main() {
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	if *agent != "" || *project != "" {
+	if *agent != "" || *project != "" || *model != "" {
 		if *cfgPath != "config.yaml" {
 			slog.Error("独立项目启动不能指定其他配置")
 			os.Exit(2)
 		}
-		path, err := profilePath(*agent, *project)
+		path, err := profileWithModel(*agent, *project, *model)
 		if err != nil {
 			slog.Error("未启动项目工作台", "err", err)
 			os.Exit(1)

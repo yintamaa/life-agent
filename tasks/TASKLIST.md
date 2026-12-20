@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-104 | Android 安装包与下载入口 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-104.md) | 11 项单测、lint 与签名校验通过，待确认正式签名 |
-| TASK-103 | PD RSI 首次接入、Android 安装与 CLI 能力 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-103.md) | 指南已集成，T3 与 TRAE 真实执行、正式落地验收进行中 |
+| TASK-103 | PD RSI 首次接入、Android 安装与 CLI 能力 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-103.md) | T3 工作台实测新建和追问，TRAE 待登录，PD 服务切换待空闲 |
 | TASK-102 | UX RSI 自动选型、适配与发布 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-102.md) | 独立包 3 项、前端 50 项、五宽度、调度与热更新验证 |
 | TASK-101 | README 首屏与上手指引 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-101.md) | 链接、构建、配置测试和零连接器启动通过 |
 | TASK-100 | 按节点选择 Hub、匹配码与公网中继 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-100.md) | 独立包、全量 Go、双端浏览器与本机中继实测通过，真实外网待验 |

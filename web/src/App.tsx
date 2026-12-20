@@ -235,9 +235,10 @@ export default function App() {
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "new" ? (
-          <HandoffModal newSession onClose={closeDetail} onRun={() => {}} onCreated={t => {
+          <HandoffModal newSession key={hash.params.get("tool")} requestedTool={hash.params.get("tool")} onClose={closeDetail} onRun={() => {}} onCreated={t => {
             loadWork();
-            if (location.hash !== "#/new") return;
+            const current = parseHash();
+            if (current.route !== "new" || current.params.get("tool") !== hash.params.get("tool")) return;
             sessions.setOrigin("manual");
             history.replaceState(history.state, "", "#/session?id=" + encodeURIComponent(t.id));
             setHash(parseHash());

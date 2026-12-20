@@ -32,7 +32,7 @@ func (m *Manager) AssistantRoles(ctx context.Context, agents []AgentStatus) []As
 		role := AssistantRole{ID: template.ID, Name: template.Name, Kind: template.AssistantRole, Agent: template.Agent, Brief: clip(template.Notes, 200)}
 		for _, agent := range agents {
 			if agent.Name == role.Agent {
-				role.Available = agent.Available && !(role.Kind == roles.Reviewer && agent.Runtime == "agy")
+				role.Available = agent.Available && !(role.Kind == roles.Reviewer && (agent.Runtime == "agy" || agent.Runtime == "t3" || agent.Runtime == "traecli"))
 				break
 			}
 		}

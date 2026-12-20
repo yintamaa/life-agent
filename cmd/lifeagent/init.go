@@ -16,20 +16,28 @@ import (
 
 func initLocal(args []string) {
 	fs := flag.NewFlagSet("lifeagent init", flag.ExitOnError)
-	agent := fs.String("agent", "", "启用已登录的本机命令行工具 codex、claude 或 agy")
+	agent := fs.String("agent", "", "启用已登录的本机命令行工具 codex、claude、agy、t3 或 traecli")
+	model := fs.String("t3-model", "", "T3 中的 Codex 模型 ID")
 	project := fs.String("project", "", "可信 Git 项目根目录，默认为当前目录")
 	fs.Parse(args)
 	if fs.NArg() != 0 {
 		fs.Usage()
 		os.Exit(2)
 	}
-	if err := prepare(*agent, *project); err != nil {
+	if err := prepareWithModel(*agent, *project, *model); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func prepare(agent, project string) error {
+	return prepareWithModel(agent, project, "")
+}
+
+func prepareWithModel(agent, project, model string) error {
+	if model != "" && agent != "t3" {
+		return errors.New("-t3-model 仅用于 t3")
+	}
 	const target = "config.yaml"
 	if _, err := os.Lstat(target); err == nil {
 		if agent != "" || project != "" {
@@ -56,7 +64,7 @@ func prepare(agent, project string) error {
 		if e != nil {
 			return e
 		}
-		data, err = firststart.Config(agent, root, path)
+		data, err = firststart.ConfigWithModel(agent, root, path, model)
 	}
 	if err != nil {
 		return err
@@ -134,6 +142,10 @@ func projectPaths(agent, project string) (string, string, error) {
 }
 
 func profilePath(agent, project string) (string, error) {
+	return profileWithModel(agent, project, "")
+}
+
+func profileWithModel(agent, project, model string) (string, error) {
 	if agent == "" || project == "" {
 		return "", errors.New("请同时指定 -agent 和 -project 可信 Git 根目录")
 	}
@@ -152,7 +164,7 @@ func profilePath(agent, project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, data, err := firststart.Profile(agent, root, tool)
+	dir, data, err := firststart.ProfileWithModel(agent, root, tool, model)
 	if err != nil {
 		return "", err
 	}

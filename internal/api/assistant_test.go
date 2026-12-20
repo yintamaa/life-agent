@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
 )
 
@@ -34,5 +35,46 @@ func TestAssistantEndpoints(t *testing.T) {
 	}
 	if w := do(h, "GET", "/api/counts", "", nil); !strings.Contains(w.Body.String(), `"notes_needs":0`) {
 		t.Fatalf("counts: %s", w.Body.String())
+	}
+}
+
+func TestAssistantIntegration(t *testing.T) {
+	srv, st, _ := setup(t)
+	srv.Work = work.New(st)
+	srv.Auth = NewAuthenticator(AuthConfig{})
+	h := srv.Handler()
+	ctx := t.Context()
+	g := &store.AssistantGoal{ID: "g", Mode: "team", State: "candidate", Integration: true, Winner: "n"}
+	task := store.Task{ID: "main", Status: store.TaskIdle, Team: &store.Team{Role: store.TeamMain, Goal: g}}
+	if err := st.CreateTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetCursor(ctx, "assistant", "main", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	get := func() string { return do(h, "GET", "/api/assistant", "", nil).Body.String() }
+	if state := get(); !strings.Contains(state, `"integration_supported":true`) || !strings.Contains(state, `"can_start_topic":false`) {
+		t.Fatal(state)
+	}
+	const url = "http://localhost/api/assistant/goals/g/integrate"
+	const body = `{"winner":"n","receipt":{"version":"v1","entry":"settings","result":"reply","recovery":"retry"}}`
+	for _, hdr := range []map[string]string{nil, {"X-Lifeagent-Admin": "1", "Origin": "http://localhost"}, {"X-Lifeagent-Admin": "1", "X-Forwarded-For": "127.0.0.1"}} {
+		if w := do(h, "POST", url, body, hdr); w.Code != 403 && w.Code != 401 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	admin := map[string]string{"X-Lifeagent-Admin": "1"}
+	for _, bad := range []string{strings.Replace(body, `"n"`, `"other"`, 1), strings.Replace(body, "retry", "", 1)} {
+		if w := do(h, "POST", url, bad, admin); w.Code != 409 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	for _, want := range []int{204, 409} {
+		if w := do(h, "POST", url, body, admin); w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if state := get(); !strings.Contains(state, `"state":"done"`) || !strings.Contains(state, `"recovery":"retry"`) || !strings.Contains(state, `"can_start_topic":true`) {
+		t.Fatal(state)
 	}
 }

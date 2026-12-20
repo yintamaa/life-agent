@@ -398,6 +398,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		}
 	}
 	readOnly := req.readOnly
+	if readOnly && (req.Runtime == "t3" || req.Runtime == "traecli") {
+		return store.Task{}, errNoReadOnly(req.Node)
+	}
 	if readOnly && req.Runtime == "agy" {
 		return store.Task{}, errors.New("agy 不支持只读任务")
 	}
@@ -660,6 +663,9 @@ func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt s
 	if err != nil {
 		return err
 	}
+	if (t.Runtime == "t3" || t.Runtime == "traecli") && t.SessionID == "" {
+		return errors.New("未收到原生会话标识，请核对原工具后新建会话，避免重复执行")
+	}
 	if t.Runtime == "agy" && t.SessionID == "" {
 		return errors.New("缺少 agy 会话 ID，请从历史会话重新选择")
 	}
@@ -688,7 +694,7 @@ func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt s
 		prompt = withResidentNotes(role.Notes+"\n本便签分工："+t.Team.RoleName, prompt)
 	}
 	readOnly := restricted || t.Team != nil && t.Team.ReviewOf != ""
-	if readOnly && t.Runtime == "agy" {
+	if readOnly && (t.Runtime == "agy" || t.Runtime == "t3" || t.Runtime == "traecli") {
 		return errNoReadOnly(t.Node)
 	}
 	if readOnly && !l.Info(ctx).ReadOnlyTurns {

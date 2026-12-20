@@ -48,6 +48,8 @@ type Config struct {
 	DataDir    string        `yaml:"data_dir"`
 	Claude     RuntimeConfig `yaml:"claude_code"`
 	Codex      RuntimeConfig `yaml:"codex"`
+	T3         RuntimeConfig `yaml:"t3"`
+	Trae       RuntimeConfig `yaml:"traecli"`
 	Agy        RuntimeConfig `yaml:"agy"`
 	Workspaces []Workspace   `yaml:"workspaces"`
 	Approval   Policy        `yaml:"approval"`
@@ -61,9 +63,10 @@ type Config struct {
 
 // RuntimeConfig enables one agent CLI.
 type RuntimeConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	Path    string `yaml:"path"`
-	Model   string `yaml:"model"`
+	Enabled  bool   `yaml:"enabled"`
+	Path     string `yaml:"path"`
+	Model    string `yaml:"model"`
+	Provider string `yaml:"provider"`
 }
 
 // Workspace is a directory agents may work in.
@@ -193,6 +196,12 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	}
 	if cfg.Codex.Enabled {
 		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
+	}
+	if cfg.T3.Enabled {
+		n.runtimes["t3"] = &agent.T3{Path: expandHome(cfg.T3.Path), Provider: cfg.T3.Provider}
+	}
+	if cfg.Trae.Enabled {
+		n.runtimes["traecli"] = &agent.Trae{Path: expandHome(cfg.Trae.Path)}
 	}
 	agyDir := expandHome(cfg.Outside.AgyDir)
 	if agyDir == "" {
@@ -365,6 +374,9 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
+	if (req.Runtime == "t3" || req.Runtime == "traecli") && (req.ReadOnly || req.Main || req.ForkFrom != "") {
+		return errors.New("此工具暂不支持只读复核、小刺主会话或分支")
+	}
 	var agyID string
 	if req.Runtime == "agy" {
 		if req.ReadOnly || req.ForkFrom != "" {
@@ -421,6 +433,10 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			model = n.cfg.Codex.Model
 		} else if req.Runtime == "agy" {
 			model = n.cfg.Agy.Model
+		} else if req.Runtime == "t3" {
+			model = n.cfg.T3.Model
+		} else if req.Runtime == "traecli" {
+			model = n.cfg.Trae.Model
 		} else {
 			model = n.cfg.Claude.Model
 		}

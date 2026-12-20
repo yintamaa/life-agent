@@ -50,7 +50,8 @@ make start AGENT=codex             # 使用已登录的 Codex，项目为当前 
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 查看 T3 Code 或 TRAE CLI 历史 | [本机命令行只读接入](docs/pd/history.md) · 不支持派发或续聊 |
+| 用 T3 Code 或 TRAE CLI 做任务 | [连接项目](docs/guide.md#t3-code-和-trae-cli) · T3 新建和追问已实测，TRAE 还需登录后验证 |
+| 查看以前的 T3 或 TRAE 对话 | [本机只读历史](docs/pd/history.md) · 不能接管这些旧对话 |
 | 在手机上接收审批和任务提醒 | [网页推送](docs/guide.md#网页推送) · [Android App](docs/android.md) |
 | 让小刺查阅文档和仓库 | [记忆与知识库](docs/knowledge/memory-dev.md) |
 | 把重复任务交给固定团队 | [团队与工作流](docs/design-agents.md#39-常驻-agent团队与工作流) · [消息规则](docs/design-agents.md#310-消息规则与确认回复) |

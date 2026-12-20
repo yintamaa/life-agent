@@ -22,8 +22,9 @@ const CUSTOM = "\u0000custom";
  * goes along as context). Without: a standalone "新建任务" from 任务.
  * Pick a named agent preset (one tap on a phone) or 自定义 node/workspace/runtime.
  */
-export function HandoffModal({ newSession, personalID, initialInstruction, conv, onClose, onCreated, template, onRun }: {
+export function HandoffModal({ newSession, requestedTool, personalID, initialInstruction, conv, onClose, onCreated, template, onRun }: {
   newSession?: boolean;
+  requestedTool?: string | null;
   personalID?: string;
   initialInstruction?: string;
   template?: Template;
@@ -102,7 +103,14 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
 
   const options = useMemo(() => (nodes ?? []).filter((n) => n.online && n.info).flatMap((n) =>
     n.info!.workspaces.map((w) => ({ key: `${n.name}\u0000${w.name}`, node: n, ws: w }))), [nodes]);
-  useEffect(() => { if (!target && options.length) setTarget(options[0].key); }, [options, target]);
+  useEffect(() => {
+    if (target || !options.length) return;
+    const preferred = requestedTool && options.find(o => o.node.info?.runtimes.some(r => !r.error && r.name === requestedTool));
+    if (preferred) {
+      setTarget(preferred.key);
+      setRuntime(requestedTool as RuntimeName);
+    } else if (!requestedTool) setTarget(options[0].key);
+  }, [options, target, requestedTool]);
   const chosen = options.find((o) => o.key === target);
   const loadModels = useCallback((signal: AbortSignal) => {
     if (isMock() || !chosen) return Promise.resolve<ModelCatalog>({});
@@ -131,6 +139,8 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   }, [choice, custom, selected, newSession, presets]);
   const effRuntime = custom ? runtime : preset?.runtime;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
+  const nativeNotice = effRuntime === "t3" ? "T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。" :
+    effRuntime === "traecli" ? "使用本机 TRAE CLI 的项目沙箱。如未登录，先在电脑终端运行 traecli login。" : "";
   const ready = selected ? !wrongSource : custom ? !!chosen && runtimes.some(r => r.name === runtime) : !!preset?.available;
 
   // Background preset/node loading can change hidden controls during a retry.
@@ -184,6 +194,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
                   <label>
                     <span>节点 / 工作区</span>
                     <select ref={workspaceSelect} value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
+                      {requestedTool && !chosen && !noNode && <option value="">所选工具不可用，请重新选择</option>}
                       {noNode && <option>没有在线节点</option>}
                       {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
                     </select>
@@ -209,6 +220,8 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
           <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button>
           <a className="btn btn-quiet" href="#/settings?setup=agent">怎么连接 AI？</a></div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
+        {requestedTool && nodes && !chosen && <p role="alert">这个工具暂不可用。请在会话设置中选择其他工作区和工具。</p>}
+        {nativeNotice && <p role="status">{nativeNotice}</p>}
         <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
           rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
           onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
@@ -217,7 +230,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             <summary title="会话设置"><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
             <div className="handoff-grid no-ctx">
               {targetFields}
-              {chosen && runtimes.some(r => r.name === runtime) &&
+              {!nativeNotice && chosen && runtimes.some(r => r.name === runtime) &&
                 <ModelPicker disabled={busy} key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
             </div>
           </details>
@@ -346,7 +359,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
               </span>
               子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。
             </>}
-            {selected ? "执行沿用各节点的权限设置。" : effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
+            {selected ? "执行沿用各节点的权限设置。" : nativeNotice ? nativeNotice : effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
               ? "Codex 在 workspace-write 沙箱里运行（只能写任务工作区、默认不联网），不逐步审批。"
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
             {conv ? flow ? " 最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。" : " 会话内容会作为上下文发给模型。" : ""}

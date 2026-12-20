@@ -416,6 +416,8 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   if (err && !task) return <div className="thread-empty error">加载失败：{err}</div>;
   if (!task) return <div className="thread-empty">加载中…</div>;
   const st = STATUS[task.status];
+  const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
+    !task.session_id && canContinue(task.status);
 
   return (
     <section className="task-detail" aria-label={task.title}>
@@ -433,7 +435,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         </div>
         <div className="thread-actions">
           {isLive(task.status) && (
-            <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskCancel(task.id))}><Square size={13} /> 取消</button>
+            <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskCancel(task.id))}><Square size={13} /> {task.runtime === "t3" ? "停止等待" : "取消"}</button>
           )}
           {canContinue(task.status) && (
             <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskClose(task.id))}><Ban size={13} /> 关闭任务</button>
@@ -474,22 +476,26 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
 
       {isLive(task.status) && <RunningBar task={task} />}
       {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className="composer task-composer">
-        <textarea rows={2} aria-label="继续会话" enterKeyHint="send" value={input} disabled={task.status === "done" || busy}
+        {missingThread && <div role="status">
+          没有收到原会话编号，无法追问。请先在 {RUNTIME_LABEL[task.runtime]} 核对执行情况，避免重复提交。
+          <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>新建 {RUNTIME_LABEL[task.runtime]} 会话</a>
+        </div>}
+        {(!missingThread || input) && <textarea rows={2} aria-label="继续会话" readOnly={missingThread} enterKeyHint="send" value={input} disabled={task.status === "done" || busy}
           placeholder={task.status === "done" ? "任务已关闭" : task.status === "waiting_approval" ? "等待审批中，可以先写草稿" :
             isLive(task.status) ? "继续输入，按 Enter 排到本轮结束后发送" : isLead(task) ? "和主 Agent 讨论或调整计划…" : "继续追问或补充要求…"}
           onChange={e => { defer(undefined); setActionErr(""); setInput(e.target.value); }}
           onKeyDown={e => {
             if (e.key === "Escape" && deferred) { e.preventDefault(); defer(undefined); }
-            else sendOnEnter(e, submit);
-          }} />
+            else if (!missingThread) sendOnEnter(e, submit);
+          }} />}
         {actionErr && <span role="alert" className="composer-err">{actionErr}</span>}
-        <div className="composer-toolbar">
+        {!missingThread && <div className="composer-toolbar">
           {deferred ? <div role="status" className="delivery-wait">本页等待本轮结束，离开即取消<button onClick={() => defer(undefined)}>取消发送</button></div> :
             <><span className="key-guide">Enter 发送 · Shift+Enter 换行</span>
             <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval"} onClick={submit}>
               {isLive(task.status) ? "排到下一轮" : "发送"}<CornerDownLeft size={15} />
             </button></>}
-        </div>
+        </div>}
       </div>}
     </section>
   );

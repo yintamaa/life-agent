@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/goal"
@@ -138,7 +139,7 @@ func (m *Manager) ControlGoal(ctx context.Context, id, command string) error {
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
 	main, ok := m.Main(ctx)
-	if !ok || main.Team.Retired || !main.Team.Goal.Open() || main.Team.Goal.ID != id {
+	if !ok || main.Team.Retired || !main.Team.Goal.Unsettled() || main.Team.Goal.ID != id {
 		return errors.New("目标已变化，请刷新")
 	}
 	team := main.Team
@@ -171,5 +172,9 @@ func (m *Manager) IntegrateGoal(ctx context.Context, id, winner string, receipt 
 	if err := team.Goal.Integrate(id, winner, receipt); err != nil {
 		return err
 	}
-	return m.setTeam(ctx, main.ID, team)
+	if err := m.setTeam(ctx, main.ID, team); err != nil {
+		return err
+	}
+	_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvActions, map[string]any{"goal": team.Goal}, time.Now())
+	return nil
 }

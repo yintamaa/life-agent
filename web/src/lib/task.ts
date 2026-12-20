@@ -22,7 +22,7 @@ export const TEAM_PHASE: Record<TeamPhase, { label: string; tone: "run" | "warn"
 
 export const isLead = (t: Task) => t.team?.role === "lead";
 
-export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", agy: "Antigravity CLI" };
+export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", agy: "Antigravity CLI", t3: "T3 Code", traecli: "TRAE CLI" };
 
 export const canContinue = (s: TaskStatus) => s === "idle" || s === "failed" || s === "cancelled";
 export const isLive = (s: TaskStatus) => s === "running" || s === "waiting_approval" || s === "queued";

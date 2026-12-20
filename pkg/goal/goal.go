@@ -34,6 +34,12 @@ func (goal *Goal) Open() bool {
 	return goal != nil && (goal.State == "active" || goal.State == "paused")
 }
 
+// Unsettled also covers a reviewed candidate awaiting the host. Such a
+// candidate must not schedule more turns or get silently replaced.
+func (goal *Goal) Unsettled() bool {
+	return goal.Open() || goal != nil && goal.State == "candidate"
+}
+
 func (goal *Goal) RequiresReview() bool {
 	return goal.Open() && goal.Mode != "focus"
 }
@@ -58,7 +64,7 @@ func (goal *Goal) Pause(reason string) {
 }
 
 func (goal *Goal) Control(command string, busy bool) error {
-	if !goal.Open() {
+	if !goal.Open() && !(goal.Unsettled() && command == "end") {
 		return errors.New("目标已变化，请刷新")
 	}
 	switch command {

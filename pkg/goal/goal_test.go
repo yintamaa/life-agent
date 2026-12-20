@@ -72,3 +72,13 @@ func TestCandidateCannotSelfCertify(t *testing.T) {
 		t.Fatal(g, err)
 	}
 }
+
+func TestUnsettledCandidate(t *testing.T) {
+	g := Goal{State: "candidate"}
+	if g.Open() || !g.Unsettled() || g.Control("pause", false) == nil || g.Control("resume", false) == nil || g.Control("end", true) == nil {
+		t.Fatal(g)
+	}
+	if g.Control("end", false) != nil || g.Unsettled() || g.State != "ended" || g.Receipt != nil {
+		t.Fatal(g)
+	}
+}

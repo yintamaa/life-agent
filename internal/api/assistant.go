@@ -63,7 +63,7 @@ func (s *Server) registerAssistant(mux *http.ServeMux) {
 		if !s.workOK(w) {
 			return
 		}
-		if UserFrom(r.Context()) != "local" || r.Header.Get("X-Lifeagent-Admin") != "1" || r.Header.Get("Origin") != "" {
+		if !directLocalRequest(r) || UserFrom(r.Context()) != "local" || r.Header.Get("X-Lifeagent-Admin") != "1" || r.Header.Get("Origin") != "" {
 			writeErr(w, 403, "仅允许本机验收程序提交")
 			return
 		}
@@ -112,22 +112,23 @@ type noteView struct {
 }
 
 type assistantState struct {
-	ReviewIssue    string               `json:"review_issue,omitempty"`
-	Roles          []work.AssistantRole `json:"roles,omitempty"`
-	Ticket         string               `json:"ticket,omitempty"`
-	Approvals      []store.Approval     `json:"approvals,omitempty"`
-	Runtime        string               `json:"runtime"`
-	Runtimes       []string             `json:"runtimes"`
-	Choice         store.ModelChoice    `json:"choice"`
-	Main           *store.Task          `json:"main"`
-	Busy           bool                 `json:"busy"`
-	Queued         int                  `json:"queued"`
-	CanStartTopic  bool                 `json:"can_start_topic"`
-	SuggestHandoff bool                 `json:"suggest_handoff"`
-	Agent          string               `json:"agent"`
-	AgentReady     bool                 `json:"agent_ready"`
-	AgentReason    string               `json:"agent_reason,omitempty"`
-	Notes          []noteView           `json:"notes"`
+	IntegrationSupported bool                 `json:"integration_supported"`
+	ReviewIssue          string               `json:"review_issue,omitempty"`
+	Roles                []work.AssistantRole `json:"roles,omitempty"`
+	Ticket               string               `json:"ticket,omitempty"`
+	Approvals            []store.Approval     `json:"approvals,omitempty"`
+	Runtime              string               `json:"runtime"`
+	Runtimes             []string             `json:"runtimes"`
+	Choice               store.ModelChoice    `json:"choice"`
+	Main                 *store.Task          `json:"main"`
+	Busy                 bool                 `json:"busy"`
+	Queued               int                  `json:"queued"`
+	CanStartTopic        bool                 `json:"can_start_topic"`
+	SuggestHandoff       bool                 `json:"suggest_handoff"`
+	Agent                string               `json:"agent"`
+	AgentReady           bool                 `json:"agent_ready"`
+	AgentReason          string               `json:"agent_reason,omitempty"`
+	Notes                []noteView           `json:"notes"`
 }
 
 func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +136,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	out := assistantState{Notes: []noteView{}}
+	out := assistantState{IntegrationSupported: true, Notes: []noteView{}}
 	agents := s.Work.Agents(ctx)
 	out.Roles = s.Work.AssistantRoles(ctx, agents)
 	out.ReviewIssue = s.Work.ReviewIssue(out.Roles)

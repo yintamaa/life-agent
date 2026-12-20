@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 type Tool struct{ Command, Key, Runtime string }
@@ -17,27 +18,37 @@ func Select(name string) (Tool, error) {
 		return Tool{"codex", "codex", "codex"}, nil
 	case "claude":
 		return Tool{"claude", "claude_code", "claude-code"}, nil
+	case "t3", "traecli":
+		return Tool{name, name, name}, nil
 	case "agy":
 		return Tool{"agy", "agy", "agy"}, nil
 	default:
-		return Tool{}, fmt.Errorf("请选择 codex、claude 或 agy")
+		return Tool{}, fmt.Errorf("请选择 codex、claude、agy、t3 或 traecli")
 	}
 }
 
 // Config assumes that the caller has checked the repository and executable.
 func Config(name, root, executable string) ([]byte, error) {
-	return build(name, root, executable, "data", 7788)
+	return ConfigWithModel(name, root, executable, "")
+}
+
+func ConfigWithModel(name, root, executable, model string) ([]byte, error) {
+	return build(name, root, executable, "data", 7788, model)
 }
 
 // Profile isolates durable task state by canonical project and tool.
 func Profile(name, root, executable string) (string, []byte, error) {
+	return ProfileWithModel(name, root, executable, "")
+}
+
+func ProfileWithModel(name, root, executable, model string) (string, []byte, error) {
 	id := sha256.Sum256([]byte(name + "\x00" + root))
 	dir := fmt.Sprintf("data/local-%x", id[:16])
-	data, err := build(name, root, executable, dir, 7791)
+	data, err := build(name, root, executable, dir, 7791, model)
 	return dir, data, err
 }
 
-func build(name, root, executable, dir string, port int) ([]byte, error) {
+func build(name, root, executable, dir string, port int, model string) ([]byte, error) {
 	t, err := Select(name)
 	if err != nil {
 		return nil, err
@@ -47,21 +58,35 @@ func build(name, root, executable, dir string, port int) ([]byte, error) {
 	}
 	project, _ := json.Marshal(root)
 	command, _ := json.Marshal(executable)
-	return []byte(fmt.Sprintf(`# 本机首次启动。消息、外部会话扫描和控制默认关闭。
+	model = strings.TrimSpace(model)
+	if (name == "t3") != (model != "") {
+		return nil, fmt.Errorf("仅 T3 Code 需要指定 -t3-model，填写 T3 中已启用的 Codex 模型 ID")
+	}
+	extra := ""
+	if name == "t3" {
+		m, _ := json.Marshal(model)
+		extra = ", provider: codex, model: " + string(m)
+	}
+	data := fmt.Sprintf(`# 本机首次启动。消息、外部会话扫描和控制默认关闭。
 listen: 127.0.0.1:%d
 data_dir: %s
 node:
   enabled: true
   name: local
-  %s: {enabled: true, path: %s}
+  %s: {enabled: true, path: %s%s}
   workspaces:
     - {name: project, path: %s, worktree: true}
   outside: {disabled: true, control: false}
   max_concurrent: 2
-agents:
+`, port, dir, t.Key, command, extra, project)
+	// These tools cannot dispatch or review. Do not bind them to the assistant.
+	if name != "t3" && name != "traecli" {
+		data += fmt.Sprintf(`agents:
   - {name: xiaoci, title: 小刺, node: local, workspace: project, runtime: %s}
 assistant: {agent: xiaoci}
-`, port, dir, t.Key, command, project, t.Runtime)), nil
+`, t.Runtime)
+	}
+	return []byte(data), nil
 }
 
 // CheckBlank requires an exact match with a trusted installation template.

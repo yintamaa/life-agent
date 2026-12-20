@@ -298,7 +298,7 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	}
 	var goal *store.AssistantGoal
 	if goalMode != "" {
-		if question != "" || active && (main.Team.Goal.Open() || mainBusy(main) || len(main.Team.Questions)+len(main.Team.Inbox)+len(main.Team.Signals)+len(main.Team.ActionErrors) != 0) {
+		if question != "" || active && (main.Team.Goal.Unsettled() || mainBusy(main) || len(main.Team.Questions)+len(main.Team.Inbox)+len(main.Team.Signals)+len(main.Team.ActionErrors) != 0) {
 			return main, errors.New("请先结束当前目标、待答问题和排队的工作")
 		}
 		var err error
@@ -585,7 +585,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		}
 		if found {
 			record := map[string]any{"applied": applied, "errors": errs, "notes": started}
-			if len(acts) == 1 && acts[0].Op == "finish" && len(errs) == 0 && tm.Goal != nil && (tm.Goal.State == "done" || tm.Goal.State == "candidate") {
+			if len(acts) == 1 && acts[0].Op == "finish" && len(errs) == 0 && tm.Goal != nil && tm.Goal.State == "done" {
 				record["goal"] = tm.Goal
 			}
 			_, _ = m.store.AppendTaskEvent(ctx, t.ID, EvActions, record, time.Now())
@@ -1204,7 +1204,7 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 	if !ok {
 		return store.Task{}, errors.New("还没有小刺")
 	}
-	if old.Team.Goal.Open() {
+	if old.Team.Goal.Unsettled() {
 		return old, errors.New("请先完成或结束当前目标，再换代")
 	}
 	if automatic && (!m.SuggestHandoff(old) || old.Status != store.TaskIdle || len(old.Team.Inbox)+len(old.Team.Signals)+len(old.Team.ActionErrors) > 0) {
@@ -1248,7 +1248,7 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 func CanStartTopic(t store.Task) bool {
 	tm := t.Team
 	return isMain(t) && !tm.Retired && t.Status == store.TaskIdle && !tm.Awaiting &&
-		!tm.Goal.Open() && t.PendingApprovals == 0 &&
+		!tm.Goal.Unsettled() && t.PendingApprovals == 0 &&
 		len(tm.Inbox)+len(tm.Signals)+len(tm.ActionErrors)+len(tm.Questions)+len(tm.InFlightInbox)+len(tm.InFlightSignals) == 0
 }
 

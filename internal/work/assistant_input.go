@@ -71,7 +71,7 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 		m.teamMu.Lock()
 		defer m.teamMu.Unlock()
 		cur, ok := m.Main(ctx)
-		if !ok || cur.ID != main.ID || cur.Runtime != main.Runtime || cur.Team.Retired || cur.Team.Goal.Open() {
+		if !ok || cur.ID != main.ID || cur.Runtime != main.Runtime || cur.Team.Retired || cur.Team.Goal.Unsettled() {
 			return main, errors.New("会话已变化，请刷新")
 		}
 		p, ok := m.preset(cur.Agent)

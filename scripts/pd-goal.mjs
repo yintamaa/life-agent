@@ -43,15 +43,18 @@ export async function run(action, request, expected) {
   const goal = state.main?.team?.goal;
   if (expected && (state.main?.id !== expected.main || goal?.id !== expected.goal || goal.state !== "done" || !goal.receipt))
     throw Error("当前目标已变化");
+  const supported = state.integration_supported === true;
   const ready = roles.every(role => {
     const matches = state.roles.filter(r => r.name === role.name);
     const r = matches[0];
     return matches.length === 1 && r.available && r.kind === role.assistant_role && r.agent === role.agent && r.brief === role.notes;
   });
   if (action !== "start") return {
-    ready, busy: state.busy, goal: goal && {pd: goal.target.startsWith("TASK-103 · PD RSI"), state: goal.state, turns: goal.turns, limit: goal.limit},
+    ready, integration_supported: supported, busy: state.busy, goal: goal && {pd: goal.target.startsWith("TASK-103 · PD RSI"), state: goal.state, turns: goal.turns, limit: goal.limit},
     notes: state.notes.filter(n => goal?.notes?.includes(n.id)).map(n => ({state:n.state, task:n.task_status, approvals:n.pending_approvals}))
   };
+  if (!supported) throw Error("当前 Hub 缺少正式入口验收，请先升级再启动");
+  if (goal?.state === "candidate") throw Error("当前候选待落地，不能覆盖");
   if (!ready || !state.agent_ready || state.review_issue) throw Error("请检查角色预设、执行节点与独立复核配置");
   if (state.busy || state.queued || (state.main && !state.can_start_topic) || state.notes.some(n => n.state !== "closed"))
     throw Error("已有会话或目标未收尾，不重复启动");

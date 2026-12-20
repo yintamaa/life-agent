@@ -4,7 +4,7 @@ import { run } from "./pd-goal.mjs";
 
 function host() {
   const templates = [], sent = [];
-  const state = {agent_ready:true, main:{id:"main"}, can_start_topic:true, notes:[], roles:[]};
+  const state = {integration_supported:true,agent_ready:true, main:{id:"main"}, can_start_topic:true, notes:[], roles:[]};
   async function request(path, body) {
     if (path === "templates") {
       if (body) {
@@ -44,6 +44,7 @@ test("不能抢占会话，也不能缺少复核角色", async () => {
   await run("start",request);
   assert.equal(sent[0].goal_mode,"team");
   assert.equal(sent[0].goal_limit,24);
+  assert.equal(sent[0].require_integration,true);
   assert.equal(sent[0].main_id,"main");
 });
 
@@ -68,4 +69,15 @@ test("只在指定团队目标成功后接续一次，切换话题或暂停即�
     return request(path);
   }), /变化/);
   assert.equal(sent.length,1);
+});
+
+test("旧 Hub 或尚未落地的候选不能启动新一轮", async () => {
+  const { request, state, sent } = host();
+  await run("install", request);
+  delete state.integration_supported;
+  await assert.rejects(run("start", request), /升级/);
+  state.integration_supported = true;
+  state.main.team = { goal: { state: "candidate" } };
+  await assert.rejects(run("start", request), /待落地/);
+  assert.equal(sent.length, 0);
 });

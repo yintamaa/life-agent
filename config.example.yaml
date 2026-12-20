@@ -84,6 +84,8 @@ node:                         # 让这台机器跑 Agent（与 hub 同进程）�
   name: mac-mini
   claude_code: { enabled: true, path: claude }   # 推荐原生安装（~/.local/bin/claude）；也可写绝对路径或 ~/ 开头的路径
   codex: { enabled: true, path: codex }    # 小刺通过 app-server 审批，普通任务使用 exec 和 workspace-write 沙箱
+  t3: { enabled: false, path: ~/.local/bin/t3, provider: codex, model: "" } # 使用 T3 模型 ID，项目按需登记，沿用 T3 权限
+  traecli: { enabled: false, path: ~/.local/bin/traecli } # 先运行 traecli login
   agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后小刺可选，也可派活或继续原会话，使用本机 CLI 权限设置
   workspaces:                 # Agent 只能在这些目录里干活
     # 从空闲会话创建分支时，另配一个与原会话目录完全一致的工作区，两个会话共享文件

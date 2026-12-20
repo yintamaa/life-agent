@@ -347,7 +347,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const limit = Number(limitDraft) || 12;
   const setLimit = (value: number) => saveLimit(String(value));
   const goal = state?.main?.team?.goal;
-  const openGoal = goal?.state === "active" || goal?.state === "paused";
+  const openGoal = goal?.state === "active" || goal?.state === "paused" || goal?.state === "candidate";
   const sending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply");

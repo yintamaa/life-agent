@@ -223,3 +223,27 @@ func TestProfilePortRecovery(t *testing.T) {
 		t.Fatal("default changed")
 	}
 }
+
+func TestTaskOnlyProfiles(t *testing.T) {
+	root, _ := blankStart(t)
+	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, tc := range []struct{ tool, model string }{{"t3", "chosen"}, {"traecli", ""}} {
+		if err := os.Symlink(exe, filepath.Join(dir, tc.tool)); err != nil {
+			t.Fatal(err)
+		}
+		path, err := profileWithModel(tc.tool, root, tc.model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := config.Load(path)
+		if err != nil || len(c.Agents) != 0 || !c.Node.Outside.Disabled || !c.Node.Workspaces[0].Worktree ||
+			c.Node.T3.Enabled != (tc.tool == "t3") || c.Node.Trae.Enabled != (tc.tool == "traecli") || c.Node.T3.Model != tc.model {
+			t.Fatal("unexpected profile", err)
+		}
+	}
+}

@@ -93,7 +93,7 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
   const assigned = notes.filter(note => goal.notes?.includes(note.id));
   const winner = assigned.find(note => note.id === goal.winner);
   const control = async (command: "resume" | "pause" | "end") => {
-    if (command === "end" && !confirm("退出持续目标？小刺会继续跟进未完成的任务。")) return;
+    if (command === "end" && !confirm(goal.state === "candidate" ? "放弃本次候选？退出后不会记为正式交付。" : "退出持续目标？小刺会继续跟进未完成的任务。")) return;
     setPending(true);
     error?.("");
     try { await api.controlGoal(goal.id, command); refresh?.(); }
@@ -107,6 +107,7 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
     <div className="goal-row">
       <strong>{labels[goal.mode]} · {candidate ? "待落地" : done ? "已交付" : goal.state === "paused" ? "暂停" : busy ? "推进中" : "跟进中"}</strong>
       <span>第 {goal.turns} / {goal.limit} 轮</span>
+      {goal.state === "candidate" && refresh && <button className="btn btn-quiet btn-sm" disabled={pending || busy} onClick={() => control("end")}>放弃候选</button>}
       {!done && <>
         {goal.state === "paused" ? <button className="btn btn-ghost btn-sm" disabled={pending || busy} onClick={() => control("resume")}>
           {goal.turns >= goal.limit ? "再给 6 轮" : "继续"}
@@ -119,7 +120,8 @@ export function GoalPanel({ goal, notes, busy, refresh, error, peek }: {
       {assigned.map(note => <button className="btn btn-quiet btn-sm" key={note.id} onClick={() => peek(note.task_id)}>
         {winner === note ? "选中 · " : ""}{note.title} · {note.outcome === "accepted" ? "通过" : note.outcome ? "取消" : note.state === "review" ? "待验收" : note.state === "needs_user" ? "待决定" : "执行中"}
       </button>)}
-      {done && <><p>{goal.evidence}</p><strong>可复用经验</strong><p>{goal.lesson}</p>
+      {done && <p>{goal.evidence}</p>}
+      {done && !candidate && <><strong>可复用经验</strong><p>{goal.lesson}</p>
         <Contribute text={`${goal.target}\n\n${goal.lesson}\n\n${goal.evidence}`} source="小刺目标复盘"/>
         <button className="btn btn-quiet btn-sm" onClick={() => exportLesson(goal)}>下载 Skill 草稿</button>
       </>}

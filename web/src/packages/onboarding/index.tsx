@@ -49,10 +49,10 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
   const [copied, setCopied] = useState("");
   const tools = agent?.tools.map(links.toolName).join("、");
   const choices = [
-    ["agent", Bot, "让 AI 帮我做事", tools ? "可用工具 · " + tools : "用电脑上的 AI 读项目、写代码"],
+    ["agent", Bot, "让 AI 帮我做事", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
     ["channels", MessageSquare, "把消息收进来", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "在这里查看不同应用的消息"],
     ["phone", Smartphone, "在手机上用", "出门也能查看进度、处理审批"],
-    ["history", Terminal, "查看以前的 AI 对话", "T3 Code 和 TRAE CLI · 只能查看"],
+    ["history", Terminal, "查看以前的 AI 对话", "在本机只读查看 T3 和 TRAE 历史"],
   ] as const;
   const current = choices.find(([id]) => id === selected);
   const copy = async (text: string) => {
@@ -74,8 +74,11 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
       {selected === "agent" && (nodes.error ? <p role="alert">没能检查电脑连接。请确认工作台仍在运行，再点「重新检查」。</p>
         : !agent ? <p role="status">正在检查可用的工具…</p>
         : agent.state === "ready" ? <>
-          <p className="setup-success" role="status"><CheckCircle2 size={18}/>已连接 {tools}</p>
-          <p>可以直接开始。新建会话后，选好项目，再输入你想让 AI 做的事。</p>
+          <p className="setup-success" role="status"><CheckCircle2 size={18}/>已检测到 {tools}</p>
+          <p>选择工具，再输入你想让 AI 做的事。检测到程序不代表账号已登录。</p>
+          <div className="setup-tools">{agent.tools.map(tool =>
+            <a key={tool} href={links.agent+"?tool="+encodeURIComponent(tool)}>{links.toolName(tool)} <ArrowRight size={15}/></a>
+          )}</div>
           <blockquote>这个项目怎么启动？请先读说明，别改文件。</blockquote>
           <a className="setup-primary" href={links.agent}>去新建会话 <ArrowRight size={17}/></a>
           <p>第一次使用时，如果提示登录，请到运行工具的电脑上登录。</p>
