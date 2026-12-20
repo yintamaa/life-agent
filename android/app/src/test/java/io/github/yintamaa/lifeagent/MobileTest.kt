@@ -1,11 +1,28 @@
 package io.github.yintamaa.lifeagent
 
 import io.github.yintamaa.lifeagent.mobile.Mobile
+import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 import io.github.yintamaa.lifeagent.mobile.Invite
 import org.junit.Assert.*
 import org.junit.Test
 
 class MobileTest {
+    @Test fun revokedCredentialsCannotBeRetried() {
+        val revoked = ConnectionIssue.fromResponse(401)
+        assertTrue(revoked.pair)
+        assertFalse(revoked.retry)
+        assertEquals(revoked, ConnectionIssue.fromResponse(503, revoked))
+        assertEquals(revoked, ConnectionIssue.fromResponse(401, ConnectionIssue.UNREACHABLE))
+    }
+
+    @Test fun freshLoadResetsRecoveryAndWebViewUpdateDoesNotReplacePairing() {
+        val network = ConnectionIssue.fromResponse(503)
+        assertTrue(network.pair && network.retry)
+        val webView = ConnectionIssue.fromResponse(0, ConnectionIssue.WEBVIEW)
+        assertTrue(webView.retry)
+        assertFalse(webView.pair)
+    }
+
     @Test fun invitesMatchDesktop() {
         assertEquals("45606514", Invite.digits("a".repeat(64), "b".repeat(64), "example"))
         assertEquals("https://192.168.1.11:32160", Invite.parse("g008 b03n qk8n")?.origin)

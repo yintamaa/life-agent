@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -21,7 +22,9 @@ import android.webkit.ValueCallback
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 
 /**
  * The app's UI is the hub's own web app in a WebView: every screen is built
@@ -30,8 +33,9 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var web: WebView
-    private lateinit var errorView: LinearLayout
-    private lateinit var errorText: TextView
+    private lateinit var errorView: ScrollView
+    private lateinit var errorContent: LinearLayout
+    private var issue: ConnectionIssue? = null
     private var loadedHub: Hub? = null
     @Volatile private var paired: PairedWeb? = null
     private var resetHistory = false
@@ -67,7 +71,7 @@ class MainActivity : Activity() {
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (paired != null && sameOrigin(request.url) && (request.isForMainFrame || response.statusCode == 401)) {
-                    showError(if (response.statusCode == 401) "这台手机已失去授权，请重新配对。" else "暂时连不上工作台。")
+                    showError(ConnectionIssue.fromResponse(response.statusCode, issue))
                 }
             }
 
@@ -91,41 +95,18 @@ class MainActivity : Activity() {
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame && sameOrigin(request.url)) showError("暂时连不上工作台。")
+                if (request.isForMainFrame && sameOrigin(request.url)) showError(ConnectionIssue.fromResponse(0, issue))
             }
         }
 
-        val night = isNight()
-        val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
-        val ink = Color.parseColor(if (night) "#FFF4DC" else "#42291F")
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        errorText = TextView(this).apply {
-            textSize = 17f
-            setTextColor(ink)
-            setLineSpacing(0f, 1.18f)
-            gravity = Gravity.CENTER
-            setPadding(pad, pad, pad, pad)
-        }
-        errorView = LinearLayout(this).apply {
+        errorContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+        }
+        errorView = ScrollView(this).apply {
+            isFillViewport = true
             visibility = View.GONE
-            setBackgroundColor(paper)
-            isClickable = true
-            setPadding(pad, 0, pad, 0)
-            addView(errorText)
-            fun action(label: String, primary: Boolean, run: () -> Unit) {
-                addView(Button(context).apply {
-                    text = label
-                    setTextColor(if (primary) paper else ink)
-                    backgroundTintList = android.content.res.ColorStateList.valueOf(if (primary) ink else
-                        Color.parseColor(if (night) "#40343B" else "#F5E5D3"))
-                    minHeight = pad * 3
-                    setOnClickListener { run() }
-                }, LinearLayout.LayoutParams(-1, -2))
-            }
-            action("重试", true) { load(currentRoute()) }
-            action("重新配对", false) { startActivity(Intent(context, WelcomeActivity::class.java)) }
+            addView(errorContent)
         }
         setContentView(FrameLayout(this).apply {
             addView(web)
@@ -174,17 +155,18 @@ class MainActivity : Activity() {
             if (hub.pin.isNotEmpty()) {
                 val bridge = PairedWeb(web, hub) { code ->
                     if (prefs.hub == hub && loadedHub == hub) {
-                        showError(if (code == 401) "这台手机的授权已失效。" else "暂时连不上工作台。")
+                        showError(ConnectionIssue.fromResponse(code, issue))
                     }
                 }
                 if (!bridge.install()) {
-                    showError("请先更新 Android 系统 WebView，再重试。")
+                    showError(ConnectionIssue.WEBVIEW)
                     return
                 }
                 paired = bridge
             } else applyTokenCookie(prefs)
             loadedHub = hub
         }
+        issue = null
         errorView.visibility = View.GONE
         web.visibility = View.VISIBLE
         val hash = route.trimStart('/').takeIf { it.startsWith("#/") }.orEmpty()
@@ -220,10 +202,51 @@ class MainActivity : Activity() {
         return u.scheme == base.scheme && u.host == base.host && u.port == base.port
     }
 
-    private fun showError(msg: String) {
-        errorText.text = msg + "\n\n请确认电脑工作台已启动，手机和电脑在同一网络。如果电脑更换了网络，或配对已撤销，请重新配对。"
+    private fun showError(problem: ConnectionIssue) {
+        if (issue == problem || isFinishing || isDestroyed) return
+        issue = problem
+        val night = isNight()
+        val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
+        val ink = Color.parseColor(if (night) "#FFF4DC" else "#42291F")
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        errorView.setBackgroundColor(paper)
+        errorContent.apply {
+            removeAllViews()
+            setPadding(pad, pad, pad, pad)
+            addView(TextView(context).apply {
+                text = problem.title
+                setTypeface(typeface, Typeface.BOLD)
+                textSize = 22f
+                setTextColor(ink)
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(context).apply {
+                text = problem.detail
+                textSize = 16f
+                setTextColor(ink)
+                setLineSpacing(0f, 1.18f)
+                gravity = Gravity.CENTER
+                setPadding(pad / 2, pad, pad / 2, pad)
+            })
+            fun action(label: String, primary: Boolean, run: () -> Unit) {
+                addView(Button(context).apply {
+                    text = label
+                    setTextColor(if (primary) paper else ink)
+                    backgroundTintList = android.content.res.ColorStateList.valueOf(if (primary) ink else
+                        Color.parseColor(if (night) "#40343B" else "#F5E5D3"))
+                    minHeight = pad * 3
+                    setOnClickListener { run() }
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            if (problem.retry) action("重试", true) { load(currentRoute()) }
+            if (problem.pair) action("重新配对", !problem.retry) {
+                startActivity(Intent(context, WelcomeActivity::class.java)
+                    .putExtra(WelcomeActivity.EXTRA_REVOKED, problem == ConnectionIssue.REVOKED))
+            }
+        }
         web.visibility = View.INVISIBLE
         errorView.visibility = View.VISIBLE
+        errorView.scrollTo(0, 0)
     }
 
     private fun isNight() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -247,7 +270,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity back handling; fine for this single-WebView app")
     override fun onBackPressed() {
-        if (!resetHistory && web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (issue == null && !resetHistory && web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

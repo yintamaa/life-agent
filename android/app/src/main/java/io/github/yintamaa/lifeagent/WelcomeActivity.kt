@@ -118,7 +118,10 @@ class WelcomeActivity : Activity() {
             }
         }
         action("输入 Hub 配对码") { manual = true; render() }
-        if (previous.configured) action("保留当前连接", plain = true) { finish() }
+        if (previous.configured) {
+            val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
+            action(cancel, plain = true) { finish() }
+        }
     }
 
     // Get permission before handing off to ZXing: otherwise a denial is
@@ -134,8 +137,9 @@ class WelcomeActivity : Activity() {
         render("无需相机权限，直接输入电脑显示的配对码即可。")
     }
 
-    private companion object {
-        const val CAMERA_REQUEST = 381
+    companion object {
+        const val EXTRA_REVOKED = "previous_authorization_revoked"
+        private const val CAMERA_REQUEST = 381
     }
 
     @Deprecated("Activity result callback")
