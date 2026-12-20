@@ -28,7 +28,7 @@ func phoneConnect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", "same-origin")
 	var model struct{ Origin, Image, Error string }
 	if r.Method == http.MethodPost {
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
