@@ -49,13 +49,22 @@ def delivery_errors(current, baseline, contexts):
     return errors
 
 
-def audit(show):
+def audit(show, delivery_only=False):
     registered = re.findall(r"^\| (TASK-\d+) \|", (TASKS / "TASKLIST.md").read_text(), re.M)
     valid = {k for k in registered if (TASKS / "context" / (k + ".md")).is_file()}
-    baseline = subprocess.check_output(["git", "show", BASE + ":tasks/TASKLIST.md"], cwd=ROOT, text=True)
+    try:
+        baseline = subprocess.check_output(["git", "show", BASE + ":tasks/TASKLIST.md"], cwd=ROOT, text=True)
+    except subprocess.CalledProcessError:
+        print("找不到验收基线，请在含 ce21338 的完整仓库运行检查")
+        return 1
     errors = delivery_errors((TASKS / "TASKLIST.md").read_text(), baseline, TASKS / "context")
     if len(valid) != len(registered):
         errors.append("任务编号重复或缺失上下文")
+    if delivery_only:
+        print(f"检查 {len(valid)} 个任务，{len(errors)} 个问题")
+        for error in errors:
+            print(error)
+        return int(bool(errors))
     ledger = {}
     for line in (TASKS / "HISTORY.md").read_text().splitlines():
         match = re.match(r"^\| `([0-9a-f]{12})` \|", line)
@@ -97,4 +106,6 @@ def audit(show):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="列出全部提交及任务")
-    raise SystemExit(audit(parser.parse_args().list))
+    parser.add_argument("--delivery-only", action="store_true", help="仅核对任务与正式验收记录")
+    args = parser.parse_args()
+    raise SystemExit(audit(args.list, args.delivery_only))

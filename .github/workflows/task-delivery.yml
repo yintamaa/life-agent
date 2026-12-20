@@ -1,0 +1,23 @@
+name: Task delivery
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check completion records
+        run: |
+          python3 scripts/test-task-delivery.py
+          python3 scripts/check-task-history.py --delivery-only
+      - name: Check product goal gates
+        run: node --test scripts/pd-goal.test.mjs
