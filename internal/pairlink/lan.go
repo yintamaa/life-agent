@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -143,6 +144,22 @@ func (h *Hub) networkView() *Network {
 	return n
 }
 
+func lanCertificate(host string, key *ecdsa.PrivateKey) ([]byte, error) {
+	// A self-signed certificate uses the subject as its issuer. Some Java
+	// clients reject an empty issuer before the app can check the pinned key.
+	now := time.Now()
+	cert := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "Life Agent Hub"},
+		NotBefore:    now.Add(-24 * time.Hour),
+		NotAfter:     now.AddDate(10, 0, 0),
+		IPAddresses:  []net.IP{net.ParseIP(host)},
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	return x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+}
+
 func (h *Hub) listen(host string) error {
 	if h.ctx.Err() != nil || h.lan.app == nil {
 		return errors.New("配对服务尚未就绪")
@@ -174,9 +191,7 @@ func (h *Hub) listen(host string) error {
 	if err != nil {
 		return err
 	}
-	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-24 * time.Hour), NotAfter: time.Now().AddDate(10, 0, 0),
-		IPAddresses: []net.IP{net.ParseIP(host)}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	der, err := lanCertificate(host, key)
 	if err != nil {
 		return err
 	}
