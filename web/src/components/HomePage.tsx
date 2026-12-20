@@ -18,8 +18,7 @@ import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
 import { isLead } from "../lib/task";
-import { feishuPreview } from "./FeishuContent";
-import { summarizeCard } from "../lib/preview";
+import { messagePreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
 import { AgentRow } from "./AgentRow";
 import type { Sessions } from "./useSessions";
@@ -407,7 +406,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                           <b>{c.title}</b>
                           {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />我</span>}
                         </span>
-                        <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{c.platform === "feishu" ? summarizeCard(feishuPreview(c.last_preview)) : c.last_preview}</span>
+                        <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx")}</span>
                       </span>
                       <span className="ask-time">{listTime(c.last_message_at)}</span>
                     </button>

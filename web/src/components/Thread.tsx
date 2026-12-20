@@ -6,7 +6,7 @@ import { Gallery, AttachmentPicker } from "./ChatMedia";
 import "./ChatTools.css";
 import { TriageHint } from "./InboxTriage";
 import { Contribute } from "./Knowledge";
-import { FeishuBody, feishuPreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
+import { FeishuBody, messagePreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
@@ -467,7 +467,7 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
   const input = useRef<HTMLTextAreaElement>(null);
   const reviewArea = useRef<HTMLDivElement>(null);
   const topic = !!quote && conv.source === "extension:larkx:larkx";
-  const preview = quote && (topic ? feishuPreview(quote.text) : quote.text);
+  const preview = quote && messagePreview(quote.text, topic || conv.platform === "feishu");
   const summary = quote && `${quote.is_self ? "自己" : quote.sender_name || "对方"} · ${(preview || (quote.type === "sticker" ? "[表情包]" : "[图片]")).replace(/\s+/g, " ").slice(0, 100)}`;
   const [sent, setSent] = useState<"chat" | "topic">();
   useEffect(() => {

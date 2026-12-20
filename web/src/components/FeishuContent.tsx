@@ -1,5 +1,7 @@
 import { cardLink, feishuCard } from "../lib/feishuCard";
 import { Md } from "../lib/md";
+import { CalendarCard, richPreview } from "../packages/richtext";
+import { summarizeCard } from "../lib/preview";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CheckCheck, ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
 import { inlineEmotions } from "../lib/feishuEmoji";
@@ -107,6 +109,11 @@ export function feishuPreview(text: string) {
     .replace(/^(\[(?:语音|视频|文件)\].*?)[,， ]+\w*[Kk]ey=.*/s, "$1");
 }
 
+export function messagePreview(text: string, feishu: boolean) {
+  const body = feishu ? text.replace(/^\[(?:富文本|卡片)\]\s*/, "") : text;
+  return richPreview(body) ?? (feishu ? summarizeCard(feishuPreview(text)) : text);
+}
+
 function cardLine(line: string, links: boolean) {
   const result: ReactNode[] = [];
   let at = 0;
@@ -147,9 +154,8 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
     return <>{Array.from({ length: images }, (_, i) => renderImage(i, sticker ? prefs.stickers : prefs.images))}</>;
   }
   if (m.type === "card" || m.text.startsWith("[卡片]")) {
-    const source = m.text.replace(/^\[卡片\]\s*/, "");
     const card = <MessageCard text={m.text} prefs={prefs} />;
-    return /^[{[]/.test(source) ? <Md text={source} links={prefs.links} cards={prefs.cards} fallback={card}/> : card;
+    return <CalendarCard text={m.text} links={prefs.links} cards={prefs.cards} fallback={card}/>;
   }
   const text = feishuPreview(m.text).replace(/^\[富文本\]\s*/, "");
   if (!images) return <Md text={text} links={prefs.links} cards={prefs.cards}

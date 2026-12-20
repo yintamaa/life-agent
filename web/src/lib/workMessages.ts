@@ -1,5 +1,6 @@
 import { outsideKey } from "./agents";
 import { RUNTIME_LABEL } from "./task";
+import { richPreview } from "../packages/richtext";
 import type { OutsideSession, Task } from "../types";
 import type { Activity } from "../packages/inbox/activity";
 
@@ -15,7 +16,8 @@ export function workMessages(tasks: Task[], outside: OutsideSession[]): Activity
     if (!kind || t.team?.retired) continue;
     const summary = kind === "failed" ? t.error : kind === "reply" ? t.result : t.activity;
     items.push({ id: t.id, source: [t.team?.role === "main" ? "小刺" : t.agent, RUNTIME_LABEL[t.runtime], t.workspace].filter(Boolean).join(" · "),
-      title: t.title || "未命名会话", time: t.updated_at, kind, automatic: t.automatic, summary: summary?.slice(0, 160) });
+      title: t.title || "未命名会话", time: t.updated_at, kind, automatic: t.automatic, summary: summary?.slice(0, 160),
+      preview: kind === "reply" && summary ? richPreview(summary) : undefined });
   }
   for (const o of outside) {
     const kind = o.state === "needs" ? "question" : o.state === "working" ? "running" :
@@ -23,6 +25,7 @@ export function workMessages(tasks: Task[], outside: OutsideSession[]): Activity
     if (!kind) continue;
     items.push({ id: outsideKey(o), title: o.title || "原窗口会话", time: o.updated_at, kind,
       summary: (kind === "reply" ? o.last_text : o.activity)?.slice(0, 160),
+      preview: kind === "reply" && o.last_text ? richPreview(o.last_text) : undefined,
       source: [RUNTIME_LABEL[o.runtime], o.where].filter(Boolean).join(" · ") });
   }
   return items;

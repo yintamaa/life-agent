@@ -98,8 +98,13 @@ function eventRecord(value: unknown): Appointment | undefined {
 export function appointments(source: string): Appointment[] | undefined {
   const text = source.trim();
   if (!text || text.length > 200000 || !/^[{[]/.test(text)) return;
-  const brief = summary(text);
-  if (brief) return [brief];
+  if (/^\[(?:日程|日历变更|预约通知|GENERAL_CALENDAR)/.test(text)) {
+    const blocks = text.split(/\r?\n(?=\[)/);
+    if (blocks.length > 100) return;
+    const briefs = blocks.map(block => summary(block.trim()));
+    if (briefs.every((item): item is Appointment => !!item)) return briefs;
+    return;
+  }
   if (!/"(?:start_time|startTime|event_id)"\s*:/.test(text)) return;
   try {
     const parsed: unknown = JSON.parse(text);

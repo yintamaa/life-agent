@@ -7,6 +7,7 @@ export interface Activity {
   title: string;
   source: string;
   summary?: string;
+  preview?: string;
   time: string;
   kind: "approval" | "question" | "plan" | "failed" | "reply" | "running";
   automatic?: boolean;
@@ -38,7 +39,7 @@ export function filterActivity(items: readonly Activity[], filter: Filter, searc
   const needle = search.trim().toLowerCase();
   return items.filter(row => (filter === "all" || (filter === "action" && needsAction(row)) ||
     (filter === "new" && !seen.has(marker(row))) || (filter === "automatic" && row.automatic)) &&
-    (!needle || [row.title, row.source, row.summary, titles[row.kind]].join(" ").toLowerCase().includes(needle)));
+    (!needle || [row.title, row.source, row.summary, row.preview, titles[row.kind]].join(" ").toLowerCase().includes(needle)));
 }
 
 export interface ActivityProps {
@@ -98,7 +99,7 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
             <span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label="本机未读"/>}{titles[row.kind]}</span>
             <strong>{row.title}</strong>
             <ArrowUpRight size={16}/>
-            {row.summary && <span className="activity-summary">{row.summary}</span>}
+            {row.summary && <span className="activity-summary">{row.preview ?? row.summary}</span>}
             <span className="activity-source">{row.automatic && "自动任务 · "}{row.source}</span>
             {Number.isFinite(+date) && <time dateTime={row.time}>{date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}
           </button>

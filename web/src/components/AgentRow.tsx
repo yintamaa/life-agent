@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { richPreview } from "../packages/richtext";
 import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
@@ -50,7 +51,8 @@ export function outsideItem(o: OutsideSession): AgentItem {
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
     activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
-    fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ") : o.last_text || undefined,
+    fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ")
+      : o.last_text ? richPreview(o.last_text) ?? o.last_text : undefined,
     meta: [...new Set([RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean))].join(" · "),
     turnAt: live ? o.turn_at : undefined, inTurn: live && !!o.turn_at, updatedAt: o.updated_at,
   };

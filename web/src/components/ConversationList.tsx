@@ -1,6 +1,5 @@
 import { AtSign, BellRing } from "lucide-react";
-import { feishuPreview } from "./FeishuContent";
-import { summarizeCard } from "../lib/preview";
+import { messagePreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { listTime } from "../lib/time";
@@ -23,7 +22,7 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
   return (
     <ul className="conv-list" role="listbox" aria-label="会话">
       {items.map((c) => {
-        const body = c.platform === "feishu" || c.source === "extension:larkx:larkx" ? summarizeCard(feishuPreview(c.last_preview)) : c.last_preview;
+        const body = messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx");
         const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${body}` : body;
         return (
           <li key={c.id}>

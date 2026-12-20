@@ -7,11 +7,11 @@ import { createServer } from "vite";
 const server = await createServer({ configFile: false, envFile: false,
   esbuild: { jsx: "automatic" }, server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true } });
-let Md, FeishuBody, EventView, appointments, toItems;
+let Md, FeishuBody, EventView, appointments, toItems, messagePreview, richPreview;
 before(async () => {
-  ({ Md } = await server.ssrLoadModule("/src/packages/richtext/index.tsx"));
+  ({ Md, richPreview } = await server.ssrLoadModule("/src/packages/richtext/index.tsx"));
   ({ appointments } = await server.ssrLoadModule("/src/packages/richtext/calendar.ts"));
-  ({ FeishuBody } = await server.ssrLoadModule("/src/components/FeishuContent.tsx"));
+  ({ FeishuBody, messagePreview } = await server.ssrLoadModule("/src/components/FeishuContent.tsx"));
   ({ EventView, toItems } = await server.ssrLoadModule("/src/components/TaskDetail.tsx"));
 });
 after(() => server.close());
@@ -125,6 +125,29 @@ const sample = { summary: "产品同步", start_time: start, end_time: end, loca
   app_link: "https://example.org/event" };
 const json = JSON.stringify({ code: 0, data: { items: [sample] } }, null, 2);
 
+test("list and quote previews keep the headings when rows are cut off, without changing reply search", async () => {
+  const heading = "[表格] 酒店 · 每晚含税 · 两晚总价 · 特色";
+  assert.equal(messagePreview(table.slice(0, 98), false), heading);
+  assert.equal(messagePreview("[富文本] " + table, true), heading);
+  assert.equal(messagePreview("[卡片] 发布成功\n报告", true), "[卡片] 发布成功");
+  assert.match(richPreview(fence("json", json)), /^\[日程\] 产品同步 · .*08:00/);
+  assert.equal(richPreview(JSON.stringify(sample).slice(0, 56)), "[日程] 产品同步");
+  for (const raw of ["git log | head", "甲 | 乙\n下一行", fence("sh", table), '{"action":{"summary":"secret","start_time":{}}}']) {
+    assert.equal(richPreview(raw), undefined);
+  }
+  const { workMessages } = await server.ssrLoadModule("/src/lib/workMessages.ts");
+  const { ActivityInbox, filterActivity } = await server.ssrLoadModule("/src/packages/inbox/activity.tsx");
+  const updated_at = "2026-12-19T01:02:03Z", runtime = "codex";
+  const items = workMessages([{ id: "a", status: "idle", result: table, updated_at, runtime }],
+    [{ id: "b", node: "demo", state: "idle", last_text: json, updated_at, runtime }]);
+  assert.equal(items[0].preview, heading);
+  assert.equal(filterActivity(items, "all", "海湾花园", new Set()).length, 1);
+  const rendered = html(ActivityInbox, { items, state: "ok", onOpen() {}, onRefresh() {}, onCreate() {} });
+  assert.match(rendered, /\[表格\] 酒店/);
+  assert.match(rendered, /\[日程\] 产品同步/);
+  assert.doesNotMatch(rendered, /start_time|https:|---:/);
+});
+
 test("Feishu v4 JSON and fenced results have a readable agenda and retain the source", () => {
   for (const text of [json, fence("json", json), "今天的安排\n\n" + fence("", json) + "\n\n以上为本地时间。"]) {
     const markup = event("text", text);
@@ -136,6 +159,35 @@ test("Feishu v4 JSON and fenced results have a readable agenda and retain the so
     assert.doesNotMatch(body, /<pre|timestamp|start_time|app_link/);
     assert.match(markup, /查看原文[\s\S]*start_time/);
   }
+});
+
+test("a lead-in or archived card title doesn't hide the calendar payload", () => {
+  for (const output of [
+    md("今天的安排如下\n" + json),
+    md("[卡片] 会议提醒 " + json),
+    feishu("[卡片] 会议提醒 " + json),
+    feishu("[卡片] 会议提醒\n" + json, {}, "card"),
+  ]) {
+    const body = visible(output);
+    assert.match(body, /今天的安排如下|会议提醒/);
+    assert.match(body, /md-event.*产品同步.*08:00–09:00.*青松/);
+    assert.doesNotMatch(body, /start_time|timestamp|app_link/);
+    assert.match(output, /查看原文[\s\S]*start_time/);
+  }
+  const closed = feishu("[卡片] 会议提醒 " + json, { cards: false, links: false });
+  assert.doesNotMatch(closed, /<a |<details open/);
+  assert.doesNotMatch(feishu('[卡片] 测试 {"action":"hide","start_time":'), /md-event|hide|start_time/);
+  assert.doesNotMatch(md(fence("bash", "echo\n" + json)), /md-event/);
+});
+
+test("consecutive LarkAgentX summaries stay separate in chat and in text fences", () => {
+  const group = "[日程] 培训\n2026-12-22 全天\n礼堂\n[日程已更新] 例会\n2026-12-23 09:00–10:00 Asia/Shanghai\n一楼";
+  for (const output of [md(group), feishu(group), md(fence("text", group)), md("下周安排\n" + group)]) {
+    const body = visible(output);
+    assert.equal(body.match(/class="md-event"/g)?.length, 2);
+    assert.match(body, /培训.*全天.*礼堂.*日程已更新.*例会.*09:00–10:00.*一楼/);
+  }
+  assert.doesNotMatch(md("[日程](https://example.org)\n[地点](https://example.org/a)"), /md-event/);
 });
 
 test("all-day end is exclusive, zones stay explicit, inactive cards never advertise stale details", () => {

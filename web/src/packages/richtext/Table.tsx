@@ -18,6 +18,17 @@ function plain(tokens: Token[]): string {
   }).join("");
 }
 
+// Inbox previews are often cut off in the first row. Use only complete
+// headings and the separator, never part of a link or an inferred row count.
+export function tableHeading(text: string) {
+  if (!text.includes("|")) return;
+  const [first, second] = text.split(/\r?\n/, 2);
+  if (!first.includes("|") || !second || !/^[ |:-]+$/.test(second)) return;
+  const token = Lexer.lex(first + "\n" + second, { gfm: true })[0];
+  if (token?.type !== "table" || token.header.length < 2) return;
+  return token.header.map((cell: Cell) => plain(cell.tokens)).filter(Boolean).join(" · ");
+}
+
 // A code span, escaped pipe or link target can contain a literal pipe.
 // Re-tokenize only ambiguous rows instead of silently discarding extra cells.
 function cells(line: string): Cell[] {

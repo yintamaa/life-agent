@@ -2,7 +2,7 @@ import { CalendarDays, ChevronDown, Clock3, MapPin } from "lucide-react";
 import { Lexer, type MarkedToken, type Token } from "marked";
 import { Fragment, memo, type ReactNode } from "react";
 import { appointments, type Appointment } from "./calendar";
-import { readTable, Table, tableFragment } from "./Table";
+import { readTable, Table, tableFragment, tableHeading } from "./Table";
 import "./richtext.css";
 
 type Options = { links?: boolean; cards?: boolean };
@@ -16,8 +16,9 @@ function webLink(href: string) {
   } catch { return ""; }
 }
 
-function Agenda({ entries, source, options }: { entries: Appointment[]; source: string; options: Options }) {
+function Agenda({ entries, source, options, heading }: { entries: Appointment[]; source: string; options: Options; heading?: string }) {
   return <div className="md-agenda">
+    {heading && <p>{heading}</p>}
     {entries.map((entry, i) => {
       const href = options.links !== false && entry.href && webLink(entry.href);
       const body = <>
@@ -38,14 +39,49 @@ function Agenda({ entries, source, options }: { entries: Appointment[]; source: 
   </div>;
 }
 
+// Calendar data sometimes follows a short introduction with no blank line.
+// A legacy card can also place the title on the same line as its JSON.
+function agenda(source: string, options: Options, card = false) {
+  const text = source.replace(/^\[卡片\]\s*/, "");
+  const boundary = card || text !== source ? text.search(/\{\s*"/) : text.search(/\r?\n(?=[{\[])/);
+  const lead = boundary > 0 && boundary <= 200 ? text.slice(0, boundary).trim() : "";
+  const heading = /^(?:#|>)|[\r\n`~{\[]/.test(lead) ? "" : lead;
+  const entries = appointments(heading ? text.slice(boundary) : text);
+  return entries && <Agenda entries={entries} source={source} options={options} heading={heading}/>;
+}
+
+// A non-calendar card belongs to the host's own renderer. Its JSON may
+// contain private metadata, so never pass it to the Markdown lexer.
+export function CalendarCard({ text, fallback, links, cards }: Props) {
+  return agenda(text, { links, cards }, true) ?? fallback;
+}
+
+/** A plain-text summary for lists and quote labels. Never alters the original. */
+export function richPreview(text: string): string | undefined {
+  const start = text.slice(0, 512).trimStart();
+  try {
+    const heading = tableHeading(start);
+    if (heading) return "[表格] " + heading;
+    const body = start.replace(/^`{3}(?:json|calendar|text)[ \t]*\r?\n/i, "").replace(/\r?\n`{3}\s*$/, "");
+    const entries = appointments(body);
+    if (entries) {
+      const first = entries[0];
+      return "[" + first.label + "] " + [first.title, first.when].filter(Boolean).join(" · ");
+    }
+    // A truncated Feishu event can be identified, but its times are unreliable.
+    const title = /^\{\s*"summary"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"start_time"\s*:\s*\{/.exec(body);
+    if (title) return "[日程] " + JSON.parse(title[1]);
+  } catch { /* Incomplete or unknown formats use the host's normal text preview. */ }
+}
+
 const markdown = (text: string) => Lexer.lex(text, { gfm: true, breaks: true });
 
 // Only construct known React elements. Raw HTML, unsupported links, code and
 // tool-like data are inert. The caller can opt out of formatting ordinary chat.
 function content({ text, links, cards, fallback }: Props): ReactNode {
   const options = { links, cards };
-  const direct = appointments(text);
-  if (direct) return <Agenda entries={direct} source={text} options={options}/>;
+  const direct = agenda(text, options);
+  if (direct) return direct;
   if (fallback !== undefined && !/[|]|(?:^|\n)\s*(?:\[(?:日程|预约通知|日历变更)|[~\x60]{3})/.test(text)) return fallback;
   let structured = false;
   function render(tokens: Token[], depth = 0, cell = false): ReactNode {
@@ -89,10 +125,10 @@ function content({ text, links, cards, fallback }: Props): ReactNode {
           // Don't interpret executed code, or a partially streamed code block.
           const lang = t.type === "code" ? (t.lang || "").toLowerCase() : "";
           const complete = t.type !== "code" || /\n {0,3}(?:\x60{3,}|~{3,})\s*$/.test(t.raw);
-          const entries = complete && /^(?:json|calendar|text|plaintext)?$/.test(lang) && appointments(t.text);
-          if (entries) {
+          const event = complete && /^(?:json|calendar|text|plaintext)?$/.test(lang) && agenda(t.text, options);
+          if (event) {
             structured = true;
-            return <Agenda entries={entries} source={t.text} options={options}/>;
+            return event;
           }
           if (t.type === "code") {
             if (complete && /^(?:md|markdown)$/.test(lang) && t.text.includes("|")) {

@@ -193,4 +193,6 @@ ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，�
 
 工作台保留 `web/src/lib/md.tsx` 作为导出入口。移植时复制 `web/src/packages/richtext` 即可。在消息列表中用 `<Md text={text} links={prefs.links} cards={prefs.cards} fallback={plainBody}/>` 保留原先的普通消息与媒体处理。不给 `fallback` 时按 Markdown 解析。小刺历史通过 `TopicHistory` 可选的 `renderLine` 回调交给宿主渲染，原调用方式不变。
 
+飞书卡片使用同包的 `<CalendarCard text={text} fallback={card}/>`，传入相同的 `links` 与 `cards` 选项。没有日程数据时交回原卡片处理，避免把操作字段作为正文。列表和引用标签用 `richPreview(text) ?? text` 提取列名或日程摘要。工作台动态把可读文字放在可选字段 `preview`，保留原 `summary` 供检索。
+
 独立检查在 web 目录运行 `pnpm exec tsc --strict --noEmit --target ES2020 --module ESNext --moduleResolution bundler --jsx react-jsx --skipLibCheck src/packages/richtext/index.tsx`。集成测试为 `node --experimental-strip-types --test tests/richtext.test.mjs`。只读摘要协议见[插件说明](../extensions.md)。
