@@ -426,4 +426,24 @@ class ApprovalInboxTest {
         inbox.cancel(deny)
         assertTrue(work.isEmpty())
     }
+
+    @Test fun commandSyntaxAndUnverifiedStructuredRequests() {
+        for (command in listOf("go fmt ./...", "[ -f build.gradle ] && ./gradlew test")) {
+            load(row().put("input", command))
+            val decision = inbox.review(screen.items.single(), true)!!
+            assertFalse(decision.canConfirm(false))
+            assertTrue(decision.canConfirm(true))
+            inbox.cancel(decision)
+        }
+        for ((name, raw) in listOf(
+            "NotebookEdit" to """{"notebook_path":"/outside/demo.ipynb"}""",
+            "Append" to """{"path":"x","text":" "}""",
+            "Unknown" to """{"id":"abc"}""",
+            "WebFetch" to """{"url":"https://example.org"}""")) {
+            load(row().put("tool", name).put("input", raw))
+            assertNull(inbox.review(screen.items.single(), true))
+            inbox.cancel(inbox.review(screen.items.single(), false)!!)
+        }
+        assertTrue(fake.posts.isEmpty())
+    }
 }
