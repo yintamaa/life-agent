@@ -369,9 +369,9 @@ class ApprovalInboxTest {
         val command = "echo call_123"
         load(row("cmd").put("input", command).put("reason", ""),
             row("scope").put("input", command).put("tool", "Edit"),
-            row("args").put("input", """{"path":"file","text":"call_123"}""").put("tool", "Append"),
+            row("args").put("input", """{"path":"file","pattern":"call_123"}""").put("tool", "Grep"),
             row("opaque").put("input", "some-unfamiliar-id"),
-            row("empty").put("input", "{}").put("tool", "Append"))
+            row("empty").put("input", "{}").put("tool", "Grep"))
         assertEquals(listOf(true, false, true, false, false), screen.items.map { it.canApprove })
         for (item in screen.items) {
             val decision = inbox.review(item, true)
@@ -427,23 +427,124 @@ class ApprovalInboxTest {
         assertTrue(work.isEmpty())
     }
 
-    @Test fun commandSyntaxAndUnverifiedStructuredRequests() {
-        for (command in listOf("go fmt ./...", "[ -f build.gradle ] && ./gradlew test")) {
-            load(row().put("input", command))
-            val decision = inbox.review(screen.items.single(), true)!!
-            assertFalse(decision.canConfirm(false))
-            assertTrue(decision.canConfirm(true))
-            inbox.cancel(decision)
+    // Drive both buttons through the real inbox. Record the body even if an unsafe
+    // candidate incorrectly opens the allow prompt, so failures show the actual POST.
+    private fun checkOperation(tool: String, input: String, approvable: Boolean) {
+        val id = "item-${fake.gets.size}"
+        val label = "$tool $input"
+        load(row(id).put("tool", tool).put("input", input))
+        val item = screen.items.single()
+        val before = fake.posts.size
+        val deny = requireNotNull(inbox.review(item, false)) { label }
+        assertTrue(deny.canConfirm(false))
+        inbox.cancel(deny)
+        inbox.confirm(deny)
+        assertTrue(work.isEmpty())
+
+        val allow = inbox.review(item, true)
+        if (approvable) assertNotNull(label, allow)
+        val decision = allow ?: requireNotNull(inbox.review(item, false))
+        if (allow != null && tool == "Bash") {
+            inbox.confirm(allow, commandChecked = false)
+            assertTrue(work.isEmpty())
         }
-        for ((name, raw) in listOf(
-            "NotebookEdit" to """{"notebook_path":"/outside/demo.ipynb"}""",
-            "Append" to """{"path":"x","text":" "}""",
-            "Unknown" to """{"id":"abc"}""",
-            "WebFetch" to """{"url":"https://example.org"}""")) {
-            load(row().put("tool", name).put("input", raw))
-            assertNull(inbox.review(screen.items.single(), true))
-            inbox.cancel(inbox.review(screen.items.single(), false)!!)
+        assertEquals(before, fake.posts.size)
+        fake.submit = {
+            val status = if (decision.allow) "allowed" else "denied"
+            Reply(200, row(id).put("status", status).toString())
         }
-        assertTrue(fake.posts.isEmpty())
+        fake.read = { Reply(200, "[]") }
+        repeat(2) { inbox.confirm(decision, commandChecked = true) }
+        runNext()
+        runNext()
+        assertTrue(work.isEmpty())
+        assertEquals(label, listOf("/api/approvals/$id" to """{"allow":$approvable}"""), fake.posts.drop(before))
+        assertEquals(label, approvable, item.canApprove)
+        if (!approvable) {
+            assertNull(label, allow)
+            assertTrue(label, item.caution.isNotBlank())
+        }
+    }
+
+    @Test fun notebookPathDoesNotDescribeTheCellChange() {
+        checkOperation("NotebookEdit", """{"notebook_path":"/notes/a.ipynb"}""", false)
+        checkOperation("NotebookEdit", """{"file_path":"/notes/a.ipynb","id":"i"}""", false)
+        checkOperation("NotebookEdit", """{"notebook_path":"/notes/a.ipynb","description":"update"}""", false)
+    }
+
+    @Test fun missingBlankNullAndNonStringNotebookTargetsCannotBeApproved() {
+        for (value in listOf("{}", """{"id":"abc"}""", """{"notebook_path":null}""",
+            """{"notebook_path":""}""", """{"notebook_path":"  "}""", """{"notebook_path":12}""",
+            """{"notebook_path":false}""", """{"notebook_path":["a"]}""", """{"notebook_path":{}}""")) {
+            checkOperation("NotebookEdit", value, false)
+        }
+    }
+
+    @Test fun pathsIdentifiersAndUnrecognizedObjectsNeverAuthorizeAnUnknownTool() {
+        for (value in listOf("""{"path":"foo bar"}""", """{"file_path":"a.txt"}""",
+            """{"call_id":"call 123"}""", """{"id":"x","task_id":"y"}""",
+            """{"anything":true}""", """{"path":"file","text":"append"}""")) {
+            checkOperation("Unknown", value, false)
+        }
+    }
+
+    @Test fun customToolDoesNotInheritTheSchemaOfATestFixture() {
+        checkOperation("Append", """{"path":"file","text":"call_123"}""", false)
+        checkOperation("Other", """{"pattern":"needle","path":"src"}""", false)
+    }
+
+    @Test fun structuredArgumentsAreCheckedPerToolWithoutCoercion() {
+        for (bad in listOf(JSONObject.NULL, "", "  ", 23, false, JSONArray(), JSONObject())) {
+            checkOperation("Grep", JSONObject().put("path", "file").put("pattern", bad).toString(), false)
+            checkOperation("Glob", JSONObject().put("path", bad).put("pattern", "*.kt").toString(), false)
+            checkOperation("WebSearch", JSONObject().put("query", bad).toString(), false)
+        }
+        checkOperation("Grep", """{"path":"only a file"}""", false)
+        checkOperation("Glob", """{"id":"only an ID"}""", false)
+        checkOperation("Glob", """{"pattern":"*.kt","path":"src"}""", true)
+        checkOperation("Grep", """{"pattern":"needle"}""", true)
+        checkOperation("WebSearch", """{"path":"file","text":"abc"}""", false)
+        checkOperation("WebSearch", """{"query":"offline test"}""", true)
+    }
+
+    @Test fun goPackageWildcardIsNotTruncation() {
+        checkOperation("Bash", "go fmt ./...", true)
+        checkOperation("Bash", "go test ./pkg/...", true)
+        checkOperation("Bash", "go fmt ./…", false)
+    }
+
+    @Test fun shellTestIsNotAJsonArray() {
+        checkOperation("Bash", "[ -f build.gradle ] && ./gradlew test", true)
+        checkOperation("Bash", """[ "call 123", "file" ]""", false)
+        checkOperation("Bash", "[ -f build.gradle", false)
+        checkOperation("Bash", """{"command": "echo ok"}""", false)
+    }
+
+    @Test fun whitespaceInAPathIsNotCommandEvidence() {
+        for (path in listOf("/tmp/My Project", "./my folder/script", "~/my file",
+            "dir/my script.sh", "'/tmp/a b'", "C:\\Program Files\\tool.exe", "my folder/file")) {
+            checkOperation("Bash", path, false)
+        }
+        checkOperation("Bash", """cat "/tmp/My Project/file.txt"""", true)
+    }
+
+    @Test fun whitespaceInAnIdentifierIsNotCommandEvidence() {
+        for (ref in listOf("call 123", "call_123 extra", "item id 42", "toolu_abc xyz", "opaque\tvalue")) {
+            checkOperation("Bash", ref, false)
+        }
+        checkOperation("Bash", "echo call_123", true)
+    }
+
+    @Test fun laterSuccessDoesNotErasePreviousDeliveryRisk() {
+        load(row("a"))
+        fake.submit = { Reply(410, "{}") }
+        decide(false)
+        load(row("b"))
+        fake.submit = { Reply(200, """{"id":"b","status":"denied"}""") }
+        decide(false)
+        runNext()
+        assertTrue(screen.verifyDelivery)
+        assertTrue(screen.notice.contains("送达结果不明"))
+        assertEquals(2, fake.posts.size)
     }
 }
