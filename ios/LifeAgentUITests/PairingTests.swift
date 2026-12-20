@@ -41,12 +41,16 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 40), app.debugDescription)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20), app.debugDescription)
+        let notice = app.staticTexts["模拟器收到了新消息"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["关闭"].firstMatch.tap()
         // Read a real task through the paired HTTPS transport and bridge.
         let messages = web.buttons["消息"]
         XCTAssertTrue(messages.waitForExistence(timeout: 35), app.debugDescription)
         messages.tap()
         let row = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "模拟器会话")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
+        XCTAssertFalse(notice.exists)
         row.tap()
         let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "思考等级，高")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 20), web.debugDescription)

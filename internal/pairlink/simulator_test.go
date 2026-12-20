@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/api"
+	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
@@ -63,6 +64,11 @@ func TestPhoneSimulator(t *testing.T) {
 	}))
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
 	app.Work = work.New(db)
+	// The iOS host subscribes while foregrounded. This feed is entirely
+	// in memory. It never contacts APNs or a real notification provider.
+	if platform == "ios" {
+		app.Feed = push.NewFeed()
+	}
 	phone := app.PhoneHandler()
 	h, err := NewHub(t.Context(), dir, "测试工作台", nil)
 	must(t, err)
@@ -107,11 +113,16 @@ func TestPhoneSimulator(t *testing.T) {
 	// separately cover a mismatched code, denial, expiration and revocation.
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
+	announced := false
 	for {
 		select {
 		case err := <-closed:
 			t.Fatal(err)
 		case <-tick.C:
+			if !announced && app.Feed != nil && app.Feed.Subscribers() > 0 {
+				app.Feed.Publish(push.Notification{Title: "模拟器收到了新消息", Kind: "test", Body: "前台通知检查"})
+				announced = true
+			}
 			h.Lock()
 			var pending Request
 			for _, q := range h.pending {

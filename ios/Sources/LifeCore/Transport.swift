@@ -79,11 +79,35 @@ public struct ServerEvent: Sendable {
         }
         if line.hasPrefix("event:") { name = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
         if line.hasPrefix("id:") { id = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces) }
-        if line.hasPrefix("data:"), data.utf8.count < 262144 {
+        if line.hasPrefix("data:") {
             if !data.isEmpty { data += "\n" }
-            data += line.dropFirst(5)
+            data += line.dropFirst(line.hasPrefix("data: ") ? 6 : 5)
         }
         return nil
+    }
+}
+
+// URLSession.AsyncBytes.lines skips empty lines on Apple platforms. An
+// empty line terminates an SSE event, so preserve it before decoding UTF-8.
+// A CR, LF or CRLF counts as a single delimiter even across network reads.
+struct EventStreamDecoder {
+    private var event = ServerEvent()
+    private var line: [UInt8] = []
+    private var afterCR = false
+    private var frameBytes = 0
+
+    mutating func consume(_ byte: UInt8) throws -> ServerEvent? {
+        if afterCR && byte == 10 { afterCR = false; return nil }
+        afterCR = byte == 13
+        frameBytes += 1
+        guard frameBytes <= 262144 else { throw PhoneError.malformed }
+        if byte != 10 && byte != 13 {
+            line.append(byte)
+            return nil
+        }
+        if line.isEmpty { frameBytes = 0 }
+        defer { line.removeAll(keepingCapacity: true) }
+        return event.consume(String(decoding: line, as: UTF8.self))
     }
 }
 
@@ -183,10 +207,10 @@ public final class HubClient: Sendable {
         guard let http = response as? HTTPURLResponse else { throw PhoneError.network }
         if http.statusCode == 401 { throw PhoneError.authorization }
         guard http.statusCode == 200, http.mimeType == "text/event-stream" else { throw PhoneError.network }
-        var event = ServerEvent()
-        for try await line in stream.lines {
+        var decoder = EventStreamDecoder()
+        for try await byte in stream {
             try Task.checkCancellation()
-            if let next = event.consume(line) { await receive(next) }
+            if let next = try decoder.consume(byte) { await receive(next) }
         }
     }
 }

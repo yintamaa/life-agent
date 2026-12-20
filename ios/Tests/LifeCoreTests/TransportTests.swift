@@ -26,6 +26,25 @@ final class TransportTests: XCTestCase {
         XCTAssertThrowsError(try BridgeRequest.parse(#"{"id":1,"method":"GET","path":"/api/tasks","headers":{},"body":"bad"}"#))
     }
 
+    func testStreamingBoundariesAndReconnect() throws {
+        for eol in ["\n", "\r\n", "\r"] {
+            let lines = ["retry: 3000", "", ": ping", "", "id: 7-9", "event: hello", "data: {}", "",
+                         "event: notify", "data: 中文", "data: 第二行", "", "id: 12", "event: changed",
+                         "data: {}", "", "event: partial", "data: incomplete"]
+            var decoder = EventStreamDecoder()
+            let events = try lines.joined(separator: eol).utf8.compactMap { try decoder.consume($0) }
+            XCTAssertEqual(events.map { $0.name }, ["hello", "notify", "changed"])
+            XCTAssertEqual(events.map { $0.id }, ["7-9", "", "12"])
+            XCTAssertEqual(events.map { $0.data }, ["{}", "中文\n第二行", "{}"])
+        }
+    }
+
+    func testOversizedEventIsRejected() throws {
+        var decoder = EventStreamDecoder()
+        for _ in 0..<262144 { _ = try decoder.consume(97) }
+        XCTAssertThrowsError(try decoder.consume(97))
+    }
+
     func testEvents() {
         var parser = ServerEvent()
         for line in ["retry: 5000", "id: 7-9", "event: changed", "data: {}"] { XCTAssertNil(parser.consume(line)) }
