@@ -1,5 +1,6 @@
 package io.github.yintamaa.lifeagent
 
+import com.google.zxing.integration.android.IntentIntegrator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -51,21 +52,25 @@ internal fun Activity.checkUpdates() {
     }.start()
 }
 
-/** No Hub, permission prompts, device interfaces or persistent state. */
 internal fun Activity.tryOffline() {
-    AlertDialog.Builder(this).setTitle("离线体验 · 今天")
-        .setMessage("产品群里有人问「明天评审，能帮忙列出发布风险吗？」\n\n小刺可以先整理一份清单，你来决定是否发送。")
-        .setPositiveButton("交给小刺") { _, _ ->
-            AlertDialog.Builder(this).setTitle("示例草稿 · 等你确认")
-                .setMessage("建议先确认两件事。旧版能否保留设置升级？扫码失败时能否改用手动连接？\n\n这是离线示例，不会发送消息。")
-                .setNegativeButton("退回修改") { _, _ ->
-                    AlertDialog.Builder(this).setTitle("小刺已修改 · 示例")
-                        .setMessage("发布前用旧版升级一次，再断网检查扫码失败后能否恢复。")
-                        .setPositiveButton("结束体验", null).show()
-                }.setPositiveButton("模拟发送") { _, _ ->
-                    Toast.makeText(this, "体验完成，没有发送真实消息。", Toast.LENGTH_LONG).show()
-                }.show()
-        }.setNegativeButton("退出体验", null).show()
+    startActivity(Intent(this, WelcomeActivity::class.java).putExtra("demo", true))
+}
+
+internal fun Activity.scanHub() {
+    IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+        .setPrompt("扫描工作台手机连接码").setBeepEnabled(false).setOrientationLocked(false)
+        .setCaptureActivity(PhoneScanner::class.java).initiateScan()
+}
+
+/**
+ * Plain http is fine over Tailscale (WireGuard encrypts it) and to this
+ * phone or the emulator host; anywhere else the token, SMS and
+ * notifications travel in clear text.
+ */
+internal fun cleartextWarning(url: String): String {
+    if (!url.startsWith("http://")) return ""
+    val host = Uri.parse(url).host ?: ""
+    return if (Prefs.isTrustedPlainHost(host)) "" else "⚠ 这是未加密的 http 地址：令牌、短信和通知会明文传输。建议经 Tailscale 访问，或用 https。"
 }
 
 internal fun Activity.verifyScan(raw: String, onVerified: (String) -> Unit) {
@@ -78,22 +83,26 @@ internal fun Activity.verifyScan(raw: String, onVerified: (String) -> Unit) {
         .setMessage("$address\n\n只连接自己的工作台。校验时不会发送旧令牌或设备数据。")
         .setNegativeButton("取消", null)
         .setPositiveButton("检查连接") { _, _ ->
-            val previous = Prefs(this).hub
-            val progress = AlertDialog.Builder(this).setMessage("正在检查连接…").setNegativeButton("取消", null).show()
-            Thread {
-                val ok = runCatching {
-                    val r = HubClient(address, "").get("/api/device/info")
-                    r.ok && JSONObject(r.body).let { it.has("user") && it.has("ingest") && it.has("stream") }
-                }.getOrDefault(false)
-                runOnUiThread {
-                    if (isDestroyed || isFinishing || !progress.isShowing) return@runOnUiThread
-                    progress.dismiss()
-                    if (previous != Prefs(this).hub) return@runOnUiThread
-                    if (ok) onVerified(address)
-                    else AlertDialog.Builder(this).setTitle("无法连接，原设置已保留")
-                        .setMessage("请确认手机已接入获准访问工作台的网络。使用令牌时，请手动填写地址和令牌。")
-                        .setPositiveButton("知道了", null).show()
-                }
-            }.start()
+            verifyHub(address, "") { onVerified(address) }
         }.show()
+}
+
+internal fun Activity.verifyHub(address: String, token: String, onVerified: () -> Unit) {
+    val previous = Prefs(this).hub
+    val progress = AlertDialog.Builder(this).setMessage("正在检查连接…").setNegativeButton("取消", null).show()
+    Thread {
+        val ok = runCatching {
+            val r = HubClient(address, token).get("/api/device/info")
+            r.ok && JSONObject(r.body).let { it.has("user") && it.has("ingest") && it.has("stream") }
+        }.getOrDefault(false)
+        runOnUiThread {
+            if (isDestroyed || isFinishing || !progress.isShowing) return@runOnUiThread
+            progress.dismiss()
+            if (previous != Prefs(this).hub) return@runOnUiThread
+            if (ok) onVerified()
+            else AlertDialog.Builder(this).setTitle("无法连接工作台")
+                .setMessage("请检查地址和手机网络。如果工作台需要访问令牌，请使用手动连接并核对令牌。")
+                .setPositiveButton("知道了", null).show()
+        }
+    }.start()
 }

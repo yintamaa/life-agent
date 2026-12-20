@@ -88,7 +88,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!prefs.configured) {
-            openSettings()
+            startActivity(Intent(this, WelcomeActivity::class.java))
             return
         }
         // Reload when the address or the token changed (e.g. a fixed token

@@ -61,11 +61,7 @@ class SettingsActivity : Activity() {
 
         section("连接工作台")
         hint("在电脑上打开工作台的手机连接页，扫描二维码。也可以先用示例体验一次审批。")
-        button("扫码连接") {
-            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                .setPrompt("扫描工作台手机连接码").setBeepEnabled(false).setOrientationLocked(false)
-                .setCaptureActivity(PhoneScanner::class.java).initiateScan()
-        }
+        button("扫码连接") { scanHub() }
         button("离线体验") { tryOffline() }
         button("检查更新 · " + BuildConfig.VERSION_NAME) { checkUpdates() }
         section("手动连接")
@@ -219,17 +215,6 @@ class SettingsActivity : Activity() {
                 }
             }
         }.start()
-    }
-
-    /**
-     * Plain http is fine over Tailscale (WireGuard encrypts it) and to this
-     * phone or the emulator host; anywhere else the token, SMS and
-     * notifications travel in clear text.
-     */
-    private fun cleartextWarning(url: String): String {
-        if (!url.startsWith("http://")) return ""
-        val host = Uri.parse(url).host ?: ""
-        return if (Prefs.isTrustedPlainHost(host)) "" else "⚠ 这是未加密的 http 地址：令牌、短信和通知会明文传输。建议经 Tailscale 访问，或用 https。"
     }
 
     private fun scanNow() {

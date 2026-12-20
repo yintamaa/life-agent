@@ -15,7 +15,7 @@ Android 8.0+ · [手机扫码下载与历史版本](https://yintamaa.github.io/l
 
 <a href="https://yintamaa.github.io/life-agent/"><img src="docs/assets/android-download-qr.png" width="185" alt="用手机系统相机扫码打开下载页"></a>
 
-<sub>用手机相机扫码。安装后点「离线体验」，无需登录或部署 Hub。</sub>
+<sub>用手机相机扫码。首次打开就能点「离线体验」，让小刺起草回复，无需登录或部署 Hub。</sub>
 </details>
 
 ![新版「今天」页，左侧列出运行中的会话，右侧显示等待批准的命令和待确认的任务](docs/assets/today.png)

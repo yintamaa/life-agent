@@ -1,10 +1,19 @@
 package io.github.yintamaa.lifeagent
 
 import io.github.yintamaa.lifeagent.mobile.Mobile
+import io.github.yintamaa.lifeagent.mobile.Demo
 import org.junit.Assert.*
 import org.junit.Test
 
 class MobileTest {
+    @Test fun simulatedSendKeepsReviewedText() {
+        assertNull(Demo.INBOX.send().draft)
+        assertNotEquals(Demo.DRAFT.draft, Demo.REVISED.draft)
+        for (step in listOf(Demo.DRAFT, Demo.REVISED)) {
+            assertEquals(step.draft, step.send().draft)
+            assertEquals(step.send(), step.send().send())
+        }
+    }
     @Test fun addressOnly() {
         val p = "life-agent:connect:"
         val url = "https://hub.example.org:8443"
