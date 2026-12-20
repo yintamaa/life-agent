@@ -10,6 +10,7 @@ interface Probes {
 }
 interface Links {
   downloads?: string;
+  ios?: string;
   agent: string; channels: string; phone?: string; personal: string; guide: string; pair?: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
 }
 
@@ -137,7 +138,8 @@ export function Setup({ probes, links, selected, paired = false, embedded = fals
       {selected === "phone" && <>
         <p>在同一 Wi-Fi 下，把电脑工作台带到手机上。</p>
         <ol>
-          <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a>}（Android 8.0 及以上）。</li>
+          <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a>}（Android 8.0 及以上）。
+            {links.ios && <>iPhone 请按<a href={links.ios} target="_blank" rel="noreferrer">iOS 构建指南 ↗</a>从 Xcode 安装（iOS 16 及以上）。</>}</li>
           <li>在电脑生成配对码。手机打开 App，扫码或输入 12 位配对码。</li>
           <li>在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。</li>
         </ol>

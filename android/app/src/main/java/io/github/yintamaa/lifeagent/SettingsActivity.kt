@@ -25,6 +25,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import io.github.yintamaa.lifeagent.mobile.ReminderCheck
+import io.github.yintamaa.lifeagent.mobile.ReceiverState
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -37,6 +38,9 @@ class SettingsActivity : Activity() {
     private lateinit var deviceName: EditText
     private lateinit var backfill: EditText
     private lateinit var status: TextView
+    private lateinit var receiverState: TextView
+    private lateinit var recheck: Button
+    private var receiverRequest = 0
     private lateinit var smsState: TextView
     private lateinit var notifyState: TextView
     private lateinit var keepState: TextView
@@ -95,6 +99,11 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, "设备名已保存", Toast.LENGTH_SHORT).show()
         }
 
+        section("手机消息接收")
+        receiverState = text("").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        recheck = button("检查电脑接收状态") { checkReceiver() }
+        hint("查看工作台消息和接收审批提醒不需要采集权限。")
+
         section("短信")
         smsState = text("")
         toggle("采集短信（收件箱和已发送）", prefs.smsEnabled) {
@@ -127,10 +136,35 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         ui.post(tick)
+        checkReceiver()
+    }
+
+    private fun checkReceiver() {
+        val hub = prefs.hub
+        val request = ++receiverRequest
+        recheck.isEnabled = false
+        if (!hub.configured) {
+            receiverState.text = "请先连接工作台。"
+            return
+        }
+        receiverState.text = "正在检查电脑接收状态…"
+        Thread {
+            val result = try {
+                val response = HubClient.from(hub).get("/api/device/info")
+                ReceiverState.from(response.code, response.body)
+            } catch (_: Exception) { ReceiverState.UNKNOWN }
+            runOnUiThread {
+                if (request == receiverRequest && !isFinishing && !isDestroyed && prefs.hub == hub) {
+                    recheck.isEnabled = true
+                    receiverState.text = result.message
+                }
+            }
+        }.start()
     }
 
     override fun onPause() {
         super.onPause()
+        receiverRequest++
         ui.removeCallbacks(tick)
     }
 

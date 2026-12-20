@@ -1,0 +1,68 @@
+"""Exercise a fresh disposable CI emulator through Android UI Automator."""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", "-s", "emulator-5580", *args], timeout=30).decode("utf-8", "replace")
+
+
+def shell(*args):
+    return adb("shell", *args)
+
+
+def find(label, tap=False, match="exact"):
+    end = time.monotonic() + 45
+    labels = []
+    while time.monotonic() < end:
+        xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+        if "<hierarchy" not in xml or "</hierarchy>" not in xml:
+            time.sleep(0.4)
+            continue
+        nodes = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + 12])
+        labels = []
+        for node in nodes.iter("node"):
+            values = [node.get("text", ""), node.get("content-desc", "")]
+            labels.extend(v for v in values if v)
+            if not any((label in v if match == "contains" else label == v) for v in values):
+                continue
+            if tap:
+                left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+                if left == right or top == bottom:
+                    continue
+                shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+            print("Checked", label)
+            return
+        time.sleep(0.35)
+    raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {labels[-18:]}")
+
+
+if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu").strip() != "1":
+    raise RuntimeError("Requires the disposable Android emulator in CI")
+if "life-mobile-ci" not in adb("emu", "avd", "name"):
+    raise RuntimeError("Unexpected Android test device")
+package = "io.github.yintamaa.lifeagent"
+component = package + "/.MainActivity"
+adb("install", "android/app/build/outputs/apk/debug/app-debug.apk")
+shell("am", "start", "-W", "-n", component)
+find("扫码连接")
+find("输入 Hub 配对码", tap=True)
+find("XXXX  XXXX  XXXX", tap=True)
+shell("input", "text", sys.argv[1])
+shell("input", "keyevent", "KEYCODE_ENTER")
+find("消息", tap=True)
+find("外部消息")
+find("模拟器会话", tap=True, match="contains")
+find("思考", tap=True, match="contains")
+find("低 / low", tap=True, match="contains")
+find("低 / low", match="contains")
+shell("input", "keyevent", "KEYCODE_BACK")
+find("外部消息")
+shell("am", "force-stop", package)
+shell("am", "start", "-W", "-n", component)
+find("消息")
+print("Paired Android WebView reopened without a new invite")

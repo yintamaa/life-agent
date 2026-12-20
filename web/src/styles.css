@@ -1004,7 +1004,10 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .messages-page .page-title-row { flex-wrap: wrap; }
 .messages-page .inbox-sources button { min-height: 40px; }
 .messages-page .page-title-actions { flex-wrap: wrap; justify-content: flex-end; }
-.messages-page .inbox-empty { padding: 20px; text-align: center; overflow-y: auto; }
+.messages-page .inbox-empty { min-height: 0; padding: 20px; text-align: center; overflow-y: auto; justify-content: flex-start; }
+.messages-page .inbox-empty > * { flex-shrink: 0; }
+.messages-page .inbox-empty > :first-child { margin-top: auto; }
+.messages-page .inbox-empty > :last-child { margin-bottom: auto; }
 .messages-page .inbox-empty strong { font-size: 18px; color: var(--text); }
 .messages-page .inbox-empty span { max-width: 24em; color: var(--text-2); line-height: 1.7; }
 .messages-page .inbox-empty .btn { margin-top: 6px; min-height: 42px; }

@@ -37,6 +37,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     @Published var loading = true
     @Published var manage = false
     @Published var stream = false
+    @Published var receiver: Bool?
     @Published var banner: String?
     @Published var reconnecting = false
     @Published var testTarget: String?
@@ -122,6 +123,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
                     try Task.checkCancellation()
                     manage = status.manage == true
                     stream = status.stream == true
+                    receiver = status.ingest
                     reconnecting = false
                     changed()
                     if stream && notifications == nil {
@@ -246,6 +248,17 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         changed()
+        // didFinish also fires when the JS bundle fails. Recover explicitly
+        // rather than leaving an empty, apparently connected workbench.
+        Task { [weak self, weak webView] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, let webView, webView === self.web, self.error == nil, !self.loading,
+                  !webView.isLoading, self.sameOrigin(webView.url) else { return }
+            let ready = try? await webView.evaluateJavaScript("!!document.querySelector('#root > *')")
+            if ready as? Bool == false, self.error == nil, !self.loading {
+                self.error = .malformed
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

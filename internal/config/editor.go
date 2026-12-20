@@ -33,6 +33,7 @@ func fields(c *Config) []configedit.Field {
 		group, _, _ := strings.Cut(key, ".")
 		result = append(result, configedit.Field{Key: key, Label: label, Hint: hint, Kind: kind, Group: group, Value: fmt.Sprint(value)})
 	}
+	add("device.enabled", "接收 Android 手机消息", "开启后，工作台会保存已配对手机上传的短信和通知，包括之前排队等待上传的内容。手机端仍需单独选择来源并授权。关闭后保留已收消息。", "bool", c.Device.Enabled)
 	t := c.Triage
 	add("triage.vip", "重要联系人", "这些联系人发来的消息会进入「需要看」。每行填一个昵称或关键词。", "list", strings.Join(t.VIP, "\n"))
 	add("triage.mute_patterns", "静音会话", "每行填一个会话标题关键词或正则表达式。匹配后只计未读，重要联系人也会静音。", "patterns", strings.Join(t.MutePatterns, "\n"))

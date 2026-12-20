@@ -116,6 +116,8 @@ assigned, err := worker.Assign(request)
 
 ## 2. 客户端：Android、iOS 和 Web 共用工作台
 
+三端回归复用现有 Task delivery 检查。移动端在隔离的 CI 模拟器中用 `scripts/mobile-test.sh` 运行。测试 Hub 仅编入 `mobiletest` 测试程序，只监听回环地址，使用临时库、真实配对和只读工作台，桌面确认、样本任务和模型目录由测试提供。Apple 调试模拟器只能在专属测试环境变量下解析保留码。发布构建和 iPhone 真机不包含该入口。此检查不代替真机、签名发布和真实模型执行。
+
 **决策（2026-12-21，TASK-111）**：手机需要一致的首次配对、设备身份和工作台体验。保留 PWA，同时提供 Android 和 iOS 原生宿主。下表为系统能力边界，实际实现与验证见各端文档。
 
 | 能力 | PWA | 原生 iOS | 原生 Android |

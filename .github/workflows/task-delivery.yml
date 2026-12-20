@@ -49,7 +49,7 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,12 +59,53 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: cd android && ./gradlew --console=plain testDebugUnitTest assembleDebug lintRelease
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: cd web && pnpm install --frozen-lockfile && pnpm build
+      - name: Verify paired Android WebView on an isolated emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$image" emulator
+          echo no | avdmanager create avd -n life-mobile-ci -k "$image" --device pixel_6
+          if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -un)" /dev/kvm; fi
+          adb start-server
+          emulator -avd life-mobile-ci -port 5580 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" || true' EXIT
+          for attempt in $(seq 1 120); do
+            if adb -s emulator-5580 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            if ! kill -0 "$emulator_pid"; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            sleep 2
+          done
+          adb -s emulator-5580 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5580 shell wm dismiss-keyguard
+          sh scripts/mobile-test.sh android
 
   ios:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: sh scripts/ios-test.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: cd web && pnpm install --frozen-lockfile && pnpm build
+      - run: sh scripts/mobile-test.sh ios

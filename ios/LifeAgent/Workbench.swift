@@ -117,6 +117,11 @@ private struct WorkbenchScreen: View {
                     }
                     Section("消息来源") {
                         Text("可查看工作台已连接的消息。iOS 不允许读取其他 App 的通知和短信收件箱。")
+                        if !session.reconnecting, let enabled = session.receiver {
+                            Text(enabled ? "电脑已开启 Android 消息接收。" : "电脑未开启 Android 消息接收。查看工作台消息无需开启。")
+                        } else {
+                            Text("暂时无法确认电脑接收状态。")
+                        }
                     }
                 }
                 .navigationTitle("手机设置").navigationBarTitleDisplayMode(.inline)

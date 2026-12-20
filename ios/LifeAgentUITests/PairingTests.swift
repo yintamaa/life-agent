@@ -3,6 +3,9 @@ import XCTest
 final class PairingTests: XCTestCase {
     func testFirstLaunchAndInvalidInvite() {
         let app = XCUIApplication()
+        #if MOBILE_INTEGRATION
+        app.launchEnvironment["LIFEAGENT_SIMULATOR_TEST"] = "1"
+        #endif
         continueAfterFailure = false
         app.launch()
         let ready = app.staticTexts["你好，我是小刺"].waitForExistence(timeout: 30)
@@ -19,5 +22,39 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "ZZZZZZZZZZZZ")
         app.buttons["返回"].tap()
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
+        #if MOBILE_INTEGRATION
+        trySimulatorHub(app)
+        #endif
     }
+
+    #if MOBILE_INTEGRATION
+    private func trySimulatorHub(_ app: XCUIApplication) {
+        app.buttons["输入 Hub 配对码"].tap()
+        let field = app.textFields["12 位配对码"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        if field.value as? String == "ZZZZZZZZZZZZ" {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12))
+        }
+        field.typeText("ZZZZZ0000000")
+        app.buttons["请求配对"].tap()
+        XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 40), app.debugDescription)
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 20), app.debugDescription)
+        // Read a real task through the paired HTTPS transport and bridge.
+        let messages = web.buttons["消息"]
+        XCTAssertTrue(messages.waitForExistence(timeout: 35), app.debugDescription)
+        messages.tap()
+        let row = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "模拟器会话")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
+        row.tap()
+        let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "思考等级", "high")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 20), web.debugDescription)
+        XCTAssertTrue(web.textViews["继续会话"].waitForExistence(timeout: 8), web.debugDescription)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.webViews.buttons["消息"].waitForExistence(timeout: 30), app.debugDescription)
+    }
+    #endif
 }

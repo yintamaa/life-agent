@@ -1,0 +1,128 @@
+//go:build mobiletest
+
+package pairlink
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/yintamaa/life-agent/internal/api"
+	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/pairing"
+)
+
+// TestPhoneSimulator runs only in the isolated client test jobs. The paired
+// workbench and TLS handshake are real. Only the desktop confirmation, one
+// task and its model catalog are fixtures. Never serve a user's database or
+// shell, and never bind this one-use test invitation to a network interface.
+func TestPhoneSimulator(t *testing.T) {
+	platform := os.Getenv("MOBILE_TEST_PLATFORM")
+	host, code := "127.0.0.1", "ZZZZZ0000000"
+	switch platform {
+	case "android":
+		host = "10.0.2.2" // The Android emulator's alias for the host loopback.
+		var err error
+		code, err = pairing.Invite(netip.MustParseAddrPort(host+":32160"), "000000000")
+		must(t, err)
+	case "ios":
+	default:
+		t.Skip("run via scripts/mobile-test.sh")
+	}
+	const web = "web/dist"
+	if _, err := os.Stat(filepath.Join(web, "index.html")); err != nil {
+		t.Fatal("build web first")
+	}
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dir := t.TempDir()
+	filter, err := triage.New(triage.Config{})
+	must(t, err)
+	db, err := store.Open(filepath.Join(dir, "mobile.db"), filter)
+	must(t, err)
+	defer db.Close()
+	must(t, db.CreateTask(t.Context(), store.Task{
+		ID: "simulator", Title: "模拟器会话", Node: "simulator", Workspace: "sample", Runtime: "codex",
+		Status: store.TaskFailed, Error: "示例任务已停止", Effort: "high",
+	}))
+	app := api.NewServer(db, nil, nil, os.DirFS(web))
+	app.Work = work.New(db)
+	phone := app.PhoneHandler()
+	h, err := NewHub(t.Context(), dir, "测试工作台", nil)
+	must(t, err)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(t, err)
+	der, err := lanCertificate(host, key)
+	must(t, err)
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(t, err)
+	ln, err := net.Listen("tcp4", "127.0.0.1:32160")
+	must(t, err)
+	defer ln.Close()
+	h.lan.listener = ln
+	h.lan.requests = map[string]map[*http.Request]context.CancelFunc{}
+	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(spki))
+	h.lan.code, h.lan.until = code, time.Now().Add(15*time.Minute)
+	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
+		if manager || r.Method != http.MethodGet {
+			http.Error(w, "read only", 403)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/session/models":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"runtime":"codex","can_effort":true,"default":"example","models":[{"id":"example","efforts":["low","high"]}]}`)
+		default:
+			phone(false, w, r)
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/link/phone", h.enroll)
+	mux.HandleFunc("/", h.workbench)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 8 * time.Second}
+	defer srv.Close()
+	tlsCfg := &tls.Config{GetCertificate: rotatingCertificate(host, key, der, time.Now), MinVersion: tls.VersionTLS12}
+	closed := make(chan error, 1)
+	go func() { closed <- srv.Serve(tls.NewListener(ln, tlsCfg)) }()
+	fmt.Println("Simulator receiver ready", code)
+	// Simulate the desktop in the disposable test environment. Go tests
+	// separately cover a mismatched code, denial, expiration and revocation.
+	tick := time.NewTicker(300 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-closed:
+			t.Fatal(err)
+		case <-tick.C:
+			h.Lock()
+			var pending Request
+			for _, q := range h.pending {
+				pending = q
+				break
+			}
+			h.Unlock()
+			if pending.Mobile && pending.Key != "" {
+				must(t, h.act(Action{Op: "approve", ID: pending.Key, Code: pending.Verify}))
+				fmt.Println("Simulator test device paired")
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}

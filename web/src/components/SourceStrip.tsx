@@ -3,10 +3,8 @@ import { PlatformMark, STATE_LABEL } from "../platform";
 import { relTime } from "../lib/time";
 import { StatusPill, type Health } from "./StatusPill";
 import type { Source } from "../types";
-
-/** Phone-fed sources (Android app) sit in "connecting" until the first accepted item from this source. */
-export const waitingForPhone = (s: Source) =>
-  (s.platform === "sms" || s.platform === "notification") && s.state === "connecting" && !s.last_sync_at;
+import { waitingForPhone } from "../packages/inbox/receiver";
+export { waitingForPhone };
 
 export function sourceHealth(sources: Source[]): { health: Health; label: string } {
   if (!sources.length) return { health: "off", label: "未配置渠道" };

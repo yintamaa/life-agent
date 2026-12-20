@@ -47,7 +47,7 @@ function ConfiguredSource({ source }: { source: Source }) {
       <span className="task-pill">{waitingForPhone(source) ? "等待首次上报" : STATE_LABEL[source.state]}</span>
     </div>
     <p className="handoff-hint">{source.send_blocked || (source.can_send ? "已开启发送，实际投递未验证" : "只读")}
-      {" · 在 config.yaml 中管理"}</p>
+      {source.platform === "sms" || source.platform === "notification" ? " · 在「设置 → 手机消息接收」中管理" : " · 在 config.yaml 中管理"}</p>
     {source.state === "error" && source.error && <p className="notice">{source.error}</p>}
   </section>;
 }

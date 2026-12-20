@@ -61,6 +61,14 @@ public struct Invite: Equatable, Sendable {
         }
         guard value & 0x3fffffff < 1_000_000_000 else { throw PhoneError.invalidCode }
         let port = 32160 + Int((value >> 30) & 31)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+        // This reserved code is outside every real invitation network. It
+        // exercises TLS, enrollment and Keychain against a loopback test Hub.
+        if code == "ZZZZZ0000000", ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
+            origin = URL(string: "https://127.0.0.1:32160")!
+            return
+        }
+        #endif
         var offset = value >> 35
         for (base, size) in Self.networks {
             if offset < size {
@@ -91,6 +99,11 @@ public struct Hub: Codable, Sendable, Equatable {
         guard isHexKey(token), isHexKey(pin), origin.scheme == "https",
               let host = origin.host, let port = origin.port, (32160...32191).contains(port),
               origin.absoluteString == "https://\(host):\(port)" else { return false }
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+        if host == "127.0.0.1", port == 32160, ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
+            return true
+        }
+        #endif
         let octets = host.components(separatedBy: ".").compactMap(UInt8.init)
         guard octets.count == 4, octets.map(String.init).joined(separator: ".") == host else { return false }
         return octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||

@@ -1,6 +1,6 @@
 import { PairingLink, PairingURL } from "../packages/desk";
 import { RUNTIME_LABEL } from "../lib/task";
-import { isAndroidApp } from "../lib/push";
+import { isAndroidApp, isIOSApp } from "../lib/push";
 import { pairedPhone } from "../packages/phone";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
@@ -24,7 +24,7 @@ const setupProbes = {
   phone: () => req<{ingest: boolean; stream: boolean}>("/api/device/info"),
 };
 const repo = "https://github.com/yintamaa/life-agent";
-const setupLinks = { downloads: "https://yintamaa.github.io/life-agent/", agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
+const setupLinks = { ios: repo + "/blob/main/docs/ios.md", downloads: "https://yintamaa.github.io/life-agent/", agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
   guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
   step: (id: string) => "#/settings?setup=" + id,
   toolName: (id: string) => RUNTIME_LABEL[id] ?? id,
@@ -35,6 +35,8 @@ const load = () => req<Snapshot>("/api/settings", { headers });
 const save = (change: Change) => postJSON<Snapshot>("/api/settings", change, headers);
 const restart = "重启工作台后生效。请先等运行中的任务结束。";
 const groups = [
+  { id:"device", title:"手机消息接收", icon:<Smartphone/>, hint:"此设置只影响 Android 短信和通知。查看工作台消息、接收审批提醒无需开启。" + restart,
+    summary:"接收安卓手机上传的短信和通知", keywords:"Android 设备上报 采集 接入" },
   { id:"triage", title:"消息规则", icon:<Inbox/>, hint:"只影响新收到的消息，已有分类保持不变。",
     summary:"重要联系人、静音会话和未读提醒", keywords:"分拣 通知 @我 正则" },
   { id:"node", title:"任务与审批", icon:<Clock3/>, hint:restart, summary:"并发任务和审批等待时间", keywords:"后台 并发 上限 超时 node" },
@@ -46,7 +48,7 @@ const groups = [
 // permissions on every read and write, even if the UI hasn't refreshed yet.
 export function useWorkspaceSettings(active: boolean, local: boolean) {
   const paired = pairedPhone();
-  const mobile = isAndroidApp() || paired;
+  const mobile = isAndroidApp() || isIOSApp() || paired;
   const [manager, setManager] = useState<boolean>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -86,7 +88,8 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const setup = params.get("setup") || (section === "messages" ? "channels" : "");
   const guide = !isMock() && ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
   const preferences = section === "general" || section === "notifications";
-  const group = groups.find(g => g.id === section && allowed);
+  // The old device link opens local phone settings. Keep it separate from the Hub receiver.
+  const group = groups.find(g => (g.id === "device" ? "receiver" : g.id) === section && allowed);
   const phone = mobile && (section === "device" || setup === "phone");
   const detail = guide || preferences || !!group || phone;
   const [query, setQuery] = useState("");
@@ -114,13 +117,14 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const get = (key: string) => fields.find(f => f.key === key)?.value;
   const limit = get("node.max_concurrent");
   const summaries: Record<string, string> = {
+    device: get("device.enabled") === "true" ? "接收 Android 短信和通知" : "不接收 Android 短信和通知",
     node: (limit === "0" ? "不限任务数" : "同时 " + limit + " 个任务") + " · 审批限时 " + durationLabel(get("node.approval.timeout") || ""),
     team: "每轮最多 " + get("team.max_subtasks") + " 个子任务 · 最多 " + get("team.max_rounds") + " 轮",
   };
   if (allowed) for (const item of groups) {
     const current = fields.filter(f => f.group === item.id);
     if (!current.length) continue;
-    rules.push({ ...item, href:sectionLink(item.id), hint:summaries[item.id] || item.summary,
+    rules.push({ ...item, href:sectionLink(item.id === "device" ? "receiver" : item.id), hint:summaries[item.id] || item.summary,
       fields:current.map(f => f.label), badge:current.some(f => f.key in editor.draft) ? "未保存" :
         current.some(f => f.pending) ? "待重启" : undefined });
   }
@@ -133,7 +137,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   ];
   if (rules.length) categories.push({ title:"工作台规则", links:rules });
   if (!isMock()) categories.push({ title:"使用帮助", compact:true, links:[
-    ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"下载 Android App 和扫码步骤", keywords:"安卓 配对 安装 在手机上用" }] : []),
+    ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"安装与扫码步骤", keywords:"安卓 Android iPhone iOS 配对 安装 在手机上用" }] : []),
     { title:"查看历史对话", href:setupLinks.step("history"), icon:<History/>, hint:"在电脑上查看 T3 和 TRAE 历史" },
     { title:"配置说明", href:setupLinks.guide, icon:<BookOpen/>, external:true, hint:"查看完整使用指南" },
   ]});
@@ -194,7 +198,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
         </section>}
         {!guide && !preferences && phone && <section className="setup-check">
           <h2>已连接电脑工作台</h2>
-          <p>在右上角菜单的「手机设置」中管理通知、采集和重新配对。</p>
+          <p>在右上角菜单的「手机设置」中查看提醒和重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
           {paired && (failed ? <p role="alert">暂时无法检查管理权限，正在重试。</p> :
             manager === undefined ? <p role="status">正在检查权限…</p> : manager ? <p>这台手机可以管理工作台。请在设置里选择要修改的规则。</p> :
             <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}

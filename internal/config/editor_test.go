@@ -33,7 +33,7 @@ func TestEditor(t *testing.T) {
 	if strings.Contains(string(raw), "private-value") {
 		t.Fatal("secret exposed")
 	}
-	for key, value := range map[string]string{"triage.mute_patterns": "[", "node.max_concurrent": "-1", "node.approval.timeout": "0m", "assistant.max_open": "0", "qq.access_token": "x", "node.outside.control": "true"} {
+	for key, value := range map[string]string{"triage.mute_patterns": "[", "node.max_concurrent": "-1", "node.approval.timeout": "0m", "assistant.max_open": "0", "qq.access_token": "x", "node.outside.control": "true", "device.enabled": "yes", "device.keep_otp": "true"} {
 		if _, err = edit(&configedit.Change{Version: first.Version, Values: map[string]string{key: value}}); !errors.Is(err, configedit.ErrInvalid) {
 			t.Fatal(key, err)
 		}
@@ -69,6 +69,56 @@ func TestEditor(t *testing.T) {
 	if err != nil || loaded.QQ.AccessToken != "private-value" || loaded.Node.Approval.Timeout != time.Hour || loaded.Team.MaxRounds != 5 || len(loaded.Triage.VIP) != 2 {
 		t.Fatal("wrong reload", err)
 	}
+}
+
+func TestDeviceInboxRequiresRestartAndKeepsExistingFilters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("device:\n  keep_otp: false\n  im_apps: {app: Chat}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	startup, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := Editor(path, startup, func(*triage.Engine) { t.Fatal("unexpected live change") })
+	read := func(result configedit.Snapshot, value string, pending bool) {
+		t.Helper()
+		for _, field := range result.Fields {
+			if field.Key == "device.enabled" && field.Kind == "bool" && field.Group == "device" &&
+				field.Value == value && field.Pending == pending {
+				return
+			}
+		}
+		t.Fatalf("missing device.enabled=%s, pending=%t", value, pending)
+	}
+	snap, err := edit(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(snap, "false", false)
+	next, err := edit(&configedit.Change{Version: snap.Version, Values: map[string]string{"device.enabled": "true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(next, "true", true)
+	if startup.Device.Enabled {
+		t.Fatal("changed the running receiver")
+	}
+	c, err := Load(path)
+	if err != nil || !c.Device.Enabled || c.Device.KeepOTP || c.Device.IMApps["app"] != "Chat" {
+		t.Fatal("receiver or existing filters lost", err)
+	}
+	reloaded := Editor(path, c, nil)
+	snap, err = reloaded(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(snap, "true", false)
+	off, err := reloaded(&configedit.Change{Version: snap.Version, Values: map[string]string{"device.enabled": "false"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(off, "false", true)
 }
 
 func TestExamplePatch(t *testing.T) {

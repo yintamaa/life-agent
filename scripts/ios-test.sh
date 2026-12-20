@@ -17,7 +17,9 @@ if [ -z "$device" ]; then
   echo "Install an iOS simulator runtime in Xcode Settings > Components." >&2
   exit 1
 fi
+conditions=DEBUG
+if [ "${MOBILE_TEST_PLATFORM:-}" = ios ]; then conditions="DEBUG MOBILE_INTEGRATION"; fi
 xcodebuild -project ios/LifeAgent.xcodeproj -scheme LifeAgent -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
   -derivedDataPath "${IOS_DERIVED_DATA:-ios/DerivedData}" \
-  CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" test
+  SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conditions" CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" test

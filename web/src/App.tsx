@@ -117,12 +117,13 @@ export default function App() {
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
   // An older periodic request must not overwrite a newly confirmed connection.
   const outsideSeq = useRef(0);
+  const [outsideFailed, setOutsideFailed] = useState(false);
   const refreshOutside = useCallback(async () => {
     const seq = ++outsideSeq.current;
     try {
       const list = await api.outside();
-      if (seq === outsideSeq.current) setOutside(list);
-    } catch { /* retain the last snapshot until the next refresh */ }
+      if (seq === outsideSeq.current) { setOutside(list); setOutsideFailed(false); }
+    } catch { if (seq === outsideSeq.current) setOutsideFailed(true); }
   }, []);
   const taskSeq = useRef(0);
   const loadWork = useCallback(async () => {
@@ -130,7 +131,13 @@ export default function App() {
     const outside = refreshOutside();
     try {
       const [manual, automatic] = await Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")]);
-      if (taskSeq.current === seq) setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" });
+      if (taskSeq.current !== seq) return;
+      // The two recent feeds are capped. An older approval must remain actionable.
+      const tasks = new Map([...manual, ...automatic].map(t => [t.id, t]));
+      if (manual.length >= 100 || automatic.length >= 100) {
+        for (const item of await api.tasks("active", "approvals")) tasks.set(item.id, item);
+      }
+      if (taskSeq.current === seq) setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
     } catch (e) {
       if (taskSeq.current === seq) setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
     }
@@ -325,7 +332,7 @@ export default function App() {
           <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
-          <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: taskFeed.state,
+          <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
               onRefresh: loadWork, onOpen: id => {
                 if (ts.some(t => t.id === id && t.team?.role === "main")) visit("#/xiaoci?topic=current");
                 else openPreview(id);

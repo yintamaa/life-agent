@@ -57,6 +57,28 @@ test("工作台只显示真实动态，待处理优先，手动和自动任务�
   assert.doesNotMatch(render(rows),/ignore/);
 });
 
+test("手机消息区分未开启、等待首条、权限不足和状态读取失败", async t => {
+  const v = await server(t);
+  const { awaitingFirstMessage, ReceiverHelp } = await v.ssrLoadModule("/src/packages/inbox/receiver.tsx");
+  const sources = [{id:"sms", platform:"sms", state:"connecting"}, {id:"mail", platform:"mail", state:"ok"}];
+  assert.equal(awaitingFirstMessage(sources, []), false);
+  assert.equal(awaitingFirstMessage(sources, ["sms"]), true);
+  assert.equal(awaitingFirstMessage(sources, ["missing"]), false);
+  assert.equal(awaitingFirstMessage([{...sources[0], counts:{all:1}}], []), false);
+  const render = (platform, info) => renderToStaticMarkup(createElement(ReceiverHelp,
+    { platform, info, settings:"#/settings?section=receiver", phone:"life-agent://phone/settings", retry(){} }));
+  assert.match(render("android", {ingest:false}),/电脑未开启/);
+  assert.doesNotMatch(render("android", {ingest:false}),/href/);
+  for (const info of [{ingest:false, manage:true}, {ingest:false, pairing:true}]) {
+    assert.match(render("web", info),/section=receiver/);
+  }
+  assert.match(render("android", {ingest:true}),/打开手机设置/);
+  assert.match(render("ios", {ingest:true}),/iOS 无法读取/);
+  assert.doesNotMatch(render("ios", {ingest:true}),/打开手机设置/);
+  assert.match(render("android", null),/重试/);
+  assert.doesNotMatch(render("android", null),/未开启/);
+});
+
 test("iOS 原生请求带租约并区分 GET 与写入，绝不向跨域目标发送", async () => {
   const calls=[];
   const port={ios:true,postMessage(s){ const m=JSON.parse(s);calls.push(m);port.onmessage({data:JSON.stringify({id:m.id,status:200,body:"{}"})}); }};

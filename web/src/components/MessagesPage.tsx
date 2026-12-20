@@ -1,10 +1,11 @@
 import { PairingLink } from "../packages/desk";
 import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
+import { awaitingFirstMessage, ReceiverHelp, type Receiver } from "../packages/inbox/receiver";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { InboxTriage } from "./InboxTriage";
 import { InboxFilters, parseView } from "../packages/inbox";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, isMock, subscribe } from "../api";
+import { api, ApiError, isMock, req, subscribe } from "../api";
 import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { ChannelGuide, FeishuLogin } from "./ChannelGuide";
@@ -42,7 +43,11 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   agentReady?: boolean;
   onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
-  const [mode, setMode] = useState<"auto" | "work" | "external">(() => openChannels || initialConv || jumpTo ? "external" : "auto");
+  const [mode, setMode] = useState<"auto" | "work" | "external">(() => {
+    if (openChannels || initialConv || params.has("v") || jumpTo) return "external";
+    const previous = history.state?.inboxMode;
+    return previous === "work" || previous === "external" ? previous : "auto";
+  });
   const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<string[]>([]);
   const [historyOnly, setHistoryOnly] = useState(false);
@@ -220,6 +225,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
     jumpSeq.current++;
     setMode("external");
     if (manual && matchMedia("(max-width: 760px), (pointer: coarse)").matches && !history.state?.inboxDetail) {
+      history.replaceState({ ...history.state, inboxMode: "external" }, "");
       history.pushState({ ...history.state, inboxDetail: c.id }, "");
     }
     setReceipt(manual && receipts && !isMock() && c.source === "extension:larkx:larkx"
@@ -227,7 +233,9 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
     setSelected(c);
     if (c.unread > 0 || c.mentions > 0) {
       api.read(c.id, c.last_message_at).then(() => {
-        setConvs((list) => list.map((x) => (x.id === c.id ? { ...x, unread: 0, mentions: 0 } : x)));
+        // A newer arrival can land between opening a row and saving its read marker.
+        setConvs(list => list.map(x => x.id === c.id && x.last_message_at === c.last_message_at
+          ? { ...x, unread: 0, mentions: 0 } : x));
         loadCounts(); loadSources();
       }).catch(() => setNotice("未能保存已读状态，重新打开会话可重试"));
     }
@@ -249,15 +257,32 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   };
 
   const noSources = !sources.length && !selected && !convs.length;
-  const empty = noSources && !listError && !loading && sourceState === "ready";
+  const waiting = !selected && !convs.length && view === "all" && awaitingFirstMessage(sources, filters);
+  const empty = (noSources || waiting) && !listError && !loading && sourceState === "ready";
   const checking = noSources && !listError && (loading || sourceState === "loading");
   const work = mode === "work" || (mode === "auto" && (empty || (noSources && (sourceState === "error" || listError))));
+  useEffect(() => {
+    if (mode === "auto" && !loading && sourceState !== "loading") setMode(work ? "work" : "external");
+  }, [mode, loading, work, sourceState]);
+  const [receiver, setReceiver] = useState<Receiver | null>();
+  const [check, recheck] = useState(0);
+  useEffect(() => {
+    if (work || !empty || mock) return;
+    let live = true;
+    setReceiver(undefined);
+    req<Receiver>("/api/device/info").then(info => {
+      if (live) setReceiver(typeof info.ingest === "boolean" ? info : null);
+    }).catch(() => { if (live) setReceiver(null); });
+    return () => { live = false; };
+  }, [empty, work, mock, check]);
   const switchMode = (target: "work" | "external") => {
     jumpSeq.current++;
     if (history.state?.inboxDetail) history.back();
+    else history.replaceState({ ...history.state, inboxMode: target }, "");
     setSelected(null); setMode(target);
   };
   const retry = () => {
+    recheck(n => n + 1);
     setSourceState("loading");
     setLoading(true);
     refreshAll.current();
@@ -310,12 +335,12 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
         <div className="thread-placeholder" role="status">正在检查消息来源…</div>
       ) : empty ? (
         <section className="thread-placeholder inbox-empty" role="status">
-          <Hedgehog mood="idle" size={80} />
-          <strong>尚未连接外部消息来源</strong>
-          <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>
-          {isAndroidApp() && <span>如需同步手机通知或短信，请先在「手机设置」查看采集范围和授权。</span>}
-          {isIOSApp() && <span>iOS 不允许读取其他 App 的通知和短信收件箱。可查看电脑已接入的消息。</span>}
-          {/LifeAgentSettings\/1\b/.test(navigator.userAgent) && <a className="btn btn-ghost" href="life-agent://phone/settings">打开手机设置</a>}
+          <Hedgehog mood="idle" size={60} />
+          <strong>{waiting ? "等待手机首次上传" : "尚未连接外部消息来源"}</strong>
+          {!waiting && <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>}
+          {!mock && <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
+            phone={/LifeAgentSettings\/1\b/.test(navigator.userAgent) ? "life-agent://phone/settings" : undefined}
+            settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>}
           <button className="btn btn-primary" onClick={() => switchMode("work")}>查看工作台消息</button>
           <button className="btn btn-ghost" onClick={retry}>重新检查</button>
         </section>
