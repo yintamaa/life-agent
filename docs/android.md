@@ -137,3 +137,7 @@ App 侧的可靠性：
 2. 更新 `android/app/build.gradle.kts` 的 versionName，每次升级递增 versionCode。先运行 `make android-test android`。本地未配置签名时产物仅供测试。
 3. 在审核过的提交上推送 `android-v<versionName>` 标签会触发公开发布。工作流运行测试和 lint，重新签名，验证对齐、证书、包名、版本和调试标志，再上传 `life-agent.apk`、`life-agent.apk.sha256` 和 `android.json`。缺少签名配置时发布失败。
 4. 下载两个文件并运行 `shasum -a 256 -c life-agent.apk.sha256`。可用 `scripts/android-verify.sh life-agent.apk 0.1.0 "$ANDROID_CERT_SHA256"` 独立复核，版本按实际替换。指定 `ANDROID_HOME`，Build Tools 默认 35.0.0，可用 `BUILD_TOOLS_VERSION` 覆盖。
+
+### 原生审批的限制
+
+「待我审批」会先展示工具、输入、申请原因和到期时间。对可辨认的 Bash 命令，需要核对完整命令再勾选确认。只有路径、调用标识、截断摘要或 App 无法核对的工具时，手机端仍可拒绝，请回到任务检查原始操作。送达结果不明时请核对原任务，App 不会自动重发。

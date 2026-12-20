@@ -45,39 +45,66 @@ class ApprovalInbox(
 
         private fun classify(): Detail {
             val value = input.trim()
-            return when {
-                value.isEmpty() -> Detail.MISSING
-                value.endsWith("…") || (value.endsWith("...") && !value.endsWith("/...")) -> Detail.SUMMARY
-                value == id || value == taskId -> Detail.REFERENCE
-                tool in setOf("Edit", "Write", "MultiEdit") -> Detail.SCOPE
-                tool == "Bash" -> {
-                    // A bare token (including a real no-argument command) cannot be
-                    // distinguished from an opaque call reference with this contract.
-                    if (value.none { it == ' ' || it == '\t' || it == '\n' } ||
-                        value.startsWith("{") || (value.startsWith("[") && !value.startsWith("[ ") && !value.startsWith("[[ "))) Detail.REFERENCE
-                    else Detail.COMMAND
-                }
-                else -> {
-                    val args = try { parse(value) as? JSONObject } catch (_: Exception) { null }
-                    // Only recognize tools whose operation and target can both be checked.
-                    // A path, identifier or arbitrary object is insufficient evidence.
-                    fun has(key: String) = !(args?.opt(key) as? String).isNullOrBlank()
-                    val sufficient = when (tool) {
-                        "Append" -> has("path") && has("text")
-                        "NotebookEdit" -> has("notebook_path") && has("cell_id") && has("new_source") &&
-                            args?.opt("edit_mode") == "replace"
-                        "WebFetch" -> has("url") && has("prompt")
-                        "WebSearch" -> has("query")
-                        else -> false
-                    }
-                    if (sufficient) Detail.ARGUMENTS else Detail.MISSING
-                }
+            if (value.isEmpty()) return Detail.MISSING
+            // node.agentInput clips serialized input with U+2026. ASCII dots are
+            // ordinary shell data, notably the Go package wildcard ./...
+            if (value.endsWith("…")) return Detail.SUMMARY
+            if (value == id || value == taskId) return Detail.REFERENCE
+            return when (tool) {
+                "Edit", "Write", "MultiEdit" -> Detail.SCOPE
+                "Bash" -> if (recognizableCommand(value)) Detail.COMMAND else Detail.REFERENCE
+                else -> classifyArguments(value)
             }
+        }
+
+        private fun classifyArguments(value: String): Detail {
+            val args = try { parse(value) as? JSONObject } catch (_: Exception) { null }
+                ?: return Detail.MISSING
+            // The hook passes arbitrary tool input. Do not coerce numbers, nulls or
+            // nested objects to strings, or infer an operation from the object size.
+            fun hasText(key: String) = !(args.opt(key) as? String).isNullOrBlank()
+            val complete = when (tool) {
+                "NotebookEdit" -> {
+                    // Policy.Decide knows the target only. No verified cell/change
+                    // schema is supplied by the approval contract.
+                    return if (hasText("file_path") || hasText("notebook_path")) {
+                        Detail.NOTEBOOK
+                    } else Detail.MISSING
+                }
+                // Tool argument names from pkg/agent/claude.go and the Persona input mapper.
+                "WebSearch" -> hasText("query")
+                "Grep", "Glob" -> hasText("pattern") && (!args.has("path") || hasText("path"))
+                else -> return Detail.UNKNOWN
+            }
+            return if (complete) Detail.ARGUMENTS else Detail.MISSING
+        }
+
+        // Positive evidence for offering manual review, never an execution policy.
+        // Like work.shellActivity, look for a known command head. Arbitrary paths
+        // and item IDs can contain spaces; an unfamiliar head stays deny-only.
+        private fun recognizableCommand(value: String): Boolean {
+            val head = value.takeWhile { it != ' ' && it != '\t' && it != '\n' }
+            if (head.length == value.length) return false
+            if (head == "[") return shellTest.containsMatchIn(value)
+            return head in commandHeads
+        }
+
+        private companion object {
+            val commandHeads = setOf(
+                "git", "go", "cargo", "make", "gradle", "./gradlew", "npm", "pnpm", "yarn",
+                "npx", "tsc", "pytest", "jest", "vitest", "python", "python3", "node",
+                "sh", "bash", "/bin/bash", "zsh", "cd", "ls", "cat", "head", "tail", "wc",
+                "rg", "grep", "find", "sed", "echo", "printf", "touch", "mkdir", "cp", "mv", "rm"
+            )
+            // A bracketed shell predicate has an operator and operand, unlike a JSON array.
+            val shellTest = Regex("""^\[\s+-[a-zA-Z]\s+\S.*?\s+\](?:$|\s*(?:&&|\|\||;)\s*\S)""")
         }
 
         private enum class Detail(val warning: String) {
             MISSING("缺少可核对的操作参数，无法批准。请回到任务核对。"),
-            REFERENCE("可能只有调用标识，无法核实实际操作。请回到任务核对，当前仅可拒绝。"),
+            REFERENCE("无法核实完整操作，输入可能只是路径或调用标识。请回到任务核对，当前仅可拒绝。"),
+            NOTEBOOK("已提供笔记本路径，但无法核实目标单元格和具体改动。请回到任务核对，当前仅可拒绝。"),
+            UNKNOWN("无法核实此工具所需的操作参数。请回到任务核对，当前仅可拒绝。"),
             SCOPE("可能只有文件路径、授权范围或调用标识，缺少具体改动。请回到任务核对，当前仅可拒绝。"),
             SUMMARY("输入可能已截断，无法批准。请回到任务核对完整操作。"),
             COMMAND("Hub 未区分命令和调用标识。请确认所示内容是完整命令后再批准。"),
@@ -229,7 +256,10 @@ class ApprovalInbox(
                     result.feedback.error.isNotEmpty() -> screen = result.feedback
                     else -> {
                         if (result.terminal) closed += item.id
-                        load(result.feedback.notice, result.feedback.verifyDelivery)
+                        val reminder = "此前决定的送达结果不明，请核对原任务。"
+                        val notice = if (previousRisk && !result.feedback.notice.contains("送达结果不明"))
+                            result.feedback.notice + "\n" + reminder else result.feedback.notice
+                        load(notice, previousRisk || result.feedback.verifyDelivery)
                     }
                 }
             }

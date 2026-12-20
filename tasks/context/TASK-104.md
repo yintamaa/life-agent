@@ -19,3 +19,5 @@
 
 - GitHub Actions [50608422876](https://github.com/yintamaa/life-agent/actions/runs/50608422876) 成功，正式发布 [Android 0.2.1](https://github.com/yintamaa/life-agent/releases/tag/android-v0.2.1)（versionCode 3，4790d41）。从首页目标地址匿名下载 APK、校验文件和 android.json，证书、包名、版本、对齐和摘要通过。36 项 Android 单测通过，含独立 JVM 运行的 25 项测试，lint 0 错误，2 项依赖版本和资源限定警告。
 - Android 15 模拟器里旧版检查更新一次重试后识别 0.2.1，点击下载进入浏览器。使用 ADB 覆盖安装从 GitHub 下载的正式包，检查更新显示最新。未验证系统浏览器完整安装流程。0.2.1 隔离连接验证只有路径的 NotebookEdit 禁用批准，Go 包通配符可核对。团队分支后续候选和实际发布版本独立记录，不等同于公开包验收。
+
+- 第 9 轮团队 Goal 结束，独立复核通过第二次返工的隔离审批页。整合该版本到 0.2.2，明确限制无法辨明的命令和结构化参数。复核还发现先前不确定回执可能被另一条成功审批覆盖，已保留风险标志并补跨审批回归。45 项 Android 测试和 lint 构建通过，待公开包复验。已验证本机运行 Hub 的手机连接页返回 200。
