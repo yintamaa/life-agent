@@ -149,6 +149,8 @@ assigned, err := worker.Assign(request)
 
 `internal/pairlink` 复用项目现有 WebSocket 依赖。内嵌的 `panel.html` 不需要前端库，由宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。
 
+电脑配对页的 `View.ShortID` 取该端证书指纹前 10 个十六进制字符，便于用户对照同名目标。授权和切换仍使用完整身份，九位匹配码只用于首次找路。两个 Hub 可使用同一中继地址。切换前先探测已授权的目标，探测失败时保留当前连接。中继可部署在支持 WebSocket 的 HTTPS 隧道后，仅转发 `/link/wait` 和 `/link/join`。公网试用范围见 [TASK-109](../../tasks/context/TASK-109.md)。
+
 ### Hub 配对码和 Android 工作台（TASK-108）
 
 - `pkg/pairing` 使用 Go 标准库。用 `pairing.Invite(addrPort, pairing.Code())` 生成 12 位配对码，`pairing.ParseInvite(input)` 解析。仅支持私网 IPv4 或 100.64.0.0/10 及 32160–32191 端口。邀请不是访问凭证。宿主选择网络、建立加密监听、限制请求频率、设置 3 分钟单次邀请和 2 分钟核对期限。没有授权设备和有效邀请时关闭监听。节点在此通道里继续用前述双向身份校验。独立节点和内置节点各自保存选择，切换前检查并阻止并发接单。
