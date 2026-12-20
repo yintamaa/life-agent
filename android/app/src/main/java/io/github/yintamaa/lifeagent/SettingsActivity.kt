@@ -2,6 +2,7 @@ package io.github.yintamaa.lifeagent
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
@@ -12,8 +13,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -21,12 +24,13 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import io.github.yintamaa.lifeagent.mobile.ReminderCheck
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Hub address, permissions and live status. Built in code to keep the app dependency-free. */
+/** Connections, reminders and optional phone data sources. */
 class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
@@ -36,6 +40,11 @@ class SettingsActivity : Activity() {
     private lateinit var smsState: TextView
     private lateinit var notifyState: TextView
     private lateinit var keepState: TextView
+    private lateinit var reminderState: TextView
+    private lateinit var reminderButton: Button
+    private lateinit var testResult: TextView
+    private var renderedAction: ReminderCheck? = null
+    private var notificationPermissionDenied = false
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -47,6 +56,8 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        title = "手机设置"
+        Notifier.ensureChannels(this)
         actionBar?.setDisplayHomeAsUpEnabled(prefs.configured)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -61,15 +72,28 @@ class SettingsActivity : Activity() {
             val id = io.github.yintamaa.lifeagent.mobile.Invite.digest(hub.token.toByteArray()).take(10)
             hint("配对标识 $id · 在电脑的设备配对页可管理或撤销此手机")
         }
-        button("重新配对") { startActivity(Intent(this, WelcomeActivity::class.java)) }
+        button("重新配对") {
+            startActivity(Intent(this, WelcomeActivity::class.java)
+                .putExtra(WelcomeActivity.EXTRA_REVOKED, Status.rejected == prefs.hub))
+        }
         button("检查更新 · " + BuildConfig.VERSION_NAME) { checkUpdates() }
+        status = text("")
+
+        section("审批和任务提醒")
+        reminderState = text("")
+        reminderButton = button("") { reminderAction() }
+        testResult = text("").apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+
+        section("这台手机")
         deviceName = field("设备名", prefs.deviceName, InputType.TYPE_CLASS_TEXT)
         button("保存设备名") {
             prefs.deviceName = deviceName.text.toString().ifBlank { Build.MODEL ?: "android" }
             deviceName.setText(prefs.deviceName)
             Toast.makeText(this, "设备名已保存", Toast.LENGTH_SHORT).show()
         }
-        status = text("")
 
         section("短信")
         smsState = text("")
@@ -93,16 +117,11 @@ class SettingsActivity : Activity() {
         button("选择采集哪些 App") { startActivity(Intent(this, AppPickerActivity::class.java)) }
         hint("默认只选部分支付、银行、快递和出行类 App。开启后，所选应用的通知标题和正文会保存到已连接的工作台。")
 
-        section("保持在线")
+        section("后台运行")
         keepState = text("")
-        hint("审批和任务提醒通过与 hub 的长连接送达，不依赖 Google 推送。国产系统会清理后台，以下三项都要打开。")
-        button("允许显示通知") {
-            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
-            else openAppDetails()
-        }
+        hint("如果锁屏后收不到提醒，可按需允许后台运行或关闭电池优化。")
         button("关闭电池优化") { requestIgnoreBattery() }
         button("打开自启动 / 后台运行设置") { openAutostart() }
-        button("发送测试通知") { testPush() }
     }
 
     override fun onResume() {
@@ -129,29 +148,128 @@ class SettingsActivity : Activity() {
         }.start()
     }
 
-    private fun testPush() {
-        Thread {
-            val msg = try {
-                val r = HubClient.from(prefs).postJson("/api/push/test", "{}")
-                if (r.ok) {
-                    // "stream" counts every device on the hub, not just this phone.
-                    val stream = JSONObject(r.body).optInt("stream")
-                    if (!Status.streamConnected) "本机长连接未连上，收不到这条通知"
-                    else "已发出（hub 上 $stream 台设备在线），本机稍后应弹出通知"
-                } else HubClient.errorText(r)
-            } catch (e: Exception) {
-                e.message ?: e.javaClass.simpleName
+    private fun reminderCheck(stream: Status.Stream?): ReminderCheck {
+        val manager = getSystemService(NotificationManager::class.java)
+        fun enabled(id: String) = (manager.getNotificationChannel(id)?.importance ?: 0) > 0
+        return ReminderCheck.next(manager.areNotificationsEnabled(), enabled(Notifier.CH_APPROVAL),
+            enabled(Notifier.CH_TASK), stream?.target)
+    }
+
+    private fun refreshReminders(stream: Status.Stream?) {
+        if (Status.rejected == prefs.hub) {
+            renderedAction = null
+            reminderState.text = "授权已失效。请在电脑生成新码，点上方「重新配对」。"
+            reminderButton.visibility = View.GONE
+            testResult.visibility = View.GONE
+            return
+        }
+        reminderButton.visibility = View.VISIBLE
+        val check = reminderCheck(stream)
+        val (detail, action) = when (check) {
+            ReminderCheck.APP_BLOCKED -> "通知未开启。接收提醒无需读取短信或其他 App 的通知。" to
+                if (notificationPermissionDenied) "去系统设置开启通知" else "允许显示通知"
+            ReminderCheck.APPROVAL_BLOCKED -> "系统已关闭审批提醒。" to "开启「需要审批」通知"
+            ReminderCheck.TASK_BLOCKED -> "系统已关闭任务提醒。" to "开启「任务进展」通知"
+            ReminderCheck.DISCONNECTED -> if (Status.remindersUnavailable == prefs.hub)
+                "工作台暂未提供提醒。请在电脑检查推送是否开启。" to "重新连接"
+                else "暂时收不到提醒。请确认工作台正在运行，手机和电脑能互访。" to "重新连接"
+            ReminderCheck.LEGACY -> "此版本工作台只能向所有设备发送测试通知。" to "测试所有设备…"
+            ReminderCheck.READY -> "通知已开启，测试只发到这台手机。" to "测试本机提醒"
+        }
+        if (reminderState.text.toString() != detail) testResult.visibility = View.GONE
+        renderedAction = check
+        reminderState.text = detail
+        reminderButton.text = action
+    }
+
+    private fun openNotifications(channel: String? = null) {
+        val intent = Intent(if (channel == null) Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            else Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        if (channel != null) intent.putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+        runCatching { startActivity(intent) }.onFailure { openAppDetails() }
+    }
+
+    private fun reminderAction() {
+        val stream = Status.streamFor(prefs.hub)
+        // A reconnect between rendering and tapping must not silently turn
+        // a request to reconnect into a request to send a notification.
+        val action = reminderCheck(stream)
+        if (renderedAction != action || Status.rejected == prefs.hub) return refresh()
+        when (action) {
+            ReminderCheck.APP_BLOCKED -> {
+                if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionDenied &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
+                } else openNotifications()
             }
-            runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+            ReminderCheck.APPROVAL_BLOCKED -> openNotifications(Notifier.CH_APPROVAL)
+            ReminderCheck.TASK_BLOCKED -> openNotifications(Notifier.CH_TASK)
+            ReminderCheck.DISCONNECTED -> HubService.start(this, HubService.ACTION_RECONNECT)
+            ReminderCheck.LEGACY -> AlertDialog.Builder(this)
+                .setTitle("向所有设备发测试通知？")
+                .setMessage("已订阅的浏览器和其他手机也会收到。更新电脑工作台后即可只测试本机。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("发给所有设备") { _, _ -> stream?.let(::testPush) }.show()
+            ReminderCheck.READY -> stream?.let(::testPush)
+        }
+        refreshReminders(Status.streamFor(prefs.hub))
+    }
+
+    private fun testPush(stream: Status.Stream) {
+        if (!reminderButton.isEnabled || Status.streamFor(prefs.hub) !== stream) return
+        val legacy = stream.target.isBlank()
+        val expected = if (legacy) ReminderCheck.LEGACY else ReminderCheck.READY
+        if (reminderCheck(stream) != expected) return refresh()
+        reminderButton.isEnabled = false
+        testResult.visibility = View.VISIBLE
+        testResult.text = "正在等待工作台发来测试通知…"
+        Thread {
+            val message = try {
+                val client = HubClient.from(stream.hub)
+                val response = if (legacy) client.postJson("/api/push/test", "{}")
+                    else client.postJson("/api/device/test", JSONObject().put("target", stream.target).toString())
+                when {
+                    response.code == 401 -> "授权已失效，请重新配对。"
+                    response.code == 409 -> "连接已变化或繁忙，请稍后重试。"
+                    !response.ok -> "工作台未能发送测试通知，请稍后重试。"
+                    legacy -> "已请求工作台发送，请在通知栏确认。旧版无法核对本机送达情况。"
+                    else -> awaitTest(stream, JSONObject(response.body).getString("test_id"))
+                }
+            } catch (_: Exception) {
+                "未能确认通知，请检查工作台连接后重试。"
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                reminderButton.isEnabled = true
+                refresh()
+                if (Status.streamFor(prefs.hub) === stream && reminderCheck(stream) == expected) {
+                    testResult.text = message
+                } else testResult.visibility = View.GONE
+            }
         }.start()
     }
 
+    private fun awaitTest(stream: Status.Stream, id: String): String {
+        val until = SystemClock.elapsedRealtime() + 5000
+        while (SystemClock.elapsedRealtime() < until && Status.streamFor(prefs.hub) === stream) {
+            if (Notifier.testVisible(this, id)) return "本机通知栏已收到测试提醒。点通知可回到「今天」。"
+            Thread.sleep(200)
+        }
+        return "未能在通知栏确认本次提醒。如果没有收到，请检查系统通知设置后重试。"
+    }
+
     private fun refresh() {
+        val stream = Status.streamFor(prefs.hub)
+        refreshReminders(stream)
         val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
         val pending = try { Outbox.get(this).count() } catch (e: Exception) { -1 }
         status.text = buildString {
-            append("长连接：").append(if (Status.streamConnected) "已连接" else "未连接")
-            if (!Status.streamConnected && Status.streamError.isNotEmpty()) append("（").append(Status.streamError).append("）")
+            append(when {
+                Status.rejected == prefs.hub -> "这台手机的授权已失效"
+                stream != null -> "已连接工作台"
+                Status.remindersUnavailable == prefs.hub -> "提醒服务暂不可用"
+                else -> "正在连接工作台"
+            })
             append("\n待上传：").append(pending).append(" 条")
             if (Status.lastUploadAt > 0) append("；最近上传 ").append(fmt.format(Date(Status.lastUploadAt)))
             if (Status.lastUploadError.isNotEmpty()) append("\n上传出错：").append(Status.lastUploadError)
@@ -161,9 +279,7 @@ class SettingsActivity : Activity() {
         val apps = prefs.notificationSelection(prefs.hub).size
         notifyState.text = "通知使用权：" + (if (listenerGranted()) "已授权" else "未授权") + "；已选 $apps 个 App"
         val pm = getSystemService(PowerManager::class.java)
-        val notifOk = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-        keepState.text = "显示通知：" + (if (notifOk) "已允许" else "未允许") +
-            "；电池优化：" + (if (pm.isIgnoringBatteryOptimizations(packageName)) "已关闭" else "未关闭")
+        keepState.text = "电池优化：" + if (pm.isIgnoringBatteryOptimizations(packageName)) "已关闭" else "未关闭"
     }
 
     private fun granted(p: String) =
@@ -218,6 +334,9 @@ class SettingsActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFY) {
+            notificationPermissionDenied = grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED
+        }
         if (requestCode == REQ_SMS && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
             HubService.start(this, HubService.ACTION_SCAN)
         }
@@ -262,12 +381,14 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun button(label: String, onClick: () -> Unit) {
-        root.addView(Button(this).apply {
+    private fun button(label: String, onClick: () -> Unit): Button {
+        val button = Button(this).apply {
             text = label
             isAllCaps = false
             setOnClickListener { onClick() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        return button
     }
 
     private fun toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {

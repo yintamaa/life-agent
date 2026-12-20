@@ -51,7 +51,9 @@ push:
 
 - **短信**　选好首次补采天数，打开「采集短信」，授权读取短信。联系人只用于显示名字，可以拒绝。
 - **通知采集**　先「选择采集哪些 App」，再启用采集和系统「通知使用权」。
-- **审批提醒**　允许显示通知，点「发送测试通知」。锁屏后收不到时，再按机型检查电池优化和自启动。
+- **审批和任务提醒**　点「允许显示通知」，再点「测试本机提醒」。只需允许本 App 显示通知，无需开启短信、联系人或其他 App 的通知使用权。若只关闭了一类提醒，按提示进入对应的系统开关。通知栏收到测试后，点它回到「今天」。锁屏后收不到时，再按机型检查电池优化和自启动。
+
+0.3.3 和新版电脑工作台只测试这台手机。仍用旧版电脑工作台时，会先询问是否通知所有设备。可以取消，更新电脑工作台后再试。
 
 ### 小刺的移动界面
 
@@ -100,7 +102,8 @@ make android-test   # JVM 单元测试 + lint
 | --- | --- |
 | `POST /link/phone` | 配对请求、确认轮询和取消，只在所选私网加密端口开放 |
 | `POST /api/device/ingest` | 批量上报：`{device, items:[{kind:"sms", at, address, contact?, body, sent?} \| {kind:"notification", at, package, app, title, text}]}`，一次最多 500 条，返回 `{stored, skipped}` |
-| `GET /api/device/stream` | SSE。`hello` 事件告知续传位置；`notify` 事件的 data 是 `push.Notification` JSON；事件 id 为 `<epoch>-<seq>`，断线后带 `Last-Event-ID` 补发；每 25 秒一次心跳 |
+| `GET /api/device/stream` | SSE。`hello` 告知续传位置和仅本次连接有效的 `test_target`。`notify` 携带 `push.Notification` JSON。日常提醒带事件 id `<epoch>-<seq>`，断线后用 `Last-Event-ID` 补发。每 25 秒一次心跳 |
+| `POST /api/device/test` | 提交 `{"target":"<test_target>"}`，仅向对应在线连接投递测试。响应和通知的 `data` 带同一个 `test_id`。测试不进入补发历史，不改变续传位置。失效或队列满时返回 409 |
 | `GET /api/device/info` | 设置页检测 hub 是否开启了设备接入和推送 |
 | `POST /api/approvals/{id}` | 通知上的允许 / 拒绝，和网页相同 |
 

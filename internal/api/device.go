@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -16,12 +17,14 @@ import (
 //
 //	POST /api/device/ingest   {device, items:[…]}  → {stored, skipped}
 //	GET  /api/device/stream   SSE of notifications ("notify" events), id "<epoch>-<seq>"
+//	POST /api/device/test     test only the live stream identified by its hello
 //	GET  /api/device/info     what the hub supports, for the app's setup screen
 func (s *Server) registerDevice(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/device/connect", phoneConnect)
 	mux.HandleFunc("POST /api/device/connect", phoneConnect)
 	mux.HandleFunc("POST /api/device/ingest", s.deviceIngest)
 	mux.HandleFunc("GET /api/device/stream", s.deviceStream)
+	mux.HandleFunc("POST /api/device/test", s.deviceTest)
 	mux.HandleFunc("GET /api/device/info", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{
 			"ingest": s.Device != nil,
@@ -30,6 +33,29 @@ func (s *Server) registerDevice(mux *http.ServeMux) {
 			"manage": phoneManager(r),
 		})
 	})
+}
+
+// Keep the existing /api/push/test broadcast API for older clients. A
+// mobile test must never fall through to a broadcast, even on an older Hub.
+func (s *Server) deviceTest(w http.ResponseWriter, r *http.Request) {
+	if s.Feed == nil {
+		writeErr(w, http.StatusServiceUnavailable, "工作台未开启提醒")
+		return
+	}
+	var b struct{ Target string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&b); err != nil || b.Target == "" {
+		writeErr(w, http.StatusBadRequest, "请选择当前连接")
+		return
+	}
+	id := rand.Text()
+	if !s.Feed.TestDevice(b.Target, push.Notification{
+		Title: "工作台提醒测试", Body: "这台手机已收到测试通知。点此回到今天。",
+		Kind: "test", Tag: "test", URL: "#/today", Data: map[string]string{"test_id": id},
+	}) {
+		writeErr(w, http.StatusConflict, "手机连接已变化或繁忙，请稍后重试")
+		return
+	}
+	writeJSON(w, map[string]string{"test_id": id})
 }
 
 func (s *Server) deviceIngest(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +122,7 @@ func (s *Server) deviceStream(w http.ResponseWriter, r *http.Request) {
 			after = 0
 		}
 	}
-	missed, ch, cancel := s.Feed.Subscribe(after)
+	missed, ch, target, cancel := s.Feed.SubscribeDevice(after)
 	defer cancel()
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -105,13 +131,18 @@ func (s *Server) deviceStream(w http.ResponseWriter, r *http.Request) {
 	epoch := strconv.FormatInt(s.Feed.Epoch(), 10)
 	write := func(e push.Entry) bool {
 		b, _ := json.Marshal(e.N)
-		_, err := w.Write([]byte("id: " + epoch + "-" + strconv.FormatInt(e.Seq, 10) + "\nevent: notify\ndata: " + string(b) + "\n\n"))
+		id := ""
+		if e.Seq > 0 { // ephemeral tests must not rewind Last-Event-ID
+			id = "id: " + epoch + "-" + strconv.FormatInt(e.Seq, 10) + "\n"
+		}
+		_, err := w.Write([]byte(id + "event: notify\ndata: " + string(b) + "\n\n"))
 		fl.Flush()
 		return err == nil
 	}
 	// Tell the app where it stands even when nothing is pending, so it can
 	// persist the resume point right away.
-	_, _ = w.Write([]byte("retry: 5000\nid: " + epoch + "-" + strconv.FormatInt(after, 10) + "\nevent: hello\ndata: {}\n\n"))
+	hello, _ := json.Marshal(map[string]string{"test_target": target})
+	_, _ = w.Write([]byte("retry: 5000\nid: " + epoch + "-" + strconv.FormatInt(after, 10) + "\nevent: hello\ndata: " + string(hello) + "\n\n"))
 	fl.Flush()
 	for _, e := range missed {
 		if !write(e) {

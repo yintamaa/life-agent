@@ -5,6 +5,36 @@ import (
 	"time"
 )
 
+func TestDeviceTestIsPrivateAndNeverReplayed(t *testing.T) {
+	f := NewFeed()
+	_, a, target, closeA := f.SubscribeDevice(0)
+	_, b, other, closeB := f.SubscribeDevice(0)
+	defer closeA()
+	defer closeB()
+	if target == "" || target == other || f.TestDevice("", Notification{}) ||
+		!f.TestDevice(target, Notification{Kind: "test"}) {
+		t.Fatal("invalid or shared target")
+	}
+	if len(a) != 1 || len(b) != 0 || f.Seq() != 0 {
+		t.Fatal("test leaked, dropped or advanced history")
+	}
+	if event := <-a; event.Seq != 0 || event.N.Kind != "test" {
+		t.Fatal("unexpected test")
+	}
+	closeA()
+	missed, _, next, closeC := f.SubscribeDevice(0)
+	defer closeC()
+	if len(missed) != 0 || next == target || f.TestDevice(target, Notification{}) {
+		t.Fatal("reconnect replayed a test or reused a stale target")
+	}
+	for range cap(b) {
+		f.Publish(Notification{Kind: "approval"})
+	}
+	if f.TestDevice(other, Notification{Kind: "test"}) || f.Subscribers() != 2 {
+		t.Fatal("testing displaced a live subscription")
+	}
+}
+
 func TestFeedReplayAndLive(t *testing.T) {
 	f := NewFeed()
 	f.Publish(Notification{Title: "1"})

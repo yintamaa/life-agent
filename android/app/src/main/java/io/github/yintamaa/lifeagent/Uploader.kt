@@ -26,7 +26,7 @@ object Uploader {
             try {
                 flush(app)
             } catch (e: Exception) {
-                Status.lastUploadError = e.message ?: e.javaClass.simpleName
+                Status.lastUploadError = "上传未完成，请检查电脑工作台和网络连接。"
                 Log.w(TAG, "flush", e)
             }
         }
@@ -78,7 +78,7 @@ object Uploader {
                 r.ok -> {
                     // 200 but not the hub's answer (wrong address, a login page
                     // in front of the hub): keep everything.
-                    Status.lastUploadError = "地址上的服务不是 life-agent hub（返回内容无法识别）"
+                    Status.lastUploadError = "无法确认工作台是否收到，已保留待上传内容。"
                     return
                 }
                 (r.code == 413 || r.code == 400) && batch > 1 -> batch /= 2
