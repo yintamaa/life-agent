@@ -359,6 +359,10 @@ function paint(v) {
     el('relayHint').textContent = v.Address ? (error ? '中继连接异常' : v.Status) : 'Tailscale 与自建中继'
     el('relayHint').classList.toggle('warn', !!error)
     el('code').textContent = v.Code.replace(/(\d{3})(?=\d)/g, '$1 ')
+    el('codeHint').textContent = !v.Address
+      ? '手机用这 9 位数字配对，需先在下方配置公网中继。已有局域网或 Tailscale 时，可直接扫码或输入 12 位码。'
+      : online ? '手机 App 或另一台电脑可输入这 9 位数字和下方中继地址。'
+      : '请等中继在线后再用这 9 位数字。已有局域网或 Tailscale 时，可直接扫码或输入 12 位码。'
     el('current').textContent = v.Address || '跨网时可配置自建中继，电脑和手机使用同一地址。'
     el('disable').hidden = !v.Address
     el('relayPrivate').hidden = !v.Network || v.Auto || !!v.Network.Host

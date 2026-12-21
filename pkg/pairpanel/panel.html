@@ -142,7 +142,8 @@
         <div>
           <div class="row"><h3>直连与中继匹配码</h3><button id="rotate">更换匹配码</button></div>
           <strong id="code"></strong>
-          <p>手机 App 或另一台电脑可输入这 9 位数字和下方中继地址。手机显示 8 位确认数字，电脑之间互核 6 位。请求两分钟后过期。</p>
+          <p id="codeHint"></p>
+          <p>手机显示 8 位确认数字，电脑之间互核 6 位。请求两分钟后过期。</p>
           <h3>Tailscale 直连</h3>
           <p>两端接入同一 Tailscale 网络后，生成配对码即可直连。另一台电脑也能填写本机的 Tailscale Serve 地址和上方匹配码。</p>
           <div class="row"><h3>公网中继</h3><button id="disable" hidden>停用中继</button></div>

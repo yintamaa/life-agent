@@ -44,7 +44,8 @@ func TestPanelEscapesRouteAttributes(t *testing.T) {
 
 func TestConnectionStatusAndPhoneRelay(t *testing.T) {
 	page := string(Page(Routes{API: "/devices", NodeAPI: "/node"}))
-	for _, token := range []string{`id="checks"`, `id="probe"`, `id="auto" checked`, `id="legacyQr"`, "手机 App 或另一台电脑", "Tailscale", "公网中继", "使用中", "授权失效", "上次检测"} {
+	for _, token := range []string{`id="checks"`, `id="probe"`, `id="auto" checked`, `id="legacyQr"`, `id="codeHint"`,
+		"需先在下方配置公网中继", "请等中继在线", "手机 App 或另一台电脑", "Tailscale", "使用中", "授权失效", "上次检测"} {
 		if !strings.Contains(page, token) {
 			t.Errorf("missing %q", token)
 		}

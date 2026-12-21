@@ -16,6 +16,7 @@ def shell(*args):
 
 
 def find(label, tap=False, match="exact", clickable=False):
+    alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + 45
     labels = []
     while time.monotonic() < end:
@@ -28,7 +29,7 @@ def find(label, tap=False, match="exact", clickable=False):
         for node in nodes.iter("node"):
             values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", ""), node.get("class", "")]
             labels.extend(v for v in values if v)
-            if not any((label in v if match == "contains" else label == v) for v in values):
+            if not any((name in v if match == "contains" else name == v) for name in alternatives for v in values):
                 continue
             if clickable and node.get("clickable") != "true":
                 continue
@@ -56,6 +57,14 @@ find("输入 Hub 配对码", tap=True)
 find("android:id/edit", tap=True)
 shell("input", "text", sys.argv[1])
 shell("input", "keyevent", "KEYCODE_ENTER")
+find("新建会话")
+find(("More options", "更多选项", "更多操作"), tap=True)
+find("手机设置", tap=True)
+find("局域网   使用中", match="contains")
+find("Tailscale   未配置", match="contains")
+find("公网中继   未配置", match="contains")
+find("立即检测", tap=True)
+shell("input", "keyevent", "KEYCODE_BACK")
 find("新建会话", tap=True)
 find("思考等级，工作台默认（高）", tap=True, match="contains")
 find("设置默认思考等级", tap=True, match="contains")
@@ -88,3 +97,11 @@ shell("am", "force-stop", package)
 shell("am", "start", "-W", "-n", component)
 find("消息")
 print("Paired Android WebView reopened without a new invite")
+find("更多页面", tap=True)
+find("设置", tap=True)
+find("手机连接", tap=True, match="contains")
+find("查看连接状态", tap=True)
+find("局域网   使用中", match="contains")
+find("Tailscale   未配置", match="contains")
+find("公网中继   未配置", match="contains")
+print("Paired WebView opened native connection status")

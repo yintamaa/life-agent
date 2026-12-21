@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"time"
@@ -73,7 +74,15 @@ func tailscaleIP(ctx context.Context, ips []string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "tailscale", "ip", "-4")
+	client, err := exec.LookPath("tailscale")
+	if err != nil {
+		if goruntime.GOOS != "darwin" {
+			return ""
+		}
+		// A Finder-launched Hub may not inherit the shell's CLI directory.
+		client = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+	}
+	cmd := exec.CommandContext(ctx, client, "ip", "-4")
 	cmd.WaitDelay = 200 * time.Millisecond
 	raw, err := cmd.Output()
 	ip := strings.TrimSpace(string(raw))

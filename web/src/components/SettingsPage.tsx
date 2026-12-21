@@ -184,7 +184,13 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
     if (!container) return;
     if (detail) {
       container.scrollTop = 0;
-      container.focus({ preventScroll:true });
+      // A focusable region can collapse its static children into one node
+      // in Android WebView. Read the heading, then the actual status text.
+      const heading = container.querySelector<HTMLElement>("h1, h2");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll:true });
+      }
     } else if (previous.current) {
       container.scrollTop = previous.current.y;
       const target = [...container.querySelectorAll("a")].find(a => a.getAttribute("href") === previous.current?.href);
@@ -198,7 +204,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
         : <><button type="button" className="settings-up" onClick={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={20}/></button><h1>设置</h1></>}
       <PairingLink/>
     </header>
-    <div className="settings-page" ref={scroller} tabIndex={-1} role="region" aria-label={detail ? "设置详情" : "全部设置"}>
+    <div className="settings-page" ref={scroller} role="region" aria-label={detail ? "设置详情" : "全部设置"}>
       <div>
         {!detail && <>
           <SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={visit}/>
