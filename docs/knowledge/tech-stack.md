@@ -205,6 +205,8 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 ### 三端会话与消息（TASK-111）
 
+- `pkg/reasoning` 仅依赖标准库。`reasoning.Levels(runtime)` 提供各工具允许的档位，`reasoning.Valid(runtime, value)` 校验输入。宿主负责持久化 `reasoning.Defaults`、核对节点与模型能力、提交时记录档位。用 `go test ./pkg/reasoning` 单独验证。
+- 配置表单的 `configedit.Field{Kind: "choice", Options: values}` 对应 `web/src/packages/preferences` 的下拉选择。宿主提供 `optionLabel` 和带权限、版本的读写。思考等级菜单接收 `catalog.workspace_effort` 和可选 `settingsHref`，仅在与模型兼容时标注工作台默认。详见 [TASK-138](../../tasks/context/TASK-138.md)。
 - `web/src/packages/model-picker` 依赖 React、lucide-react 和包内样式。最短调用为 `<ModelPicker catalog={catalog} value={model} onChange={setModel}/>` 和 `<EffortPicker catalog={catalog} model={model} value={effort} onChange={setEffort}/>`。`ChoiceMenu` 处理桌面浮层、手机底部面板、焦点、搜索和取消。受控手填框用 `ModelMenu`，原窗口用 `EffortMenu` 的 `pending` 模式。宿主负责取得目录、按目标隔离草稿、切换模型时复核档位、提交和保存回执。普通会话在 `tasks.effort` 保存覆盖值，续聊省略时沿用、空串时恢复默认。小刺沿用每轮选择。远端节点通过 `model_catalog` 声明并提供目录。
 - `internal/node/persona` 只依赖 Go 标准库。宿主在已连接、授权的原线程上读取 `model/list` 和 `thread/read`，核实模型、等级、租约和轮次后调用 `Call.SetEffort(ctx, id, turn, scope, level)`。后续设置回读校验，本轮设置只接受 applied，拒绝后不走另一路径。
 - 排查会话等待时，先区分普通会话的 `Node.Models` 目录、原窗口读取和「应用」。[TASK-122](../../tasks/context/TASK-122.md) 定位到节点在进程探测期间拿着读请求也需要的锁。[TASK-124](../../tasks/context/TASK-124.md) 将发现串行化放在 `scanMu`，用 `mu` 保护已发布的路径表和连接。不要让扫描目录、调用 `lsof`、更新历史索引或释放旧订阅占用读请求的锁。Codex 原窗口连接和改档只复核本机已发现的目标，持锁进程、记录、租约、模型和轮次须与操作匹配。性能复验分开测扫描期间的历史读取、查连接、目标核验、原生回执和面板回读。

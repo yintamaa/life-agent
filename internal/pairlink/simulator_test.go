@@ -98,8 +98,8 @@ func TestPhoneSimulator(t *testing.T) {
 			fmt.Fprint(w, `[{"name":"simulator","online":true,"info":{"name":"simulator","runtimes":[{"name":"codex","version":"sample"}],"workspaces":[{"name":"sample","path":"/sample"}]}}]`)
 		case "/api/session/models":
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"runtime":"codex","can_effort":true,"default":"example","models":[
-				{"id":"example","name":"Example 6.3 Pro · Provider","efforts":["low","high"],"default_effort":"high"},
+			fmt.Fprint(w, `{"runtime":"codex","can_effort":true,"workspace_effort":"high","default":"example","models":[
+				{"id":"example","name":"Example 6.3 Pro · Provider","efforts":["low","high"],"default_effort":"low"},
 				{"id":"sample-standard"},{"id":"sample-mini"},{"id":"sample-pro"},{"id":"sample-code"},
 				{"id":"sample-reasoning"},{"id":"sample-extended"},
 				{"id":"sample-fast","name":"示例快速模型","efforts":["low"],"default_effort":"low"}

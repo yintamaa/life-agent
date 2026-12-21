@@ -19,6 +19,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/agent"
 	model "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/goal"
+	"github.com/yintamaa/life-agent/pkg/reasoning"
 	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
@@ -74,6 +75,7 @@ type Manager struct {
 	OnOutside func()
 
 	mu        sync.RWMutex
+	reasoning reasoning.Defaults // immutable once published, protected by mu
 	nodes     map[string]NodeLink
 	seen      map[string]time.Time
 	supervise *time.Timer // pending batched 督办 delivery (under mu)
@@ -489,6 +491,8 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	switch {
 	case req.parent != nil && req.note != nil:
+		t.WorkspaceEffort = req.mainChoice.WorkspaceEffort
+		req.mainChoice.WorkspaceEffort = ""
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote, Selection: req.mainChoice, RoleID: req.roleID, RoleName: req.roleName, ReviewOf: req.reviewOf, ReviewResult: req.reviewResult}
 		t.Team.Tier, t.Team.RouteReason, t.Team.ReviewLesson = req.tier, req.routeReason, req.reviewLesson
 	case req.parent != nil:
@@ -501,18 +505,23 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			t.Team.Name, t.Team.Members = req.roster.Name, req.roster.Members
 		}
 	}
+	// A user-started lead follows the preference. Never copy it to a
+	// delegation, a scheduled job, an original window, or a workflow.
+	if req.mainGen == 0 && req.parent == nil && !req.Automatic && source.ID == "" && (req.reservedID == "" || req.ResidentID != "") {
+		t.WorkspaceEffort = m.taskPreference(ctx, t, nil)
+	}
 	if err := m.store.CreateLinkedTask(ctx, t, req.PersonalID); err != nil {
 		return t, err
 	}
+	turn := taskTurn(t, prompt, readOnly)
 	event := map[string]string{"text": req.Instruction}
-	if t.Effort != "" {
-		event["effort"] = t.Effort
+	if turn.Effort != "" {
+		event["effort"] = turn.Effort
 	}
 	if req.mainGen > 0 {
-		event["runtime"], event["model"], event["effort"] = req.Runtime, req.mainChoice.Model, req.mainChoice.Effort
+		event["runtime"], event["model"], event["effort"] = req.Runtime, req.mainChoice.Model, turn.Effort
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
-	turn := taskTurn(t, prompt, readOnly)
 	m.prepareAssistant(ctx, t, &turn)
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.ResumeOriginal {
@@ -535,7 +544,10 @@ func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
 	}
 	if isMain(t) || t.Team != nil && t.Team.Role == store.TeamNote {
 		turn.Model = orName(t.Team.Selection.Model, t.Model)
-		turn.Effort = t.Team.Selection.Effort
+		turn.Effort = t.Team.Selection.EffectiveEffort()
+	}
+	if !turn.Main {
+		turn.Effort = orName(turn.Effort, t.WorkspaceEffort)
 	}
 	return turn
 }
@@ -670,11 +682,12 @@ func (m *Manager) ContinueWithEffort(ctx context.Context, taskID, text string, e
 	if err != nil {
 		return err
 	}
+	inherited := m.taskPreference(ctx, task, effort)
 	if task.Team != nil && task.Team.Role == store.TeamNote {
 		m.teamMu.Lock()
 		defer m.teamMu.Unlock()
 	}
-	return m.continueInput(ctx, taskID, text, text, nil, nil, effort)
+	return m.continueInput(ctx, taskID, text, text, nil, nil, effort, &inherited)
 }
 
 // A new assignment to a resident can originate from a different chat, or
@@ -685,19 +698,19 @@ func (m *Manager) continueTurn(ctx context.Context, taskID, text, prompt string,
 }
 
 func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool) error {
-	return m.continueInput(ctx, taskID, text, prompt, source, automatic, nil)
+	return m.continueInput(ctx, taskID, text, prompt, source, automatic, nil, nil)
 }
 
-func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort *string) error {
+func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort, inherited *string) error {
 	m.inputMu.Lock()
 	defer m.inputMu.Unlock()
 	if value, ok := m.pendingInputs.Load(taskID); ok && value.(*PendingInput).Error == "" {
 		return errors.New("已有待发消息，请先撤回或等待发送")
 	}
-	return m.continueLocked(ctx, taskID, text, prompt, source, automatic, effort)
+	return m.continueLocked(ctx, taskID, text, prompt, source, automatic, effort, inherited)
 }
 
-func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort *string) error {
+func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort, inherited *string) error {
 	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
 		return err
 	} else if active {
@@ -789,6 +802,11 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 			t.Effort = *effort
 		}
 	}
+	previous := t.WorkspaceEffort
+	if inherited != nil && *inherited != previous {
+		queued.WorkspaceEffort, rollback.WorkspaceEffort = inherited, &previous
+		t.WorkspaceEffort = *inherited
+	}
 	turn := taskTurn(t, prompt, readOnly)
 	if turn.Effort != "" {
 		if err := m.validateChoice(ctx, store.ModelChoice{Effort: turn.Effort}, Preset{Node: t.Node, Runtime: t.Runtime, Workspace: t.Workspace, Model: turn.Model}); err != nil {
@@ -799,10 +817,9 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 	if turn.Effort != "" || effort != nil {
 		event["effort"] = turn.Effort
 	}
-	// Only an explicit reset changes the native thread. Old clients omit
-	// effort, and must retain the saved choice. Persist the empty override
-	// but send Codex the concrete default, since resume inherits by default.
-	if effort != nil && *effort == "" && turn.Runtime == "codex" && turn.SessionID != "" {
+	// Codex resumes the last concrete level. Clear both a session override
+	// and a removed workspace preference without persisting the CLI default.
+	if turn.Effort == "" && (effort != nil || previous != "") && turn.Runtime == "codex" && turn.SessionID != "" {
 		catalog, err := m.SessionModels(ctx, t.Node, t.Workspace, t.Runtime)
 		if err != nil {
 			return err

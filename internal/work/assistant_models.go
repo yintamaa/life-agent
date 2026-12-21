@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"time"
@@ -11,12 +12,26 @@ import (
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/firststart"
+	"github.com/yintamaa/life-agent/pkg/reasoning"
 )
+
+func (m *Manager) SetReasoning(d reasoning.Defaults) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reasoning = maps.Clone(d)
+}
+
+func (m *Manager) reasoningDefaults() reasoning.Defaults {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.reasoning
+}
 
 type AssistantModels struct {
 	node.ModelCatalog
-	Runtime   string `json:"runtime"`
-	CanEffort bool   `json:"can_effort"`
+	Runtime         string `json:"runtime"`
+	CanEffort       bool   `json:"can_effort"`
+	WorkspaceEffort string `json:"workspace_effort,omitempty"`
 }
 
 // A live generation remains on its original node even after config edits.
@@ -119,6 +134,9 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 		return AssistantModels{}, errors.New("此运行时在当前工作区不可用")
 	}
 	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort && !nativeCLI(p.Runtime)}
+	if out.CanEffort {
+		out.WorkspaceEffort = m.reasoningDefaults()[p.Runtime]
+	}
 	if local, ok := l.(LocalLink); ok {
 		out.ModelCatalog, err = local.N.ProjectModels(ctx, p.Runtime, p.Workspace)
 		if err != nil {
@@ -134,8 +152,8 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 	} else if !nativeCLI(p.Runtime) {
 		out.Warning = "请升级节点以获取该模型的可用思考等级"
 	}
-	if p.Model != "" {
-		out.Default = p.Model
+	if p.Model != "" && p.Model != out.Default {
+		out.Default, out.Effort = p.Model, ""
 	}
 	if nativeCLI(p.Runtime) {
 		return out, nil
@@ -176,14 +194,7 @@ func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Pre
 	if c.Effort == "" {
 		return nil
 	}
-	allowed := []string{"low", "medium", "high", "xhigh", "max"}
-	if p.Runtime == "codex" {
-		allowed = append(allowed, "none", "minimal", "ultra", "persistent")
-	}
-	if p.Runtime == "agy" {
-		allowed = append(allowed, "none")
-	}
-	if !slices.Contains(allowed, c.Effort) {
+	if !reasoning.Valid(p.Runtime, c.Effort) {
 		return errors.New("不支持此推理强度")
 	}
 	l, err := m.link(p.Node)

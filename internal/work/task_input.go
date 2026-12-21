@@ -12,10 +12,11 @@ import (
 )
 
 type PendingInput struct {
-	ID     string  `json:"id"`
-	Text   string  `json:"text"`
-	Effort *string `json:"effort,omitempty"`
-	Error  string  `json:"error,omitempty"`
+	inherited string  // workspace level captured at enqueue, not a session override
+	ID        string  `json:"id"`
+	Text      string  `json:"text"`
+	Effort    *string `json:"effort,omitempty"`
+	Error     string  `json:"error,omitempty"`
 }
 
 type TaskControls struct {
@@ -73,9 +74,14 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 		return errors.New("请输入消息")
 	}
 	if action.Mode == "queue" {
+		initial, err := m.store.GetTask(ctx, id)
+		if err != nil || !ordinaryTask(initial) {
+			return errors.New("会话状态已变化，请刷新后再发送")
+		}
+		inherited := m.taskPreference(ctx, initial, action.Effort)
 		m.inputMu.Lock()
 		defer m.inputMu.Unlock()
-		pending := &PendingInput{ID: agent.NewSessionID(), Text: text, Effort: action.Effort}
+		pending := &PendingInput{ID: agent.NewSessionID(), Text: text, Effort: action.Effort, inherited: inherited}
 		if _, loaded := m.pendingInputs.LoadOrStore(id, pending); loaded {
 			return errors.New("已有一条待发消息，请先撤回或等待发送")
 		}
@@ -103,7 +109,7 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 	if err := local.N.Steer(ctx, id, action.Ticket, text); err != nil {
 		return err
 	}
-	_, err = m.store.AppendTaskEvent(context.WithoutCancel(ctx), id, "user", map[string]string{"text": text, "mode": "steer", "runtime": task.Runtime, "model": task.Model, "effort": task.Effort}, time.Now())
+	_, err = m.store.AppendTaskEvent(context.WithoutCancel(ctx), id, "user", map[string]string{"text": text, "mode": "steer", "runtime": task.Runtime, "model": task.Model, "effort": orName(task.Effort, task.WorkspaceEffort)}, time.Now())
 	if err != nil {
 		return errors.New("已追加，但记录保存失败，请勿重发")
 	}
@@ -131,7 +137,7 @@ func (m *Manager) finishInput(id string, pending *PendingInput, state string) {
 	if state == node.StateIdle && err == nil && task.Status == store.TaskIdle && ordinaryTask(task) {
 		if task.SessionID == "" {
 			failed.Error = "没有收到会话编号，未自动发送"
-		} else if err := m.continueLocked(ctx, id, pending.Text, pending.Text, nil, nil, pending.Effort); err == nil {
+		} else if err := m.continueLocked(ctx, id, pending.Text, pending.Text, nil, nil, pending.Effort, &pending.inherited); err == nil {
 			m.pendingInputs.Delete(id)
 			return
 		} else {

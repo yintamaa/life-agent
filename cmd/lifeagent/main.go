@@ -265,7 +265,6 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	byID := map[string]connector.Connector{}
 	stats := map[string]*connector.Status{}
 	srv := api.NewServer(st, byID, stats, web.Dist())
-	srv.EditSettings = config.Editor(cfgPath, cfg, st.SetTriage)
 	srv.GitHubToken = githubToken
 	srv.Auth = api.NewAuthenticator(cfg.Auth)
 	srv.Device = dev
@@ -285,6 +284,8 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	// Agent orchestration: the hub always has a task manager; remote nodes can
 	// attach later. The hub machine itself can also run agents (in-process node).
 	srv.Work = work.New(st)
+	srv.Work.SetReasoning(cfg.Reasoning)
+	srv.EditSettings = config.Editor(cfgPath, cfg, config.Live{Triage: st.SetTriage, Reasoning: srv.Work.SetReasoning})
 	if err := srv.Work.RecoverWorkflowReplies(ctx); err != nil {
 		return fmt.Errorf("recover workflow replies: %w", err)
 	}

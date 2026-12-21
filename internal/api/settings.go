@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/yintamaa/life-agent/pkg/configedit"
 )
@@ -37,6 +38,14 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeErr(w, 500, "无法安全读写配置，请检查文件格式与权限")
 	default:
+		if change != nil {
+			for key := range change.Values {
+				if strings.HasPrefix(key, "reasoning.") {
+					s.Notify("reasoning")
+					break
+				}
+			}
+		}
 		writeJSON(w, snapshot)
 	}
 }

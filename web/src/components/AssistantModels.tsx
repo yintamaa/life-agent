@@ -1,5 +1,6 @@
 import { createSubmissionGroup } from "../packages/composer/submission";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { reasoningSettings, useReasoningRevision } from "./useSessionCatalog";
 import { RuntimeTools } from "./RuntimeTools";
 import { api, isMock, req } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -48,6 +49,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const catalog = loaded?.runtime === runtime ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
+  const revision = useReasoningRevision();
   const available = runtime && (state?.tool_target || state?.runtimes) ? !!state.runtimes?.includes(runtime) : state?.agent_ready;
   useEffect(() => {
     setCatalog(undefined);
@@ -57,7 +59,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setCatalog(data); }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [retry, runtime, available, session]);
+  }, [retry, runtime, available, session, revision]);
 
   // A different tab can change the active runtime while this page is open.
   useEffect(() => {
@@ -85,7 +87,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
         onChange={model => setDraft({ model, effort: "" }, false)}/>
       {manual && <ModelIdInput autoFocus={typing} value={choice.model} disabled={busy}
         onChange={model => setDraft({ model, effort: "" }, true)}/>}
-      <EffortPicker key={JSON.stringify([session, runtime, choice.model])} catalog={catalog} model={choice.model} value={choice.effort} disabled={busy}
+      <EffortPicker settingsHref={reasoningSettings} key={JSON.stringify([session, runtime, choice.model])} catalog={catalog} model={choice.model} value={choice.effort} disabled={busy}
         onChange={effort => setDraft({ ...choice, effort })} retry={() => refresh(v => v + 1)}/>
       {catalog.warning ? <small role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> : !models.length && <small>未取得目录，可输入模型 ID</small>}
     </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>

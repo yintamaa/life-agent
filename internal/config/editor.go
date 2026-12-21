@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/pkg/configedit"
+	"github.com/yintamaa/life-agent/pkg/firststart"
+	"github.com/yintamaa/life-agent/pkg/reasoning"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,6 +36,21 @@ func fields(c *Config) []configedit.Field {
 	add := func(key, label, hint, kind string, value any) {
 		group, _, _ := strings.Cut(key, ".")
 		result = append(result, configedit.Field{Key: key, Label: label, Hint: hint, Kind: kind, Group: group, Value: fmt.Sprint(value)})
+	}
+	labels := map[string]string{"codex": "Codex", "claude-code": "Claude Code", "agy": "Antigravity CLI"}
+	for _, tool := range firststart.Tools() {
+		levels := reasoning.Levels(tool.Runtime)
+		if len(levels) == 0 {
+			continue
+		}
+		label := labels[tool.Runtime]
+		if label == "" {
+			label = tool.Runtime
+		}
+		result = append(result, configedit.Field{
+			Key: "reasoning." + tool.Runtime, Label: label, Group: "reasoning", Kind: "choice",
+			Value: c.Reasoning[tool.Runtime], Options: append([]string{""}, levels...),
+		})
 	}
 	add("device.enabled", "接收 Android 手机消息", "开启后，工作台会保存已配对手机上传的短信和通知，包括之前排队等待上传的内容。手机端仍需单独选择来源并授权。关闭后保留已收消息。", "bool", c.Device.Enabled)
 	t := c.Triage
@@ -71,6 +90,10 @@ func fields(c *Config) []configedit.Field {
 func parseField(f configedit.Field, v string) (any, error) {
 	invalid := fmt.Errorf("%w：%s", configedit.ErrInvalid, f.Label)
 	switch f.Kind {
+	case "choice":
+		if slices.Contains(f.Options, v) {
+			return v, nil
+		}
 	case "bool":
 		if v == "true" || v == "false" {
 			return v == "true", nil
@@ -179,8 +202,13 @@ func patch(data []byte, c *Config, updates map[string]string) ([]byte, *Config, 
 	return buf.Bytes(), next, err
 }
 
-// Editor keeps startup-only fields separate from the live ingestion rules.
-func Editor(path string, initial *Config, apply func(*triage.Engine)) func(*configedit.Change) (configedit.Snapshot, error) {
+// Live applies changes after the config file has been replaced successfully.
+type Live struct {
+	Triage    func(*triage.Engine)
+	Reasoning func(reasoning.Defaults)
+}
+
+func Editor(path string, initial *Config, apply Live) func(*configedit.Change) (configedit.Snapshot, error) {
 	var mu sync.Mutex
 	running := *initial
 	return func(change *configedit.Change) (configedit.Snapshot, error) {
@@ -212,12 +240,28 @@ func Editor(path string, initial *Config, apply func(*triage.Engine)) func(*conf
 			if err = configedit.Replace(path, change.Version, data); err != nil {
 				return result, err
 			}
+			// Don't activate unrelated changes made directly on disk.
+			var defaults reasoning.Defaults
+			updateTriage := false
 			for key := range change.Values {
 				if strings.HasPrefix(key, "triage.") {
-					apply(engine)
-					running.Triage = live
-					break
+					updateTriage = true
 				}
+				if runtime, ok := strings.CutPrefix(key, "reasoning."); ok {
+					if defaults == nil {
+						defaults = make(reasoning.Defaults)
+						maps.Copy(defaults, running.Reasoning)
+					}
+					defaults[runtime] = c.Reasoning[runtime]
+				}
+			}
+			if updateTriage && apply.Triage != nil {
+				apply.Triage(engine)
+				running.Triage = live
+			}
+			if defaults != nil && apply.Reasoning != nil {
+				apply.Reasoning(defaults)
+				running.Reasoning = defaults
 			}
 		}
 		result.Version = configedit.Version(data)
