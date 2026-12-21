@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 工作台按工具热更新，原会话和队列兼容性、Web 与 Android 本地构建通过。待本机切换和多端复验 |
+| TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 本机 9b07b02 已上线，配置和原会话保留。主线 Web、Android 和 iOS 模拟器检查通过，待真机及真实模型回复复验 |
 | TASK-134 | 整理工作区改动并推送主线 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-134.md) | 主工作区已对齐增量包，6c34ad9 与 255a49b 已推送，GitHub main 回读一致 |
 | TASK-133 | 沿用底层 Agent 的原生权限与审批设置 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-133.md) | b655124b 已安装，原进程 c44f49cf 仍在线。当前会话无法连接 tmux，待切换后复验真实回合 |
 | TASK-132 | 本机工作台积压改动合并上线与后续及时更新 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-132.md) | c44f49cf 已在线，节点、网页、用量和 10 条会话关联复核通过。按要求立即升级，已修复一条中断任务状态。真机和续聊待验 |
