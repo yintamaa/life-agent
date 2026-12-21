@@ -1,6 +1,5 @@
 import { Plus, Search, X } from "lucide-react";
-import { useHasDraft } from "../lib/useSessionDraft";
-import { newDraftKey } from "../lib/useTaskDraft";
+import { useNewDrafts } from "../lib/useTaskDraft";
 import { useEffect, useRef, useState } from "react";
 import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { api } from "../api";
@@ -17,7 +16,7 @@ type Mode = "消息" | SessionFilter;
 export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, openMatch }: {
   position?: PickerPosition;
   remember: (value: PickerPosition) => void;
-  onNew: () => void;
+  onNew: (href?: string) => void;
   mode: Mode;
   setMode: (mode: Mode) => void;
   onClose: () => void;
@@ -28,7 +27,7 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
   openMatch: (id: string, seq: number) => void;
 }) {
   const browseByTouch = window.matchMedia("(pointer: coarse)").matches;
-  const hasDraft = useHasDraft(newDraftKey());
+  const drafts = useNewDrafts();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
@@ -44,9 +43,12 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
     <div className="session-tabs">
       <button aria-pressed={mode !== "消息"} onClick={() => setMode("最近")}>会话</button>
       <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>消息</button>
-      <button className="picker-create" onClick={onNew}><Plus size={15}/>{hasDraft ? "继续草稿" : "新建会话"}</button>
+      <button className="picker-create" onClick={() => onNew()}><Plus size={15}/>{drafts.length ? "继续草稿" : "新建会话"}</button>
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>
+    {mode !== "消息" && drafts.length > 1 && <nav className="draft-choices" aria-label="未发送的新会话">
+      {drafts.map(item => <button key={item.href} onClick={() => onNew(item.href)}>草稿 · {item.label}</button>)}
+    </nav>}
     {mode === "消息" ? <MessageSearch onPick={onPick}/> :
       <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
   </dialog>;

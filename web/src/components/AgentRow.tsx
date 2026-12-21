@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { richPreview } from "../packages/richtext";
-import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
+import { activityLine, branchDraftKey, dirName, elapsed, outsideDraftKey, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
@@ -12,6 +12,7 @@ import { StatusMark } from "./StatusMark";
 export interface AgentItem {
   id: string; // task id (what the live panel opens)
   title: string;
+  draftKeys?: string[];
   state: AgentState;
   activity?: string;
   /** shown under the title when the agent is not live */
@@ -51,6 +52,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
   const live = o.state === "working" || o.state === "needs";
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
+    draftKeys: [outsideDraftKey(o), branchDraftKey(o)],
     activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
     fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ")
       : o.last_text ? richPreview(o.last_text) ?? o.last_text : undefined,
@@ -65,7 +67,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
  */
 export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
   const timing = !!(a.inTurn && a.turnAt);
-  const hasDraft = useHasDraft("task:" + a.id);
+  const hasDraft = useHasDraft(...(a.draftKeys ?? ["task:" + a.id]));
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);

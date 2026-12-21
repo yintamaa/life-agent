@@ -2,8 +2,21 @@ import { useSyncExternalStore } from "react";
 import { createSubmissionGroup } from "../packages/composer/submission";
 import { ApiError, newOpKey } from "../api";
 import { drafts, useDraft } from "./useSessionDraft";
+import { RUNTIME_LABEL } from "./task";
 
 export const newDraftKey = (tool?: string | null) => "new:" + (tool || "");
+
+// A "new conversation with this tool" link has its own draft. It must also
+// be reachable from the ordinary home button and the session picker.
+export function useNewDrafts() {
+  const keys = useSyncExternalStore(drafts.subscribe, drafts.keys, drafts.keys);
+  return keys.filter(key => key.startsWith("new:")).map(key => {
+    const tool = key.slice(4);
+    const { runtime, target } = drafts.read(key).fields;
+    const label = [RUNTIME_LABEL[runtime || tool], target?.split("\0")[1]].filter(Boolean).join(" · ");
+    return { href: tool ? "#/new?tool=" + encodeURIComponent(tool) : "#/new", label: label || "新会话" };
+  });
+}
 
 // One lock per composer, independent of its current route or React mount.
 const operation = () => createSubmissionGroup()();

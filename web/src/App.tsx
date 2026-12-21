@@ -4,8 +4,8 @@ import { workMessages } from "./lib/workMessages";
 import { pairedPhone, syncPhoneAppearance } from "./packages/phone";
 import { fitKeyboard } from "./packages/phone/keyboard";
 import { PhoneActions } from "./components/PhoneActions";
-import { useHasDraft, useDraftWarning } from "./lib/useSessionDraft";
-import { newDraftKey } from "./lib/useTaskDraft";
+import { useDraftWarning } from "./lib/useSessionDraft";
+import { useNewDrafts } from "./lib/useTaskDraft";
 import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
@@ -85,7 +85,8 @@ export default function App() {
   const pairing = useLocalPairing();
   useEffect(syncPhoneAppearance, []);
   useEffect(fitKeyboard, []);
-  const hasDraft = useHasDraft(newDraftKey());
+  const [latestDraft] = useNewDrafts();
+  const newRoute = latestDraft?.href ?? "#/new";
   const draftWarning = useDraftWarning();
   const [more, setMore] = useState(() => !!history.state?.morePages);
   const afterDismiss = useRef<() => void>();
@@ -238,7 +239,7 @@ export default function App() {
     setHash(parseHash());
   };
   const navigate = (k: string) => {
-    if (k === "new") return visit("#/new");
+    if (k === "new") return visit(newRoute);
     if (k === "settings") {
       if (hash.route !== "settings") openSettings("#/settings");
       else if (history.state?.settingsFrom === "#/settings") history.back();
@@ -321,11 +322,12 @@ export default function App() {
   const extra = tabs.filter(tab => !primary.includes(tab.key));
   const currentExtra = extra.find(tab => tab.key === route);
   const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
-  const newSession = () => {
-    if (location.hash === "#/new" && history.state?.sessionPicker) return closeSearch();
+  const openDraft = (href = newRoute) => {
+    if (location.hash === href && history.state?.sessionPicker) return closeSearch();
     setSearch(null);
-    visit("#/new");
+    visit(href);
   };
+  const newSession = () => openDraft();
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   // These pages normally put their titles inside the scrolling content.
   const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
@@ -429,7 +431,7 @@ export default function App() {
           <button onClick={() => closeMore(() => setSearch("消息"))}><Search size={19}/>搜索消息</button>
         </nav>
         <PhoneActions approvals={approvals} onReload={() => closeMore()}/>
-        <button className="rail-create" onClick={() => closeMore(newSession)}><Plus size={18}/>{hasDraft ? "继续草稿" : "新建会话"}</button>
+        <button className="rail-create" onClick={() => closeMore(newSession)}><Plus size={18}/>{latestDraft ? "继续草稿" : "新建会话"}</button>
       </ActionDialog>}
       {search && <SearchModal
         position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}
@@ -444,7 +446,7 @@ export default function App() {
           setSearch(null);
           visit(`#/session?id=${encodeURIComponent(id)}&event=${seq}`);
         }}
-        onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+        onNew={openDraft} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
         onOpen={id => {
           if (history.state?.sessionPicker && (id === peek || (id === session && !peek))) return closeSearch();
           setSearch(null); openRow(id);

@@ -1,6 +1,5 @@
 import { deskPreview } from "../lib/deskPreview";
-import { useHasDraft } from "../lib/useSessionDraft";
-import { newDraftKey } from "../lib/useTaskDraft";
+import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AGENT_STATE, dirName, isLiveAgent, outsideKey, parseOutsideKey } from "../lib/agents";
@@ -253,7 +252,7 @@ function SessionEmpty({ sessions, clearProject, showAll, filtered, history }: {
 }
 
 export function SessionRail({ search, onNewSession, ...props }: ListProps & { onNewSession: () => void; search: (filter: SessionFilter) => void }) {
-  const hasDraft = useHasDraft(newDraftKey());
+  const hasDraft = useNewDrafts().length > 0;
   const { projects, entries, projectEntries, temporary, display, origin, setOrigin } = props.sessions;
   const pageSize = display.value.groupSize;
   const now = useNow(true, 60000);

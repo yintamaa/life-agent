@@ -23,8 +23,8 @@ export function useSessionDraft(key: string, memoryOnly = false) {
   return [value.text, setValue] as const;
 }
 
-export function useHasDraft(key: string) {
-  return useSyncExternalStore(drafts.subscribe, () => !!drafts.read(key).text.trim(), () => false);
+export function useHasDraft(...keys: string[]) {
+  return useSyncExternalStore(drafts.subscribe, () => keys.some(key => !!drafts.read(key).text.trim()), () => false);
 }
 
 export function useDraftWarning() {

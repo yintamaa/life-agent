@@ -102,6 +102,9 @@
   padding: 0 6px; text-decoration: none; color: var(--text); border-radius: 10px; }
 .phone-actions a:active { background: var(--active); }
 .draft-tag { font-size: 12px; margin-right: 6px; color: var(--accent); }
+.draft-choices { display: flex; flex: none; overflow-x: auto; gap: 8px; padding: 4px 12px; }
+.draft-choices button { flex: none; max-width: 90%; min-height: 44px; padding: 0 10px; color: var(--accent);
+  background: var(--accent-soft); border-radius: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .action-dialog.draft-confirm { width: min(410px, calc(100vw - 32px)); padding: 20px; overflow-wrap: anywhere; }
 .draft-confirm h3 { margin: 0; font-size: 17px; }
 .draft-confirm p { color: var(--text-2); }
@@ -113,6 +116,9 @@
   .draft-warning { position: fixed; z-index: 60; top: 8px; right: 8px; border-radius: 10px; }
 }
 @media (max-width: 760px) {
+  /* Keep the list mounted, but remove covered controls from hit testing and
+     the accessibility tree while a preview occupies the entire screen. */
+  .app:has(> .agent-panel) > :is(.main, .tabbar) { visibility: hidden; }
   .app .tabbar { padding-top: 6px; }
   .app .tabbar-item { min-width: 0; font-size: 12px; gap: 3px; }
   .app .tabbar-icon { width: 34px; }

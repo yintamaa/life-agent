@@ -20,6 +20,10 @@ export const AGENT_STATE: Record<AgentState, { label: string; tone: "run" | "war
 
 /** Peek ids of outside sessions: "x:<node, URI-encoded>:<session id>" (task ids never contain ":"). */
 export const outsideKey = (o: Pick<OutsideSession, "node" | "id">) => `x:${encodeURIComponent(o.node)}:${o.id}`;
+export const outsideDraftKey = (o: OutsideSession) => "outside:" +
+  JSON.stringify([outsideKey(o), o.session_id, o.cwd, o.control?.channel]);
+export const branchDraftKey = (o: OutsideSession) => "branch:" +
+  JSON.stringify([o.node, o.id, o.session_id, o.runtime, o.cwd]);
 export function parseOutsideKey(key: string): { node: string; id: string } | null {
   if (!key.startsWith("x:")) return null;
   const rest = key.slice(2);

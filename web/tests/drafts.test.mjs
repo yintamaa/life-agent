@@ -16,6 +16,23 @@ function memory() {
 
 const write = (book, key, text, fields = {}) => book.replace(key, book.read(key), { text, fields });
 
+test("the last edited draft stays first across reloads, without publishing each keystroke to navigation", () => {
+  const db = memory(), open = () => createDrafts({ storage: () => db });
+  const book = open();
+  write(book, "new:", "one");
+  write(book, "new:agy", "two");
+  write(book, "new:codex", "   ");
+  const keys = book.keys();
+  write(book, "new:agy", "second");
+  assert.equal(book.keys(), keys);
+  assert.deepEqual(keys, ["new:agy", "new:"]);
+  write(book, "new:", "first");
+  const second = open();
+  assert.deepEqual(second.keys(), ["new:", "new:agy"]);
+  second.clear("new:", second.read("new:"));
+  assert.deepEqual(open().keys(), ["new:agy"]);
+});
+
 test("new session destinations and unfinished replies survive reload without sharing content", () => {
   const db = memory();
   const open = () => createDrafts({ storage: () => db });

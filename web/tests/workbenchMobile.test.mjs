@@ -12,6 +12,24 @@ async function server(t) {
   return v;
 }
 
+test("五个工具入口的草稿都能从普通入口找回，列表不暴露正文或本机目录", async t => {
+  const v = await server(t);
+  const { drafts } = await v.ssrLoadModule("/src/lib/useSessionDraft.ts");
+  const { newDraftKey, useNewDrafts } = await v.ssrLoadModule("/src/lib/useTaskDraft.ts");
+  const { RUNTIME_LABEL } = await v.ssrLoadModule("/src/lib/task.ts");
+  const tools = Object.keys(RUNTIME_LABEL);
+  for (const runtime of tools) {
+    const key = newDraftKey(runtime);
+    drafts.replace(key, drafts.read(key), { text:"private", fields:{runtime, target:"node\0project", path:"/hidden"} });
+  }
+  let list;
+  function Picker() { list = useNewDrafts(); return null; }
+  renderToStaticMarkup(createElement(Picker));
+  assert.deepEqual(list.map(item => item.href), [...tools].reverse().map(tool => "#/new?tool=" + tool));
+  assert.doesNotMatch(JSON.stringify(list), /private|hidden/);
+  assert(list.every(item => item.label.includes("project")));
+});
+
 test("模型目录控制等级，切换后不会把原模型的档位当作受支持", async t => {
   const v = await server(t);
   const { effortOptions, effortName, EffortPicker } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");

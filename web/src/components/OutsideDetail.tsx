@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supports } from "../lib/outsideControl";
 import { api, ApiError } from "../api";
 import { useTaskDraft } from "../lib/useTaskDraft";
-import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
+import { activityLine, AGENT_STATE, branchDraftKey, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import type { NativeView, OutsideSession, TaskEvent } from "../types";
@@ -202,8 +202,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 }
 
 function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
-  const { text, edit, send, busy, error } = useTaskDraft("branch:" +
-    JSON.stringify([session.node, session.id, session.session_id, session.runtime, session.cwd]));
+  const { text, edit, send, busy, error } = useTaskDraft(branchDraftKey(session));
   const [expanded, setExpanded] = useState(!!text);
   const editor = useRef<HTMLTextAreaElement>(null);
   const stopped = session.state === "stopped";

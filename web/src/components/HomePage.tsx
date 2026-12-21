@@ -3,8 +3,8 @@ import { StartHere } from "../packages/onboarding";
 import { deskPreview } from "../lib/deskPreview";
 import { ActivityDrawer, Overview, PairingLink } from "../packages/desk";
 import { Plus, Sun } from "lucide-react";
-import { useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
-import { newDraftKey } from "../lib/useTaskDraft";
+import { useSessionDraft } from "../lib/useSessionDraft";
+import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
 import { composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
@@ -56,7 +56,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk] = useSessionDraft("today-ask");
-  const hasDraft = useHasDraft(newDraftKey());
+  const hasDraft = useNewDrafts().length > 0;
   const pending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [brief, setBrief] = useState<Brief>();
