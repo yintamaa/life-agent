@@ -37,6 +37,7 @@ class WelcomeActivity : Activity() {
     @Volatile private var enrollment: Enrollment? = null
     private var manual = false
     private var entry = ""
+    private var relay = ""
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
     override fun onCreate(state: Bundle?) {
@@ -50,6 +51,7 @@ class WelcomeActivity : Activity() {
         previous = prefs.hub
         manual = state?.getBoolean("manual") ?: false
         entry = state?.getString("entry") ?: ""
+        relay = state?.getString("relay") ?: ""
         render()
     }
 
@@ -82,7 +84,7 @@ class WelcomeActivity : Activity() {
         layout(!manual)
         if (manual) {
             label("输入 Hub 配对码", 25, true)
-            label("在电脑「设置 → 设备配对」生成 12 位码。")
+            label("输入电脑生成的 12 位码。使用 9 位匹配码时，请同时填写中继地址。")
             space(16)
             val input = EditText(this).apply {
                 id = android.R.id.edit
@@ -99,6 +101,32 @@ class WelcomeActivity : Activity() {
                 setOnEditorActionListener { _, _, _ -> submit(text.toString(), false); true }
             }
             column.addView(input, MATCH_PARENT, WRAP_CONTENT)
+            val server = EditText(this).apply {
+                hint = "中继地址 https://…"
+                contentDescription = "公网中继地址"
+                setText(relay)
+                setTextColor(ink)
+                setHintTextColor(muted)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                isSingleLine = true
+                minHeight = dp(52)
+                setOnEditorActionListener { _, _, _ -> submit(input.text.toString(), false); true }
+            }
+            fun updateRelay() {
+                server.visibility = if (input.text.toString().replace(" ", "").matches(Regex("[0-9]{9}"))) View.VISIBLE else View.GONE
+            }
+            column.addView(server, MATCH_PARENT, WRAP_CONTENT)
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { updateRelay() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            server.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { relay = s.toString() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            updateRelay()
             if (error.isNotEmpty()) label(error, 15)
             space(16)
             action("请求配对", true) { submit(input.text.toString(), false) }
@@ -106,7 +134,7 @@ class WelcomeActivity : Activity() {
             return
         }
         label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
-        label("在电脑上打开「设置 → 设备配对」\n生成配对码，让手机和电脑连同一个 Wi-Fi。", 15)
+        label("在电脑打开「设备配对」生成配对码。\n自动尝试局域网、Tailscale 和已配置的公网中继。", 15)
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
         if (error.isNotEmpty()) label(error, 15)
         space(16)
@@ -152,9 +180,9 @@ class WelcomeActivity : Activity() {
     private fun submit(value: String, qr: Boolean) {
         if (enrollment != null) return
         if (!qr) entry = value
-        val invite = Invite.parse(value, qr)
+        val invite = Invite.parse(value, qr, relay)
         if (invite == null) {
-            render(if (qr) "请扫描电脑工作台显示的配对码，下载页二维码只能用来安装。" else "请核对 12 位配对码。")
+            render(if (qr) "请扫描电脑工作台显示的配对码，下载页二维码只能用来安装。" else if (value.replace(" ", "").length == 9) "请核对 9 位匹配码，填写中继的 HTTPS 根地址。" else "请核对 12 位配对码。")
             return
         }
         val attempt = Enrollment(invite, prefs.deviceName)
@@ -180,7 +208,7 @@ class WelcomeActivity : Activity() {
                     fail(when (e) {
                         is PairError -> e.message.orEmpty()
                         is javax.net.ssl.SSLException -> "无法核实工作台身份，请在电脑重新生成配对码。"
-                        else -> "连不上电脑。请检查 Wi-Fi 和配对码，保持电脑工作台开启后重试。"
+                        else -> "连不上电脑。请核对配对码和电脑端的连接状态，保持工作台开启后重试。"
                     })
                 }
             }
@@ -215,7 +243,7 @@ class WelcomeActivity : Activity() {
     private fun enter(hub: Hub) {
         if (prefs.hub != previous) { finish(); return }
         val saved = try {
-            prefs.setHub(hub.url, hub.token, hub.pin, hub.name)
+            prefs.setHub(hub.url, hub.token, hub.pin, hub.name, hub.routes)
         } catch (_: Exception) {
             fail("无法保存配对，请检查手机存储空间。")
             return
@@ -257,6 +285,7 @@ class WelcomeActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) {
         out.putBoolean("manual", manual)
+        out.putString("relay", relay)
         out.putString("entry", findViewById<EditText>(android.R.id.edit)?.text?.toString() ?: entry)
         super.onSaveInstanceState(out)
     }

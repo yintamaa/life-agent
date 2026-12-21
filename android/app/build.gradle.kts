@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.yintamaa.lifeagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.5"
+        versionCode = 12
+        versionName = "0.4.1"
     }
 
     signingConfigs {
@@ -63,6 +63,8 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Android 8 has no platform WebSocket client. Used only for the opaque relay tunnel.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

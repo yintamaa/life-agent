@@ -37,11 +37,28 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var legacyActions: LinearLayout
     private var menuReady = false
+    private var dark = false
     private lateinit var defaultAgent: String
     private lateinit var errorView: ScrollView
     private lateinit var errorContent: LinearLayout
     private var issue: ConnectionIssue? = null
     private var loadedHub: Hub? = null
+    private var foreground = false
+    private var failedAt = 0L
+    // Only a failed top-level page may be loaded again. A network change
+    // must not replace an already loaded workbench or re-submit an action.
+    private val recover = object : Runnable {
+        override fun run() {
+            val hub = loadedHub ?: return
+            if (!foreground || issue != ConnectionIssue.UNREACHABLE || hub.pin.isEmpty() || hub != prefs.hub) return
+            val report = Connections.report(hub)
+            when {
+                report.revoked -> showError(ConnectionIssue.REVOKED)
+                report.active != null && report.at > failedAt -> load(currentRoute())
+                else -> web.postDelayed(this, 2000)
+            }
+        }
+    }
     @Volatile private var paired: PairedWeb? = null
     private var resetHistory = false
     private var fileRequest: ValueCallback<Array<Uri>>? = null
@@ -169,6 +186,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (!prefs.configured) {
             startActivity(Intent(this, WelcomeActivity::class.java))
             return
@@ -177,6 +195,13 @@ class MainActivity : Activity() {
         // after a 401 page), not only the address.
         if (loadedHub != prefs.hub) load("")
         HubService.start(this)
+        if (issue == ConnectionIssue.UNREACHABLE) web.post(recover)
+    }
+
+    override fun onPause() {
+        foreground = false
+        web.removeCallbacks(recover)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -263,7 +288,12 @@ class MainActivity : Activity() {
     private fun showError(problem: ConnectionIssue) {
         if (issue == problem || isFinishing || isDestroyed) return
         issue = problem
-        val night = isNight()
+        web.removeCallbacks(recover)
+        if (problem == ConnectionIssue.UNREACHABLE && prefs.hub.pin.isNotEmpty()) {
+            failedAt = System.currentTimeMillis()
+            if (foreground) web.postDelayed(recover, 2000)
+        }
+        val night = dark
         legacyActions.visibility = View.GONE
         applyAppearance(night)
         val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
@@ -298,12 +328,16 @@ class MainActivity : Activity() {
                     setOnClickListener { run() }
                 }, LinearLayout.LayoutParams(-1, -2))
             }
-            if (problem.retry) action("重试", true) { load(currentRoute()) }
+            if (problem.retry) action("重试", true) {
+                HubService.start(this@MainActivity, HubService.ACTION_CHECK)
+                load(currentRoute())
+            }
+            if (prefs.hub.pin.isNotEmpty()) action("查看连接状态", false) { openSettings() }
             if (problem.pair) action("重新配对", !problem.retry) {
                 startActivity(Intent(context, WelcomeActivity::class.java)
                     .putExtra(WelcomeActivity.EXTRA_REVOKED, problem == ConnectionIssue.REVOKED))
             }
-            action("手机设置", false) { openSettings() }
+            if (prefs.hub.pin.isEmpty()) action("手机设置", false) { openSettings() }
         }
         web.visibility = View.INVISIBLE
         errorView.visibility = View.VISIBLE
@@ -313,9 +347,10 @@ class MainActivity : Activity() {
     private fun isNight() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
 
-    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_DARK, dark))
 
     private fun applyAppearance(dark: Boolean) {
+        this.dark = dark
         val color = Color.parseColor(if (dark) "#1C1916" else "#FCFAF7")
         content.setBackgroundColor(color)
         web.setBackgroundColor(color)
@@ -328,10 +363,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openApprovals() = startActivity(Intent(this, NativeApprovalsActivity::class.java))
+    private fun openApprovals() = startActivity(Intent(this, NativeApprovalsActivity::class.java).putExtra(EXTRA_DARK, dark))
 
     private fun confirmRefresh() {
-        android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(this, if (dark) android.R.style.Theme_Material_Dialog_Alert
+            else android.R.style.Theme_Material_Light_Dialog_Alert)
             .setTitle("重新加载工作台？")
             .setMessage(if (menuReady) "附件和未保存的设置可能丢失。" else "未发送的内容可能丢失。")
             .setNegativeButton("取消", null)

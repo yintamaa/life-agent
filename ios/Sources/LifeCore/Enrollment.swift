@@ -63,7 +63,7 @@ public actor Enrollment {
     public func begin() async throws -> (digits: String, name: String) {
         guard !cancelled, key.isEmpty else { throw PhoneError.cancelled }
         let reply = try await exchange("pair")
-        guard reply.State == "pending", let nonce = reply.Key, !nonce.isEmpty, let pin = client.pin else { throw PhoneError.malformed }
+        guard reply.State == "pending", let nonce = reply.Key, !nonce.isEmpty, let pin = await client.pin else { throw PhoneError.malformed }
         key = nonce
         name = String((reply.Name ?? "").prefix(80))
         if cancelled { await cancel(); throw PhoneError.cancelled }
@@ -71,15 +71,18 @@ public actor Enrollment {
     }
 
     public func poll() async throws -> Hub? {
-        guard !cancelled, !key.isEmpty, let pin = client.pin else { throw PhoneError.cancelled }
+        guard !cancelled, !key.isEmpty, let pin = await client.pin else { throw PhoneError.cancelled }
         let reply = try await exchange("check")
         if reply.State == "pending" { return nil }
         guard reply.State == "approved", !cancelled else { throw PhoneError.cancelled }
         try Task.checkCancellation()
-        let hub = Hub(origin: invite.origin, pin: pin, name: name, token: secret)
-        _ = try await HubClient(hub).verify()
+        let hub = Hub(origin: invite.origin, pin: pin, name: name, token: secret, routes: invite.routes)
+        client.close()
+        let verified = try HubClient(hub)
+        defer { verified.close() }
+        _ = try await verified.verify()
         guard !cancelled else { throw PhoneError.cancelled }
-        return hub
+        return await verified.currentHub ?? hub
     }
 
     public func cancel() async {

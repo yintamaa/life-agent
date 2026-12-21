@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
 import io.github.yintamaa.lifeagent.mobile.ReminderCheck
 import io.github.yintamaa.lifeagent.mobile.ReceiverState
 import org.json.JSONObject
@@ -35,9 +37,13 @@ import java.util.Locale
 class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
+    private lateinit var group: LinearLayout
     private lateinit var deviceName: EditText
     private lateinit var backfill: EditText
     private lateinit var status: TextView
+    private var paths: TextView? = null
+    private var pathCheck: Button? = null
+    private var requestedAt = 0L
     private lateinit var receiverState: TextView
     private lateinit var recheck: Button
     private var receiverRequest = 0
@@ -58,31 +64,49 @@ class SettingsActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val dark = usePhoneTheme()
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         title = "手机设置"
         Notifier.ensureChannels(this)
         actionBar?.setDisplayHomeAsUpEnabled(prefs.configured)
+        actionBar?.elevation = 0f
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(32))
+            setPadding(dp(14), 0, dp(14), dp(32))
         }
         setContentView(ScrollView(this).apply { addView(root) })
 
-        section("工作台")
         val hub = prefs.hub
-        hint(hub.name.ifBlank { "已保存的工作台" })
+        section(hub.name.ifBlank { "工作台" })
+        status = text("")
         if (hub.pin.isNotEmpty()) {
             val id = io.github.yintamaa.lifeagent.mobile.Invite.digest(hub.token.toByteArray()).take(10)
-            hint("配对标识 $id · 在电脑的设备配对页可管理或撤销此手机")
+            hint("配对标识 $id，可在电脑「设备配对」中撤销。")
         }
-        button("重新配对") {
+        val actions = LinearLayout(this).apply {
+            orientation = if (resources.configuration.fontScale > 1.15f ||
+                resources.configuration.screenWidthDp < 350) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            group.addView(this)
+        }
+        button("重新配对", actions) {
             startActivity(Intent(this, WelcomeActivity::class.java)
                 .putExtra(WelcomeActivity.EXTRA_REVOKED, Status.rejected == prefs.hub))
         }
-        button("检查更新 · " + BuildConfig.VERSION_NAME) { checkUpdates() }
-        status = text("")
+        button("检查更新 · " + BuildConfig.VERSION_NAME, actions) { checkUpdates() }
 
+        section("连接状态")
+        if (hub.pin.isNotEmpty()) {
+            paths = text("").apply { setLineSpacing(0f, 1.4f) }
+            hint("按上方顺序自动连接。在电脑「设备配对」中配置线路。")
+            pathCheck = button("立即检测") {
+                requestedAt = System.currentTimeMillis()
+                pathCheck?.apply { text = "检测中…"; isEnabled = false }
+                HubService.start(this, HubService.ACTION_CHECK)
+            }
+        } else {
+            hint("当前使用旧版地址。重新配对后可查看局域网、Tailscale 和公网中继状态。")
+        }
         section("审批和任务提醒")
         reminderState = text("")
         reminderButton = button("") { reminderAction() }
@@ -123,7 +147,7 @@ class SettingsActivity : Activity() {
         notifyState = text("")
         toggle("采集所选 App 的通知", prefs.notifyEnabled) { prefs.notifyEnabled = it }
         button("打开「通知使用权」") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        button("选择采集哪些 App") { startActivity(Intent(this, AppPickerActivity::class.java)) }
+        button("选择采集哪些 App") { startActivity(Intent(this, AppPickerActivity::class.java).putExtra(EXTRA_DARK, dark)) }
         hint("默认只选部分支付、银行、快递和出行类 App。开启后，所选应用的通知标题和正文会保存到已连接的工作台。")
 
         section("后台运行")
@@ -296,6 +320,19 @@ class SettingsActivity : Activity() {
         val stream = Status.streamFor(prefs.hub)
         refreshReminders(stream)
         val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
+        paths?.let { view ->
+            val report = Connections.report(prefs.hub)
+            val checking = !report.revoked && report.at < requestedAt &&
+                System.currentTimeMillis() - requestedAt in 0..15_000L
+            pathCheck?.isEnabled = !report.revoked && !checking
+            pathCheck?.text = if (checking) "检测中…" else "立即检测"
+            val checked = if (report.at > 0) "\n上次检测 " + SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(report.at)) else ""
+            view.text = report.describe() + checked + when {
+                report.revoked -> "\n授权已失效，请重新配对。"
+                report.active == null && report.at > 0 -> "\n请检查电脑工作台和网络，恢复后会自动重试。"
+                else -> ""
+            }
+        }
         val pending = try { Outbox.get(this).count() } catch (e: Exception) { -1 }
         status.text = buildString {
             append(when {
@@ -304,8 +341,9 @@ class SettingsActivity : Activity() {
                 Status.remindersUnavailable == prefs.hub -> "提醒服务暂不可用"
                 else -> "正在连接工作台"
             })
-            append("\n待上传：").append(pending).append(" 条")
-            if (Status.lastUploadAt > 0) append("；最近上传 ").append(fmt.format(Date(Status.lastUploadAt)))
+            if (pending < 0) append("\n暂时无法检查待上传消息")
+            else if (pending > 0 || prefs.smsEnabled || prefs.notifyEnabled) append("\n待上传 ").append(pending).append(" 条")
+            if (Status.lastUploadAt > 0) append(" · 最近上传 ").append(fmt.format(Date(Status.lastUploadAt)))
             if (Status.lastUploadError.isNotEmpty()) append("\n上传出错：").append(Status.lastUploadError)
         }
         smsState.text = "读短信权限：" + granted(Manifest.permission.READ_SMS) +
@@ -382,26 +420,36 @@ class SettingsActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun section(title: String) {
-        root.addView(TextView(this).apply {
+        group = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.phone_section)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        root.addView(group, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        group.addView(TextView(this).apply {
+            setTextAppearance(android.R.style.TextAppearance_Material_Title)
             text = title
-            textSize = 18f
-            setPadding(0, dp(20), 0, dp(4))
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(4))
+            ViewCompat.setAccessibilityHeading(this, true)
         })
     }
 
     private fun text(s: String) = TextView(this).apply {
+        setTextAppearance(android.R.style.TextAppearance_Material_Body1)
         text = s
-        textSize = 14f
+        textSize = 15f
         setPadding(0, dp(4), 0, dp(4))
-        root.addView(this)
+        group.addView(this)
     }
 
     private fun hint(s: String) = TextView(this).apply {
         text = s
         textSize = 13f
-        alpha = 0.7f
+        setLineSpacing(0f, 1.15f)
         setPadding(0, dp(2), 0, dp(6))
-        root.addView(this)
+        group.addView(this)
     }
 
     private fun field(label: String, value: String, type: Int): EditText {
@@ -411,25 +459,26 @@ class SettingsActivity : Activity() {
             setSingleLine()
             inputType = if (type == InputType.TYPE_TEXT_VARIATION_URI || type == InputType.TYPE_TEXT_VARIATION_PASSWORD)
                 InputType.TYPE_CLASS_TEXT or type else type
-            root.addView(this)
+            group.addView(this)
         }
     }
 
-    private fun button(label: String, onClick: () -> Unit): Button {
-        val button = Button(this).apply {
+    private fun button(label: String, parent: LinearLayout = group, onClick: () -> Unit): Button {
+        val button = Button(this, null, 0, R.style.PhoneAction).apply {
             text = label
-            isAllCaps = false
             setOnClickListener { onClick() }
         }
-        root.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val row = parent.orientation == LinearLayout.HORIZONTAL
+        parent.addView(button, if (row) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
         return button
     }
 
     private fun toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-        root.addView(Switch(this).apply {
+        group.addView(Switch(this).apply {
             text = label
             isChecked = on
             textSize = 15f
+            minHeight = dp(48)
             setPadding(0, dp(8), 0, dp(8))
             setOnCheckedChangeListener { _, v -> onChange(v) }
         })

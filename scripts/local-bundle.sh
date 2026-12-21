@@ -34,7 +34,9 @@ cat > "$dir/README.txt" <<TXT
 在终端进入本目录并运行 ./$launch ，Mac 也可以双击 Start.command。
 未自动打开时，请在浏览器打开 http://127.0.0.1:7788/?ui=2#/today
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
-手机和电脑连接同一个 Wi-Fi。在电脑工作台右上角点「设备配对 → 生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码，再回电脑确认。
+在电脑工作台右上角点「设备配对 → 生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码，再回电脑确认。
+新版客户端自动尝试局域网、Tailscale 和已配置的公网中继。跨网也能输入 9 位匹配码和中继地址。
+电脑「设备配对」和 App「手机设置」可分别查看连接状态。
 Android 安装包见设备配对页。iPhone 需从 Xcode 安装，步骤见 https://github.com/yintamaa/life-agent/blob/main/docs/ios.md
 普通会话可在输入区选择思考等级。打开「消息 → 工作台」查看回复、审批和失败提醒，不需要授权手机采集。
 本机 Node 默认接入本机 Hub。在「设备配对 → 切换 Hub」可以连接另一台电脑的 Hub。

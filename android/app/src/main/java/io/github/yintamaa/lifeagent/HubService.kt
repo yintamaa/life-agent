@@ -35,6 +35,32 @@ class HubService : Service() {
     private var smsObserver: ContentObserver? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
+    private val heartbeats = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+    private val inFlight = java.util.concurrent.atomic.AtomicBoolean()
+    private fun checkPaths() {
+        if (!running || !inFlight.compareAndSet(false, true)) return
+        try {
+            heartbeats.execute {
+                try {
+                    val hub = prefs.hub
+                    if (!running || hub.pin.isEmpty()) return@execute
+                    val paths = Connections.forHub(hub)
+                    val before = paths.report.active
+                    val next = paths.refresh()
+                    if (!running || prefs.hub != hub) return@execute
+                    if (next.revoked) Status.rejected = hub
+                    if (before != next.active) {
+                        Connections.restartEvents(hub)
+                        reconnectNow()
+                    }
+                    if (next.active != null && before == null) Uploader.kick(this)
+                } catch (_: Exception) {
+                    // Network transitions and service shutdown are retried by the next heartbeat.
+                } finally { inFlight.set(false) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { inFlight.set(false) }
+    }
+
     private val periodic = object : Runnable {
         override fun run() {
             SmsScanner.scan(this@HubService)
@@ -75,11 +101,18 @@ class HubService : Service() {
                 Uploader.kick(this@HubService)
                 // A socket on the old network may hang until the read timeout;
                 // drop it so the stream reconnects on the new one right away.
-                if (switched) reconnectNow()
+                if (switched) {
+                    checkPaths()
+                    reconnectNow()
+                }
+            }
+            override fun onLost(network: Network) {
+                if (network == current) checkPaths()
             }
         }
         cm.registerDefaultNetworkCallback(netCallback!!)
 
+        heartbeats.scheduleWithFixedDelay(::checkPaths, 0, 20, java.util.concurrent.TimeUnit.SECONDS)
         handler.post(periodic)
         stream = Thread(::streamLoop, "hub-stream").apply { start() }
     }
@@ -110,7 +143,8 @@ class HubService : Service() {
                 ensureSmsObserver()
                 handler.postDelayed(scanSms, 2000)
             }
-            ACTION_RECONNECT -> reconnectNow()
+            ACTION_RECONNECT -> { checkPaths(); reconnectNow() }
+            ACTION_CHECK -> checkPaths()
         }
         return START_STICKY
     }
@@ -119,6 +153,7 @@ class HubService : Service() {
 
     override fun onDestroy() {
         running = false
+        heartbeats.shutdownNow()
         conn?.disconnect()
         stream?.interrupt()
         smsObserver?.let { contentResolver.unregisterContentObserver(it) }
@@ -219,6 +254,7 @@ class HubService : Service() {
 
     companion object {
         private const val TAG = "HubService"
+        const val ACTION_CHECK = "io.github.yintamaa.lifeagent.CHECK"
         const val ACTION_SCAN = "io.github.yintamaa.lifeagent.SCAN"
         const val ACTION_RECONNECT = "io.github.yintamaa.lifeagent.RECONNECT"
 

@@ -15,6 +15,9 @@ import (
 )
 
 type Peer struct {
+	Routes              pairing.Routes `json:",omitzero"`
+	Path                pairing.Path   `json:",omitempty"`
+	Platform            string         `json:",omitempty"`
 	ID, Name, Address   string
 	LAN, Mobile, Manage bool
 	Relay               bool
@@ -26,6 +29,8 @@ type Request struct {
 	Until       time.Time
 }
 type book struct {
+	Private                       bool `json:",omitempty"` // explicitly selected for existing relay-only peers
+	Auto                          bool `json:",omitempty"`
 	LANHost                       string
 	LANPort                       int
 	LANKey                        []byte
@@ -100,11 +105,15 @@ func (s *state) request(p Peer, verify string) Request {
 }
 
 type Action struct {
+	EnablePaths                   bool // explicit private access when setting up a relay
+	Single                        bool
 	Manage                        bool
 	Op, ID, Address, Code, Secret string
 	Relay                         bool
 }
 type View struct {
+	Checks                                    []pairing.Check
+	Auto                                      bool
 	Network                                   *Network
 	Embedded                                  bool
 	ShortID                                   string

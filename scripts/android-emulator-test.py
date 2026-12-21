@@ -16,6 +16,7 @@ def shell(*args):
 
 
 def find(label, tap=False, match="exact", clickable=False):
+    alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + 45
     labels = []
     while time.monotonic() < end:
@@ -28,7 +29,7 @@ def find(label, tap=False, match="exact", clickable=False):
         for node in nodes.iter("node"):
             values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", ""), node.get("class", "")]
             labels.extend(v for v in values if v)
-            if not any((label in v if match == "contains" else label == v) for v in values):
+            if not any((name in v if match == "contains" else name == v) for name in alternatives for v in values):
                 continue
             if clickable and node.get("clickable") != "true":
                 continue
@@ -59,6 +60,12 @@ shell("input", "keyevent", "KEYCODE_ENTER")
 find("更多页面", tap=True)
 find("待我审批", tap=True)
 find("暂无待审批操作")
+shell("input", "keyevent", "KEYCODE_BACK")
+find("手机设置", tap=True)
+find("局域网   使用中", match="contains")
+find("Tailscale   未配置", match="contains")
+find("公网中继   未配置", match="contains")
+find("立即检测", tap=True)
 shell("input", "keyevent", "KEYCODE_BACK")
 find("手机设置")
 shell("input", "keyevent", "KEYCODE_BACK")
@@ -102,7 +109,9 @@ shell("input", "keyevent", "KEYCODE_BACK")
 find("外部消息", tap=True)
 find("尚未连接外部消息来源", match="contains")
 find("查看工作台消息", tap=True)
-find("模拟器会话", match="contains")
+find("模拟器会话", tap=True, match="contains")
+find("reply137")
+find("思考等级，低", match="contains")
 shell("am", "force-stop", package)
 shell("am", "start", "-W", "-n", component)
 find("消息")
@@ -113,3 +122,11 @@ find("清空草稿", tap=True)
 find("取消", tap=True)
 find("draft137")
 print("Paired Android WebView reopened without a new invite")
+find("更多页面", tap=True)
+find("设置", tap=True)
+find("手机连接", tap=True, match="contains")
+find("查看连接状态", tap=True)
+find("局域网   使用中", match="contains")
+find("Tailscale   未配置", match="contains")
+find("公网中继   未配置", match="contains")
+print("Paired WebView opened native connection status")

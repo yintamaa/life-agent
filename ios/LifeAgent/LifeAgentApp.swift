@@ -1,4 +1,5 @@
 import LifeCore
+import BackgroundTasks
 import Security
 import SwiftUI
 
@@ -26,6 +27,11 @@ enum HubStore {
     }
 
     static func save(_ hub: Hub) throws {
+        try write(hub)
+        rotateDrafts()
+    }
+
+    private static func write(_ hub: Hub) throws {
         guard hub.valid else { throw PhoneError.identity }
         let values: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(hub),
@@ -36,7 +42,13 @@ enum HubStore {
             result = SecItemAdd(address.merging(values) { _, value in value } as CFDictionary, nil)
         }
         guard result == errSecSuccess else { throw PhoneError.storage }
-        rotateDrafts()
+    }
+
+    // A late heartbeat must never bring a forgotten or replaced Hub back.
+    @MainActor static func updateRoutes(_ value: Hub) throws {
+        if let current = try load(), current.sameAuthorization(as: value), current != value {
+            try write(value)
+        }
     }
 
     static func forget() throws {
@@ -48,7 +60,35 @@ enum HubStore {
 
 @main
 struct LifeAgentApp: App {
-    var body: some Scene { WindowGroup { RootView() } }
+    private static let heartbeat = "io.github.yintamaa.lifeagent.heartbeat"
+    @Environment(\.scenePhase) private var phase
+
+    private static func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: heartbeat)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    var body: some Scene {
+        WindowGroup { RootView() }
+            .onChange(of: phase) { value in
+                if value == .background, (try? HubStore.load()) != nil { Self.schedule() }
+            }
+            .backgroundTask(.appRefresh(Self.heartbeat)) {
+                // Keep the existing when-unlocked Keychain policy. The OS
+                // may defer refresh, or the phone may be locked.
+                let stored: Hub?
+                do { stored = try HubStore.load() }
+                catch { await MainActor.run { Self.schedule() }; return }
+                guard let hub = stored, let client = try? HubClient(hub) else { return }
+                await MainActor.run { Self.schedule() }
+                defer { client.close() }
+                let report = await client.refresh()
+                if !Task.isCancelled, !report.revoked, let updated = await client.currentHub {
+                    try? await HubStore.updateRoutes(updated)
+                }
+            }
+    }
 }
 
 struct RootView: View {

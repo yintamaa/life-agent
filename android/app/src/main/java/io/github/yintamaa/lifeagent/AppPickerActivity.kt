@@ -30,7 +30,9 @@ class AppPickerActivity : Activity() {
     private lateinit var adapter: BaseAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        usePhoneTheme()
         super.onCreate(savedInstanceState)
+        actionBar?.elevation = 0f
         actionBar?.setDisplayHomeAsUpEnabled(true)
         prefs = Prefs(this)
         target = prefs.hub

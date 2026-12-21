@@ -53,10 +53,16 @@ export function useTaskDraft(key: string) {
     return submit.run(async () => {
       try { return await request(id); }
       catch (e) {
-        if (e instanceof ApiError && e.status !== 409) {
+        if (e instanceof ApiError && e.status === 409) throw Error("任务正在创建中，请稍候");
+        // A gateway can fail after the Hub has accepted the request. Only a
+        // definitive rejection should get a fresh key on an unchanged retry.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) {
           drafts.replace(key, submitted, { text: value.text, fields: value.fields });
         }
-        if (e instanceof ApiError && e.status === 409) throw Error("任务正在创建中，请稍候");
+        if (e instanceof ApiError && e.status === 502) {
+          const reason = e.message === "502" ? "" : e.message + "。";
+          throw Error(reason + "会话可能已创建。草稿已保留，请先查看会话列表。");
+        }
         throw sendFailure(e);
       }
     }, result => {

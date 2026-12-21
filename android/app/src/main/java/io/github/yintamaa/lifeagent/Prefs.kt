@@ -4,22 +4,34 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import io.github.yintamaa.lifeagent.mobile.ChatNotifications
+import io.github.yintamaa.lifeagent.mobile.Routes
 
 /**
  * The hub connection as one immutable snapshot. Address, token and
  * generation are always written together and read together, so no code path
  * can pair one hub's address with another's token. The generation changes
- * whenever the address does; queued items, the stream resume point and
+ * when the pinned identity changes; queued items, the stream resume point and
  * notification buttons are bound to it.
  */
-data class Hub(val url: String, val token: String, val gen: Int, val pin: String = "", val name: String = "") {
+data class Hub(val url: String, val token: String, val gen: Int, val pin: String = "", val name: String = "",
+               val routes: Routes = Routes.single(url)) {
     val configured: Boolean get() = url.isNotEmpty()
+
+    internal fun sameAuthorization(other: Hub) =
+        pin == other.pin && token == other.token && (pin.isNotEmpty() || url == other.url)
+
+    internal fun generationFor(address: String, key: String): Int {
+        val changed = if (key.isNotEmpty()) pin != key else url != address || pin.isNotEmpty()
+        return if (configured && changed) gen + 1 else gen
+    }
 }
 
 /** App settings, kept in one SharedPreferences file. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("lifeagent", Context.MODE_PRIVATE)
+
+    init { Connections.preferences = sp }
 
     /** Current hub connection (one read = one consistent snapshot). */
     val hub: Hub
@@ -29,7 +41,8 @@ class Prefs(context: Context) {
                 ?: return Hub(sp.getString("hub_url", "") ?: "", sp.getString("token", "") ?: "", sp.getInt("hub_generation", 0))
             return try {
                 val o = org.json.JSONObject(raw)
-                Hub(o.optString("url"), o.optString("token"), o.optInt("gen"), o.optString("pin"), o.optString("name"))
+                Hub(o.optString("url"), o.optString("token"), o.optInt("gen"), o.optString("pin"), o.optString("name"),
+                    Routes.fromJson(o) ?: Routes.single(o.optString("url")))
             } catch (e: Exception) {
                 Hub("", "", 0)
             }
@@ -38,23 +51,24 @@ class Prefs(context: Context) {
     // Separate from notification routing: a new token also invalidates unsent text.
     val draftGeneration: Int get() = sp.getInt("draft_generation", 0)
 
-    /** Replaces the connection in one commit; a new address gets a new generation. */
+    /** Replaces the connection in one commit; a new identity gets a new generation. */
     @android.annotation.SuppressLint("ApplySharedPref") // must be on disk before the switch proceeds
     @Synchronized
-    fun setHub(url: String, token: String, pin: String = "", name: String = ""): Hub {
+    fun setHub(url: String, token: String, pin: String = "", name: String = "", routes: Routes = Routes.single(url)): Hub {
         val old = hub
         val u = normalizeHubUrl(url)
-        val gen = if (old.url.isNotEmpty() && (old.url != u || old.pin != pin)) old.gen + 1 else old.gen
-        val h = Hub(u, token.trim(), gen, pin, name)
-        val o = org.json.JSONObject().put("url", h.url).put("token", h.token).put("gen", h.gen).put("pin", pin).put("name", name)
-        val edit = sp.edit().putString("hub", o.toString())
-        if (old.pin != h.pin || old.url != h.url || old.token != h.token) {
+        val gen = old.generationFor(u, pin)
+        val h = Hub(u, token.trim(), gen, pin, name, routes)
+        val o = routes.json().put("url", h.url).put("token", h.token).put("gen", h.gen).put("pin", pin).put("name", name)
+        val edit = sp.edit().putString("hub", o.toString()).remove("paths")
+        if (!old.sameAuthorization(h)) {
             edit.putInt("draft_generation", draftGeneration + 1)
         }
         if (pin.isNotEmpty() && pin != old.pin) {
             edit.putBoolean("sms_enabled", false).putBoolean("notify_enabled", false)
         }
         check(edit.commit())
+        Connections.reset()
         return h
     }
 

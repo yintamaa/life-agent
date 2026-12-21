@@ -28,3 +28,17 @@
 }
 .desk-pair:hover { border-color:currentColor; }
 .desk-pair:focus-visible { outline:2px solid var(--focus,currentColor); outline-offset:2px; }
+.desk-connections h2 { margin:0 0 10px; font-size:22px; }
+.desk-connections p { color:var(--text-2); line-height:1.6; }
+.desk-paths { border:1px solid var(--border); border-radius:14px; background:var(--surface); padding:0 16px; }
+.desk-paths > div { display:grid; align-items:center; grid-template-columns:1fr 1.2fr auto; gap:10px; padding:16px 0; }
+.desk-paths > div + div { border-top:1px solid var(--border); }
+.desk-paths dt { font-weight:550; }
+.desk-paths dd { margin:0; color:var(--text-2); font-size:13px; font-variant-numeric:tabular-nums; }
+.desk-paths [data-state=online] { color:var(--ok); }
+.desk-paths [data-state=offline] { color:var(--err); }
+@media (max-width:420px) {
+  .desk-paths > div { grid-template-columns:1fr auto; }
+  .desk-paths dd:last-child { grid-column:2; text-align:right; }
+  .desk-paths dd:empty { display:none; }
+}
