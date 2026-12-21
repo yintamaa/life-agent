@@ -426,6 +426,8 @@ WHERE source=? AND id=? AND last_message_at=? AND last_preview=substr(?,1,120)`,
 		preview := m.Text
 		if m.Subject != "" {
 			preview = m.Subject
+		} else if c.Platform == "feishu" || c.Source == "extension:larkx:larkx" {
+			preview = model.CalendarPreview(preview)
 		}
 		if r := []rune(preview); len(r) > 120 {
 			preview = string(r[:120])
@@ -563,7 +565,15 @@ func (s *Store) ListConversations(ctx context.Context, view, source string, befo
 	return s.Inbox(ctx, view, sources, before, "", limit)
 }
 
-const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at, last_preview, last_sender, unread, mentions, needs_attention, triage_tier, triage_mode, triage_reason, ` + isAlert + ` FROM inbox_conversations `
+const conversationColumns = `SELECT id, source, platform, native_id, kind, title, avatar, last_message_at,
+ CASE WHEN (platform='feishu' OR source='extension:larkx:larkx')
+ AND (last_preview LIKE '[日历]%' OR last_preview LIKE '[日程]%')
+ AND substr(ltrim(substr(last_preview,5)),1,1)='{'
+ THEN coalesce((SELECT m.text FROM messages m
+   WHERE m.conversation_id=inbox_conversations.id AND m.source=inbox_conversations.source
+   AND m.sent_at=inbox_conversations.last_message_at AND substr(m.text,1,120)=inbox_conversations.last_preview
+   ORDER BY m.rowid DESC LIMIT 1),last_preview)
+ ELSE last_preview END, last_sender, unread, mentions, needs_attention, triage_tier, triage_mode, triage_reason, ` + isAlert + ` FROM inbox_conversations `
 
 func (s *Store) ConversationDetail(ctx context.Context, id string) (ConversationRow, error) {
 	rows, err := s.db.QueryContext(ctx, conversationColumns+"WHERE id=?", id)
@@ -627,6 +637,12 @@ func scanConvRows(rows *sql.Rows) ([]ConversationRow, error) {
 		var needs, alert int
 		if err := rows.Scan(&r.ID, &r.Source, &r.Platform, &r.NativeID, &r.Kind, &r.Title, &r.Avatar, &last, &r.LastPreview, &r.LastSender, &r.Unread, &r.Mentions, &needs, &r.Tier, &r.TriageMode, &r.TriageReason, &alert); err != nil {
 			return nil, err
+		}
+		if r.Platform == "feishu" || r.Source == "extension:larkx:larkx" {
+			r.LastPreview = model.CalendarPreview(r.LastPreview)
+			if preview := []rune(r.LastPreview); len(preview) > 120 {
+				r.LastPreview = string(preview[:120])
+			}
 		}
 		if alert == 1 {
 			r.Tier, r.TriageMode, r.TriageReason = "", "", ""

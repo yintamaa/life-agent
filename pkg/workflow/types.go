@@ -77,10 +77,11 @@ type Template struct {
 }
 
 type RunStep struct {
-	Skipped   string         `json:"skipped,omitempty"`
-	Truncated bool           `json:"truncated,omitempty"`
-	Branches  []BranchResult `json:"branches,omitempty"`
-	Roster    *Template      `json:"roster,omitempty"`
+	Fields    map[string]string `json:"fields,omitempty"`
+	Skipped   string            `json:"skipped,omitempty"`
+	Truncated bool              `json:"truncated,omitempty"`
+	Branches  []BranchResult    `json:"branches,omitempty"`
+	Roster    *Template         `json:"roster,omitempty"`
 	Step
 	TaskID   string   `json:"task_id,omitempty"`
 	Previous []string `json:"previous,omitempty"`
@@ -89,6 +90,7 @@ type RunStep struct {
 }
 
 type Run[Delivery, MessageTrigger any] struct {
+	Pack        *PackRun   `json:"pack,omitempty"`
 	Delivery    *Delivery  `json:"delivery,omitempty"`
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
 	// Derived for history views, including leads outside the recent task list.

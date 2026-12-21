@@ -1,0 +1,43 @@
+.pack-launcher {
+  margin: 14px 0; border: 1px solid var(--border, #ddd); border-radius: 12px;
+  color: var(--text, inherit); background: var(--surface, transparent); font-size: 13px;
+}
+.pack-launcher button { display: inline-flex; align-items: center; gap: 8px; color: inherit; padding: 9px 12px; border-radius: 8px; }
+.pack-launcher .pack-toggle { display: flex; width: 100%; padding: 16px; text-align: left; }
+.pack-toggle strong { font-size: 15px; }
+.pack-toggle span { color: var(--muted, #777); flex: 1; }
+.pack-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.pack-launcher form, .pack-launcher label { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.pack-launcher form { padding: 0 16px 16px; gap: 12px; }
+.pack-launcher form[hidden] { display: none; }
+.pack-composer, .pack-composer fieldset { display: grid; gap: 12px; min-width: 0; }
+.pack-composer fieldset { margin: 0; padding: 12px; border: 1px solid var(--border, #ddd); border-radius: 10px; }
+.pack-composer legend { font-weight: 600; padding: 0 6px; overflow-wrap: anywhere; }
+.pack-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.pack-tools > span, .pack-tools > label { flex: 1 1 140px; }
+.pack-tools button { background: var(--surface-2, #eee); overflow-wrap: anywhere; }
+.pack-launcher button:disabled { opacity: .5; cursor: default; }
+.pack-composer label.pack-confirm { display: flex; align-items: center; }
+.pack-composer .pack-confirm input { width: 17px; height: 17px; }
+.pack-composer select[aria-invalid=true] { border-color: var(--err, #b33); }
+.pack-evidence { display: grid; gap: 10px; background: var(--surface-2, #eee); padding: 14px; border-radius: 8px; }
+.pack-evidence span { font-size: 12px; color: var(--text-2, #666); }
+.pack-evidence pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 4px 0; }
+.pack-launcher :is(select, input) { font: inherit; padding: 9px; border-radius: 7px; border: 1px solid var(--border-strong, #bbb); color: inherit; background: var(--surface, white); min-width: 0; width: 100%; }
+.pack-launcher p, .pack-step span { margin: 0; line-height: 1.6; color: var(--text-2, #666); overflow-wrap: anywhere; }
+.pack-launcher [role=alert] { color: var(--err, #b33); }
+.pack-preview { background: var(--surface-2, #eee); padding: 14px; border-radius: 8px; }
+.pack-preview h3 { font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.pack-preview ol { padding-left: 20px; margin-bottom: 0; }
+.pack-preview li + li { margin-top: 14px; }
+.pack-preview summary { margin-top: 4px; cursor: pointer; color: var(--muted, #777); }
+.pack-step { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; overflow-wrap: anywhere; }
+.pack-step .pack-check { color: var(--badge-fg, #854900); }
+.pack-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.pack-launcher button:hover { background: var(--hover, #eee); }
+.pack-launcher .pack-primary, .pack-launcher .pack-primary:hover { background: var(--text, #222); color: var(--surface, white); }
+@media (max-width: 760px) {
+  .pack-launcher :is(select, input) { font-size: 16px; }
+  .pack-launcher button { min-height: 44px; }
+  .pack-toggle span { font-size: 12px; }
+}

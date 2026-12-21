@@ -1,0 +1,6 @@
+.voice-draft {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  color: var(--text-2, inherit); background: transparent; cursor: pointer; border: none;
+}
+.voice-draft:hover { background: var(--surface-2, #8882); }
+.voice-draft[aria-pressed=true] { background: #a43928; color: white; }

@@ -134,6 +134,9 @@ type MainSession struct {
 
 // Team is the agent-team state of a lead (phase, plan) or a subtask (round).
 type Team struct {
+	Tier         string         `json:"tier,omitempty"`
+	RouteReason  string         `json:"route_reason,omitempty"`
+	ReviewLesson string         `json:"review_lesson,omitempty"`
 	Goal         *AssistantGoal `json:"goal,omitempty"`
 	ReviewResult int64          `json:"review_result,omitempty"`
 	RoleID       string         `json:"role_id,omitempty"`

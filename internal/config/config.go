@@ -26,7 +26,9 @@ import (
 
 // Config is the whole file.
 type Config struct {
-	Extensions []extension.Config `yaml:"extensions"`
+	WorkflowPacks  []string           `yaml:"workflow_packs"`
+	WorkflowGrants []work.PackGrant   `yaml:"workflow_grants"`
+	Extensions     []extension.Config `yaml:"extensions"`
 
 	WeCom    enterprise.WeComConfig    `yaml:"wecom"`
 	DingTalk enterprise.DingTalkConfig `yaml:"dingtalk"`

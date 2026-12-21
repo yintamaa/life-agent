@@ -128,21 +128,9 @@ export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | 
 
 export interface PlanItem { agent: string; title: string; instruction: string }
 
-export type GoalMode = "focus" | "team" | "compare";
-export interface AssistantGoal {
-  id: string;
-  mode: GoalMode;
-  target: string;
-  state: "active" | "paused" | "done" | "ended" | "candidate";
-  receipt?: {version:string; entry:string; result:string; recovery:string};
-  turns: number;
-  limit: number;
-  reason?: string;
-  notes?: string[];
-  evidence?: string;
-  lesson?: string;
-  winner?: string;
-}
+import type { AssistantGoal } from "./packages/goal";
+import type { TeamRole } from "./packages/roles";
+export type { AssistantGoal, GoalMode } from "./packages/goal";
 
 export interface TeamState {
   selection?: ModelChoice;
@@ -292,7 +280,7 @@ export interface AssistantState {
   preview?: string;
   can_start_topic?: boolean;
   review_issue?: string;
-  roles?: { id: string; name: string; agent: string; brief: string; kind: "worker" | "reviewer"; available: boolean }[];
+  roles?: TeamRole[];
   ticket?: string;
   approvals?: Approval[];
   runtime?: string;
@@ -423,6 +411,7 @@ export interface Template extends TemplateSpec {
   last_error?: string;
 }
 export interface WorkflowRun {
+  pack?: import("./packages/workflow-packs").PackRun;
   delivery?: {
     profile: string; project: string; item: string; repo?: string; target?: string; branch: string;
     base?: string; head?: string; tested?: string; mr?: number; url?: string; pending?: string; history?: string[];
@@ -437,7 +426,7 @@ export interface WorkflowRun {
   name: string;
   instruction: string;
   conversation_id?: string;
-  steps: (Step & { skipped?: string; truncated?: boolean; branches?: BranchResult[]; roster?: Template; task_id?: string; previous?: string[]; output?: string })[];
+  steps: (Step & { fields?: Record<string, string>; skipped?: string; truncated?: boolean; branches?: BranchResult[]; roster?: Template; task_id?: string; previous?: string[]; output?: string })[];
   state: "running" | "waiting" | "failed" | "done" | "cancelled" | "draft" | "sending" | "sent" | "uncertain";
   current: number;
   error?: string;

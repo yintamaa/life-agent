@@ -1,5 +1,5 @@
 /* Shared controls for the compact rail and the keyboard switcher. */
-.session-tools, .session-tabs, .session-filters, .session-controls, .session-more {
+.session-tools, .session-tabs, .session-filters, .session-more {
   display: flex; align-items: center; gap: 3px;
 }
 .session-tools { position: sticky; top: 0; z-index: 2; background: var(--sidebar); padding: 4px 0; }
@@ -39,8 +39,20 @@
 .session-row.compact:is(:hover, :focus-within) .agent-row-sub { padding-right: 0; }
 .session-row.compact:is(:hover, :focus-within) .agent-row-time { visibility: hidden; }
 .session-pinned { position: absolute; left: 12px; top: 37px; color: var(--accent); pointer-events: none; }
-.session-controls { padding: 2px 4px 5px; flex-wrap: wrap; }
-.session-controls button { padding: 6px 5px; }
+.session-actions[aria-expanded=true], .session-controls button:focus-visible {
+  background: var(--active); color: var(--text);
+}
+.session-controls {
+  position: fixed; inset: auto; margin: 0; z-index: 80;
+  width: min(150px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  padding: 5px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-pop);
+}
+.session-controls button { font-size: 13px; min-height: 34px; padding: 7px; }
+.session-controls [role=menuitem] { width: 100%; justify-content: flex-start; gap: 10px; padding-inline: 10px; }
+.session-controls[role=dialog] { width: min(300px, calc(100vw - 16px)); padding: 9px; }
+.session-controls form { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.session-controls button[type=submit] { color: var(--accent); background: var(--active); }
 .session-controls input {
   min-width: 0; flex: 1; border: 1px solid var(--border-strong); background: var(--surface);
   padding: 5px 6px; border-radius: 5px; color: var(--text); font: inherit; font-size: 13px;
@@ -66,8 +78,8 @@
 .session-results .agent-row { padding-right: 42px; grid-template-columns: 16px minmax(0,1fr) auto; }
 .session-results .agent-row-chev { display: none; }
 .session-search:has(.modal-input input:focus) .is-cursor .agent-row { background: var(--surface-2); outline: 2px solid var(--text); outline-offset: -2px; }
-.session-results .session-controls { padding-left: 34px; gap: 8px; }
 @media (hover: none) {
+  .session-controls button { min-width: 44px; min-height: 44px; }
   .session-row.compact .session-actions { opacity: 1; }
   .session-row.compact .agent-row-time { display: none; }
   .session-row.compact .agent-row-title { padding-right: 30px; }
@@ -79,7 +91,7 @@
   .session-search .modal-input input { font-size: 16px; }
   .session-filters { padding-inline: 8px; }
   .session-filters button { padding: 8px 6px; }
-  .session-results .session-controls { padding-left: 12px; }
+  .session-controls input { font-size: 16px; }
 }
 .rail-agents > .origin-switch { display: flex; margin: 2px 4px 7px; }
 .session-filters .origin-switch { flex-basis: 100%; }

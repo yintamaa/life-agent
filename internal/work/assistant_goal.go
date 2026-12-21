@@ -46,6 +46,8 @@ func (m *Manager) goalPrompt(ctx context.Context, goal *store.AssistantGoal) str
 	var out strings.Builder
 	fmt.Fprintf(&out, "\n## 持续目标（第 %d/%d 轮）\n%s\n", goal.Turns, goal.Limit, goal.Target)
 	out.WriteString(`持续推进到能交付。每轮先看已有证据，只做下一步，禁止重复派活。用户追加要求优先。需要授权或关键决策用 ask，等待审批时不要绕过。不要自行发布、发送消息或改变权限。
+复核岗禁止填 specialty。派复核时用 lesson 提交一句含适用条件的候选经验。若下方有已核对经验，finish 优先填 lesson_review（对应复核便签 ID）与 winner（对应执行便签 ID），系统直接引用该经验，不要改写。否则填 lesson 留作草稿。
+先决定分工：持续推进模式下简单目标自行完成。能独立开始和验收的工作同一轮并行 start，有依赖或写入冲突的按顺序执行。优先按角色分派，给出停止条件，证据冲突时让执行者交回主控。每次 start 填 tier 和 route_reason（简短说明选择依据）：明确、低风险的重复工作用 routine，常规实现 standard，疑难分析、关键决策与复核 complex。仅由宿主按预设映射模型，不可自行指定模型。若档位不可用，报告原因，核对后可用 standard 重派。
 交付时先给用户说明结果、验证和遗留问题，最后单独用 xiaoci 数组 [{"op":"finish","evidence":"具体交付物和验证结果","lesson":"可复用的步骤及适用条件","winner":"选中的执行便签 ID"}]。所有便签须先关闭。未验证的结论不要当成证据。
 `)
 	if goal.Integration {
@@ -56,13 +58,27 @@ func (m *Manager) goalPrompt(ctx context.Context, goal *store.AssistantGoal) str
 		if goal.Mode == "compare" {
 			out.WriteString("至少派两个不同方案，各自一张独立执行便签，可复用同一角色。先按相同标准验证两份方案，避免同时写入共享文件。finish 的 feedback 填两种方案的差异和选择理由。不要自行合并分支。\n")
 		}
+	} else {
+		out.WriteString("持续推进中若涉及高风险修改、证据冲突，且有可用复核角色，先安排独立只读复核再验收。自己完成目标时省略 winner。\n")
 	}
 	for _, id := range goal.Notes {
 		if note, err := m.store.GetNote(ctx, id); err == nil && note.State == store.NoteClosed {
 			fmt.Fprintf(&out, "已关闭 %s %q %s %s\n", id, note.Title, note.Outcome, clip(evidenceOf(note.Checks, ""), 250))
+			if note.Verified() {
+				if task, err := m.store.GetTask(ctx, note.TaskID); err == nil && confirmedLesson(task) != "" {
+					fmt.Fprintf(&out, "已核对经验 lesson_review=%s winner=%s 内容=%q（返工后失效）\n", id, task.Team.ReviewOf, clip(confirmedLesson(task), 250))
+				}
+			}
 		}
 	}
 	return out.String()
+}
+
+func confirmedLesson(task store.Task) string {
+	if task.Team != nil && task.Team.ReviewOf != "" && strings.HasSuffix("\n"+strings.TrimSpace(task.Result), "\nLESSON_OK") {
+		return task.Team.ReviewLesson
+	}
+	return ""
 }
 
 func (m *Manager) results(ctx context.Context, current *goal.Goal, reviewsOnly bool) []goal.Result {
@@ -77,6 +93,7 @@ func (m *Manager) results(ctx context.Context, current *goal.Goal, reviewsOnly b
 			continue
 		}
 		result := goal.Result{ID: id, Accepted: true, RoleID: task.Team.RoleID, ReviewOf: task.Team.ReviewOf, ReviewVersion: task.Team.ReviewResult}
+		result.Lesson = confirmedLesson(task)
 		if result.ReviewOf == "" {
 			if reviewsOnly {
 				continue
@@ -103,9 +120,9 @@ func (m *Manager) finishGoal(ctx context.Context, team *store.Team, result actio
 	}
 	delivery := goal.Delivery{
 		Pending: len(team.Questions)+len(team.Inbox)+len(team.Signals) != 0, OpenWork: len(notes) > 0,
-		Evidence: result.Evidence, Lesson: result.Lesson, Feedback: result.Feedback, Winner: result.Winner,
+		Evidence: result.Evidence, Lesson: result.Lesson, Feedback: result.Feedback, Winner: result.Winner, LessonReview: result.LessonReview,
 	}
-	if team.Goal.RequiresReview() && !delivery.Pending && !delivery.OpenWork {
+	if (team.Goal.RequiresReview() || result.Winner != "" || result.LessonReview != "") && !delivery.Pending && !delivery.OpenWork {
 		delivery.Results = m.results(ctx, team.Goal, false)
 	}
 	if err := team.Goal.Finish(delivery); err != nil {
@@ -113,7 +130,34 @@ func (m *Manager) finishGoal(ctx context.Context, team *store.Team, result actio
 	}
 	team.Goal.Evidence = clipKeepLines(team.Goal.Evidence, 4000)
 	team.Goal.Lesson = clipKeepLines(team.Goal.Lesson, 2000)
+	m.snapshotAssignments(ctx, team.Goal, team.Goal.Notes)
 	return nil
+}
+
+func (m *Manager) snapshotAssignments(ctx context.Context, current *goal.Goal, ids []string) {
+	if current.State == "done" || current.State == "candidate" {
+		current.Assignments = nil
+	}
+	for _, id := range ids {
+		note, err := m.store.GetNote(ctx, id)
+		if err != nil {
+			continue
+		}
+		task, err := m.store.GetTask(ctx, note.TaskID)
+		if err != nil || task.Team == nil {
+			continue
+		}
+		team := task.Team
+		var tokens int64
+		if (current.State == "done" || current.State == "candidate") && task.Runtime == "codex" {
+			tokens, _ = m.store.ReportedTokens(ctx, task.ID)
+		}
+		current.Assignments = append(current.Assignments, goal.Assignment{
+			ID: id, TaskID: task.ID, Title: note.Title, Role: orName(team.RoleName, task.Agent),
+			Tier: team.Tier, Reason: team.RouteReason, Model: orName(team.Selection.Model, task.Model),
+			ReviewOf: team.ReviewOf, Reworks: note.Round, Outcome: note.Outcome, Tokens: tokens,
+		})
+	}
 }
 
 func (m *Manager) advanceGoal(ctx context.Context, team *store.Team, started, applied, problems []string) {
@@ -121,6 +165,7 @@ func (m *Manager) advanceGoal(ctx context.Context, team *store.Team, started, ap
 		return
 	}
 	progress := goal.Progress{Started: started, Applied: len(applied) > 0, Waiting: len(team.Questions)+len(team.Inbox)+len(team.Signals) > 0}
+	m.snapshotAssignments(ctx, team.Goal, started)
 	if len(problems) > 0 {
 		progress.Problem = clip(problems[0], 150)
 	}

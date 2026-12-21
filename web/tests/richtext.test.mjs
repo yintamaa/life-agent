@@ -30,6 +30,24 @@ const table = [
   "| [河畔旅馆](https://example.org/b) | ¥420 | ¥840 | 室内泳池<br>近地铁 |",
 ].join("\n");
 
+test("legacy calendar invitations use the agenda without exposing metadata or actions", () => {
+  const content = value => ({ property: { content: value } });
+  const text = "[日历] " + JSON.stringify({
+    title: { element_ids: ["title"], elements: { title: content("邀请你加入日程") } },
+    summary: "设计评审", contents: { elements: {
+      time_content: content("15:00 - 15:30"), attendees_content: { child_ids: ["first"] }, first: content("甲"),
+    } }, actions: { payload: { key: "private" } },
+  });
+  for (const type of ["text", "card"]) {
+    const rendered = feishu(text, {}, type);
+    assert.match(rendered, /md-agenda.*邀请你加入日程.*设计评审.*15:00 - 15:30.*参与者 · 甲/);
+    assert.doesNotMatch(rendered, /element_ids|actions|private|md-source/);
+  }
+  assert.equal(messagePreview(text, true), "[日程] 设计评审");
+  assert.equal(messagePreview(text.slice(0, 80), true), "[日程] 请在飞书中查看详情");
+  assert.equal(messagePreview(text, false), text);
+});
+
 test("only immediately repeated successful results replace the preceding copy", () => {
   const turn = { type: "text", payload: { text: table } };
   const result = { type: "result", payload: { text: table, cost_usd: 2 } };

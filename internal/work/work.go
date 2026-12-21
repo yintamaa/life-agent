@@ -18,6 +18,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
 	model "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/goal"
 	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
@@ -38,6 +39,8 @@ const DefaultRuntime = "codex"
 // Preset is a named agent: where it runs, with which CLI, plus standing
 // instructions. Defined in config.yaml (no DB, no CRUD UI — keep it small).
 type Preset struct {
+	GoalModels goal.Policy `yaml:"goal_models" json:"-"`
+
 	SingleReview  bool   `yaml:"single_review" json:"-"`  // limit automatic fixed teams to one review round
 	ImplementLead bool   `yaml:"implement_lead" json:"-"` // opt in to implementing explicitly assigned work in isolated automatic teams
 	Name          string `yaml:"name" json:"name"`        // slug, e.g. "client-dev"
@@ -84,6 +87,7 @@ type Manager struct {
 	remoteMu sync.Mutex
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
 	automationMu sync.Mutex
+	packs        packRegistry
 	devMu        sync.Mutex
 	delivery     deliveryRunner
 	digestMu     sync.Mutex
@@ -259,6 +263,9 @@ type CreateReq struct {
 	roleID          string
 	goal            *store.AssistantGoal
 	reviewResult    int64
+	reviewLesson    string
+	tier            string
+	routeReason     string
 	roleName        string
 	reviewOf        string
 	deliveryDir     string
@@ -400,11 +407,8 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		}
 	}
 	readOnly := req.readOnly
-	if readOnly && (req.Runtime == "t3" || req.Runtime == "traecli") {
-		return store.Task{}, errNoReadOnly(req.Node)
-	}
-	if readOnly && req.Runtime == "agy" {
-		return store.Task{}, errors.New("agy 不支持只读任务")
+	if readOnly && !supportsReadOnly(req.Runtime) {
+		return store.Task{}, fmt.Errorf("%s 不支持只读任务", req.Runtime)
 	}
 	if readOnly && !info.ReadOnlyTurns {
 		return store.Task{}, errNoReadOnly(req.Node)
@@ -459,6 +463,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	switch {
 	case req.parent != nil && req.note != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote, Selection: req.mainChoice, RoleID: req.roleID, RoleName: req.roleName, ReviewOf: req.reviewOf, ReviewResult: req.reviewResult}
+		t.Team.Tier, t.Team.RouteReason, t.Team.ReviewLesson = req.tier, req.routeReason, req.reviewLesson
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
@@ -511,6 +516,10 @@ func ptr[T any](v T) *T { return &v }
 
 // isMain: the task is the foreground assistant.
 func isMain(t store.Task) bool { return t.Team != nil && t.Team.Role == store.TeamMain }
+
+func supportsReadOnly(runtime string) bool {
+	return runtime == "codex" || runtime == "claude-code"
+}
 
 func errNoReadOnly(node string) error {
 	return fmt.Errorf("节点 %s 的 lifeagent 版本太旧，不支持只读回合；先升级这台机器上的 lifeagent", node)
@@ -721,8 +730,8 @@ func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string
 		prompt = withResidentNotes(role.Notes+"\n本便签分工："+t.Team.RoleName, prompt)
 	}
 	readOnly := restricted || t.Team != nil && t.Team.ReviewOf != ""
-	if readOnly && (t.Runtime == "agy" || t.Runtime == "t3" || t.Runtime == "traecli") {
-		return errNoReadOnly(t.Node)
+	if readOnly && !supportsReadOnly(t.Runtime) {
+		return fmt.Errorf("%s 不支持只读任务", t.Runtime)
 	}
 	if readOnly && !l.Info(ctx).ReadOnlyTurns {
 		return errNoReadOnly(t.Node)

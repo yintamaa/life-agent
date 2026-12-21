@@ -1,8 +1,11 @@
+import { messageText } from "../packages/message-display";
+import { pairedPhone } from "../packages/phone";
 import { PairingLink } from "../packages/desk";
 import { ActionMenu } from "../packages/controls";
 import { Bot, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isMock, subscribe } from "../api";
+import { api, isMock, newOpKey, subscribe } from "../api";
+import { actionName, ConfirmInputs, PackLauncher, StepLabel } from "../packages/workflow-packs";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { StepSummary } from "./WorkflowStep";
 import { Md } from "../lib/md";
@@ -18,6 +21,7 @@ const tabs = [
   { key: "workflow", icon: Workflow, label: "工作流", hint: "按步骤安排 Agent 和团队接力。要用新消息触发，请在对应会话打开「消息规则」。" },
   { key: "runs", icon: History, label: "运行记录", hint: "查看工作流的每一步，确认下一步或重试失败的步骤。" },
 ] as const;
+const packStorage = () => window.localStorage;
 type Tab = typeof tabs[number]["key"];
 const runStatus = {
   running: ["运行中", "run"], waiting: ["待确认", "warn"], failed: ["失败", "err"],
@@ -111,9 +115,11 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
       {!data && !loadError && <p>加载中…</p>}
       {data && <>
         <p className="library-hint">{tab.hint}</p>
+        {kind === "workflow" && !isMock() && (pairedPhone() ? <p>请在电脑工作台的「工作流」中管理业务流程包。手机可查看运行记录。</p> : <PackLauncher storage={packStorage} list={api.packs} preview={api.previewPack} start={api.startPack}
+          newKey={newOpKey} onRun={id => { location.hash = "/agents?tab=runs&run=" + encodeURIComponent(id); }}/>)}
         {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>Meego 需求交付</h2><a className="btn btn-ghost" href="#/dev?delivery=new">从需求开始</a></div><p>写方案、独立评审、开发、测试与受保护的 MR 合入。方案和合入版本由你确认。</p></article>}
         {kind !== "runs" && !data.presets.length && <div className="library-empty">
-          <Hedgehog mood="idle" size={64} /><strong>先配置 Agent 预设</strong>
+          <Hedgehog mood="idle" size={64} /><strong>{kind === "workflow" ? "自建 Agent 工作流需要预设，电脑端可直接使用模拟流程包" : "先配置 Agent 预设"}</strong>
           <span>在 config.yaml 的 agents 中指定节点、工作区和运行时，重启 hub 后即可创建。</span>
         </div>}
         {kind !== "runs" && !!data.presets.length && kind !== "workflow" && !templates.length && <div className="library-empty">
@@ -236,36 +242,60 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
       <span className="muted">{r.current}/{r.steps.length} 步 · {relTime(r.updated_at)}</span>
     </div>
     {r.scheduled_at && <div className="library-timer"><Clock3 size={14} />定时运行 · 计划于 {new Date(r.scheduled_at).toLocaleString()}</div>}
+    {r.pack && <>
+      <p>{r.pack.plan.example_only && "模拟运行 · "}{r.pack.plan.space_id} / {r.pack.plan.environment} · {r.pack.plan.flow} · 绑定 v{r.pack.plan.revision}</p>
+      <details><summary>本次输入</summary><pre className="tl-pre">{JSON.stringify(r.pack.inputs, null, 2)}</pre></details>
+      {r.pack.result && <div className="run-source"><strong>流程结果</strong><pre className="tl-pre">{r.pack.result}</pre></div>}
+    </>}
     {r.conversation_id && <div className="run-source">
       <div className="library-heading">
         <strong>{r.trigger ? `${r.trigger.title} · ${r.trigger.owner ? "飞书" : r.trigger.source}` : "来自会话"}</strong>
         {r.trigger && <span className="muted">{r.trigger.is_bot && "自动消息 · "}{r.trigger.sender} · {new Date(r.trigger.sent_at).toLocaleString()}</span>}
         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => open(r.conversation_id!)}>查看原会话</button>
       </div>
-      {r.trigger && <blockquote>{r.trigger.text}</blockquote>}
+      {r.trigger && <blockquote>{r.trigger.source === "extension:larkx:larkx" || r.trigger.source?.startsWith("feishu:") ? messageText(r.trigger.text) : r.trigger.text}</blockquote>}
       {r.trigger && r.current === 0 && r.state === "waiting" && <span>{r.trigger.owner ? "确认后由 Agent 处理本人指令并生成草稿。发送前需另行确认。" : "请核对外部消息和下方步骤。确认后将按节点权限执行。"}</span>}
     </div>}
     {r.instruction && <p>{r.instruction}</p>}
     <ol className="library-steps">
       {r.steps.map((step, i) => <li key={i} className={i === r.current ? "is-current" : ""}>
-        <StepSummary step={step} display={display} onPeek={onPeek} />
-        {step.task_id && <button className="btn btn-ghost btn-sm" onClick={() => onPeek(step.task_id!)}>{i === r.current && phase === "plan_ready" ? "查看并批准计划" : "查看任务"}</button>}
-        {step.previous?.map((id, j) => <button className="btn btn-ghost btn-sm" key={id} onClick={() => onPeek(id)}>第 {j + 1} 次尝试</button>)}
-        {step.output && <details><summary>查看结果</summary><Md text={step.output}/></details>}
+        {r.pack ? <><StepLabel step={r.pack.plan.steps[i]}/>{typeof r.pack.plan.steps[i].args?.instruction === "string" && <p>{step.instruction}</p>}</> : <StepSummary step={step} display={display} onPeek={onPeek} />}
+        {step.task_id && (!r.pack || r.pack.plan.steps[i].provider === "native.agent@1") && <button className="btn btn-ghost btn-sm" onClick={() => onPeek(step.task_id!)}>{i === r.current && phase === "plan_ready" ? "查看并批准计划" : "查看任务"}</button>}
+        {!r.pack && step.previous?.map((id, j) => <button className="btn btn-ghost btn-sm" key={id} onClick={() => onPeek(id)}>第 {j + 1} 次尝试</button>)}
+        {step.output && <details><summary>查看结果</summary><Md text={step.fields?.text ?? step.output}/></details>}
       </li>)}
     </ol>
+    {r.pack && r.state === "waiting" && <ConfirmInputs pack={r.pack} current={r.current} steps={r.steps}/>}
     {r.state === "draft" && <ReviewReply run={r} busy={busy} send={send} discard={() => act("discard")} />}
     {["sent", "sending", "uncertain"].includes(r.state) && <div className="run-source"><strong>回复正文</strong><blockquote>{r.reply}</blockquote></div>}
     {r.error && <p className="composer-err">{r.error}</p>}
-    {r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>查看 Meego 交付与确认</a> : <div className="library-actions">
+    {r.pack && pairedPhone() ? <p>流程包的确认、取消和重试请在电脑工作台操作。</p> :
+      r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>查看 Meego 交付与确认</a> : <div className="library-actions">
       {r.state === "uncertain" && <button className="btn btn-ghost" disabled={busy} onClick={() => act("discard")}>已核实，归档</button>}
-      {["running", "waiting", "failed"].includes(r.state) && <button disabled={busy} className="btn btn-ghost" onClick={() => {
-        if (confirm("停止当前工作流及后续步骤？")) act("cancel");
-      }}>取消工作流</button>}
-      {r.state === "waiting" && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>确认第 {r.current + 1} 步</button>}
+      {["running", "waiting", "failed"].includes(r.state) && <CancelRun key={r.id + r.revision} busy={busy} cancel={() => act("cancel")} />}
+      {r.state === "waiting" && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>{r.pack ? "确认" + actionName(r.pack.plan.steps[r.current]) : `确认第 ${r.current + 1} 步`}</button>}
       {r.state === "failed" && <button disabled={busy} className="btn btn-primary" onClick={() => act("retry")}>{r.steps[r.current]?.parallel ? "重试失败分支" : "重试当前步骤"}</button>}
     </div>}
   </article>;
+}
+
+function CancelRun({ busy, cancel }: { busy: boolean; cancel: () => void }) {
+  const [checking, setChecking] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  function close() {
+    setChecking(false);
+    toggle.current?.focus();
+  }
+  return <span onKeyDown={event => { if (checking && event.key === "Escape") { event.stopPropagation(); close(); } }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setChecking(false); }}>
+    <button ref={toggle} disabled={busy} className="btn btn-ghost" aria-expanded={checking} onClick={() => setChecking(!checking)}>
+      {checking ? "返回" : "取消工作流"}
+    </button>
+    {checking && <span role="group" aria-label="确认取消工作流">
+      停止当前及后续步骤？已完成的操作会保留。
+      <button disabled={busy} className="btn btn-ghost" onClick={cancel}>确认停止</button>
+    </span>}
+  </span>;
 }
 
 function ReviewReply({ run, busy, send, discard }: {

@@ -3,11 +3,38 @@ package store
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	model "github.com/yintamaa/life-agent/pkg/channel"
 )
+
+func TestCalendarPreviewBeforeAndAfterTruncation(t *testing.T) {
+	store, ctx := newStore(t), t.Context()
+	if err := store.UpsertConversation(ctx, conv("room", model.KindGroup, "room")); err != nil {
+		t.Fatal(err)
+	}
+	raw := `[日历] {"title":{"element_ids":["` + strings.Repeat("x", 140) + `"]},"summary":"项目周会"}`
+	if err := store.IngestMessages(ctx, []model.Message{msg("event", "room", false, raw, time.Now())}); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := store.db.QueryRow(`SELECT last_preview FROM conversations WHERE id='x:room'`).Scan(&stored); err != nil || stored != "[日程] 项目周会" {
+		t.Fatal(stored, err)
+	}
+	if _, err := store.db.Exec(`UPDATE conversations SET last_preview=substr(?,1,120) WHERE id='x:room'`, raw); err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.ConversationDetail(ctx, "x:room")
+	if err != nil || row.LastPreview != stored || row.Unread != 1 {
+		t.Fatal(row, err)
+	}
+	page, err := store.MessagePage(ctx, "x:room", time.Time{}, "", 10)
+	if err != nil || len(page) != 1 || page[0].Text != raw {
+		t.Fatal(page, err)
+	}
+}
 
 func TestHistoryPagesWithSameMillisecond(t *testing.T) {
 	s, ctx := newStore(t), t.Context()

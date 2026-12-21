@@ -17,7 +17,10 @@ import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import type { AssistantState, GoalMode, Note, TaskEvent } from "../types";
-import { GoalPanel, GoalPicker, VoiceDraft } from "./GoalPanel";
+import { GoalPicker } from "../packages/goal";
+import { VoiceDraft } from "../packages/voice-draft";
+import { AssistantProgress } from "./AssistantProgress";
+import { AssistantTeam } from "./AssistantTeam";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
 
@@ -250,7 +253,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             const lines = (p.applied ?? []).filter((a) => ![...carded].some((id) => a.includes(`（${id}）`)));
             return (
               <div key={e.seq} className="chat-dispatch">
-                {p.goal && <GoalPanel goal={p.goal} notes={notes} busy={false} peek={onPeek}/>}
+                {p.goal && <AssistantProgress goal={p.goal} notes={notes} peek={onPeek}/>}
                 {cards.length > 0 && (
                   <div className="handoff-list">
                     {cards.map((n) => <HandoffCard key={n.id} n={n} onPeek={onPeek} selected={peek === n.task_id} />)}
@@ -506,7 +509,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               renderLine={line => line.type === "error" ? <p>{line.text}</p> :
                 <Md text={line.text} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
           </div>}
-          {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
+          {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <AssistantProgress key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} peek={onPeek}/>}
           <div className="assistant-scroll" ref={scroller} onScroll={e => {
             const el = e.currentTarget;
             follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
@@ -562,28 +565,17 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
-          <div className="role-board">
-            <div className="wall-title">协作成员 <span>{state?.roles?.length ?? 0}</span>
-              <a href="#/agents?tab=resident">管理成员</a>
-            </div>
-            <p>执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。</p>
-            {reviewIssue && <p className="notice">{reviewIssue}。团队复核和双方案比选暂不可用。</p>}
-            {goalIssue && <p>{goalIssue}，再起草协作任务。</p>}
-            {state?.roles?.map((role) => {
-              const assigned = notes.filter((note) => note.role_id === role.id && note.state !== "closed");
-              return <div className="role-seat" key={role.id}>
-                <details><summary>{role.name} · {role.kind === "reviewer" ? "只读复核" : "执行"}
-                  <span>{!role.available ? "不可用" : assigned.length ? `${assigned.length} 项` : "待命"}</span>
-                </summary><p>{role.agent} · {role.brief}</p></details>
-                {assigned.map((note) => <button key={note.id} disabled={!note.task_id} onClick={() => onPeek(note.task_id)}>
-                  {AGENT_STATE[noteAgentState(note)].label} · {note.agent_title.startsWith(role.name + " · ") && `${note.agent_title.slice(role.name.length + 3)} · `}{note.title}
-                  {note.review_of && ` → ${notes.find((item) => item.id === note.review_of)?.title ?? note.review_of}`}
-                </button>)}
-              </div>;
-            })}
-            {!!state?.roles?.length && !openGoal && <button type="button" className="btn btn-ghost btn-sm" disabled={!!reviewIssue || !!goalIssue || !!text || !!replyTo || sending || state.busy}
-              onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草协作任务</button>}
-          </div>
+          <p>执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。</p>
+          {reviewIssue && <p className="notice">{reviewIssue}。团队复核和双方案比选暂不可用。</p>}
+          {goalIssue && <p>{goalIssue}，再起草协作任务。</p>}
+          <AssistantTeam roles={state?.roles ?? []} notes={notes} peek={onPeek}
+            disabled={!!reviewIssue || !!goalIssue || !!text || !!replyTo || sending || !!state?.busy}
+            draft={openGoal ? undefined : () => {
+              chooseGoal("team");
+              setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是");
+              setTab("chat");
+              requestAnimationFrame(() => draft.current?.focus());
+            }}/>
         </section>
       </div>
     </div>

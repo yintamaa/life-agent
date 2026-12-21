@@ -7,6 +7,7 @@ export type Appointment = {
   place?: string;
   href?: string;
   inactive?: boolean;
+  attendees?: string[];
 };
 
 type Dict = Record<string, unknown>;

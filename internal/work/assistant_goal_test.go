@@ -9,6 +9,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/goal"
 )
 
 func goalActions(actions ...action) string {
@@ -98,11 +99,14 @@ func TestAssistantGoalCompare(t *testing.T) {
 	var worker, reviewer store.Template
 	manager, db, _ := assistantRig(t, func(spec agent.Spec) string {
 		if strings.Contains(spec.Prompt, "## 便签任务") {
+			if spec.ReadOnly && spec.Model == "large" && strings.Contains(spec.Prompt, "同一测试集") {
+				return "核实通过\nLESSON_OK"
+			}
 			return "测试通过"
 		}
 		notes, _ := database.ListNotes(ctx, 20)
 		if len(notes) == 0 {
-			first := action{Op: "start", RoleID: worker.ID, Specialty: "性能", Title: "方案甲", Instruction: "甲", DoneWhen: []string{"测试通过"}}
+			first := action{Op: "start", RoleID: worker.ID, Tier: "routine", RouteReason: "固定测试", Specialty: "性能", Title: "方案甲", Instruction: "甲", DoneWhen: []string{"测试通过"}}
 			second := first
 			second.Title, second.Instruction, second.Specialty = "方案乙", "乙", "成本"
 			return goalActions(first, second)
@@ -128,7 +132,7 @@ func TestAssistantGoalCompare(t *testing.T) {
 				}
 			}
 			if review.ID == "" {
-				actions = append(actions, action{Op: "start", RoleID: reviewer.ID, ReviewOf: note.ID, Title: "核实" + note.Title, Instruction: "验证", DoneWhen: []string{"核实结果"}})
+				actions = append(actions, action{Op: "start", RoleID: reviewer.ID, ReviewOf: note.ID, Lesson: "同一测试集", Title: "核实" + note.Title, Instruction: "验证", DoneWhen: []string{"核实结果"}})
 			} else if review.State == store.NoteReview {
 				for _, item := range []store.Note{review, note} {
 					actions = append(actions, action{Op: "review", Note: item.ID, Verdict: "accepted", Checks: []store.Check{{Criterion: item.DoneWhen[0], Met: true, Evidence: "测试日志"}}})
@@ -141,6 +145,7 @@ func TestAssistantGoalCompare(t *testing.T) {
 		return goalActions(action{Op: "finish", Winner: winner, Feedback: "乙成本低", Lesson: "同一测试集", Evidence: "甲乙均跑通"})
 	})
 	database = db
+	manager.Presets[1].GoalModels = goal.Policy{Routine: "small", Complex: "large"}
 	if _, err := manager.newGoal(ctx, "比较", "compare", 12); err == nil {
 		t.Fatal("missing roles allowed")
 	}
@@ -163,11 +168,25 @@ func TestAssistantGoalCompare(t *testing.T) {
 	})
 	current, _ := manager.Main(ctx)
 	goal := current.Team.Goal
+	if len(goal.Assignments) != 4 || goal.FirstReport < goal.StartedAt || goal.FinishedAt < goal.FirstReport || goal.LessonReview == "" {
+		t.Fatalf("incomplete goal history %+v", goal)
+	}
+	for _, assignment := range goal.Assignments {
+		if assignment.ReviewOf == "" && assignment.Model != "small" || assignment.ReviewOf != "" && assignment.Model != "large" {
+			t.Fatal(assignment)
+		}
+	}
 	if goal.State != "done" || len(goal.Notes) != 4 || !strings.Contains(goal.Evidence, "乙成本低") {
 		t.Fatalf("goal %+v", goal)
 	}
 	winner, _ := database.GetNote(ctx, goal.Winner)
 	task, _ := database.GetTask(ctx, winner.TaskID)
+	for _, usage := range []string{`{"input_tokens":7,"cached_input_tokens":3,"output_tokens":2}`, `truncated`, `{"output_tokens":20}`} {
+		_, _ = database.AppendTaskEvent(ctx, task.ID, "result", map[string]string{"input": usage}, current.UpdatedAt)
+	}
+	if tokens, err := database.ReportedTokens(ctx, task.ID); err != nil || tokens != 9 {
+		t.Fatal(tokens, err)
+	}
 	if winner.Title != "方案乙" || task.Team == nil || task.Team.RoleName != "开发者 · 成本" {
 		t.Fatal("incorrect winner")
 	}

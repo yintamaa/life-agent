@@ -5,6 +5,48 @@ import (
 	"testing"
 )
 
+func TestPolicyRoutes(t *testing.T) {
+	policy := Policy{Routine: "small", Complex: "large"}
+	for _, sample := range []struct {
+		tier, reason, model string
+		review, invalid     bool
+	}{
+		{"", "", "", false, false},
+		{"routine", "lookup", "small", false, false},
+		{"complex", "tradeoff", "large", false, false},
+		{"routine", "", "large", true, false},
+		{"routine", " ", "", false, true},
+		{"unconfigured", "test", "", false, true},
+	} {
+		route, err := policy.Select(sample.tier, sample.reason, sample.review)
+		if (err != nil) != sample.invalid || route.Model != sample.model {
+			t.Fatalf("%+v got %+v %v", sample, route, err)
+		}
+	}
+}
+
+func TestLessonBoundToVerifiedVersion(t *testing.T) {
+	current, _ := New("id", "check", "team", 0)
+	current.Notes = []string{"job", "old", "new"}
+	delivery := Delivery{Evidence: "logs", Winner: "job", LessonReview: "old", Results: []Result{
+		{ID: "job", RoleID: "worker", Accepted: true, Version: 2},
+		{ID: "old", RoleID: "reviewer", ReviewOf: "job", Accepted: true, ReviewVersion: 1, Lesson: "obsolete"},
+		{ID: "new", RoleID: "reviewer", ReviewOf: "job", Accepted: true, ReviewVersion: 2, Lesson: "checked"},
+	}}
+	if current.Finish(delivery) == nil || current.State != "active" {
+		t.Fatal("accepted an obsolete lesson")
+	}
+	draft := *current
+	delivery.LessonReview, delivery.Lesson = "", "rewritten"
+	if err := draft.Finish(delivery); err != nil || draft.LessonReview != "" {
+		t.Fatal("draft cannot inherit the review")
+	}
+	delivery.LessonReview = "new"
+	if err := current.Finish(delivery); err != nil || current.LessonReview != "new" || current.Lesson != "checked" {
+		t.Fatal(current, err)
+	}
+}
+
 func TestRestoreAndResume(t *testing.T) {
 	var current Goal
 	if err := json.Unmarshal([]byte(`{"id":"g","mode":"focus","target":"ship","state":"active","turns":2,"limit":3}`), &current); err != nil {

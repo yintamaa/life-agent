@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, Clock3, MapPin } from "lucide-react";
+import { CalendarDays, ChevronDown, Clock3, MapPin, Users } from "lucide-react";
 import { Lexer, type MarkedToken, type Token } from "marked";
 import { Fragment, memo, type ReactNode } from "react";
 import { appointments, type Appointment } from "./calendar";
@@ -16,7 +16,7 @@ function webLink(href: string) {
   } catch { return ""; }
 }
 
-function Agenda({ entries, source, options, heading }: { entries: Appointment[]; source: string; options: Options; heading?: string }) {
+export function Agenda({ entries, source, options, heading }: { entries: Appointment[]; source?: string; options: Options; heading?: string }) {
   return <div className="md-agenda">
     {heading && <p>{heading}</p>}
     {entries.map((entry, i) => {
@@ -26,16 +26,17 @@ function Agenda({ entries, source, options, heading }: { entries: Appointment[];
         <span><span className="md-kind">{entry.label}</span><strong>{entry.title}</strong></span>
       </>;
       const inactive = entry.inactive || undefined;
-      return !entry.when && !entry.place && !href
+      return !entry.when && !entry.place && !entry.attendees?.length && !href
         ? <div className="md-event" key={i} data-inactive={inactive}><div className="md-title">{body}</div></div>
         : <details open={options.cards !== false} className="md-event" key={i}>
           <summary className="md-title">{body}<ChevronDown size={15} aria-hidden="true"/></summary>
           {entry.when && <div><Clock3 aria-label="时间" size={14}/><span>{entry.when}</span></div>}
           {entry.place && <div><MapPin aria-label="地点" size={14}/>{entry.place}</div>}
+          {!!entry.attendees?.length && <div><Users aria-hidden size={14}/><span>参与者 · {entry.attendees.join("、")}</span></div>}
           {href && <a href={href} rel="noopener noreferrer" target="_blank">查看日程 ↗</a>}
         </details>;
     })}
-    <details className="md-source"><summary>查看原文</summary><pre className="md-pre">{source}</pre></details>
+    {source && <details className="md-source"><summary>查看原文</summary><pre className="md-pre">{source}</pre></details>}
   </div>;
 }
 

@@ -1,0 +1,26 @@
+dialog.chat-gallery {
+  box-sizing: border-box; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  padding: 0 0 env(safe-area-inset-bottom); margin: 0; border: 0; overflow: hidden;
+  background: transparent; color: white; white-space: normal;
+}
+.chat-gallery[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.chat-gallery::backdrop { background: rgb(0 0 0 / .88); }
+.chat-gallery .gallery-stage { display: flex; min-width: 0; overflow: auto; cursor: zoom-out; overscroll-behavior: contain; }
+.chat-gallery .gallery-stage img { margin: auto; flex-shrink: 0; object-fit: contain; touch-action: manipulation; }
+.chat-gallery .gallery-stage p { margin: auto; }
+.chat-gallery footer {
+  display: flex; width: max-content; max-width: 100%; margin: 8px auto; gap: 4px;
+  align-items: center; padding: 5px; background: var(--surface, white); color: var(--text, #232323);
+  border-radius: 24px; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.chat-gallery :is(button, a) {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  padding: 0; border: 0; color: inherit; background: transparent; cursor: pointer;
+}
+.chat-gallery footer :is(button, a):hover { background: var(--hover, #8883); }
+.chat-gallery button:disabled { opacity: .35; cursor: default; }
+.chat-gallery .gallery-close {
+  position: absolute; z-index: 1; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
+  width: 44px; height: 44px; background: rgb(24 24 24 / .8); color: white; border: 1px solid #fff6;
+}
+.chat-gallery .gallery-close:hover { background: black; }

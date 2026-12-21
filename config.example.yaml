@@ -2,6 +2,17 @@
 listen: 127.0.0.1:7788      # 只监听本机；跨设备访问建议走 Tailscale
 data_dir: data              # SQLite 数据库位置
 
+# 可选的只读流程包，配置步骤见 docs/workflow-plugins.md。内置模拟流程无需配置。
+# workflow_packs: [docs/workflow-meego.json]
+# workflow_grants:
+#   - binding: engineering/test/issue.title@1
+#     action: issue.read@1
+#     provider: meego.cli@1
+#     connection: local-bytedcli
+#     project: example
+#     executable: /absolute/path/workflow-meego
+#     sha256: "替换为已审核二进制的 SHA256"
+
 # 只启动显式启用且已审核的本地 Persona 扩展，详见 docs/extensions.md
 # extensions:
 #   - enabled: false
@@ -154,6 +165,7 @@ agents:                       # Agent 预设：手机上派活只需选一个名
     node: local
     workspace: life-agent
     runtime: codex          # 省略 runtime 时也使用 Codex
+    goal_models: { routine: "", complex: "" }
   # - name: client-dev
   #   title: client 开发
   #   node: work-laptop       # 公司代码只在工作电脑上读写

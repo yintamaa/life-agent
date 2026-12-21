@@ -2,11 +2,17 @@
 
 ## 能力包的移植与验收
 
+**流程包**沿用 `pkg/workflow`，调用 `plan, err := pack.Resolve(binding, authorize)`，用 `run.Arguments(completed)` 解析每步输入，`run` 为 `workflow.PackRun`。宿主提供授权回调、存储、派发和恢复时校验。前端从 `web/src/packages/workflow-packs` 引入 `PackLauncher`，依赖 React 和 lucide-react，注入 `list`、`preview`、`start`、`newKey` 与 `onRun`。配置与进程协议见[工作流插件](../workflow-plugins.md)。
+
 2026-12-17 起按 `AGENTS.md` 的 package 约束交付。先确定最小可复用单元和依赖方向，再编写宿主适配。可以直接复制整个目录或从公开入口导入，无需先建独立仓库、发布包或引入框架。
+
+**编排副本**用 `plan.Compose(spec)` 从同一绑定的 `workflow.Composition` 重建执行计划，执行和恢复时均按原指纹校验。前端为 `PackLauncher` 注入 `storage={() => window.localStorage}` 开启本机副本，存储键按绑定分开。正式流程需显式启用 `compose`。
 
 以下 Go 包位于 `github.com/yintamaa/life-agent/pkg/`，可分别移植。它们的 Go 依赖只有标准库。将单个目录连同测试复制到临时目录，运行 `go mod init example.com/check` 和 `GOPROXY=off go test -race ./...` 即可验证独立性。使用项目指定的 Go 工具链。
 
 运行 `make test-packages` 会将每个 Go 能力包分别复制到临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
+
+**历史飞书消息**从 `web/src/packages/message-display` 导入 `messageText(text, type)`、`messageSummary(text)` 和 `calendarEvent(text)`。仅依赖 TypeScript 标准环境。宿主按平台选择入口，旧日程把可见字段交给 `richtext` 的 `Agenda`，不传原始回调。其他日程和表格保留富文本解析。`channel.CalendarPreview(text)` 在截断前生成主题，旧预览由存储层按会话、来源、时间、原文前缀查回，原文不变。验证用 `go test ./pkg/channel ./internal/store` 和 web 下的 `node --test tests/feishuCard.test.mjs tests/richtext.test.mjs`。
 
 **结构化正文**从 `web/src/packages/richtext` 导入 `Md`，用 `<Md text={reply} />` 显示回复，依赖 React、lucide-react、marked 和包内 CSS。TASK-112 需要同时处理表格中的链接、转义、强调、代码和分段回复，采用无运行时依赖的 marked 做 Markdown 分词，避免多套正则分别处理嵌套语法。只用分词结果创建 React 节点，不注入 HTML、不加载远端图片。宿主保留原文，负责选择可显示的消息、工具与审批边界，以及链接和卡片偏好。
 
@@ -79,6 +85,8 @@ return current.Finish(goal.Delivery{Evidence: "周报已生成并核对总数", 
 
 宿主负责串行化、加载和保存状态、执行任务与核验原始证据。每轮执行前调用 `BeginTurn`，未交付时以 `Advance(goal.Progress{...})` 的返回值决定是否立即安排下一轮。等待、暂停或结束时不自动续跑。用 `Control` 暂停、恢复或退出。`team` 和 `compare` 模式下，宿主将已验收的执行和复核记录转换为 `Result`，提交当前版本、复核指向和复核版本。包检查目标归属、复核版本、选中项和比选数量。接入参考 `internal/work/assistant_goal.go`，存储用类型别名兼容原 JSON。
 
+目标派活使用 `route, err := (goal.Policy{Routine: "small", Complex: "large"}).Select("routine", "固定格式核对", false)`。最后一个参数表示独立复核。宿主提供可用模型映射，校验返回值并将 `route.Model` 交给运行时，空值沿用预设。宿主填充 `Assignment` 记录和已确认的 `Result.Lesson`。前端 `web/src/packages/goal` 的 `GoalPanel` 接收 `goal`、实时 `items` 和可选 `openTask` 回调，旧任务移出实时列表后仍能按快照打开。配置与验收边界见[目标模式](../design-agents.md#目标模式)。
+
 **长期角色与临时分工**用 `github.com/yintamaa/life-agent/pkg/roles`，只依赖标准库。宿主筛掉不可用的角色后，用 `roles.Ready(available, limit)` 检查同节点和工作区是否有执行、复核两类成员。每次派活都从原角色生成副本。
 
 ```go
@@ -88,6 +96,26 @@ assigned, err := worker.Assign(request)
 ```
 
 `assigned` 带临时分工，原角色不变。复核用 `roles.Request{ReviewOf: targetID}`。派活前在宿主锁内执行 `request.CheckCapacity(open, limit, requireReview)`，团队目标的执行任务要留一个复核名额。宿主负责加载最新角色、检查审批和运行环境、核对原任务状态、强制只读及持久化。`pkg/goal` 负责判断目标是否要求复核和验收结果版本，两包不相互引用。
+
+**网页组件**按目录移植，依赖 React、lucide-react 和支持 CSS 导入的 TSX 构建环境。每个包自带样式。宿主用受控参数保存选择，注入控制请求、知识编辑器和任务跳转。听写仅追加草稿。
+
+```tsx
+import { GoalPicker } from "./packages/goal";
+import { VoiceDraft } from "./packages/voice-draft";
+
+<>
+  <GoalPicker mode={mode} choose={setMode} limit={limit} setLimit={setLimit} />
+  <VoiceDraft append={appendText} error={showError} />
+</>
+```
+
+`mode` 初值为 `""`，`limit` 初值为 `12`。`GoalPanel` 不传 `onControl` 时只读。使用 `lessonMarkdown` 可取得复盘文本，无需触发浏览器下载。
+
+聊天大图组件从 `web/src/packages/gallery` 导出。宿主提供非空图片地址列表、起始下标和卸载回调，例如 `<Gallery urls={urls} start={0} close={hidePreview} />`。组件管理原生对话框、缩放、切图和关闭，宿主负责媒体地址和访问权限。
+
+团队列表从 `web/src/packages/roles` 导入 `RoleBoard`，最小调用为 `<RoleBoard title="团队" roles={members} assignments={items} />`。传入的任务按 `roleId` 归组，`open` 回调可选。`AssistantTeam.tsx` 负责从便签转换数据，注入管理链接和起草按钮。
+
+验证运行 `go test ./pkg/... ./internal/work` 和 `cd web && node --test tests/*.test.mjs`。`capabilities.test.mjs` 自动发现 `web/src/packages` 下的各包，分别打包 `index.ts` 或 `index.tsx`，检查产物的模块来源和样式。换宿主时也要在目标环境独立检查类型和构建。
 
 > 2026-12-03 整理，来源：[TASK-002](../../tasks/context/TASK-002.md) 的讨论。
 

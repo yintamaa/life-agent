@@ -2,6 +2,7 @@ import { request, nativeEvents } from "./packages/phone";
 import type { createDemoStore } from "./packages/demo";
 import { byOrigin, type Origin } from "./packages/origin";
 import type { mock } from "./mock";
+import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
 import type {
   AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
@@ -66,6 +67,9 @@ export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expire
 export type Commands = { agent: string; prefix: string; default_agent: string; runtime: string };
 const admin = { "X-Lifeagent-Admin": "1" };
 export const api = {
+  packs: () => req<PackOption[]>("/api/workflow-packs", { headers: admin }),
+  previewPack: (request: PackRequest) => postJSON<PackPreview>("/api/workflow-packs/preview", request, admin),
+  startPack: (request: PackRequest, key: string) => postJSON<WorkflowRun>("/api/workflow-packs/runs", request, { ...admin, "Idempotency-Key": key }),
   connections: () => req<Connection[]>("/api/connections", { headers: admin }),
   saveExtensionSettings: (id: string, values: Record<string, string>) => post(`/api/connections/${enc(id)}/settings`, values, admin),
   connectionAction: (id: string, action: string, flow?: string) =>
@@ -144,7 +148,7 @@ export const api = {
     call(() => postJSON<WorkflowRun>(`/api/templates/${enc(id)}/runs`, { instruction, conversation_id }, { "Idempotency-Key": key }),
       mock => mock.startWorkflow(id, instruction, conversation_id)),
   workflowAction: (r: WorkflowRun, action: "confirm" | "retry" | "cancel" | "discard") =>
-    call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }),
+    call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }, r.pack ? admin : {}),
       mock => mock.workflowAction(r, action)),
 
   // ---- agent orchestration ----

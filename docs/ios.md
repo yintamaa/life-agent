@@ -4,6 +4,8 @@
 
 ## 运行
 
+配对后与 Android 共用工作台。「小刺」显示目标、候选与验收记录，「消息」可查看历史日程。业务流程包在手机查看运行记录，创建、确认和重试请回到运行 Hub 的电脑工作台操作。手机管理授权不扩大这一范围。
+
 可以直接用完整仓库。若单独传给另一台 Mac，在完整仓库根目录运行 `make ios-source`，得到 `bin/life-agent-ios-source.zip`。该命令只取当前提交的源码和说明，不包含未提交改动、签名、个人配置或设备信息。解压后保留目录结构，工程会引用旁边 `android/` 下的两张共用插图。压缩包里没有可直接安装的 IPA。
 
 1. 在 Mac 使用已完成首次设置的 Xcode 16 或更高版本，打开 `ios/LifeAgent.xcodeproj`，选择 `LifeAgent` 方案和 iPhone 模拟器。运行到自己的手机时，在 Signing & Capabilities 选择本人的开发团队，按需改为该团队可用的 Bundle ID。

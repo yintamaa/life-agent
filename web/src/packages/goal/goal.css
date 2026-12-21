@@ -1,0 +1,29 @@
+.goal-picker, .goal-panel { font-size: 13px; color: var(--text-2, inherit); line-height: 1.55; min-width: 0; }
+.goal-picker [role=group], .goal-budget, .goal-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.goal-picker button, .goal-panel :is(.goal-row,details) > button, .goal-budget select {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; color: inherit; background: transparent; border: 0; padding: 6px 10px;
+  cursor: pointer; border-radius: 9px;
+}
+.goal-picker button:hover, .goal-panel button:hover { background: var(--surface-2, #8882); }
+.goal-picker button[aria-pressed=true], .goal-panel strong {
+  color: var(--accent, inherit); font-weight: 600;
+}
+.goal-picker button[aria-pressed=true] { background: var(--accent-soft, #ab824428); }
+.goal-picker button:disabled, .goal-panel button:disabled { cursor: default; opacity: .6; }
+.goal-budget { justify-content: space-between; padding: 6px 10px 0; font-size: 12px; }
+.goal-budget select { padding: 4px; color: var(--accent, inherit); }
+.goal-panel { padding: 12px 16px; background: var(--accent-soft, #ab82441a); border-radius: 14px; overflow-wrap: anywhere; }
+.goal-row span { margin-right: auto; font-variant-numeric: tabular-nums; }
+.goal-panel summary { cursor: pointer; color: var(--text, inherit); margin-block: 6px; }
+.goal-panel details:not([open]) summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.goal-panel p { white-space: pre-wrap; margin: 4px 0 12px; }
+.goal-panel h4 { margin: 12px 0 0; }
+.goal-summary { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.goal-panel details > button.goal-assignment { display: grid; justify-content: stretch; gap: 2px; width: 100%; text-align: left; }
+.goal-assignment small { font-size: 12px; color: var(--text-2, inherit); }
+.goal-picker { container-type: inline-size; flex: 1 1 300px; }
+@container (max-width: 450px) {
+  .goal-picker [role=group] { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+  .goal-picker button { flex-direction: column; gap: 3px; font-size: 12px; padding: 6px 0; }
+}

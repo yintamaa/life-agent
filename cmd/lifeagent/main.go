@@ -289,6 +289,9 @@ func run(cfgPath string, openPage, projectMode bool) error {
 		return fmt.Errorf("recover workflow replies: %w", err)
 	}
 	srv.Work.Presets = cfg.Agents
+	if err := srv.Work.ConfigurePacks(filepath.Dir(cfgPath), cfg.WorkflowPacks, cfg.WorkflowGrants); err != nil {
+		return fmt.Errorf("workflow packs: %w", err)
+	}
 	srv.Work.Team = cfg.Team
 	srv.Work.Assistant = cfg.Assistant
 	srv.Work.OnOutside = func() { srv.Notify("outside") }

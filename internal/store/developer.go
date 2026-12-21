@@ -166,6 +166,13 @@ func (s *Store) StudioCounts(ctx context.Context) (memory, dev int, err error) {
 	return
 }
 
+func (s *Store) ReserveReadOnlyTask(ctx context.Context, id string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO dev_readonly_tasks(id) VALUES(?)", id)
+	return err
+}
+
 func (s *Store) IsReadOnlyTask(ctx context.Context, id string) (bool, error) {
 	var yes bool
 	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM dev_readonly_tasks WHERE id=? UNION ALL SELECT 1 FROM memory_digests WHERE id=? UNION ALL SELECT 1 FROM library_reports WHERE task=?)", id, id, id).Scan(&yes)

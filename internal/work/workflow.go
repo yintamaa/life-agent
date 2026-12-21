@@ -89,6 +89,9 @@ func (m *Manager) saveAndDispatch(ctx context.Context, r *store.WorkflowRun) err
 func reservedTaskID() string { return "t" + time.Now().Format("060102") + "-" + rand.Text() }
 
 func (m *Manager) dispatchStep(ctx context.Context, r *store.WorkflowRun) error {
+	if r.Pack != nil {
+		return m.dispatchPack(ctx, r)
+	}
 	step := &r.Steps[r.Current]
 	if len(step.Parallel) > 0 {
 		return m.advanceParallel(ctx, r)
@@ -214,6 +217,12 @@ func (m *Manager) advanceWorkflow(ctx context.Context, id string) error {
 			return nil
 		}
 	}
+	if r.Pack != nil {
+		if _, err := m.checkPack(&r); err != nil {
+			return m.failPack(ctx, &r, err)
+		}
+		return m.completePack(ctx, &r, map[string]string{"text": t.Result})
+	}
 	if r.DraftReply && r.Current == len(r.Steps)-1 {
 		r.Reply = replyDraft(t.Result)
 		if r.Trigger != nil && r.Trigger.Owner && r.Reply != "" && !strings.HasSuffix(r.Reply, model.AIReplySuffix) {
@@ -244,7 +253,12 @@ func (m *Manager) WorkflowAction(ctx context.Context, id, action string, revisio
 	case workflow.Dispatch:
 		err = m.saveAndDispatch(ctx, &r)
 	case workflow.Stop:
-		if len(r.Steps[r.Current].Parallel) > 0 {
+		if r.Pack != nil && r.Pack.Plan.Steps[r.Current].Provider != nativeDraft {
+			err = m.store.SaveRun(ctx, &r)
+			if cancel := m.packs.active[id]; err == nil && cancel != nil {
+				cancel()
+			}
+		} else if len(r.Steps[r.Current].Parallel) > 0 {
 			err = m.stopParallel(context.WithoutCancel(ctx), &r)
 		} else {
 			err = m.stopWorkflowTask(context.WithoutCancel(ctx), &r)

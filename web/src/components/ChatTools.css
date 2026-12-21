@@ -95,19 +95,6 @@ body .emoji-menu button { overflow: hidden; }
 .attach-dialog strong { display: block; margin-bottom: 16px; }
 .attach-dialog img { display: block; max-height: 48dvh; max-width: 100%; margin: auto; border-radius: 8px; }
 .attach-dialog footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
-.im-photo dialog.chat-gallery { width: 100vw; height: 100dvh; max-width: none; max-height: none; cursor: auto; }
-.im-photo .chat-gallery::backdrop { background: rgb(0 0 0 / .88); }
-.gallery-stage { display: flex; overflow: auto; width: 100%; height: calc(100dvh - 74px); }
-.im-photo .chat-gallery img { margin: auto; flex-shrink: 0; object-fit: contain; }
-.gallery-stage p { margin: auto; color: white; }
-.chat-gallery footer {
-  display: flex; width: max-content; max-width: 100%; margin: 6px auto; gap: 4px;
-  align-items: center; padding: 5px; background: var(--surface); color: var(--text);
-  border-radius: 24px; font-size: 12px; font-variant-numeric: tabular-nums;
-}
-.im-photo .chat-gallery :is(button, a) { position: static; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: inherit; }
-.im-photo .chat-gallery :is(button, a):hover { background: var(--hover); }
-.chat-gallery button:disabled { opacity: .35; }
 @container chat (max-width: 420px) {
   .chat-line > .bubble { max-width: min(85%, 100% - 38px); }
   .chat-composer.composer { margin-inline: 10px; }

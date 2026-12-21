@@ -2,11 +2,12 @@ import { createReplyDrafts, type Outgoing } from "../packages/composer/replyDraf
 import { sendOnEnter } from "../packages/composer";
 import { Md } from "../lib/md";
 import { collect } from "./PersonalPage";
-import { Gallery, AttachmentPicker } from "./ChatMedia";
+import { AttachmentPicker } from "./ChatMedia";
+import { Gallery } from "../packages/gallery";
 import "./ChatTools.css";
 import { TriageHint } from "./InboxTriage";
 import { Contribute } from "./Knowledge";
-import { FeishuBody, messagePreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
+import { FeishuBody, feishuPreview, messagePreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
@@ -306,7 +307,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         {!loading && !err && !paging && msgs.length === 0 && <div className="thread-empty">暂无消息</div>}
         {msgs.map((original, i) => {
           const extra = emotions.values[original.id];
-          const m = extra?.inline ? { ...original, text: inlineEmotions(original.text, extra.inline) } : original;
+          const m = !larkx && conv.platform === "feishu"
+            ? { ...original, text: feishuPreview(original.text, original.type) }
+            : extra?.inline ? { ...original, text: inlineEmotions(original.text, extra.inline) } : original;
           const prev = msgs[i - 1];
           const thread = conv.platform === "slack" ? m.id.slice(conv.id.length + 1).split(":")[1] : undefined;
           const parent = thread && byID.get(conv.id + ":" + thread);
@@ -317,7 +320,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
             <Fragment key={m.id}>
               {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
               {unreadID === m.id && <div className="chat-unread" role="separator">以下是未读消息</div>}
-              <MessageRow m={m} onCollect={() => void collect("message:" + m.id, m.subject || m.text, conv.id, conv.title)
+              <MessageRow m={m} onCollect={() => void collect("message:" + m.id, m.subject || (larkx ? feishuPreview(m.text, m.type) : m.text), conv.id, conv.title)
                 .then(onNotice).catch(e => onNotice("加入待办失败 · " + e.message))} emojiKeys={check.emoji_keys}
                 onAgent={agentReady && onHandoff ? instruction => onHandoff(conv, instruction) : undefined} reactions={prefs.reactions ? extra : undefined}
                 onReact={online && prefs.reactions && manual && check.can_react && check.fingerprint
@@ -419,7 +422,7 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
 }
 
 function MessageRow({ onCollect, m, thread, showName, compact, images, video, onReply, prefs, reactions, onReact, onAgent, emojiKeys }: { onCollect: () => void; onAgent?: (text: string) => void; emojiKeys?: string[]; reactions?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>; prefs?: ReturnType<typeof useFeishuDisplay>; video: boolean; thread?: string; images: number; onReply?: () => void; m: Message; showName: boolean; compact: boolean }) {
-  if (m.type === "system") return <div className="msg-system">{m.text}</div>;
+  if (m.type === "system") return <div className="msg-system">{prefs ? feishuPreview(m.text) : m.text}</div>;
   const Icon = TYPE_ICON[m.type];
   const bubble = (
     <div className={`bubble type-${m.type}${m.mentions_me ? " is-mention" : ""}`}>

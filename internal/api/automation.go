@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
@@ -20,6 +21,42 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 			}
 		})
 	}
+	packManagement := func(next http.HandlerFunc) http.HandlerFunc {
+		return workbenchManagement(func(w http.ResponseWriter, r *http.Request) {
+			if !directLocalRequest(r) || isPhone(r) {
+				writeErr(w, 403, "请在运行服务的电脑上管理流程包")
+				return
+			}
+			next(w, r)
+		})
+	}
+	handle("GET /api/workflow-packs", packManagement(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, s.Work.PackOptions())
+	}))
+	handle("POST /api/workflow-packs/preview", packManagement(func(w http.ResponseWriter, r *http.Request) {
+		var body work.PackRequest
+		if !decodeAutomation(w, r, &body) {
+			return
+		}
+		preview, err := s.Work.PreviewPack(body)
+		if err != nil {
+			notFoundOr400(w, err)
+			return
+		}
+		writeJSON(w, preview)
+	}))
+	handle("POST /api/workflow-packs/runs", packManagement(func(w http.ResponseWriter, r *http.Request) {
+		var body work.PackRequest
+		if !decodeAutomation(w, r, &body) {
+			return
+		}
+		run, err := s.Work.StartPack(r.Context(), body, strings.TrimSpace(r.Header.Get("Idempotency-Key")))
+		if err != nil {
+			notFoundOr400(w, err)
+			return
+		}
+		writeJSON(w, run)
+	}))
 	handle("GET /api/workflow-inbox", func(w http.ResponseWriter, r *http.Request) {
 		counts, err := s.Store.WorkflowInbox(r.Context())
 		if err != nil {
@@ -170,6 +207,10 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 		writeJSON(w, run)
 	})
 	handle("POST /api/workflow-runs/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.PathValue("id"), "wp_") && (isPhone(r) || !directLocalRequest(r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
+			writeErr(w, 403, "请在运行服务的电脑上操作流程包")
+			return
+		}
 		var body struct {
 			Revision int `json:"revision"`
 		}

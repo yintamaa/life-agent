@@ -1,5 +1,7 @@
 # 使用 Persona 扩展
 
+工单读取等工作流动作使用[流程包与只读进程协议](workflow-plugins.md)，由 `workflow_packs` 和 `workflow_grants` 配置。下文的 Persona 消息连接器协议保持不变。
+
 life-agent 直接读取 Persona 的 `persona-extension.json`。已有插件只要实现下表中的接口，就能保留原包和开发语言。宿主默认关闭，不扫描目录或自动安装插件。
 
 ## 先检查插件

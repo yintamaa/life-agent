@@ -3,9 +3,15 @@ import { useState } from "react";
 import { InboxTriage } from "./InboxTriage";
 import { isMock, postJSON, req } from "../api";
 import { PriorityBrief, type Action, type Brief, type Item } from "../packages/priority";
+import { messageSummary, messageText } from "../packages/message-display";
 import type { Source } from "../types";
 
-const load = () => req<Brief>("/api/priorities");
+const load = async () => {
+  const brief = await req<Brief>("/api/priorities");
+  return { ...brief, items: (brief.items ?? []).map(item => ({
+    ...item, title: messageSummary(item.title), text: messageText(item.text),
+  })) };
+};
 const change = (action: Action) => postJSON<void>("/api/priorities", action, { "X-Lifeagent-Admin": "1" });
 
 export function InboxPriorities({ sources, filters, compact = false, home, version = 0, onExpand, onChat, onBrief, onDelegate, sourceStatus }: {

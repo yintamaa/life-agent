@@ -1,0 +1,16 @@
+.role-board { font-size: 13px; line-height: 1.55; padding: 6px 6px 20px; border-bottom: 1px solid var(--border, #8884); margin-bottom: 20px; }
+.role-board .role-heading a { margin-left: auto; color: var(--text-2, inherit); font-weight: 400; text-decoration: none; }
+.role-board .role-heading a:hover { text-decoration: underline; }
+.role-board .role-seat summary { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; }
+.role-board .role-seat summary:hover { color: var(--accent, inherit); }
+.role-board .role-seat b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft, #ab824428); color: var(--accent, inherit); }
+.role-board .role-seat span { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.role-board .role-seat small { display: block; color: var(--text-2, inherit); font-size: 12px; font-weight: 400; }
+.role-board .role-seat p, .role-board .role-seat button { margin: 0 0 8px 44px; font-size: 12px; color: var(--text-2, inherit); text-align: left; overflow-wrap: anywhere; white-space: pre-wrap; }
+.role-board .role-seat button:hover { text-decoration: underline; }
+.role-board > button { width: 100%; margin-top: 12px; }
+.role-board .role-heading { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12.5px; font-weight: 600; color: var(--text-2, inherit); }
+.role-board .role-heading span { color: var(--muted, inherit); font-weight: 500; }
+.role-board .role-seat details[open] svg { transform: rotate(180deg); }
+.role-board .role-seat button { display: block; background: transparent; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
+.role-board .role-seat button:disabled { cursor: default; }

@@ -157,7 +157,7 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
     return () => clearTimeout(timer);
   }, [copied]);
   const menu = useRef<HTMLDetailsElement>(null);
-  const text = feishuPreview(message.text);
+  const text = feishuPreview(message.text, message.type);
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setCopied(true); setError(""); }
     catch { setError("无法访问剪贴板，请选中消息手动复制"); }

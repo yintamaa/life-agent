@@ -1,0 +1,82 @@
+{
+  "example_only": true,
+  "contracts": {
+    "issue.read@1": {
+      "effect": "read",
+      "inputs": {"id": "string"},
+      "outputs": {"id": "string", "title": "string", "revision": "string"}
+    },
+    "agent.draft@1": {
+      "effect": "draft_only",
+      "inputs": {"subject": "string", "context": "string", "instruction": "string"},
+      "outputs": {"text": "string"}
+    }
+  },
+  "providers": {
+    "mock.meego@1.0": ["issue.read@1"],
+    "mock.jira@1.0": ["issue.read@1"],
+    "mock.writer@1.0": ["agent.draft@1"]
+  },
+  "flows": {
+    "engineering.review@1": {
+      "name": "需求评审",
+      "inputs": {"issue": "string"},
+      "steps": [
+        {"id": "fetch", "action": "issue.read@1", "args": {"id": {"ref": "input.issue"}}},
+        {"id": "review", "action": "agent.draft@1", "role": "reviewer", "args": {
+          "subject": {"ref": "fetch.title"},
+          "context": {"ref": "fetch.id"},
+          "instruction": "根据需求标题列出待澄清问题，不推断未提供的细节。"
+        }}
+      ],
+      "result": "review.text"
+    },
+    "support.reply@1": {
+      "name": "客服回复草稿",
+      "inputs": {"issue": "string", "question": "string"},
+      "steps": [
+        {"id": "lookup", "action": "issue.read@1", "args": {"id": {"ref": "input.issue"}}},
+        {"id": "draft", "action": "agent.draft@1", "role": "support", "args": {
+          "subject": {"ref": "lookup.title"},
+          "context": {"ref": "input.question"},
+          "instruction": "根据关联需求标题和客户问题拟一份回复，未核实的信息列为待确认。"
+        }},
+        {"id": "check", "action": "agent.draft@1", "role": "reviewer", "confirm": true, "args": {
+          "subject": {"ref": "draft.text"},
+          "context": {"ref": "lookup.title"},
+          "instruction": "删除无法核实的承诺，生成待人工审核的回复草稿，不发送。"
+        }}
+      ],
+      "result": "check.text"
+    }
+  },
+  "bindings": [
+    {
+      "space_id": "engineering-a", "environment": "test", "revision": 1,
+      "flow": "engineering.review@1",
+      "roles": {"reviewer": "analyst-a"},
+      "actions": {
+        "issue.read@1": {"provider": "mock.meego@1.0", "connection": "a-test", "project": "alpha"},
+        "agent.draft@1": {"provider": "mock.writer@1.0"}
+      }
+    },
+    {
+      "space_id": "engineering-b", "environment": "test", "revision": 2,
+      "flow": "engineering.review@1",
+      "roles": {"reviewer": "analyst-b"},
+      "actions": {
+        "issue.read@1": {"provider": "mock.jira@1.0", "connection": "b-test", "project": "beta"},
+        "agent.draft@1": {"provider": "mock.writer@1.0"}
+      }
+    },
+    {
+      "space_id": "support", "environment": "test", "revision": 1,
+      "flow": "support.reply@1",
+      "roles": {"support": "writer-s", "reviewer": "reviewer-s"},
+      "actions": {
+        "issue.read@1": {"provider": "mock.jira@1.0", "connection": "s-test", "project": "support"},
+        "agent.draft@1": {"provider": "mock.writer@1.0"}
+      }
+    }
+  ]
+}

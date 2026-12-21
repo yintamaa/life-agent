@@ -19,6 +19,49 @@ interface ListProps {
 function SessionRow({ sessions, item, selected, open, compact }: ListProps & { item: SessionEntry; compact?: boolean }) {
   const [actions, setActions] = useState<"menu" | "name" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  useLayoutEffect(() => {
+    const anchor = trigger.current;
+    const box = panel.current;
+    if (!actions || !anchor || !box) return;
+    box.popover = "manual";
+    box.showPopover?.();
+    function place() {
+      if (!anchor || !box) return;
+      const rect = anchor.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const left = viewport?.offsetLeft ?? 0;
+      const top = viewport?.offsetTop ?? 0;
+      const right = left + (viewport?.width ?? window.innerWidth);
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const height = box.offsetHeight;
+      const above = bottom - rect.bottom < height + 12 && rect.top - top > bottom - rect.bottom;
+      box.style.left = `${Math.max(left + 8, Math.min(rect.right, right - 8) - box.offsetWidth)}px`;
+      box.style.top = `${Math.max(top + 8, Math.min(above ? rect.top - height - 4 : rect.bottom + 4, bottom - height - 8))}px`;
+    }
+    place();
+    box.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (!box.contains(target) && !anchor.contains(target)) setActions(null);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
+      box.hidePopover?.();
+    };
+  }, [actions]);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
   const project = dirName((item.projectRoot || item.path || "").replace(/\\/g, "/"));
   const location = [project, runtime].filter(Boolean).join(" · ");
@@ -29,11 +72,6 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     trigger.current?.focus({ preventScroll: true });
   }
   return <div className={"session-row" + (compact ? " compact" : "")}
-    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setActions(null); }}
-    onMouseDown={e => {
-      // Safari does not focus buttons on mouse down. Keep inline actions mounted until click.
-      if (e.target instanceof Element) e.target.closest("button")?.focus({ preventScroll: true });
-    }}
     onKeyDown={e => {
       if (actions && e.key === "Escape" && !e.nativeEvent.isComposing) {
         e.preventDefault(); e.stopPropagation(); close();
@@ -44,31 +82,50 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
       project={compact && showActivity ? (deskPreview ? location || item.meta : sessions.view === "recent" ? project : undefined) : undefined}
       subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title="整理会话" aria-label={"整理会话 " + item.title}
+      aria-haspopup="menu" aria-controls={actions ? panelId : undefined}
       aria-expanded={!!actions} onClick={() => setActions(actions ? null : "menu")}>
-      {actions ? <X size={15}/> : <Ellipsis size={16}/>}
+      <Ellipsis size={16}/>
     </button>
-    {actions === "menu" && <div className="session-controls">
-      {item.hidden ? <button onClick={() => { sessions.update(item.id, { hiddenAt: undefined }); close(); }}><Eye size={13}/>恢复显示</button> : <>
-        <button onClick={() => { sessions.update(item.id, { pinned: !item.pinned }); close(); }}>
-          {item.pinned ? <><PinOff size={13}/>取消置顶</> : <><Pin size={13}/>置顶</>}
+    {actions && <div ref={panel} id={panelId} className="session-controls"
+      role={actions === "menu" ? "menu" : "dialog"} aria-label={actions === "menu" ? "整理会话" : "重命名会话"}
+      onKeyDown={event => {
+        if (actions !== "menu") return;
+        if (event.key === "Tab") {
+          close();
+          return;
+        }
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+        buttons[next].focus();
+      }}>
+    {actions === "menu" ? <>
+      {item.hidden ? <button role="menuitem" tabIndex={-1} onClick={() => { sessions.update(item.id, { hiddenAt: undefined }); close(); }}><Eye size={15}/>恢复显示</button> : <>
+        <button role="menuitem" tabIndex={-1} onClick={() => { sessions.update(item.id, { pinned: !item.pinned }); close(); }}>
+          {item.pinned ? <><PinOff size={15}/>取消置顶</> : <><Pin size={15}/>置顶</>}
         </button>
-        <button onClick={() => setActions("name")}><Pencil size={13}/>改名</button>
-        {canHide(item) && <button title="在此浏览器隐藏，有新活动时重新显示"
+        <button role="menuitem" tabIndex={-1} onClick={() => setActions("name")}><Pencil size={15}/>重命名</button>
+        {canHide(item) && <button role="menuitem" tabIndex={-1} title="在此浏览器隐藏，有新活动时重新显示"
           onClick={() => { sessions.update(item.id, { hiddenAt: item.updatedAt, pinned: false }); close(); }}>
-          <EyeOff size={13}/>隐藏</button>}
+          <EyeOff size={15}/>隐藏</button>}
       </>}
-    </div>}
-    {actions === "name" && <form className="session-controls" onSubmit={e => {
+    </> : <form onSubmit={e => {
       e.preventDefault();
       const value = String(new FormData(e.currentTarget).get("alias")).trim();
       sessions.update(item.id, { alias: value === item.original ? undefined : value || undefined });
       close();
     }}>
-      <input autoFocus name="alias" aria-label="会话别名" defaultValue={item.title} placeholder="清空恢复原标题"
+      <input name="alias" aria-label="会话别名" defaultValue={item.title} placeholder="清空恢复原标题"
         onFocus={e => e.target.select()} maxLength={100} />
-      <button aria-label="保存别名"><Check size={16}/></button>
+      <button type="button" title="取消" aria-label="取消改名" onClick={close}><X size={16}/></button>
+      <button type="submit" title="保存" aria-label="保存别名"><Check size={16}/></button>
       <small>仅此浏览器 · 清空恢复原标题</small>
     </form>}
+    </div>}
   </div>;
 }
 
@@ -78,7 +135,10 @@ function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize:
   const needs = items.filter(a => a.state === "needs").length;
   const index = items.findIndex(a => a.id === props.selected);
   const [collapsed, fold] = useState<boolean>();
-  const folded = collapsed ?? (key === "history" || (!!detail && !live && !first));
+  const defaultFolded = props.sessions.view === "recent"
+    ? key !== "date:今天" && key !== "pins"
+    : key === "history" || (!!detail && !live && !first);
+  const folded = collapsed ?? defaultFolded;
   const [limit, setLimit] = useState(pageSize);
   const active = key !== "history" && index >= 0 ? props.selected : null;
   useEffect(() => {

@@ -3,6 +3,7 @@ package goal
 import (
 	"errors"
 	"strings"
+	"time"
 )
 
 // Receipt is supplied by the integrating host, never by the candidate author.
@@ -28,6 +29,12 @@ type Goal struct {
 	Evidence    string   `json:"evidence,omitempty"`
 	Lesson      string   `json:"lesson,omitempty"`
 	Winner      string   `json:"winner,omitempty"`
+
+	StartedAt    int64        `json:"started_at,omitempty"`
+	FirstReport  int64        `json:"first_report,omitempty"`
+	FinishedAt   int64        `json:"finished_at,omitempty"`
+	Assignments  []Assignment `json:"assignments,omitempty"`
+	LessonReview string       `json:"lesson_review,omitempty"`
 }
 
 func (goal *Goal) Open() bool {
@@ -54,7 +61,7 @@ func New(id, target, mode string, limit int) (*Goal, error) {
 	if strings.TrimSpace(id) == "" || strings.TrimSpace(target) == "" {
 		return nil, errors.New("目标和 ID 不能为空")
 	}
-	return &Goal{ID: id, Mode: mode, Target: target, State: "active", Limit: limit}, nil
+	return &Goal{ID: id, Mode: mode, Target: target, State: "active", Limit: limit, StartedAt: time.Now().UnixMilli()}, nil
 }
 
 func (goal *Goal) Pause(reason string) {
@@ -144,6 +151,7 @@ func (goal *Goal) Advance(progress Progress) bool {
 }
 
 type Result struct {
+	Lesson                 string
 	ID, RoleID, ReviewOf   string
 	Version, ReviewVersion int64
 	Accepted               bool
@@ -160,6 +168,7 @@ func Reviewed(results []Result, id string, version int64) bool {
 
 type Delivery struct {
 	Evidence, Lesson, Winner, Feedback string
+	LessonReview                       string
 	Results                            []Result
 	Pending, OpenWork                  bool
 }
@@ -174,10 +183,10 @@ func (goal *Goal) Finish(delivery Delivery) error {
 	if delivery.OpenWork {
 		return errors.New("还有未关闭的便签，请先验收")
 	}
-	if strings.TrimSpace(delivery.Evidence) == "" || strings.TrimSpace(delivery.Lesson) == "" {
+	if strings.TrimSpace(delivery.Evidence) == "" || strings.TrimSpace(delivery.Lesson) == "" && delivery.LessonReview == "" {
 		return errors.New("交付需要 evidence 和 lesson")
 	}
-	if goal.RequiresReview() {
+	if goal.RequiresReview() || delivery.LessonReview != "" || delivery.Winner != "" && len(delivery.Results) > 0 {
 		owned := make(map[string]bool)
 		for _, id := range goal.Notes {
 			owned[id] = true
@@ -188,13 +197,13 @@ func (goal *Goal) Finish(delivery Delivery) error {
 				results = append(results, result)
 			}
 		}
-		candidates := make(map[string]bool)
+		candidates := make(map[string]int64)
 		for _, result := range results {
 			if result.RoleID != "" && result.ReviewOf == "" && Reviewed(results, result.ID, result.Version) {
-				candidates[result.ID] = true
+				candidates[result.ID] = result.Version
 			}
 		}
-		if !candidates[delivery.Winner] {
+		if candidates[delivery.Winner] == 0 && (goal.RequiresReview() || delivery.LessonReview != "") {
 			return errors.New("winner 必须是本目标中已独立复核并验收的执行便签")
 		}
 		if goal.Mode == "compare" {
@@ -203,8 +212,23 @@ func (goal *Goal) Finish(delivery Delivery) error {
 			}
 			delivery.Evidence += "\n取舍依据：" + delivery.Feedback
 		}
-		goal.Winner = delivery.Winner
+		for _, review := range results {
+			if review.ReviewOf != delivery.Winner || review.ReviewVersion <= 0 || review.ReviewVersion != candidates[delivery.Winner] || review.RoleID == "" || strings.TrimSpace(review.Lesson) == "" {
+				continue
+			}
+			if delivery.LessonReview == review.ID || delivery.LessonReview == "" && review.Lesson == delivery.Lesson {
+				goal.LessonReview, delivery.Lesson = review.ID, review.Lesson
+				break
+			}
+		}
+		if delivery.LessonReview != "" && goal.LessonReview == "" {
+			return errors.New("该复核未确认获选版本的经验，请移除 lesson_review 并填写草稿 lesson")
+		}
+		if candidates[delivery.Winner] > 0 {
+			goal.Winner = delivery.Winner
+		}
 	}
+	goal.FinishedAt = time.Now().UnixMilli()
 	goal.State, goal.Reason = "done", ""
 	if goal.Integration {
 		goal.State, goal.Reason = "candidate", "候选已复核，等待整合和真实入口验收"

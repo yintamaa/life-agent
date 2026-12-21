@@ -347,6 +347,10 @@ func (m *Manager) tickAutomation(ctx context.Context, now time.Time) {
 			m.queueDelivery(ctx, run)
 			continue
 		}
+		if run.Pack != nil && !run.Pack.Plan.Example && run.Pack.Plan.Steps[run.Current].Provider != nativeDraft {
+			m.queuePack(ctx, run)
+			continue
+		}
 		if err := m.advanceWorkflow(ctx, run.ID); err != nil {
 			slog.Warn("advance workflow", "id", run.ID, "err", err)
 		}

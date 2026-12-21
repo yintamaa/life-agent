@@ -6,6 +6,10 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-116 | 飞书历史日历和消息展示 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-116.md) | 原本地 091，与主线富文本合并，待三端实测 |
+| TASK-115 | 业务流程可视化编排与复用 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-115.md) | 原本地 079，待正式绑定验证 |
+| TASK-114 | 小刺目标模式自主协作 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-114.md) | 原本地 078，待真实运行时验证 |
+| TASK-113 | 合并两份本地暂存与主线 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-113.md) | 按已确认方案整合，保留两份暂存 |
 | TASK-112 | 对话表格和飞书日程的结构化展示 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-112.md) | 0f4508d 已部署。历史回放、76 项前端测试和日程样例通过，待原始日程与浏览器、真机复验 |
 | TASK-111 | 三端会话思考等级、消息与 iOS 客户端 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-111.md) | 已更新正式 Hub。双端模拟器完成配对、切档、消息和重开。待实体设备、真实外部渠道和运行时验收 |
 | TASK-110 | 设备配对导航与设置页交互 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-110.md) | 9d7adef 已部署。双工作台切换、设置冲突恢复、安装包和双版本只读检查通过，待浏览器复验 |
@@ -37,8 +41,14 @@
 | TASK-079 | 常驻 UX 巡检与团队验收 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-079.md) | Codex 和 agy 真实团队讨论、变更触发和去重、20 组对比度及失败恢复通过 |
 | TASK-078 | 常驻 UX 设计师与工作台主题 | completed | P1 | agent | 2026-12-18 | [context](context/TASK-078.md) | 真实常驻续聊、主题包类型检查、构建、13 项测试和 Chrome 交互通过 |
 | TASK-077 | 首页常驻今日重点与飞书事项追踪 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-077.md) | 主预览已更新，空列表、决策分区、小刺交接与失败重试模拟通过 |
+| TASK-076 | 多业务工作流插件化首期 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-076.md) | 补录本地记录，合并复验见 TASK-115 |
+| TASK-075 | 多业务工作流插件化设计 | archived | P1 | agent | 2026-12-21 | [context](context/TASK-075.md) | 补录本地设计，实施见 TASK-076 |
 | TASK-074 | 记忆检索、审批、工作流与渠道拆包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-074.md) | 9 包独立离线 race、宿主竞态回归、隔离全量测试与构建通过 |
+| TASK-073 | 交互设计技能与项目验收约定 | archived | P1 | agent | 2026-12-21 | [context](context/TASK-073.md) | 补录本地设计约定，现行流程见仓库规则 |
 | TASK-072 | 便签生命周期、任务调度与运行时适配包 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-072.md) | 三包独立离线 race、隔离全量测试、构建和宿主竞态回归通过 |
+| TASK-071 | 长期角色分工与团队列表能力包 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-071.md) | 补录本地记录，合并复验见 TASK-114 |
+| TASK-070 | 聊天图片预览关闭 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-070.md) | 补录本地记录，待三端实测 |
+| TASK-069 | 小刺目标模式 UI 与能力包边界 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-069.md) | 补录本地记录，合并复验见 TASK-114 |
 | TASK-068 | 合并主目录和预览工作树 | completed | P1 | agent | 2026-12-17 | [context](context/TASK-068.md) | 单工作树、Go 全量测试、网页构建和 12 项测试通过，主目录重启后飞书同步正常 |
 | TASK-067 | 网页中文显示为问号 | in_progress | P1 | agent | 2026-12-15 | [context](context/TASK-067.md) | 内嵌网页已更新，资源与接口验证通过，待用户确认显示效果 |
 | TASK-001 | 团队模式与 node 单机并发上限 | completed | P1 | agent | 2026-12-03 | [context](context/TASK-001.md) | 2026-11-23 团队模式真机验证；2026-12-03 提交合入 main，全量 go test 通过 |

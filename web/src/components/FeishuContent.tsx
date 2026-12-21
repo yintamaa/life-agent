@@ -1,7 +1,6 @@
-import { cardLink, feishuCard } from "../lib/feishuCard";
+import { calendarEvent, cardLink, feishuCard, isMessageCard, messageSummary, messageText } from "../packages/message-display";
 import { Md } from "../lib/md";
-import { CalendarCard, richPreview } from "../packages/richtext";
-import { summarizeCard } from "../lib/preview";
+import { Agenda, CalendarCard, richPreview } from "../packages/richtext";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CheckCheck, ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
 import { inlineEmotions } from "../lib/feishuEmoji";
@@ -99,19 +98,15 @@ function linked(text: string, enable: boolean) {
 }
 
 // Media keys stay out of the bubble and the conversation list.
-export function feishuPreview(text: string) {
-  if (text.startsWith("[卡片]")) {
-    const { title, body } = feishuCard(text);
-    return "[卡片] " + title + (body ? "\n" + body : "");
-  }
-  return inlineEmotions(text).replace(/^\[图片\]\s*imageKey=.*/s, "[图片]")
-    .replace(/^\[(?:表情包|贴纸|表情)\].*(?:[Kk]ey|[Ii]d)=.*/s, "[表情包]")
-    .replace(/^(\[(?:语音|视频|文件)\].*?)[,， ]+\w*[Kk]ey=.*/s, "$1");
+export function feishuPreview(text: string, type?: string) {
+  return inlineEmotions(messageText(text, type));
 }
 
 export function messagePreview(text: string, feishu: boolean) {
   const body = feishu ? text.replace(/^\[(?:富文本|卡片)\]\s*/, "") : text;
-  return richPreview(body) ?? (feishu ? summarizeCard(feishuPreview(text)) : text);
+  const event = feishu && calendarEvent(body);
+  if (event) return `[${event.label}] ${event.title}`;
+  return richPreview(body) ?? (feishu ? inlineEmotions(messageSummary(text)) : text);
 }
 
 function cardLine(line: string, links: boolean) {
@@ -153,11 +148,15 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
     if (!images) return <span className="im-unavailable">{sticker ? "表情包" : "图片"} · 暂无可用预览</span>;
     return <>{Array.from({ length: images }, (_, i) => renderImage(i, sticker ? prefs.stickers : prefs.images))}</>;
   }
-  if (m.type === "card" || m.text.startsWith("[卡片]")) {
+  const event = calendarEvent(m.text);
+  if (event) return <Agenda options={prefs} entries={[{
+    label: event.invitation || event.label, title: event.title, when: event.time, place: event.location, attendees: event.attendees,
+  }]}/>;
+  if (isMessageCard(m.text, m.type)) {
     const card = <MessageCard text={m.text} prefs={prefs} />;
     return <CalendarCard text={m.text} links={prefs.links} cards={prefs.cards} fallback={card}/>;
   }
-  const text = feishuPreview(m.text).replace(/^\[富文本\]\s*/, "");
+  const text = feishuPreview(m.text);
   if (!images) return <Md text={text} links={prefs.links} cards={prefs.cards}
     fallback={<span className="bubble-text">{linked(text, prefs.links)}</span>}/>;
   const parts = text.split("[图片]");
