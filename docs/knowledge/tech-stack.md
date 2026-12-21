@@ -22,7 +22,9 @@
 
 **结构化正文**从 `web/src/packages/richtext` 导入 `Md`，用 `<Md text={reply} />` 显示回复，依赖 React、lucide-react、marked 和包内 CSS。TASK-112 需要同时处理表格中的链接、转义、强调、代码和分段回复，采用无运行时依赖的 marked 做 Markdown 分词，避免多套正则分别处理嵌套语法。只用分词结果创建 React 节点，不注入 HTML、不加载远端图片。宿主保留原文，负责选择可显示的消息、工具与审批边界，以及链接和卡片偏好。
 
-**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
+**项目归属**由会话所在电脑解析。[pkg/sessionproject](../../pkg/sessionproject) 只用 Go 标准库。每次收集时声明 `var projects sessionproject.Resolver`，按配置顺序先传工作区路径，再传原窗口目录给 `projects.Root(dir)`。同一批按文件系统确认目录身份，Git 关联工作树需核对双向指针。解析失败返回空串。用 `go test ./pkg/sessionproject` 独立验证。节点通过工作区和原窗口可选的 `project_root` 上报显示分组，旧节点回退到原路径。执行、授权和原路径搜索仍用各自的 `path`、`workdir` 或 `cwd`。
+
+**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
 
 **任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、运行工具和原生会话 ID 匹配，已加载的平台任务优先，原窗口在「全部」保留，等待确认时也在所属来源显示。`all` 只在前端合并。
 

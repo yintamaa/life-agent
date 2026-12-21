@@ -4,7 +4,7 @@ import { useProjectTabs } from "../packages/project-tabs";
 import type { NodeStatus, OutsideSession, Task } from "../types";
 import type { PreferenceEditor } from "../packages/preferences";
 import { isAgentTask, taskAgentState } from "../lib/agents";
-import { byPriority, organize, sessionProjects, sessionView, type Preference, type SessionView } from "../lib/sessionList";
+import { byPriority, organize, sessionProjects, sessionView, type Preference, type SessionEntry, type SessionView } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import { outsideItem, taskItem } from "./AgentRow";
@@ -56,6 +56,12 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
     const nativeKey = (row: Pick<Task, "node" | "runtime" | "session_id">) => JSON.stringify([row.node, row.runtime, row.session_id]);
     const native = new Map(outside.filter(row => row.subagents?.length && row.session_id)
       .map(row => [nativeKey(row), row.subagents]));
+    const setWorkspace = (entry: SessionEntry, task: Pick<Task, "node" | "workspace">) => {
+      const ws = nodes.find(n => n.name === task.node)?.info?.workspaces?.find(w => w.name === task.workspace);
+      entry.workspace = task.workspace;
+      entry.workspacePath = ws?.path;
+      entry.projectRoot = ws?.project_root || ws?.path;
+    };
     const internal = agents.map(t => {
       const a = taskItem(t, titles);
       a.meta = [RUNTIME_LABEL[t.runtime] ?? t.runtime, t.workspace, a.meta].filter(Boolean).join(" · ");
@@ -63,8 +69,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       entry.automatic = isAutomaticSession(t);
       entry.parentId = t.parent_id;
       entry.subagents = native.get(nativeKey(t));
-      const ws = nodes.find(n => n.name === t.node)?.info?.workspaces?.find(w => w.name === t.workspace);
-      entry.projectRoot = ws?.path || t.workdir || t.workspace;
+      setWorkspace(entry, t);
       const parent = t.parent_id ? parents.get(t.parent_id) : children.has(t.id) || t.children?.length ? t : undefined;
       if (parent) entry.team = { id: parent.id, title: prefs[parent.id]?.alias || parent.title };
       return entry;
@@ -78,7 +83,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       item.parentId = parent.id;
       item.team = { id: parent.id, title: prefs[parent.id]?.alias || parent.title };
       item.subagents = native.get(nativeKey(child));
-      item.projectRoot = nodes.find(node => node.name === child.node)?.info?.workspaces?.find(workspace => workspace.name === child.workspace)?.path;
+      setWorkspace(item, child);
       return item;
     }));
     const external = outside.map(o => {

@@ -30,6 +30,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/approval"
 	"github.com/yintamaa/life-agent/pkg/scheduler"
+	"github.com/yintamaa/life-agent/pkg/sessionproject"
 )
 
 // EvState is a node-level event carrying the session state in Text.
@@ -127,9 +128,10 @@ func (runtime RuntimeInfo) Available(workspace string) bool {
 
 // WorkspaceInfo describes one workspace.
 type WorkspaceInfo struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	Worktree bool   `json:"worktree"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	Worktree    bool   `json:"worktree"`
+	ProjectRoot string `json:"project_root,omitempty"` // display grouping only, not the configured path
 }
 
 // TurnReq asks the node to run one turn of a task.
@@ -340,8 +342,11 @@ func (n *Node) Info(ctx context.Context) Info {
 		}
 		info.Runtimes = append(info.Runtimes, ri)
 	}
+	var projects sessionproject.Resolver
 	for _, ws := range n.cfg.Workspaces {
-		info.Workspaces = append(info.Workspaces, WorkspaceInfo{Name: ws.Name, Path: ws.Path, Worktree: ws.Worktree})
+		info.Workspaces = append(info.Workspaces, WorkspaceInfo{
+			Name: ws.Name, Path: ws.Path, Worktree: ws.Worktree, ProjectRoot: projects.Root(ws.Path),
+		})
 	}
 	n.discover(ctx, &info)
 	if ctx.Err() == nil {

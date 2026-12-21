@@ -75,6 +75,16 @@ test("different paths on one computer never share a project even with duplicate 
   assert.deepEqual(choices.map(choice => ids(groups.get(choice.key).items)), [["one"], ["two"], ["root"], ["missing"]]);
 });
 
+test("an offline workspace name is never treated as a resolved directory", () => {
+  const tasks = ["first", "second"].map(id => ({
+    ...entry(id, "working", {}, "/trees/" + id), workspace: "/work/app",
+  }));
+  const { choices, groups } = sessionProjects([...tasks, entry("outside", "working", {}, "/work/app")]);
+  assert.equal(choices.length, 2);
+  assert.deepEqual(choices.map(choice => ids(groups.get(choice.key).items)), [["first", "second"], ["outside"]]);
+  assert.notEqual(choices[0].detail, choices[1].detail);
+});
+
 test("prioritizes requests then active work, sorts timestamp offsets and keeps pinned history unique", () => {
   const entries = [
     entry("a", "idle"), entry("b", "working"), entry("c", "needs"),
