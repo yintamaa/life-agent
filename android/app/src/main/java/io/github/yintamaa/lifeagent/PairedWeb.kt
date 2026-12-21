@@ -53,7 +53,7 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
         }
         workers.shutdownNow()
         val pending = active.toList()
-        Thread { pending.forEach { it.disconnect() } }.start()
+        Thread { pending.forEach { release(it) } }.start()
     }
 
     // Intercepted errors may arrive before onPageStarted or never trigger
@@ -68,6 +68,7 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
     private fun connect(path: String, method: String): HttpURLConnection {
         val c = client.open(path, method)
         active.add(c)
+        if (path == "/api/events") Connections.eventStreams[c] = hub
         if (closed) {
             release(c)
             error("Hub changed")
@@ -76,6 +77,7 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
     }
 
     private fun release(c: HttpURLConnection) {
+        Connections.eventStreams.remove(c)
         if (active.remove(c)) c.disconnect()
     }
 
@@ -117,9 +119,11 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
         val uri = request.url
         if (!sameOrigin(uri) || request.method != "GET") return failure(403)
         val path = (uri.encodedPath ?: "/") + (uri.encodedQuery?.let { "?$it" } ?: "")
-        val c = try { connect(path, "GET") } catch (_: Exception) { return unavailable(503) }
+        val c = try { connect(path, "GET") }
+            catch (_: PhonePaths.Revoked) { return unavailable(401) }
+            catch (_: Exception) { return unavailable(503) }
         try {
-            if (path == "/api/events") c.readTimeout = 0
+            if (path == "/api/events") c.readTimeout = 75_000
             for ((key,value) in request.requestHeaders) {
                 if (key.lowercase() in permitted) c.setRequestProperty(key, value)
             }

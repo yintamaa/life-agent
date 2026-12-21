@@ -197,6 +197,10 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 `internal/pairlink` 复用项目现有 WebSocket 依赖。宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。
 
+[TASK-136](../../tasks/context/TASK-136.md) 在同一包提供 `Routes`、`MultiInvite.QR()`、`CheckRoutes(ctx, routes, probe)` 与 `Preferred(checks)`。宿主设截止时间，并行执行只读、核实对端身份的探测。局域网、Tailscale、中继按此顺序选择。明确撤销后不换路绕过。节点在已认证的 `probe` 中获得地址，手机在固定 Hub 公钥并出示凭据后用 `GET /link/routes` 读取。常规浏览器的 `GET /api/device/info` 只带公开状态摘要。版本 1 二维码与 12 位码仍可直连。版本 2 使用 `life-agent:pair:2:` 和无填充的 Base64URL JSON，字段为 `Code`、`Pin`、`LAN`、`Tailscale`、`Relay`，不带注册密钥、永久码和设备凭据。
+
+手机手输 9 位匹配码时用 `pairing.PhoneRoute(code)` 查找手机配对通道，配对后使用已固定的手机服务公钥指纹。中继只传二进制帧。手机侧桥接仅绑定临时回环地址，系统 HTTPS 客户端核验隧道内的 Hub 证书与指纹，外层 WSS 验证中继域名。Hub 只在用户开启的私网接口接收连接，自动添加 Tailscale 时需核实本机客户端或接口，不能仅凭共享地址段判断。旧配置保留单接口，前往「设备配对」启用其他直连。参见[配对与恢复](../pairing.md)。
+
 电脑配对页的 `View.ShortID` 取该端证书指纹前 10 个十六进制字符，便于用户对照同名目标。授权和切换仍使用完整身份，九位匹配码只用于首次找路。两个 Hub 可使用同一中继地址。切换前先探测已授权的目标，探测失败时保留当前连接。中继可部署在支持 WebSocket 的 HTTPS 隧道后，仅转发 `/link/wait` 和 `/link/join`。公网试用范围见 [TASK-109](../../tasks/context/TASK-109.md)。
 
 可选的 [Linux 中继部署](../../deploy/relay/README.md) 使用独立的 systemd 服务和 Caddy。中继只监听回环，代理绑定指定网卡，用 TLS-ALPN-01 在 TCP 443 验证域名。检查端口占用要看具体绑定地址，已有程序监听回环时仍可在另一网卡绑定同一端口。云平台地址转换、DNS 指向和入站规则由宿主负责。隔离网络中的测试 CA 可验证签发流程和证书复用，正式域名仍需从外网验证。
@@ -207,15 +211,15 @@ import { VoiceDraft } from "./packages/voice-draft";
 - `internal/node/persona` 只依赖 Go 标准库。宿主在已连接、授权的原线程上读取 `model/list` 和 `thread/read`，核实模型、等级、租约和轮次后调用 `Call.SetEffort(ctx, id, turn, scope, level)`。后续设置回读校验，本轮设置只接受 applied，拒绝后不走另一路径。
 - 排查会话等待时，先区分普通会话的 `Node.Models` 目录、原窗口读取和「应用」。[TASK-122](../../tasks/context/TASK-122.md) 定位到节点在进程探测期间拿着读请求也需要的锁。[TASK-124](../../tasks/context/TASK-124.md) 将发现串行化放在 `scanMu`，用 `mu` 保护已发布的路径表和连接。不要让扫描目录、调用 `lsof`、更新历史索引或释放旧订阅占用读请求的锁。Codex 原窗口连接和改档只复核本机已发现的目标，持锁进程、记录、租约、模型和轮次须与操作匹配。性能复验分开测扫描期间的历史读取、查连接、目标核验、原生回执和面板回读。
 - `web/src/packages/inbox/activity.tsx` 依赖 React、lucide-react 和局部样式。宿主给 `ActivityInbox` 提供 items、state、onOpen、onRefresh、onCreate，输入由 `lib/workMessages.ts` 从任务及在线会话映射。本机已读只记录标识、类型和时间，不同步为外部已读或关闭审批。
-- `ios/Sources/LifeCore` 是独立 Swift 包，使用 Foundation、Security 和 CryptoKit。配对及原生宿主职责见 [iOS](../ios.md)。私网 TLS 叶证书 180 天，在 90 天后首个握手换证，保留原公钥。Apple 系统实际拒绝旧十年期证书。
+- `ios/Sources/LifeCore` 是独立 Swift 包，使用 Foundation、Security、Network 和 CryptoKit。`HubClient.refresh()` 供前台、网络变化和系统后台刷新复用。配对及原生宿主职责见 [iOS](../ios.md)。私网 TLS 叶证书 180 天，在 90 天后首个握手换证，保留原公钥。Apple 系统实际拒绝旧十年期证书。
 
 ### Hub 配对码和移动工作台（TASK-108、111）
 
 - `pkg/pairing` 使用 Go 标准库。用 `pairing.Invite(addrPort, pairing.Code())` 生成 12 位配对码，`pairing.ParseInvite(input)` 解析。仅支持私网 IPv4 或 100.64.0.0/10 及 32160–32191 端口。邀请不是访问凭证。宿主选择网络、建立加密监听、限制请求频率、设置 3 分钟单次邀请和 2 分钟核对期限。没有授权设备和有效邀请时关闭监听。节点在此通道里继续用前述双向身份校验。独立节点和内置节点各自保存选择，切换前检查并阻止并发接单。
-- `android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/Invite.kt` 仅依赖 Kotlin 标准库和 JDK。调用 `Invite.parse(text, qr)`，失效格式返回 null。二维码还带有 Hub 公钥指纹。首次配对只提交手机随机凭证的摘要。手机通过 `Invite.digits(pin, device, challenge)` 生成 8 位确认数字，电脑用 `pairing.PhoneDigits` 复核。核对后手机才向已固定公钥的 Hub 出示凭证。两端有相同的互操作测试向量。私网 HTTPS 的自签证书包含非空签发者名称和所选 IP。标准 Java 17 会在应用核对公钥前拒绝空签发者。重启时继续使用原公钥，更新证书元数据不要求手机重新配对。
+- `android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/Invite.kt` 和 `Routes.kt` 使用 Kotlin、JDK 与 Android 自带的 org.json。用 `Invite.parse(text, qr, relay)` 解析并以 `LinkReport.probe(routes, check)` 检测，宿主负责凭据、持久化和前台服务。Android 8 没有平台 WebSocket 客户端，`RelayBridge` 使用 OkHttp 4.12.0 传输密文，业务请求继续用原生 HTTPS。调用 `Invite.parse(text, qr)`，失效格式返回 null。二维码还带有 Hub 公钥指纹。首次配对只提交手机随机凭证的摘要。手机通过 `Invite.digits(pin, device, challenge)` 生成 8 位确认数字，电脑用 `pairing.PhoneDigits` 复核。核对后手机才向已固定公钥的 Hub 出示凭证。两端有相同的互操作测试向量。私网 HTTPS 的自签证书包含非空签发者名称和所选 IP。标准 Java 17 会在应用核对公钥前拒绝空签发者。重启时继续使用原公钥，更新证书元数据不要求手机重新配对。
 - 同一 Kotlin 包的 `ConnectionIssue.fromResponse(code, previous)` 选择恢复动作，只依赖标准库。明确 401 后仅提供重新配对。暂时离线允许重试或在换网后配对。系统 WebView 缺少消息能力时由宿主传入 WEBVIEW 引导更新，新的加载清空上一次错误。界面和重试入口归 Android 宿主。
 - 同包 `ReminderCheck.next(app, approvals, tasks, target)` 只依赖 Kotlin 标准库。宿主读取通知总开关、审批与任务频道和当前工作台的连接。断线用 null，只有全设备测试的旧版本用空串。新版从 `hello` 获取当前连接的临时标识，服务端由 `internal/push.Feed.SubscribeDevice` 和 `TestDevice` 管理。不持久化、不用于认证。宿主将请求的回执和 Android 通知栏当前提醒的编号传给 `ReminderCheck.received(expected, posted)`。在线人数和请求成功都不能证明本机已显示提醒。测试见 `ReminderCheckTest.kt`。
-- `web/src/packages/desk` 依赖 React 和 lucide-react。用 `<PairingURL.Provider value={href}><PairingLink/></PairingURL.Provider>` 在各页标题栏共享配对入口。地址为空时不展示。宿主确认 `GET /api/device/info` 返回 `pairing: true` 且不在 Android、已配对的手机或演示模式后才传入 `/pairing?from=desk`。该字段仅做展示提示，独立管理页和接口仍由 `LocalPanel` 校验本机来源。同标签的 Hub 与 Node 切换不传递会话参数，原工作台保留草稿。`todo` 的 `Checklist` 默认显示标题，宿主另有页头时支持 `showTitle={false}`。未提供本机链接时，`onboarding` 只说明从哪里进入。
+- `web/src/packages/desk` 依赖 React 和 lucide-react。远程浏览器用 `<HubConnections read={readConnections}/>` 显示 Hub 自测，宿主提供只读摘要。本地用 `<PairingURL.Provider value={href}><PairingLink/></PairingURL.Provider>` 在各页标题栏共享配对入口。地址为空时不展示。宿主确认 `GET /api/device/info` 返回 `pairing: true` 且不在 Android、已配对的手机或演示模式后才传入 `/pairing?from=desk`。该字段仅做展示提示，独立管理页和接口仍由 `LocalPanel` 校验本机来源。同标签的 Hub 与 Node 切换不传递会话参数，原工作台保留草稿。`todo` 的 `Checklist` 默认显示标题，宿主另有页头时支持 `showTitle={false}`。未提供本机链接时，`onboarding` 只说明从哪里进入。
 - `web/src/packages/phone` 只使用浏览器标准 API。宿主通过 `request(path, init)` 调用。浏览器沿用 fetch，配对的 Android WebView 在按 Hub 隔离的来源中通过原生客户端请求资源和事件流。写操作使用 AndroidX WebKit 1.12.1 的 WebMessageListener，只接受指定来源的主框架和指定 API。宿主负责 TLS、公钥核对、按手机授权、避免凭证进入页面、重连和撤销。更新 Android System WebView 后再重试缺少该能力的设备。不得跳过 WebView 证书错误。
 - iOS 的 `LifeCore` 通过 `HubClient.events` 分别订阅工作台变更和前台提醒。WKWebView 的主框架请求由同一 phone 包转给原生端，变更由 `lifeagent:changed` 通知页面重新读取，资源通过隔离的 `lifehub` 来源加载。Apple 的 `AsyncBytes.lines` 会跳过空行，不能直接用来区分 SSE 事件。需要保留空行、跨包的 CRLF 和多字节字符。用过期事件编号重连时要验证实际收到 `changed`，收到 `hello` 后再验前台提醒。
 - 模拟器与桌面验证步骤见 [TASK-108](../../tasks/context/TASK-108.md)。二维码的公开下载入口与本机配对入口分开。旧版已保存的直接连接仍由原授权机制处理。

@@ -13,9 +13,12 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
         app.buttons["输入 Hub 配对码"].tap()
-        let field = app.textFields["12 位配对码"]
+        let field = app.textFields["12 位配对码或 9 位匹配码"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
+        field.typeText("123456789")
+        XCTAssertTrue(app.textFields["中继 HTTPS 地址"].waitForExistence(timeout: 5))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 9))
         field.typeText("ZZZZZZZZZZZZ")
         app.buttons["请求配对"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "请核对 12 位配对码")).firstMatch.waitForExistence(timeout: 5))
@@ -30,7 +33,7 @@ final class PairingTests: XCTestCase {
     #if MOBILE_INTEGRATION
     private func trySimulatorHub(_ app: XCUIApplication) {
         app.buttons["输入 Hub 配对码"].tap()
-        let field = app.textFields["12 位配对码"]
+        let field = app.textFields["12 位配对码或 9 位匹配码"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         if field.value as? String == "ZZZZZZZZZZZZ" {
@@ -91,6 +94,13 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(empty.waitForExistence(timeout: 10), web.debugDescription)
         web.buttons["查看工作台消息"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
+        app.buttons["更多操作"].tap()
+        app.buttons["手机设置"].tap()
+        for name in ["局域网", "Tailscale", "公网中继"] {
+            XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
+        }
+        XCTAssertTrue(app.buttons["立即检测"].waitForExistence(timeout: 10))
+        app.buttons["立即检测"].tap()
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 20), app.debugDescription)

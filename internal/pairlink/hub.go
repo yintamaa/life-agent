@@ -17,6 +17,18 @@ import (
 )
 
 const lanTransport = "lan"
+const tailTransport = "tailscale"
+
+func nodePath(addr string) pairing.Path {
+	switch addr {
+	case lanTransport:
+		return pairing.LAN
+	case "", tailTransport:
+		return pairing.Tailscale
+	default:
+		return pairing.Relay
+	}
+}
 
 type NodeHandler func(string, http.ResponseWriter, *http.Request)
 type Hub struct {
@@ -52,26 +64,23 @@ func (h *Hub) view() View {
 	defer h.Unlock()
 	h.prune()
 	v := View{Role: "hub", Network: h.networkView(), Embedded: h.embedded, Name: h.name,
-		ShortID: h.id.ID[:10], Code: h.data.Code, Address: h.data.Address, Status: "未启用中继"}
-	if v.Address != "" {
-		v.Status = "中继连接中"
-		switch {
-		case h.ready[h.id.ID] && h.ready[v.Code]:
-			v.Status = "中继在线"
-		case h.problems[h.id.ID] != "":
-			v.Status = h.problems[h.id.ID]
-		case h.problems[v.Code] != "":
-			v.Status = h.problems[v.Code]
-		}
-	}
+		ShortID: h.id.ID[:10], Code: h.data.Code, Address: h.data.Address, Status: h.relayStatus()}
+	v.Auto = h.data.Auto
+	v.Checks = h.hubChecks(v.Status)
 	for _, p := range h.data.Peers {
+		p.Path = "" // the pairing transport may no longer be in use
 		for _, id := range h.sessions {
 			if p.ID == id.ID {
 				p.Online = true
+				p.Path = id.Path
 			}
 		}
 		if p.Mobile {
-			p.Online = len(h.lan.requests[p.ID]) > 0
+			last := h.lan.lastUse[p.ID]
+			p.Online = len(h.lan.requests[p.ID]) > 0 || time.Since(last.seen) < 55*time.Second
+			if last.path != "" {
+				p.Path = last.path
+			}
 		}
 		v.Peers = append(v.Peers, p)
 	}
@@ -93,7 +102,18 @@ func (h *Hub) act(a Action) error {
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
 	case "invite":
-		return h.invite(a.Address)
+		return h.invite(a.Address, !a.Single)
+	case "paths":
+		if len(h.data.Peers) == 0 && h.lan.code == "" {
+			return errors.New("请先生成配对码")
+		}
+		if h.lan.code != "" {
+			return errors.New("请先完成或取消当前配对")
+		}
+		return h.listen(a.Address, !a.Single)
+	case "check":
+		h.checkSoon()
+		return nil
 	case "cancel-invite":
 		h.endInvite()
 		return nil
@@ -102,9 +122,21 @@ func (h *Hub) act(a Action) error {
 			if _, err := pairing.Endpoint(a.Address); err != nil {
 				return err
 			}
+			if !strings.HasPrefix(a.Address, "http://") && !(pairing.Routes{Relay: a.Address}).Valid() {
+				return errors.New("请填写有效的中继 HTTPS 根地址")
+			}
 			if a.Secret == "" {
 				return errors.New("请输入中继注册密钥")
 			}
+		}
+		if a.Address != "" && h.lan.app != nil {
+			if a.EnablePaths {
+				next.Auto = true
+			}
+			if err := h.ensureKey(); err != nil {
+				return err
+			}
+			next.LANKey = h.data.LANKey
 		}
 		next.Address, next.Secret = a.Address, a.Secret
 	case "rotate":
@@ -154,6 +186,12 @@ func (h *Hub) act(a Action) error {
 	switch a.Op {
 	case "relay", "rotate":
 		if a.Op == "relay" {
+			for c := range h.lan.relayed {
+				delete(h.lan.relayed, c)
+				c.Close()
+			}
+			h.lan.checks = nil
+			h.updateQR()
 			for c, p := range h.sessions {
 				if p.Relay {
 					c.Close()
@@ -162,15 +200,18 @@ func (h *Hub) act(a Action) error {
 		}
 		clear(h.pending)
 		h.restart()
+		h.checkSoon()
 	case "approve":
 		if h.pending[a.ID].LAN {
 			h.endInvite()
 		}
 		delete(h.pending, a.ID)
+		h.checkSoon()
 	case "manage":
 		h.disconnectPhone(a.ID)
 	case "revoke":
 		h.disconnectPhone(a.ID)
+		delete(h.lan.lastUse, a.ID)
 		if !h.hasLANPeer() && h.lan.code == "" {
 			h.closeNetwork()
 		}
@@ -197,11 +238,17 @@ func (h *Hub) restart() {
 	h.problems = map[string]string{}
 	if h.data.Address != "" {
 		for _, route := range []string{h.data.Code, h.id.ID} {
-			go h.wait(ctx, h.data.Address, h.data.Secret, route)
+			go h.wait(ctx, h.data.Address, h.data.Secret, route, false)
+		}
+		if h.lan.app != nil && h.lan.pin != "" {
+			for _, route := range []string{h.lan.pin, pairing.PhoneRoute(h.data.Code)} {
+				go h.wait(ctx, h.data.Address, h.data.Secret, route, true)
+			}
 		}
 	}
 }
-func (h *Hub) wait(ctx context.Context, addr, secret, key string) {
+func (h *Hub) wait(ctx context.Context, addr, secret, key string, phone bool) {
+	first := true
 	for ctx.Err() == nil {
 		c, err := dial(ctx, addr, "/link/wait", key, secret)
 		if err == nil {
@@ -217,6 +264,10 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string) {
 				h.Lock()
 				if ctx.Err() == nil {
 					h.ready[key] = true
+					if phone && key == h.lan.pin && (first || h.problems[key] != "") {
+						h.checkSoon()
+					}
+					first = false
 					delete(h.problems, key)
 				}
 				h.Unlock()
@@ -229,7 +280,11 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string) {
 				if stop() && e == nil && string(b) == "start" {
 					// Rotating the discovery code does not disconnect paired nodes.
 					c.SetPingHandler(nil)
-					go h.accept(c, addr)
+					if phone {
+						go h.acceptPhone(c, addr)
+					} else {
+						go h.accept(c, addr)
+					}
 					continue
 				}
 			}
@@ -261,7 +316,10 @@ func (h *Hub) Direct(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type hello struct{ Op, Code, Name, Error string }
+type hello struct {
+	Op, Code, Name, Error string
+	Routes                *pairing.Routes `json:",omitempty"`
+}
 
 func send(w io.Writer, v hello) error {
 	b, err := json.Marshal(v)
@@ -296,7 +354,8 @@ func receive(r io.Reader) (hello, error) {
 func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) error {
 	h.Lock()
 	defer h.Unlock()
-	if addr != "" && addr != lanTransport && addr != h.data.Address {
+	path := nodePath(addr)
+	if path == pairing.Relay && addr != h.data.Address {
 		return errors.New("中继已停用")
 	}
 	if v.Op == "pair" {
@@ -305,22 +364,22 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 			return errors.New("请求频繁，请稍后重试")
 		}
 		h.last = time.Now()
-		lan := addr == lanTransport
+		lan := addr == lanTransport || addr == tailTransport
 		if v.Name == h.localName && h.localName != "" {
 			return errors.New("节点与本机同名，请在另一台电脑设置不同的节点名")
 		}
 		if (lan && !h.validInvite(v.Code)) || (!lan && v.Code != h.data.Code) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
 			return errors.New("匹配码或节点名无效")
 		}
-		h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: addr != "" && !lan, LAN: lan}, ch.Verify)
+		h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: path == pairing.Relay, LAN: lan, Path: path}, ch.Verify)
 		return nil
 	}
 	p, ok := h.data.Peers[ch.Peer]
-	if !ok || p.Mobile || p.Name != v.Name || p.LAN != (addr == lanTransport) {
-		return errors.New("节点尚未获准或已撤销")
+	if !ok || p.Mobile || p.Name != v.Name {
+		return pairing.ErrRevoked
 	}
 	if v.Op == "link" {
-		h.sessions[c] = Peer{ID: ch.Peer, Relay: addr != "" && addr != lanTransport, LAN: p.LAN}
+		h.sessions[c] = Peer{ID: ch.Peer, Relay: path == pairing.Relay, LAN: addr == lanTransport || addr == tailTransport, Path: path}
 		return nil
 	}
 	if v.Op == "probe" {
@@ -353,7 +412,14 @@ func (h *Hub) accept(ws *websocket.Conn, addr string) {
 		return
 	}
 	defer func() { h.Lock(); delete(h.sessions, c); h.Unlock() }()
-	if send(ch, hello{Name: h.name}) != nil || v.Op != "link" {
+	reply := hello{Name: h.name}
+	if v.Op == "probe" || v.Op == "link" {
+		h.Lock()
+		routes := h.routes()
+		h.Unlock()
+		reply.Routes = &routes
+	}
+	if send(ch, reply) != nil || v.Op != "link" {
 		return
 	}
 	c.SetDeadline(time.Time{})

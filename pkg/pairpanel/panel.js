@@ -86,29 +86,94 @@ function notice(text, error = false) {
 }
 
 let expires = 0, boundHost = '', invitation = ''
+let currentQR = '', legacyQR = '', showLegacy = false, autoChanged = false
+const names = {lan:'局域网', tailscale:'Tailscale', relay:'公网中继'}
+const states = {online:'可用', offline:'不可达', checking:'检测中', unconfigured:'未配置', idle:'未启用', revoked:'授权失效'}
+let lastChecks = '', requestedAt = 0
+function connectionStatus(v, hub) {
+  const checks = v.Checks || []
+  const local = !hub && v.Active === 'local'
+  const ready = checks.some(c => c.State !== 'idle' && c.State !== 'unconfigured')
+  const at = Math.max(0, ...checks.map(c => c.CheckedAt || 0))
+  if (at > requestedAt || Date.now() / 1000 - requestedAt > 12) requestedAt = 0
+  el('checked').textContent = at ? '上次检测 ' + new Date(at * 1000).toLocaleTimeString('zh-CN', {hour12:false}) : ''
+  el('probe').disabled = !ready || !!requestedAt
+  el('probe').textContent = requestedAt ? '检测中…' : '立即检测'
+  el('pathTitle').textContent = hub ? '本机接入状态' : '到 Hub 的连接状态'
+  const key = JSON.stringify([checks, local])
+  if (key !== lastChecks) {
+    lastChecks = key
+    el('checks').replaceChildren(...Object.entries(names).map(([kind, name]) => {
+      const item = make('div', '')
+      const c = checks.find(c => c.Kind === kind)
+      const good = c?.State === 'online'
+      const bad = c?.State === 'offline' || c?.State === 'revoked'
+      const state = c?.Active && good ? '使用中' : states[c?.State] || (local ? '无需连接' : '未配置')
+      item.append(make('dt', name), make('dd', state + (c?.LatencyMS ? ' · ' + c.LatencyMS + ' ms' : ''),
+        good ? 'online' : bad ? 'warn' : 'away'))
+      return item
+    }))
+  }
+  const warning = checks.find(c => c.Note)?.Note
+  const hint = hub ? '这里显示本机自测结果。已配对设备优先使用局域网，其次是 Tailscale 和公网中继。'
+    : local ? '正在使用本机 Hub，无需网络。切换到其他已配对的 Hub 后会自动检测三条线路。'
+    : v.Active === 'legacy' ? '当前使用原配置地址。通过配对码添加 Hub 后可自动切换线路。'
+    : !checks.length ? '连接已配对的 Hub 后，会自动检测三条线路。'
+    : '优先使用局域网，其次是 Tailscale 和公网中继。连接正常时保留当前工作。'
+  el('pathHint').textContent = checks.some(c => c.State === 'revoked') ? '授权已失效，请重新配对。'
+    : warning || (checks.some(c => c.State === 'offline') ? '请检查两端网络、Tailscale 登录和中继连接。后台会自动重试。' : hint)
+  const canChoose = hub && v.Network?.Interfaces?.length && v.Peers?.length && !v.Network.Code
+  el('enablePaths').hidden = !canChoose || v.Auto
+  el('singlePath').hidden = !canChoose || !v.Auto
+  el('showRelay').hidden = !hub || !!v.Address
+  el('pathActions').hidden = el('enablePaths').hidden && el('showRelay').hidden
+}
+function drawQR() {
+  if (currentQR) el('qr').src = 'data:image/png;base64,' + (showLegacy ? legacyQR : currentQR)
+  else el('qr').removeAttribute('src')
+  el('legacyQr').hidden = !legacyQR
+  el('legacyQr').textContent = showLegacy ? '多线路二维码' : '旧版二维码'
+}
+el('legacyQr').onclick = () => { showLegacy = !showLegacy; drawQR() }
+el('auto').onchange = () => { autoChanged = true }
+el('probe').onclick = () => update({Op:'check'})
+el('showRelay').onclick = () => {
+  el('advanced').open = el('options').open = true
+  el('server').focus()
+}
+el('enablePaths').onclick = () => update({Op:'paths', Address:el('network').value})
+el('singlePath').onclick = () => confirm('停止其他直连，正在使用这些线路的设备会断开。继续吗？') &&
+  update({Op:'paths', Address:el('network').value, Single:true})
 function network(n) {
   el('networkPanel').hidden = el('netopts').hidden = !n
   if (!n) return
   const choices = n.Interfaces || []
   const select = el('network')
-  if (JSON.stringify(choices) !== select.dataset.list) {
+  const key = JSON.stringify([choices, n.Tailscale])
+  const label = ip => (ip === n.Tailscale ? 'Tailscale' : ip.startsWith('100.') ? '共享地址，请核对 Tailscale' : '局域网') + ' · ' + ip
+  if (key !== select.dataset.list) {
     const selected = select.value || n.Host
-    select.replaceChildren(...choices.map(ip => new Option(ip, ip)))
-    select.dataset.list = JSON.stringify(choices)
+    select.replaceChildren(...choices.map(ip => new Option(label(ip), ip)))
+    select.dataset.list = key
     if (choices.includes(selected)) select.value = selected
   }
   boundHost = n.Host
-  el('networkHint').textContent = choices.length > 1 ? choices.length + ' 个可用网络' : choices.length ? '局域网直连' : '未连接'
-  el('problem').textContent = n.Problem || (!choices.length ? '没有可用网络。请连接 Wi-Fi，这里会自动重试。' : '')
+  el('networkHint').textContent = choices.length > 1 ? choices.length + ' 个可用网络' : choices.length ? label(choices[0]) : '未连接'
+  el('problem').textContent = n.Problem || (!choices.length ? '生成 12 位码需连接局域网或 Tailscale。跨网也可在「其他连接方式」使用中继地址和 9 位码。' : '')
   el('generate').disabled = el('refreshCode').disabled = !choices.length
   el('before').hidden = !!n.Code
   el('invite').hidden = !n.Code
   if (n.Code !== invitation) {
     if (invitation && !n.Code && expires <= Date.now()) notice('配对码已过期，可以重新生成。')
     invitation = n.Code
-    if (n.Code) el('qr').src = 'data:image/png;base64,' + n.QR
-    else el('qr').removeAttribute('src')
+    showLegacy = false
     el('phrase').textContent = n.Code.match(/.{1,4}/g)?.join(' ') || ''
+  }
+  if (currentQR !== n.QR || legacyQR !== n.LegacyQR) {
+    currentQR = n.QR
+    legacyQR = n.LegacyQR
+    if (!legacyQR) showLegacy = false
+    drawQR()
   }
   expires = Date.parse(n.Until)
   countdown()
@@ -125,7 +190,7 @@ setInterval(countdown, 1000)
 el('generate').onclick = el('refreshCode').onclick = () => {
   const Address = el('network').value
   if (boundHost && boundHost !== Address && !confirm('更换网络会断开已连接的设备，继续吗？')) return
-  update({ Op:'invite', Address })
+  update({ Op:'invite', Address, Single:!el('auto').checked })
 }
 el('cancelCode').onclick = () => update({ Op:'cancel-invite' })
 el('copyCode').onclick = async () => {
@@ -163,7 +228,7 @@ el('disable').onclick = () => confirm('断开所有中继连接并清除中继�
 el('setup').onsubmit = e => {
   e.preventDefault()
   if (!el('disable').hidden && !confirm('保存会重连中继，请确认当前没有任务执行。')) return
-  update({ Op:'relay', Address:el('server').value, Secret:el('secret').value })
+  update({ Op:'relay', Address:el('server').value, Secret:el('secret').value, EnablePaths:!el('relayPrivate').hidden && el('alsoPrivate').checked })
 }
 el('pair').onsubmit = e => {
   e.preventDefault()
@@ -240,7 +305,8 @@ function peerRow(p, v, hub) {
   if (hub) meta.append(make('span', p.Online ? '在线' : '离线', p.Online ? 'online' : 'away'))
   if (saved) {
     if (!hub && p.Address) meta.append(make('span', p.Address))
-    const kind = p.Mobile ? 'Android' : p.Relay ? '中继' : p.LAN ? '配对码' : '直连'
+    const kind = p.Mobile ? p.Platform || '手机' : hub ? '电脑' : '电脑 Hub'
+    if (hub && p.Online && names[p.Path]) meta.append(make('span', names[p.Path]))
     meta.append(make('span', kind + ' · ' + identity))
   } else if (p.ID === 'local') meta.append(make('span', '由这台电脑管理任务和会话'))
   details.append(meta)
@@ -281,6 +347,8 @@ function paint(v) {
   el('status').toggleAttribute('data-online', !hub && v.Status === '已连接')
   el('node').hidden = el('nodeOptions').hidden = hub
   el('hub').hidden = !hub
+  connectionStatus(v, hub)
+  if (hub && !autoChanged) el('auto').checked = v.Auto || !v.Network?.Host
   network(v.Network)
   if (hub) {
     const status = el('relay-status')
@@ -291,8 +359,9 @@ function paint(v) {
     el('relayHint').textContent = v.Address ? (error ? '中继连接异常' : v.Status) : 'Tailscale 与自建中继'
     el('relayHint').classList.toggle('warn', !!error)
     el('code').textContent = v.Code.replace(/(\d{3})(?=\d)/g, '$1 ')
-    el('current').textContent = v.Address || '两台电脑不在同一个局域网时，可以使用自建中继。'
+    el('current').textContent = v.Address || '跨网时可配置自建中继，电脑和手机使用同一地址。'
     el('disable').hidden = !v.Address
+    el('relayPrivate').hidden = !v.Network || v.Auto || !!v.Network.Host
   }
   if (!initialized) {
     el('server').value = v.Address
@@ -358,6 +427,7 @@ function completed(a, v, reminder) {
   }
   notice({
     approve:reminder ? '已允许，请在对方电脑输入 ' + reminder + ' 确认保存。' : '配对成功，请在手机上继续。',
+    paths:v.Auto ? '已启用局域网和 Tailscale，后台会自动检测。' : '已保留所选直连。',
     confirm:'已保存。请在「我的 Hub」中选择要连接的电脑。',
     pair:'请求已发出，请在两台电脑上核对数字。',
     deny:'已取消这次配对。', revoke:'已撤销设备授权。', forget:'已移除这个 Hub。',
@@ -382,6 +452,8 @@ async function update(a) {
   try {
     const v = await readPanel(a)
     if (seq !== version) return
+    if (a?.Op === 'check') requestedAt = Math.floor(Date.now() / 1000)
+    if (a?.Op === 'paths' || a?.Op === 'invite') autoChanged = false
     paint(v)
     el('offline').hidden = true
     if (a) completed(a, v, reminder)

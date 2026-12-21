@@ -384,6 +384,7 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	// Surface connector errors in the log as they change.
 	go logStatusErrors(ctx, stats)
 
+	srv.ConnectionChecks = hub.ConnectionChecks
 	hub.ConfigureNetwork(srv.PhoneHandler())
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/direct", hub.Direct)

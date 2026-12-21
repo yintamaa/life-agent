@@ -1,4 +1,5 @@
 import LifeCore
+import Network
 import SwiftUI
 import WebKit
 
@@ -27,6 +28,11 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     private weak var web: WKWebView?
     private var loads: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var requests: [UUID: Task<Void, Never>] = [:]
+    private var heartbeat: Task<Void, Never>?
+    private var monitor: NWPathMonitor?
+    private var savedHub: Hub
+    @Published var paths: LinkReport
+    @Published var checking = false
     private var changes: Task<Void, Never>?
     private var notifications: Task<Void, Never>?
     private var version = ""
@@ -44,12 +50,14 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
 
     init(hub: Hub, client: HubClient) {
         self.client = client
+        paths = client.initialReport
+        savedHub = hub
         host = "hub-" + String(hub.pin.prefix(48))
     }
 
     func createView() -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.applicationNameForUserAgent = "LifeAgentIOS/0.1 LifeAgentSettings/1"
+        config.applicationNameForUserAgent = "LifeAgentIOS/0.2 LifeAgentSettings/1"
         config.setURLSchemeHandler(self, forURLScheme: Self.scheme)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "lifeAgent")
         config.userContentController.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -79,6 +87,14 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
 
     func pause() {
         active = false
+        heartbeat?.cancel()
+        heartbeat = nil
+        monitor?.cancel()
+        monitor = nil
+        stopStreams()
+    }
+
+    private func stopStreams() {
         changes?.cancel()
         changes = nil
         notifications?.cancel()
@@ -98,10 +114,51 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     }
 
     func start() {
-        guard error == nil, web != nil else { return }
+        guard web != nil, error != .authorization else { return }
         active = true
-        if changes != nil { return }
+        if heartbeat == nil {
+            heartbeat = Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.checkPaths()
+                    do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                }
+            }
+            let network = NWPathMonitor()
+            monitor = network
+            network.pathUpdateHandler = { [weak self] _ in
+                Task { @MainActor in await self?.checkPaths() }
+            }
+            network.start(queue: DispatchQueue(label: "lifeagent.phone.network"))
+        }
+        guard changes == nil, error == nil else { return }
         changes = Task { [weak self] in await self?.watch(device: false) }
+    }
+
+    func checkPaths() async {
+        guard active, !checking, error != .authorization else { return }
+        checking = true
+        defer { checking = false }
+        let next = await client.refresh()
+        guard active, !Task.isCancelled else { return }
+        let previous = paths.active
+        paths = next
+        if next.revoked { stopIfInvalid(PhoneError.authorization); return }
+        if let updated = await client.currentHub, updated != savedHub {
+            do {
+                try HubStore.updateRoutes(updated)
+                savedHub = updated
+            } catch { banner = "连接已恢复，未能保存新地址。请解锁手机后重试。" }
+        }
+        guard active, !Task.isCancelled else { return }
+        if next.active != nil && (error == .network || error == .identity) {
+            load()
+        } else if previous != next.active && (previous != nil || reconnecting) {
+            // Switch only event subscriptions. In-flight user actions keep
+            // their own connection, and WebKit retains the current draft.
+            stopStreams()
+            reconnecting = true
+            start()
+        }
     }
 
     private func changed() {
@@ -111,7 +168,10 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func stopIfInvalid(_ reason: Error) {
         guard let failure = reason as? PhoneError, failure == .authorization || failure == .identity else { return }
         error = failure
-        pause()
+        if failure == .authorization {
+            paths = paths.authorizationLost()
+            pause()
+        } else { stopStreams() }
     }
 
     private func watch(device: Bool) async {

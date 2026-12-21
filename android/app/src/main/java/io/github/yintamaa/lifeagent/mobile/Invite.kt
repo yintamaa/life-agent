@@ -2,9 +2,12 @@ package io.github.yintamaa.lifeagent.mobile
 
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.Base64
+import org.json.JSONObject
 
 /** Wire-compatible with pkg/pairing.Invite. A locator is never an access token. */
-data class Invite(val code: String, val origin: String, val pin: String) {
+data class Invite(val code: String, val origin: String, val pin: String, val routes: Routes = Routes.single(origin)) {
+    val relayKey: String get() = if (code.length == 9) digest(("life-agent:phone:" + code).toByteArray()) else pin
     companion object {
         private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
         private const val PREFIX = "life-agent:pair:1:"
@@ -12,8 +15,25 @@ data class Invite(val code: String, val origin: String, val pin: String) {
             0x0a000000L to (1L shl 24), 0xc0a80000L to (1L shl 16),
             0xac100000L to (1L shl 20), 0x64400000L to (1L shl 22)
         )
-        fun parse(raw: String, qr: Boolean = false): Invite? {
+        fun parse(raw: String, qr: Boolean = false, relay: String = ""): Invite? {
+            if (raw.length > 2048) return null
             var entry = raw.trim()
+            if (qr && entry.startsWith("life-agent:pair:2:")) {
+                return runCatching {
+                    val bytes = Base64.getUrlDecoder().decode(entry.removePrefix("life-agent:pair:2:"))
+                    val data = JSONObject(String(bytes, Charsets.UTF_8))
+                    val typed = parse(data.getString("Code")) ?: return null
+                    val expected = data.getString("Pin")
+                    val routes = Routes.fromJson(data) ?: return null
+                    if (!expected.matches(Regex("[a-f0-9]{64}")) ||
+                        typed.origin !in listOf(routes.lan, routes.tailscale)) return null
+                    typed.copy(pin = expected, routes = routes)
+                }.getOrNull()
+            }
+            if (!qr && entry.replace(" ", "").matches(Regex("[0-9]{9}"))) {
+                val root = Routes.relayRoot(relay.trim()) ?: return null
+                return Invite(entry.replace(" ", ""), root, "", Routes(relay = root))
+            }
             var pin = ""
             if (qr) {
                 if (!entry.startsWith(PREFIX)) return null

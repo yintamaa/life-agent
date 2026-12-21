@@ -181,3 +181,23 @@ details > div { padding:8px 0 20px 31px; }
   #netopts summary::after { margin-left:auto; }
   #relayHint { max-width:44%; }
 }
+#paths { margin-top:22px; }
+#checks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:10px 0; background:var(--surface); border:1px solid var(--line); border-radius:16px; }
+#checks > div { margin:14px 0; padding:0 18px; }
+#checks > div+div { border-left:1px solid var(--line); }
+#checks dt { font-weight:550; }
+#checks dd { margin:4px 0 0; font-size:14px; font-variant-numeric:tabular-nums; }
+#checks .away { color:var(--sub); }
+#pathActions,#singlePath { margin-top:10px; }
+#before .grant { color:var(--text); font-size:14px; }
+#before p { margin-bottom:4px; }
+@media (max-width:560px) {
+  #checks { display:block; padding:0 16px; }
+  #checks > div { display:flex; align-items:center; justify-content:space-between; margin:0; padding:10px 0; }
+  #checks > div+div { border-left:0; border-top:1px solid var(--line); }
+  #checks dd { margin:0; }
+  #paths .actions { gap:6px; }
+  #paths .row { gap:6px; }
+  #paths h2 { font-size:16px; }
+  #paths button { padding-inline:10px; }
+}

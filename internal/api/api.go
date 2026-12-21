@@ -39,10 +39,13 @@ import (
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/configedit"
+	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
+	ConnectionChecks func() []pairing.Check
+
 	EditSettings func(*configedit.Change) (configedit.Snapshot, error)
 	inbox        inboxModel
 	GitHubToken  string

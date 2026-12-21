@@ -7,13 +7,13 @@ public enum PhoneError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidCode: return "请核对 12 位配对码，或扫描电脑工作台显示的配对码。"
+        case .invalidCode: return "请核对 12 位配对码，或输入 9 位匹配码和中继 HTTPS 地址。"
         case .identity: return "无法核实工作台身份。请在自己的电脑上重新生成配对码。"
         case .expired: return "配对码错误或已过期，请在电脑重新生成。"
         case .rateLimit: return "尝试过于频繁，请稍后重试。"
         case .cancelled: return "配对已取消或等待超时，请重新发起。"
         case .authorization: return "这台手机的授权已失效，请重新配对。"
-        case .network: return "连不上电脑。请检查 Wi-Fi 和本地网络权限，保持电脑工作台开启后重试。"
+        case .network: return "连不上电脑。请在电脑「设备配对」检查连接状态，保持工作台开启后重试。"
         case .storage: return "无法安全保存配对，请解锁手机后重试。"
         case .malformed: return "工作台返回了无法识别的响应，请检查电脑端版本。"
         case .restricted: return "已阻止工作台之外的请求。"
@@ -35,14 +35,48 @@ public struct Invite: Equatable, Sendable {
     public let code: String
     public let origin: URL
     public let pin: String?
+    private let advertised: Routes?
+    public var routes: Routes { advertised ?? Routes(origin: origin) }
+    var relayKey: String {
+        code.count == 9 ? digest(Data(("life-agent:phone:" + code).utf8)) : pin ?? ""
+    }
     private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
     private static let networks: [(UInt64, UInt64)] = [
         (0x0a000000, 1 << 24), (0xc0a80000, 1 << 16), (0xac100000, 1 << 20), (0x64400000, 1 << 22)
     ]
 
-    public init(_ text: String, qr: Bool = false) throws {
+    public init(_ text: String, qr: Bool = false, relay: String = "") throws {
         var raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard raw.utf8.count <= 160, raw.utf8.allSatisfy({ $0 < 128 }) else { throw PhoneError.invalidCode }
+        guard raw.utf8.count <= 2048, raw.utf8.allSatisfy({ $0 < 128 }) else { throw PhoneError.invalidCode }
+        let prefix = "life-agent:pair:2:"
+        if qr && raw.hasPrefix(prefix) {
+            struct Header: Decodable { let Code, Pin: String }
+            var encoded = String(raw.dropFirst(prefix.count)).replacingOccurrences(of: "-", with: "+")
+                .replacingOccurrences(of: "_", with: "/")
+            encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
+            guard let bytes = Data(base64Encoded: encoded),
+                  let header = try? JSONDecoder().decode(Header.self, from: bytes), isHexKey(header.Pin),
+                  let routes = try? JSONDecoder().decode(Routes.self, from: bytes), routes.valid,
+                  let typed = try? Invite(header.Code), typed.code.count == 12,
+                  [routes.lan, routes.tailscale].contains(typed.origin.absoluteString) else { throw PhoneError.invalidCode }
+            code = typed.code
+            origin = typed.origin
+            pin = header.Pin
+            advertised = routes
+            return
+        }
+        let digits = raw.replacingOccurrences(of: " ", with: "")
+        if !qr, digits.count == 9, digits.utf8.allSatisfy({ (48...57).contains($0) }) {
+            guard let address = Routes.relayRoot(relay.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw PhoneError.invalidCode
+            }
+            code = digits
+            origin = address
+            pin = nil
+            advertised = Routes(relay: address.absoluteString)
+            return
+        }
+        advertised = nil
         if qr {
             let pieces = raw.components(separatedBy: ":")
             guard pieces.count == 5, pieces.prefix(3).elementsEqual(["life-agent", "pair", "1"]),
@@ -95,19 +129,11 @@ public struct Hub: Codable, Sendable, Equatable {
     public let name: String
     let token: String
 
+    public var routes: Routes?
+    var initialRoutes: Routes { routes ?? Routes(origin: origin) }
     public var valid: Bool {
-        guard isHexKey(token), isHexKey(pin), origin.scheme == "https",
-              let host = origin.host, let port = origin.port, (32160...32191).contains(port),
-              origin.absoluteString == "https://\(host):\(port)" else { return false }
-        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
-        if host == "127.0.0.1", port == 32160, ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
-            return true
-        }
-        #endif
-        let octets = host.components(separatedBy: ".").compactMap(UInt8.init)
-        guard octets.count == 4, octets.map(String.init).joined(separator: ".") == host else { return false }
-        return octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
-            (octets[0] == 172 && (16...31).contains(octets[1])) ||
-            (octets[0] == 100 && (64...127).contains(octets[1]))
+        isHexKey(token) && isHexKey(pin) && initialRoutes.valid &&
+            [initialRoutes.lan, initialRoutes.tailscale, initialRoutes.relay].contains(origin.absoluteString)
     }
+    public func sameAuthorization(as other: Hub) -> Bool { pin == other.pin && token == other.token }
 }

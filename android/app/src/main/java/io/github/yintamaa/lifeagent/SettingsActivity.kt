@@ -38,6 +38,9 @@ class SettingsActivity : Activity() {
     private lateinit var deviceName: EditText
     private lateinit var backfill: EditText
     private lateinit var status: TextView
+    private var paths: TextView? = null
+    private var pathCheck: Button? = null
+    private var requestedAt = 0L
     private lateinit var receiverState: TextView
     private lateinit var recheck: Button
     private var receiverRequest = 0
@@ -83,6 +86,18 @@ class SettingsActivity : Activity() {
         button("检查更新 · " + BuildConfig.VERSION_NAME) { checkUpdates() }
         status = text("")
 
+        section("连接状态")
+        if (hub.pin.isNotEmpty()) {
+            paths = text("").apply { setLineSpacing(0f, 1.4f) }
+            hint("优先局域网，其次是 Tailscale 和公网中继。未配置时请查看电脑「设备配对」。")
+            pathCheck = button("立即检测") {
+                requestedAt = System.currentTimeMillis()
+                pathCheck?.apply { text = "检测中…"; isEnabled = false }
+                HubService.start(this, HubService.ACTION_CHECK)
+            }
+        } else {
+            hint("当前使用旧版地址。重新配对后可查看局域网、Tailscale 和公网中继状态。")
+        }
         section("审批和任务提醒")
         reminderState = text("")
         reminderButton = button("") { reminderAction() }
@@ -296,6 +311,19 @@ class SettingsActivity : Activity() {
         val stream = Status.streamFor(prefs.hub)
         refreshReminders(stream)
         val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
+        paths?.let { view ->
+            val report = Connections.report(prefs.hub)
+            val checking = !report.revoked && report.at < requestedAt &&
+                System.currentTimeMillis() - requestedAt in 0..15_000L
+            pathCheck?.isEnabled = !report.revoked && !checking
+            pathCheck?.text = if (checking) "检测中…" else "立即检测"
+            val checked = if (report.at > 0) "\n上次检测 " + SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(report.at)) else ""
+            view.text = report.describe() + checked + when {
+                report.revoked -> "\n授权已失效，请重新配对。"
+                report.active == null && report.at > 0 -> "\n请检查电脑工作台和网络，恢复后会自动重试。"
+                else -> ""
+            }
+        }
         val pending = try { Outbox.get(this).count() } catch (e: Exception) { -1 }
         status.text = buildString {
             append(when {

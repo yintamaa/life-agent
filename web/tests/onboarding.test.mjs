@@ -24,6 +24,12 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
   const {renderToStaticMarkup} = await import("react-dom/server");
   const server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},esbuild:{jsx:"automatic"},appType:"custom"});
   try {
+    const {HubPathList} = await server.ssrLoadModule("/src/packages/desk/index.tsx");
+    const paths = renderToStaticMarkup(createElement(HubPathList,{checks:[
+      {Kind:"lan",State:"online",LatencyMS:8}, {Kind:"tailscale",State:"offline"}, {Kind:"relay",State:"unconfigured"}
+    ]}));
+    assert.match(paths,/局域网.*可用 · 8 ms.*Tailscale.*不可达.*公网中继.*未配置/);
+    assert.doesNotMatch(paths,/使用中|允许配对/);
     const {Setup,StartHere} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
     const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
     const screen = (selected, phone = "/pairing?from=desk") =>
@@ -41,6 +47,9 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.match(screen("phone"), /手机安装指南/);
     const first = screen("phone").split("<details")[0];
     assert.match(first, /扫码或输入 12 位配对码/);
+    assert.match(first, /局域网、Tailscale 和已配置的公网中继/);
+    assert.match(first, /9 位匹配码和中继地址/);
+    assert.match(first, /手机设置 → 连接状态/);
     assert.match(first, /打开设备配对/);
     assert.match(first, /href="\/pairing\?from=desk" target="_blank" rel="noopener noreferrer"/);
     const remote = screen("phone", "");

@@ -37,6 +37,22 @@ class MainActivity : Activity() {
     private lateinit var errorContent: LinearLayout
     private var issue: ConnectionIssue? = null
     private var loadedHub: Hub? = null
+    private var foreground = false
+    private var failedAt = 0L
+    // Only a failed top-level page may be loaded again. A network change
+    // must not replace an already loaded workbench or re-submit an action.
+    private val recover = object : Runnable {
+        override fun run() {
+            val hub = loadedHub ?: return
+            if (!foreground || issue != ConnectionIssue.UNREACHABLE || hub.pin.isEmpty() || hub != prefs.hub) return
+            val report = Connections.report(hub)
+            when {
+                report.revoked -> showError(ConnectionIssue.REVOKED)
+                report.active != null && report.at > failedAt -> load(currentRoute())
+                else -> web.postDelayed(this, 2000)
+            }
+        }
+    }
     @Volatile private var paired: PairedWeb? = null
     private var resetHistory = false
     private var fileRequest: ValueCallback<Array<Uri>>? = null
@@ -126,6 +142,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (!prefs.configured) {
             startActivity(Intent(this, WelcomeActivity::class.java))
             return
@@ -134,6 +151,13 @@ class MainActivity : Activity() {
         // after a 401 page), not only the address.
         if (loadedHub != prefs.hub) load("")
         HubService.start(this)
+        if (issue == ConnectionIssue.UNREACHABLE) web.post(recover)
+    }
+
+    override fun onPause() {
+        foreground = false
+        web.removeCallbacks(recover)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -212,6 +236,11 @@ class MainActivity : Activity() {
     private fun showError(problem: ConnectionIssue) {
         if (issue == problem || isFinishing || isDestroyed) return
         issue = problem
+        web.removeCallbacks(recover)
+        if (problem == ConnectionIssue.UNREACHABLE && prefs.hub.pin.isNotEmpty()) {
+            failedAt = System.currentTimeMillis()
+            if (foreground) web.postDelayed(recover, 2000)
+        }
         val night = isNight()
         val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
         val ink = Color.parseColor(if (night) "#FFF4DC" else "#42291F")
@@ -245,7 +274,11 @@ class MainActivity : Activity() {
                     setOnClickListener { run() }
                 }, LinearLayout.LayoutParams(-1, -2))
             }
-            if (problem.retry) action("重试", true) { load(currentRoute()) }
+            if (problem.retry) action("重试", true) {
+                HubService.start(this@MainActivity, HubService.ACTION_CHECK)
+                load(currentRoute())
+            }
+            if (prefs.hub.pin.isNotEmpty()) action("查看连接状态", false) { openSettings() }
             if (problem.pair) action("重新配对", !problem.retry) {
                 startActivity(Intent(context, WelcomeActivity::class.java)
                     .putExtra(WelcomeActivity.EXTRA_REVOKED, problem == ConnectionIssue.REVOKED))

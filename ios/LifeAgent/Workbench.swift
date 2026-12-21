@@ -73,6 +73,7 @@ private struct WorkbenchScreen: View {
                     VStack(spacing: 16) {
                         Image(systemName: "wifi.exclamationmark").font(.largeTitle)
                         Text(issue.localizedDescription).multilineTextAlignment(.center)
+                        Button("查看连接状态") { session.openSettings = true }
                         if issue != .authorization && issue != .identity {
                             Button("重试") { session.load() }.buttonStyle(.borderedProminent)
                         }
@@ -108,6 +109,26 @@ private struct WorkbenchScreen: View {
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
                         Button("断开并移除本机配对", role: .destructive) { confirming = true }
+                    }
+                    Section {
+                        ForEach(session.paths.checks, id: \.path) { check in
+                            LabeledContent(check.path.rawValue) {
+                                let state = check.path == session.paths.active ? "使用中" : check.state.rawValue
+                                Text(state + (check.milliseconds > 0 ? " · \(check.milliseconds) ms" : ""))
+                                    .monospacedDigit()
+                            }
+                        }
+                        if let at = session.paths.at {
+                            LabeledContent("上次检测") { Text(at, style: .time) }
+                        }
+                        if session.error == .authorization {
+                            Text("授权已失效，请重新配对。")
+                        } else {
+                            Button(session.checking ? "检测中…" : "立即检测") { Task { await session.checkPaths() } }
+                                .disabled(session.checking)
+                        }
+                    } header: { Text("连接状态") } footer: {
+                        Text("优先局域网，其次是 Tailscale 和公网中继。未配置时请查看电脑「设备配对」。进入后台后由系统安排检测。")
                     }
                     Section("设备提醒") {
                         Text("App 打开时显示工作台提醒。需要后台推送时，请通过 Safari 将 HTTPS 工作台添加到主屏幕。")

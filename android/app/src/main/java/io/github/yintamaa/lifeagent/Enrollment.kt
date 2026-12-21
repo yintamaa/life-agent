@@ -1,6 +1,6 @@
 package io.github.yintamaa.lifeagent
 
-import io.github.yintamaa.lifeagent.mobile.Invite
+import io.github.yintamaa.lifeagent.mobile.*
 import org.json.JSONObject
 import java.net.Proxy
 import java.net.URL
@@ -50,17 +50,40 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
     var name = ""
         private set
 
+    private var tunnel: RelayBridge? = null
+    private var base = ""
+    private fun choose(): String {
+        val routes = invite.routes
+        if (routes.relay.isNotEmpty()) tunnel = RelayBridge(routes.relay, invite.relayKey)
+        fun address(path: Link): String = if (path == Link.RELAY) tunnel!!.origin else routes[path]
+        val only = Link.entries.singleOrNull { routes[it].isNotEmpty() }
+        if (only != null) return address(only)
+        // QR v2 pins the expected key before probing. Send exactly one request to pair.
+        val report = LinkReport.probe(routes) { path, _ ->
+            val c = trust.open(URL(address(path) + "/link/health"))
+            try {
+                c.connectTimeout = 3500
+                c.readTimeout = 4500
+                PathCheck(path, if (c.responseCode == 204) Reach.ONLINE else Reach.OFFLINE)
+            } finally { c.disconnect() }
+        }
+        return address(report.active ?: throw PairError("三条连接路径都不可达，请检查电脑配对页的连接状态。"))
+    }
     private fun request(op: String): JSONObject {
-        val c = trust.open(URL(invite.origin + "/link/phone"))
+        if (base.isEmpty()) base = choose()
+        val c = trust.open(URL(base + "/link/phone"))
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 6000
             c.readTimeout = 6000
             c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("User-Agent", HubClient.userAgent)
             val body = JSONObject().put("Op", op).put("Code", invite.code)
                 .put("ID", id).put("Key", key).put("Name", deviceName.take(30))
             c.doOutput = true
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val bytes = body.toString().toByteArray()
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
             when (c.responseCode) {
                 403 -> throw PairError("配对码错误或已过期，请在电脑重新生成。")
                 429 -> throw PairError("尝试过于频繁，请稍后重试。")
@@ -84,16 +107,29 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
         when (request("check").getString("State")) {
             "pending" -> return null
             "approved" -> {
-                val h = Hub(invite.origin, secret, 0, trust.pin, name)
-                val info = HubClient.from(h).get("/api/device/info")
-                if (info.ok && JSONObject(info.body).optString("user") == "android") return h
-                throw PairError("授权已失效，请重新配对。")
+                val h = Hub(invite.origin, secret, 0, trust.pin, name, invite.routes)
+                tunnel?.close()
+                PhonePaths(h).use { paths ->
+                    val c = paths.open("/api/device/info")
+                    try {
+                        c.connectTimeout = 6000
+                        c.readTimeout = 6000
+                        c.setRequestProperty("Authorization", "Bearer $secret")
+                        c.setRequestProperty("User-Agent", HubClient.userAgent)
+                        if (c.responseCode == 200 && JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                            .optString("user") == "android") return h.copy(routes = paths.routes)
+                        throw PairError("授权已失效，请重新配对。")
+                    } finally { c.disconnect() }
+                }
             }
             else -> throw PairError("电脑已取消或配对已过期，请重新生成配对码。")
         }
     }
 
-    fun cancel() { if (key.isNotEmpty()) runCatching { request("cancel") } }
+    fun cancel() {
+        if (key.isNotEmpty()) runCatching { request("cancel") }
+        tunnel?.close()
+    }
 }
 
 internal class PairError(message: String) : Exception(message)
