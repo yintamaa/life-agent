@@ -7,8 +7,8 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 工作台按工具热更新，原会话和队列兼容性、Web 与 Android 本地构建通过。待本机切换和多端复验 |
-| TASK-137 | 手机工作台去掉黑色标题栏、回退保留会话草稿与交互精简 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-137.md) | Android 15 实测回退、冷启动、重试和续聊，待正式切换、签名包和 iOS 验收 |
-| TASK-136 | 三端默认探测局域网、Tailscale 与公网中继并切换 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-136.md) | a1e7dfc 已装盘，任务运行中未重启。隔离换网及心跳已测，待空闲切换、真实跨网、桌面浏览器和 iOS 验收 |
+| TASK-137 | 手机工作台去掉黑色标题栏、回退保留会话草稿与交互精简 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-137.md) | 9b07b02 已装盘，未重启。Android 0.4.1 实测返回、冷启动、重试和续聊，待空闲切换、正式签名和三端实机复验 |
+| TASK-136 | 三端默认探测局域网、Tailscale 与公网中继并切换 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-136.md) | a1e7dfc 已随 TASK-137 整合装盘，切换入口见 TASK-137。隔离换网及心跳已测，待空闲切换、真实跨网、桌面浏览器和 iOS 验收 |
 | TASK-135 | 公网中继为何限电脑节点与手机跨网接入说明 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-135.md) | 核对本机与三端接入范围，补充配对和换网说明。未改产品或网络，未做真机跨网验证 |
 | TASK-134 | 整理工作区改动并推送主线 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-134.md) | 主工作区已对齐增量包，6c34ad9 与 255a49b 已推送，GitHub main 回读一致 |
 | TASK-133 | 沿用底层 Agent 的原生权限与审批设置 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-133.md) | b655124b 已安装，原进程 c44f49cf 仍在线。当前会话无法连接 tmux，待切换后复验真实回合 |
