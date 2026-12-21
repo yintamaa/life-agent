@@ -14,8 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,23 +24,34 @@ import (
 )
 
 func TestTailscaleDetectionOnlyAcceptsLocalAddress(t *testing.T) {
-	if goruntime.GOOS == "windows" {
-		t.Skip("Unix CLI fixture")
+	const local = "100.127.255.248"
+	ips := []string{local, "192.168.1.20"}
+	for _, tc := range []struct{ input, want string }{
+		{local, local}, {local + "\n", local},
+		{"100.127.255.249", ""}, {"192.168.1.20", ""},
+		{local + "\n100.127.255.249", ""}, {"", ""},
+	} {
+		if got := verifiedTailscaleIP(ips, tc.input); got != tc.want {
+			t.Errorf("verifiedTailscaleIP(%q) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
-	dir := t.TempDir()
-	const ip = "100.127.255.248"
-	command := "#!/bin/sh\n[ \"$*\" = 'ip -4' ] || exit 1\n"
+}
+
+func TestTailscaleCommandWithoutTerminal(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("TAILSCALE_BE_CLI", "0")
+	cmd := tailscaleCommand(t.Context())
+	if !slices.Equal(cmd.Args[1:], []string{"ip", "-4"}) {
+		t.Fatalf("unexpected Tailscale command %q", cmd.Args)
+	}
 	if goruntime.GOOS == "darwin" {
-		t.Setenv("TAILSCALE_BE_CLI", "0")
-		command += "[ \"$TAILSCALE_BE_CLI\" = 1 ] || exit 1\n"
-	}
-	must(t, os.WriteFile(filepath.Join(dir, "tailscale"), []byte(command+"echo "+ip+"\n"), 0700))
-	t.Setenv("PATH", dir)
-	if got := tailscaleIP(t.Context(), []string{ip}); got != ip {
-		t.Fatalf("could not verify a local Tailscale IP: %q", got)
-	}
-	if got := tailscaleIP(t.Context(), []string{"100.127.255.249", "192.168.1.20"}); got != "" {
-		t.Fatalf("accepted a nonlocal Tailscale IP: %q", got)
+		if cmd.Path != "/Applications/Tailscale.app/Contents/MacOS/Tailscale" {
+			t.Errorf("unexpected fallback path %q", cmd.Path)
+		}
+		env := cmd.Environ()
+		if !slices.Contains(env, "TAILSCALE_BE_CLI=1") || slices.Contains(env, "TAILSCALE_BE_CLI=0") {
+			t.Error("Finder-launched Hub did not enable CLI mode")
+		}
 	}
 }
 

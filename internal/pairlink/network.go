@@ -67,34 +67,41 @@ func tailscaleIP(ctx context.Context, ips []string) string {
 		addrs, _ := iface.Addrs()
 		for _, addr := range addrs {
 			ip, _, _ := strings.Cut(addr.String(), "/")
-			if pairing.IPPath(ip) == pairing.Tailscale && slices.Contains(ips, ip) {
-				return ip
+			if verified := verifiedTailscaleIP(ips, ip); verified != "" {
+				return verified
 			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	client, err := exec.LookPath("tailscale")
+	raw, err := tailscaleCommand(ctx).Output()
 	if err != nil {
-		if goruntime.GOOS != "darwin" {
-			return ""
-		}
-		// A Finder-launched Hub may not inherit the shell's CLI directory.
-		client = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+		return ""
 	}
-	cmd := exec.CommandContext(ctx, client, "ip", "-4")
+	return verifiedTailscaleIP(ips, string(raw))
+}
+
+func verifiedTailscaleIP(ips []string, candidate string) string {
+	ip := strings.TrimSpace(candidate)
+	if pairing.IPPath(ip) == pairing.Tailscale && slices.Contains(ips, ip) {
+		return ip
+	}
+	return ""
+}
+
+func tailscaleCommand(ctx context.Context) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "tailscale", "ip", "-4")
 	if goruntime.GOOS == "darwin" {
+		// A Finder-launched Hub may not inherit the shell's CLI directory.
+		if cmd.Err != nil {
+			cmd = exec.CommandContext(ctx, "/Applications/Tailscale.app/Contents/MacOS/Tailscale", "ip", "-4")
+		}
 		// The macOS binary also contains the GUI. A background Hub does
 		// not have a terminal and must explicitly request CLI mode.
 		cmd.Env = append(cmd.Environ(), "TAILSCALE_BE_CLI=1")
 	}
 	cmd.WaitDelay = 200 * time.Millisecond
-	raw, err := cmd.Output()
-	ip := strings.TrimSpace(string(raw))
-	if err == nil && pairing.IPPath(ip) == pairing.Tailscale && slices.Contains(ips, ip) {
-		return ip
-	}
-	return ""
+	return cmd
 }
 
 func (h *Hub) dropPath(p pairing.Path) {
