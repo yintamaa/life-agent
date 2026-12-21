@@ -9,7 +9,7 @@ import { RuntimeTools, toolTarget } from "./RuntimeTools";
 import { inProject } from "../packages/runtime-picker/choices";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
-import { useSessionCatalog } from "./useSessionCatalog";
+import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
 import { api, ApiError, newOpKey } from "../api";
 import { StepSummary } from "./WorkflowStep";
@@ -165,7 +165,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const { catalog, enabled, retry } = useSessionCatalog(
     selected ? undefined : custom ? runnable ? chosen?.node.name : undefined : preset?.node,
     custom ? chosen?.ws.name : preset?.workspace, effRuntime);
-  const picker = enabled && <EffortPicker key={scope} catalog={catalog} model={custom ? model : preset?.model}
+  // The handoff dialog stays modal while the underlying page changes.
+  // Only the full new-session page can suspend its draft and visit Settings.
+  const picker = enabled && <EffortPicker settingsHref={newSession ? reasoningSettings : undefined} key={scope} catalog={catalog} model={custom ? model : preset?.model}
     disabled={busy} value={effort} onChange={level => setSetting({ scope, level })} retry={retry}/>;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const nativeNotice = effRuntime === "t3" ? "T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。" :

@@ -10,7 +10,7 @@ import (
 )
 
 func TestIsolatedChat(t *testing.T) {
-	for _, mode := range []string{"direct", "escalate", "unsupported", "ignored"} {
+	for _, mode := range []string{"direct", "default", "escalate", "unsupported", "ignored"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "codex")
@@ -26,7 +26,11 @@ case "$thread" in
    if [ "$MODE" = ignored ]; then echo '{"id":2,"result":{"thread":{"id":"not-isolated"}}}'; exit; fi
    echo '{"id":2,"result":{"thread":{"id":"abc"},"isolatedDynamicTools":true}}'
    read -r start
-   case "$start" in *'"effort":"high"'*'short prompt'*'"model":"custom"'*) ;; *) exit 3;; esac
+   if [ "$MODE" = default ]; then
+    case "$start" in *'"effort"'*) exit 6;; *'short prompt'*'"model":"custom"'*) ;; *) exit 7;; esac
+   else
+    case "$start" in *'"effort":"high"'*'short prompt'*'"model":"custom"'*) ;; *) exit 3;; esac
+   fi
    echo '{"id":3,"result":{"turn":{"id":"turn"}}}'
    echo '{"method":"thread/tokenUsage/updated","params":{"threadId":"abc","turnId":"turn","tokenUsage":{"last":{"inputTokens":123}}}}'
    if [ "$MODE" = escalate ]; then
@@ -60,13 +64,17 @@ echo '{"method":"turn/completed","params":{"threadId":"abc","turn":{"id":"turn",
 			spec := Spec{Prompt: "full prompt", Model: "custom", Effort: "high", Workdir: dir, Env: []string{"MODE=" + mode},
 				Chat:         &Chat{Instructions: "test", Prompt: "short prompt", Escalate: "<NEED_TOOLS>"},
 				PublishInput: func(fn LiveInput) { live = live || fn != nil }, Preview: func(s string) { preview += s }}
+			if mode == "default" {
+				spec.Effort = ""
+			}
+			direct := mode == "direct" || mode == "default"
 			checkouts := 0
 			spec.NativeWorkdir = func(context.Context) (string, error) { checkouts++; return dir, nil }
 			err := (&Codex{Path: path}).Run(ctx, spec, func(ev Event) {
 				if ev.Type == EvResult {
 					results = append(results, ev)
 				}
-				if mode == "direct" && ev.Type == EvSession {
+				if direct && ev.Type == EvSession {
 					t.Error("ephemeral session leaked")
 				}
 			})
@@ -74,7 +82,7 @@ echo '{"method":"turn/completed","params":{"threadId":"abc","turn":{"id":"turn",
 				t.Fatalf("%v %+v", err, results)
 			}
 			r := results[0]
-			if mode == "direct" {
+			if direct {
 				if checkouts != 0 || !r.Chat || r.InputTokens != 123 || r.SessionID != "" || r.Text != "hello world" || preview != "hello" || live {
 					t.Fatalf("%+v %q", r, preview)
 				}

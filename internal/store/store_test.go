@@ -278,3 +278,37 @@ func TestMultiSourceInbox(t *testing.T) {
 		t.Fatalf("%+v %v", detail, err)
 	}
 }
+
+func TestWorkspaceEffortUpgradePreservesSession(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "old.db")
+	tri, err := triage.New(triage.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(path, tri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	old := open()
+	// Simulate a pre-upgrade task with an explicit level.
+	if err := old.CreateTask(ctx, Task{ID: "legacy", Status: TaskIdle, Effort: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.db.Exec("ALTER TABLE tasks DROP COLUMN workspace_effort"); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := open()
+	defer upgraded.Close()
+	task, err := upgraded.GetTask(ctx, "legacy")
+	if err != nil || task.Effort != "low" || task.WorkspaceEffort != "" {
+		t.Fatalf("upgrade changed existing preferences: %v %+v", err, task)
+	}
+}

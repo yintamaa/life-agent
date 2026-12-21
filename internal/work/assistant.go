@@ -284,6 +284,7 @@ func (m *Manager) AskWithRuntime(ctx context.Context, text string, choice *store
 func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.Task, error) {
 	text, choice, runtime, switchFrom := input.Text, input.Choice, input.Runtime, input.SwitchFrom
 	question, goalMode, limit := input.Question, input.GoalMode, input.GoalLimit
+	pref := m.assistantPreference(ctx, runtime, choice)
 	ctx = context.WithoutCancel(ctx)
 	m.teamMu.Lock()
 	defer m.teamMu.Unlock()
@@ -352,6 +353,7 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	} else if parked.Runtime == p.Runtime {
 		selected = parked.Choice
 	}
+	selected.WorkspaceEffort = pref.forChoice(p, selected)
 	if choice != nil || switching || nativeCLI(p.Runtime) {
 		if err := m.validateChoice(ctx, selected, p); err != nil {
 			return main, err
@@ -406,7 +408,7 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	if err := m.store.UpdateTask(ctx, main.ID, patch); err != nil {
 		return main, err
 	}
-	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main), "runtime": main.Runtime, "model": selected.Model, "effort": selected.Effort}, time.Now())
+	_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "queued": mainBusy(main), "runtime": main.Runtime, "model": selected.Model, "effort": selected.EffectiveEffort()}, time.Now())
 	main.Team = &tm
 	if !mainBusy(main) {
 		// A failed delivery keeps the message queued and retries; the

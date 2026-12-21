@@ -232,7 +232,9 @@ export default function App() {
     if (route === "personal" || (route === "new" && !document.querySelector('.new-session[aria-busy="true"]'))) {
       suspended.current = { route, tool: hash.params.get("tool") };
     }
-    history.pushState({ settingsFrom: location.hash }, "", target);
+    // A mobile picker already pushed a temporary entry for the Back gesture.
+    if (history.state?.modelMenu) history.replaceState({ settingsFrom: location.hash }, "", target);
+    else history.pushState({ settingsFrom: location.hash }, "", target);
     setHash(parseHash());
   };
   const navigate = (k: string) => {

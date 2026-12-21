@@ -83,3 +83,65 @@ test("project shortcuts stay put on refresh, and a menu choice survives returnin
     assert.doesNotMatch(history, /按项目筛选|文档勘误/);
   } finally { await server.close(); }
 });
+
+test("workspace, child tasks and outside windows share one project without losing their own locations", async () => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
+  try {
+    const { useSessions } = await server.ssrLoadModule("/src/components/useSessions.ts");
+    const { ProjectTabs, selectedProject } = await server.ssrLoadModule("/src/packages/project-tabs/index.tsx");
+    const { classifyWindows } = await server.ssrLoadModule("/src/packages/origin/index.tsx");
+    const { filterSessions, sessionProjects } = await server.ssrLoadModule("/src/lib/sessionList.ts");
+    const updated_at = new Date().toISOString();
+    const main = { node: "dev", workspace: "site", status: "running", updated_at };
+    const tasks = ["codex", "claude-code", "agy", "t3", "traecli"].map(runtime => ({
+      ...main, runtime, id: runtime, title: runtime, session_id: runtime, workdir: "/trees/" + runtime,
+    }));
+    tasks[0].children = [{ ...tasks[0], id: "child", session_id: "child", status: "queued" }];
+    const root = "/disk/site";
+    const ws = { name: "site", path: "/alias/site", project_root: root, worktree: true };
+    const outside = { id: "one", session_id: "one", runtime: "codex", node: "dev", state: "idle",
+      title: "Terminal", cwd: "/link/site/web", project_root: root, updated_at };
+    const windows = [outside, { ...outside, id: "two", session_id: "codex", cwd: "/trees/codex" },
+      { ...outside, id: "three", session_id: "three", cwd: "/other/site", project_root: "/other/site" },
+      { ...outside, node: "office" }];
+    function inspect(nodes, rows) {
+      let state;
+      function Rail() {
+        state = useSessions(tasks, classifyWindows(tasks, rows), {}, nodes, { value: { groupSize: 8 } });
+        return createElement(ProjectTabs, state.projects);
+      }
+      const markup = renderToStaticMarkup(createElement(Rail));
+      return { ...state, markup };
+    }
+    const online = inspect([{ name: "dev", info: { workspaces: [ws] } }], windows);
+    assert.equal(online.projects.choices.length, 3);
+    assert.equal(online.markup.match(/<option /g).length, 4); // All + three distinct projects.
+    const group = sessionProjects(online.allEntries).groups.get(JSON.stringify(["dev", root]));
+    assert.deepEqual(group.items.map(row => row.id).sort(), [...tasks.map(t => t.id), "child", "x:dev:one", "x:dev:two"].sort());
+    assert.equal(group.items.find(row => row.id === "x:dev:one").path, outside.cwd);
+    assert.equal(group.items.find(row => row.id === "codex").path, "/trees/codex");
+    assert.equal(filterSessions(group.items, "最近", ws.path).length, tasks.length + 1);
+    assert.equal(filterSessions(group.items, "最近", root).length, group.items.length);
+    assert.deepEqual(filterSessions(group.items, "最近", outside.cwd).map(row => row.id), ["x:dev:one"]);
+    assert.ok(!online.manual.some(row => row.id === "x:dev:two"));
+    assert.equal(ws.path, "/alias/site");
+
+    const old = inspect([{ name: "dev", info: { workspaces: [{ ...ws, project_root: undefined }] } }],
+      [{ ...outside, project_root: undefined, cwd: ws.path }]);
+    assert.equal(old.projects.choices.length, 1);
+    assert.equal(old.markup, "");
+    const offline = inspect([{ name: "dev", online: false }], []);
+    assert.deepEqual(offline.projects.choices.map(choice => choice.name), ["site"]);
+    const fallback = offline.projects.choices[0];
+    const resolved = online.projects.choices.find(choice => choice.key === group.key);
+    assert.equal(selectedProject(online.projects.choices, fallback), resolved);
+    assert.equal(selectedProject(offline.projects.choices, resolved), fallback);
+    // An unrelated namesake or an ambiguous split must not redirect a selection.
+    const unrelated = online.projects.choices.find(choice => choice !== resolved);
+    assert.equal(selectedProject([unrelated], fallback), fallback);
+    const split = { ...fallback, key: "second" };
+    const merged = { ...resolved, aliases: [fallback.key, split.key] };
+    assert.equal(selectedProject([fallback, split], merged), merged);
+  } finally { await server.close(); }
+});

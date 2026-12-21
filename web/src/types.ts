@@ -70,7 +70,7 @@ export interface NodeInfo {
   name: string;
   runtimes: Array<import("./packages/runtime-picker/choices").Runtime & { name: RuntimeName; version: string }>;
   tools?: import("./packages/runtime-picker/choices").Tool[];
-  workspaces: Array<{ name: string; path: string; worktree: boolean }>;
+  workspaces: Array<{ name: string; path: string; worktree: boolean; project_root?: string }>;
 }
 
 export interface NodeStatus {

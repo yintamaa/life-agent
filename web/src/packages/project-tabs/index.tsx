@@ -2,7 +2,15 @@ import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import "./project-tabs.css";
 
-export type ProjectChoice = { key: string; name: string; detail?: string; menuOnly?: boolean };
+export type ProjectChoice = { key: string; aliases?: string[]; name: string; detail?: string; menuOnly?: boolean };
+
+export function selectedProject(choices: ProjectChoice[], selection?: ProjectChoice) {
+  if (!selection) return;
+  const exact = choices.find(choice => choice.key === selection.key);
+  if (exact) return exact;
+  const matches = choices.filter(choice => choice.aliases?.includes(selection.key) || selection.aliases?.includes(choice.key));
+  return matches.length === 1 ? matches[0] : selection;
+}
 
 export function projectShortcuts(choices: ProjectChoice[], previous: string[], selected?: ProjectChoice) {
   const byKey = new Map(choices.map(choice => [choice.key, choice]));
@@ -17,7 +25,7 @@ export function projectShortcuts(choices: ProjectChoice[], previous: string[], s
 export function useProjectTabs(choices: ProjectChoice[]) {
   const [selection, select] = useState<ProjectChoice>();
   const [keys, keep] = useState<string[]>([]);
-  const value = choices.find(choice => choice.key === selection?.key) ?? selection;
+  const value = selectedProject(choices, selection);
   const tabs = projectShortcuts(choices, keys, value);
   useEffect(() => {
     if (keys.length !== tabs.length || tabs.some((tab, index) => tab.key !== keys[index])) {

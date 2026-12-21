@@ -42,7 +42,7 @@ dialog.model-menu[data-searchable=true] { height: 480px; }
   display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none;
   color: var(--text-2); padding: 0 2px 4px 10px; font-size: 12px; font-weight: 600;
 }
-.model-menu button {
+.model-menu button, .model-menu a.model-custom {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0;
   font: inherit; background: transparent; color: inherit; border: 0; border-radius: 9px;
   text-align: left; padding: 8px 10px; cursor: pointer;
@@ -62,6 +62,7 @@ dialog.model-menu[data-searchable=true] { height: 480px; }
 .model-menu button[aria-selected=true] small { font-weight: 400; }
 .model-menu svg { flex: none; }
 .model-menu button:disabled { opacity: .6; cursor: default; }
+.model-menu a.model-custom:hover { text-decoration: underline; }
 .model-menu .model-custom {
   flex: none; color: var(--accent); margin-top: 6px; box-shadow: 0 -4px 0 -3px var(--border);
 }

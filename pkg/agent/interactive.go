@@ -332,10 +332,9 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 						}
 						emit(session)
 					} else {
+						// Tool isolation changes the prompt, not the selected effort.
+						// Omit an empty choice so Codex applies its configured default.
 						s.Prompt = s.Chat.Prompt
-						if s.Effort == "" {
-							s.Effort = "low"
-						}
 					}
 					p := map[string]any{"threadId": thread, "input": input(s.Prompt)}
 					if s.Model != "" {

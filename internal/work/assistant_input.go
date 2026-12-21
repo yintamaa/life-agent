@@ -64,9 +64,10 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 			return main, err
 		}
 		c := main.Team.Selection
-		_, _ = m.store.AppendTaskEvent(context.WithoutCancel(ctx), main.ID, "user", map[string]any{"text": text, "runtime": main.Runtime, "model": c.Model, "effort": c.Effort, "mode": "steer"}, time.Now())
+		_, _ = m.store.AppendTaskEvent(context.WithoutCancel(ctx), main.ID, "user", map[string]any{"text": text, "runtime": main.Runtime, "model": c.Model, "effort": c.EffectiveEffort(), "mode": "steer"}, time.Now())
 		return main, nil
 	case "background":
+		pref := m.assistantPreference(ctx, main.Runtime, in.Choice)
 		ctx = context.WithoutCancel(ctx)
 		m.teamMu.Lock()
 		defer m.teamMu.Unlock()
@@ -82,14 +83,16 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 		if in.Choice != nil {
 			choice = *in.Choice
 		}
-		if err := m.validateChoice(ctx, choice, m.withRuntime(p, cur.Runtime)); err != nil {
+		p = m.withRuntime(p, cur.Runtime)
+		choice.WorkspaceEffort = pref.forChoice(p, choice)
+		if err := m.validateChoice(ctx, choice, p); err != nil {
 			return main, err
 		}
 		msg, id, err := m.startNote(ctx, cur, action{Agent: cur.Agent, Title: clip(text, 25), Instruction: text, DoneWhen: []string{"完成用户的要求并提供可核对的结果"}, direct: true, runtime: cur.Runtime, choice: choice})
 		if err != nil {
 			return main, err
 		}
-		_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "runtime": cur.Runtime, "model": choice.Model, "effort": choice.Effort, "mode": "background"}, time.Now())
+		_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "runtime": cur.Runtime, "model": choice.Model, "effort": choice.EffectiveEffort(), "mode": "background"}, time.Now())
 		_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvActions, map[string]any{"applied": []string{msg}, "notes": []string{id}}, time.Now())
 		return cur, nil
 	default:

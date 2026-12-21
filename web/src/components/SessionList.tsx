@@ -72,7 +72,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     };
   }, [actions]);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
-  const project = dirName((item.projectRoot || item.path || "").replace(/\\/g, "/"));
+  const project = dirName((item.projectRoot || item.workspace || item.path || "").replace(/\\/g, "/"));
   const location = [project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
   const meta = [...new Set([...(item.meta?.split(" · ") ?? []), item.path].filter(Boolean))].join(" · ");

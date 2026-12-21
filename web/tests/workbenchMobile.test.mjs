@@ -142,3 +142,51 @@ test("iOS 原生请求带租约并区分 GET 与写入，绝不向跨域目标�
     await assert.rejects(send(path,{method:"GET"}));
   assert.equal(calls.length,2);
 });
+
+test("工作台默认只跟随受支持的档位，另选等级时不显示错误的来源", async t => {
+  const v = await server(t);
+  const { effortOptions, EffortPicker } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");
+  const catalog = { runtime:"codex", default:"one", can_effort:true, effort:"medium", workspace_effort:"high",
+    models:[{id:"one",efforts:["medium","high"]}, {id:"two",efforts:["low","high"]},
+      {id:"three",efforts:["low"],default_effort:"low"}] };
+  const render = (model, value="") => renderToStaticMarkup(createElement(EffortPicker,{catalog, model, value, onChange(){}}));
+  assert.equal(effortOptions(catalog).defaultLevel,"high");
+  assert.equal(effortOptions(catalog,"two").defaultLevel,"high");
+  assert.match(render("one"),/思考等级，工作台默认（高）/);
+  assert.match(render("three"),/思考等级，默认（低）/);
+  assert.match(render("three"),/当前模型不支持工作台默认/);
+  assert.doesNotMatch(render("three","low"),/工作台默认/);
+  assert.doesNotMatch(render("unknown"),/工作台默认（高）/);
+  assert.equal(effortOptions({...catalog,workspace_effort:""}).defaultLevel,"medium");
+  for (const runtime of ["agy","claude-code"]) {
+    assert.equal(effortOptions({runtime,can_effort:true,workspace_effort:"max"}).defaultLevel,"max");
+  }
+});
+
+test("工作台设置的表单可清除显式默认值，提交不包含其他分组", async t => {
+  const v=await server(t);
+  const { ConfigForm, changes }=await v.ssrLoadModule("/src/packages/preferences/index.tsx");
+  const fields=[{key:"reasoning.codex", group:"reasoning", kind:"choice", label:"Codex", value:"high", options:["","high"]},
+    {key:"triage.vip", group:"triage", kind:"list",label:"联系人",value:""}];
+  const snapshot={version:"1",fields}, draft={"reasoning.codex":"", "triage.vip":"未提交"};
+  const html=renderToStaticMarkup(createElement(ConfigForm,{
+    editor:{snapshot,draft,review:[]},
+    groups:[{id:"reasoning",title:"默认思考等级",hint:"",optionLabel:v=>v || "跟随工具默认"}]}));
+  assert.match(html,/<select/);
+  assert.match(html,/<option value="" selected="">跟随工具默认/);
+  assert.match(html,/1 项未保存/);
+  assert.doesNotMatch(html,/待重启|联系人|未提交/);
+  assert.deepEqual(changes(snapshot,draft,"reasoning"),{version:"1", values:{"reasoning.codex":""}});
+});
+
+test("两端写入默认等级时保留版本、管理标记和清空请求", async () => {
+  for (const ios of [true,false]) {
+    const calls=[];
+    const port={ios,postMessage(raw){const msg=JSON.parse(raw);calls.push(msg);port.onmessage({data:JSON.stringify({id:msg.id,status:200,body:"{}"})});}};
+    const send=phoneTransport(port);
+    const body=JSON.stringify({version:"v1",values:{"reasoning.codex":""}});
+    await send("/api/settings",{method:"POST",body,headers:{"X-Lifeagent-Admin":"1"}});
+    assert.equal(calls[0].headers["x-lifeagent-admin"],"1");
+    assert.equal(calls[0].body,body);
+  }
+});

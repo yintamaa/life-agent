@@ -262,7 +262,16 @@ const notify = () => listeners.forEach((listener) => listener());
 function connectEvents(recovering = false, delay = 3000) {
   const stream = new EventSource("/api/events");
   es = stream;
-  stream.addEventListener("changed", () => { if (es === stream) notify(); });
+  stream.addEventListener("changed", event => {
+    if (es !== stream) return;
+    notify();
+    // Model catalog probes are expensive. Only invalidate on a relevant save.
+    if (event?.data) {
+      let source: unknown;
+      try { source = JSON.parse(event.data)?.source; } catch { return; }
+      if (source === "reasoning") window.dispatchEvent(new Event("lifeagent:reasoning"));
+    }
+  });
   stream.addEventListener("open", () => {
     if (es !== stream) return;
     clearTimeout(retry);

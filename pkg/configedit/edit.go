@@ -51,13 +51,14 @@ func Replace(path, expected string, data []byte) error {
 
 // Field describes one editable value. Lists are presented as newline-separated text.
 type Field struct {
-	Key     string `json:"key"`
-	Label   string `json:"label"`
-	Hint    string `json:"hint"`
-	Group   string `json:"group"`
-	Kind    string `json:"kind"`
-	Value   string `json:"value"`
-	Pending bool   `json:"pending,omitempty"`
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Hint    string   `json:"hint"`
+	Group   string   `json:"group"`
+	Kind    string   `json:"kind"`
+	Value   string   `json:"value"`
+	Options []string `json:"options,omitempty"`
+	Pending bool     `json:"pending,omitempty"`
 }
 type Snapshot struct {
 	Version string  `json:"version"`

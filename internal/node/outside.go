@@ -182,7 +182,7 @@ func (n *Node) discoverOutside(ctx context.Context, updates chan<- []OutsideSess
 	defer t.Stop()
 	for ctx.Err() == nil {
 		list := n.outside.scan(ctx)
-		setSessionProjects(list)
+		setSessionProjects(list, n.cfg.Workspaces...)
 		select {
 		case <-ctx.Done():
 			return

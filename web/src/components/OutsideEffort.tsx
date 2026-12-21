@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { reasoningSettings } from "./useSessionCatalog";
 import { api, newOpKey } from "../api";
 import { ChevronDown, Gauge, Layers } from "lucide-react";
 import { ChoiceMenu, EffortMenu, effortName } from "../packages/model-picker";
@@ -80,6 +81,7 @@ export function OutsideEffort({ session, revision, disabled, onPending }: {
           active && !canSwitch ? (info.turn_switching === false ? "原窗口未开启本轮调整，只能改后续轮次。" : "未确认本轮调整能力，只能改后续轮次。") :
           "从下一轮开始生效，只改这个会话。"}</small>
       </> : !loading && info && <small>当前模型未提供可选等级，请在原窗口检查模型或升级 Codex。</small>}
+      <small>原窗口单独设置，不受<a href={reasoningSettings}>工作台默认思考等级</a>影响。</small>
       {error && <small role="alert">{error}</small>}
       {receipt && <small role="status">{receipt}</small>}
       {(error || !info?.levels?.length || (active && !canSwitch)) && <button type="button" className="btn btn-ghost" disabled={disabled || loading}

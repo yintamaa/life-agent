@@ -265,7 +265,12 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 			if req.Effort != "" {
 				effort = &req.Effort
 			}
-			if err := m.continueInput(ctx, task.ID, req.Instruction, text, &req.ConversationID, &req.Automatic, effort); err != nil {
+			// A scheduled turn must not reuse the last manual workspace choice.
+			var inherited string
+			if !req.Automatic {
+				inherited = m.taskPreference(ctx, task, effort)
+			}
+			if err := m.continueInput(ctx, task.ID, req.Instruction, text, &req.ConversationID, &req.Automatic, effort, &inherited); err != nil {
 				// A rejected first assignment (e.g. budget or offline node)
 				// must not permanently claim the resident's chat binding.
 				if binding {
@@ -285,7 +290,11 @@ func (m *Manager) runResident(ctx context.Context, t *store.Template, req Create
 	if err := m.store.SaveTemplate(ctx, *t); err != nil {
 		return store.Task{}, err
 	}
-	task, err := m.Create(ctx, CreateReq{Automatic: req.Automatic, Agent: t.Agent, Title: t.Name, Effort: req.Effort, Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages, reservedID: t.TaskID, residentNotes: t.Notes})
+	task, err := m.create(ctx, CreateReq{
+		ResidentID: t.ID, reservedID: t.TaskID, residentNotes: t.Notes,
+		Automatic: req.Automatic, Agent: t.Agent, Title: t.Name, Effort: req.Effort,
+		Instruction: req.Instruction, ConversationID: req.ConversationID, ContextMessages: req.ContextMessages,
+	})
 	if err != nil && task.ID == "" {
 		t.TaskID, t.BoundConversationID = "", ""
 		if saveErr := m.store.SaveTemplate(context.WithoutCancel(ctx), *t); saveErr != nil {
