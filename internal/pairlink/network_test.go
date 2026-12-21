@@ -14,12 +14,35 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
+
+func TestTailscaleDetectionOnlyAcceptsLocalAddress(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("Unix CLI fixture")
+	}
+	dir := t.TempDir()
+	const ip = "100.127.255.248"
+	command := "#!/bin/sh\n[ \"$*\" = 'ip -4' ] || exit 1\n"
+	if goruntime.GOOS == "darwin" {
+		t.Setenv("TAILSCALE_BE_CLI", "0")
+		command += "[ \"$TAILSCALE_BE_CLI\" = 1 ] || exit 1\n"
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "tailscale"), []byte(command+"echo "+ip+"\n"), 0700))
+	t.Setenv("PATH", dir)
+	if got := tailscaleIP(t.Context(), []string{ip}); got != ip {
+		t.Fatalf("could not verify a local Tailscale IP: %q", got)
+	}
+	if got := tailscaleIP(t.Context(), []string{"100.127.255.249", "192.168.1.20"}); got != "" {
+		t.Fatalf("accepted a nonlocal Tailscale IP: %q", got)
+	}
+}
 
 // Exercise both TLS layers without opening a LAN port or installing a root.
 func relayPhoneClient(t *testing.T, addr, route, pin string) *http.Client {

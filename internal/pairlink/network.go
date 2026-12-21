@@ -83,6 +83,11 @@ func tailscaleIP(ctx context.Context, ips []string) string {
 		client = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 	}
 	cmd := exec.CommandContext(ctx, client, "ip", "-4")
+	if goruntime.GOOS == "darwin" {
+		// The macOS binary also contains the GUI. A background Hub does
+		// not have a terminal and must explicitly request CLI mode.
+		cmd.Env = append(cmd.Environ(), "TAILSCALE_BE_CLI=1")
+	}
 	cmd.WaitDelay = 200 * time.Millisecond
 	raw, err := cmd.Output()
 	ip := strings.TrimSpace(string(raw))
