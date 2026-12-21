@@ -1,6 +1,9 @@
 package agent
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParseClaude(t *testing.T) {
 	evs := parseClaude([]byte(`{"type":"system","subtype":"init","session_id":"s1"}`))
@@ -45,10 +48,24 @@ func TestParseCodex(t *testing.T) {
 }
 
 func TestCodexArgsResume(t *testing.T) {
-	c := &Codex{}
-	a := c.args(Spec{Workdir: "/w", Prompt: "p", SessionID: "th1"})
-	got := a[len(a)-3:]
-	if got[0] != "resume" || got[1] != "th1" || got[2] != "p" {
-		t.Fatalf("resume args %v", a)
+	for _, spec := range []Spec{{}, {SessionID: "th1"}, {ForkFrom: "th1"}} {
+		spec.Workdir, spec.Prompt = "/w", "--sandbox"
+		args := (&Codex{}).args(spec)
+		expected := []string{"exec", "--json", "--skip-git-repo-check", "-C", "/w"}
+		if spec.SessionID != "" {
+			expected = append(expected, "resume", "th1")
+		} else if spec.ForkFrom != "" {
+			expected = append(expected, "fork", "th1")
+		}
+		if !slices.Equal(args, append(expected, "--", spec.Prompt)) {
+			t.Fatalf("unexpected overrides %v", args)
+		}
+	}
+	runtime := &Codex{Sandbox: "workspace-write"}
+	if args := runtime.args(Spec{}); !slices.Contains(args, "workspace-write") {
+		t.Fatal(args)
+	}
+	if args := runtime.args(Spec{ReadOnly: true}); !slices.Contains(args, "read-only") || !slices.Contains(args, `approval_policy="never"`) || slices.Contains(args, "workspace-write") {
+		t.Fatal(args)
 	}
 }

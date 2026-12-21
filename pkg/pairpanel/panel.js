@@ -274,7 +274,7 @@ function paint(v) {
   el('tabs').hidden = !v.Embedded
   el(hub ? 'host-tab' : 'node-tab').setAttribute('aria-current', 'page')
   el('title').textContent = v.Embedded || hub ? '设备配对' : '这台电脑的 Node'
-  document.title = (hub ? '设备配对' : '切换 Hub') + ' · Life Agent'
+  document.title = (hub ? '设备配对' : '切换 Hub') + ' · 小刺'
   el('name').textContent = v.Name
   el('identity').textContent = (hub ? 'Hub' : 'Node') + ' 标识 ' + v.ShortID
   el('status').textContent = hub ? '本机 Hub' : v.Status

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/traediag"
 )
 
@@ -18,7 +19,7 @@ func runTrae(args []string) error {
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(traediag.Diagnose(os.Getenv("PATH"), dirs...))
+		return enc.Encode(traediag.DiagnoseWithFilter(os.Getenv("PATH"), agent.PublicTraeCandidate, dirs...))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

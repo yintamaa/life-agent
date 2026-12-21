@@ -220,15 +220,20 @@ func TestOutsideClaudeControl(t *testing.T) {
 	}
 }
 
-func TestOutsideCodexProtocol(t *testing.T) {
+func codexProtocolServer(t *testing.T) (string, <-chan rpcMessage) {
+	t.Helper()
 	root, err := os.MkdirTemp("/tmp", "la-cx-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(root)
+	t.Cleanup(func() { os.RemoveAll(root) })
 	path := filepath.Join(root, "app.sock")
 	ln, err := net.Listen("unix", path)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		ln.Close()
 		t.Fatal(err)
 	}
 	wire := make(chan rpcMessage, 12)
@@ -319,7 +324,12 @@ func TestOutsideCodexProtocol(t *testing.T) {
 		}
 	})}
 	go srv.Serve(ln)
-	defer srv.Close()
+	t.Cleanup(func() { srv.Close() })
+	return path, wire
+}
+
+func TestOutsideCodexProtocol(t *testing.T) {
+	path, wire := codexProtocolServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	j := &joinedSession{wake: func() {}, pending: map[string]waitingPrompt{}}

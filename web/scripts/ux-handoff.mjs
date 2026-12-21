@@ -23,8 +23,8 @@ export async function checkHandoff(page, width, entry, failures, record, measure
   try {
     if (entry === "new") {
       if (!await goal.evaluate(el => el === document.activeElement && !el.value)) fail("首条消息未直接就绪");
-      await dialog.locator("summary").click();
-      await dialog.locator(".session-model-picker select").selectOption("@custom");
+      await dialog.locator(".session-model-picker .model-trigger").click();
+      await dialog.getByRole("button", { name: "自定义模型 ID" }).click();
       await dialog.locator(".session-model-picker input").fill("sample-a");
     } else {
       await dialog.locator(".preset[aria-checked=true]").waitFor();
@@ -52,7 +52,7 @@ export async function checkHandoff(page, width, entry, failures, record, measure
     if (width < 760) await submit.tap();
     else await goal.press("Enter");
     await page.locator(pending).waitFor();
-    const editable = await dialog.locator("select:enabled, input:enabled, [role=radio]:enabled, textarea:read-write").count();
+    const editable = await dialog.locator("select:enabled, .model-trigger:enabled, input:enabled, [role=radio]:enabled, textarea:read-write").count();
     measure(entry + ".editableWhileSending", editable, 0);
     if (editable) fail("等待时仍有 " + editable + " 个可改控件");
     const lostDuring = !await dialog.evaluate(el => el.contains(document.activeElement));

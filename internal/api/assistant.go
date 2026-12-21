@@ -120,6 +120,7 @@ type assistantState struct {
 	Approvals            []store.Approval     `json:"approvals,omitempty"`
 	Runtime              string               `json:"runtime"`
 	Runtimes             []string             `json:"runtimes"`
+	ToolTarget           *work.ToolTarget     `json:"tool_target,omitempty"`
 	Choice               store.ModelChoice    `json:"choice"`
 	Main                 *store.Task          `json:"main"`
 	Busy                 bool                 `json:"busy"`
@@ -146,7 +147,10 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		titles[a.Name] = a.Title
 	}
 	out.Agent, out.AgentReady, out.AgentReason = s.Work.AssistantReady(ctx)
-	out.Runtime, out.Runtimes = s.Work.RuntimeOptions(ctx)
+	out.Runtime, out.Runtimes, out.ToolTarget = s.Work.AssistantTools(ctx)
+	if out.ToolTarget != nil {
+		out.ToolTarget.Local = out.ToolTarget.Local && canManageTools(r)
+	}
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main
 		if main.Status == store.TaskRunning {

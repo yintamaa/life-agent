@@ -93,16 +93,17 @@ auth:                         # 多端访问：hub 保持 127.0.0.1，前面挂 
 node:                         # 初次启动连接本机 Hub。在工作台右上角的「设备配对」切换到另一台电脑
   enabled: true
   name: local
-  claude_code: { enabled: false, path: claude }
-  codex: { enabled: false, path: codex }
-  t3: { enabled: false, path: ~/.local/bin/t3, provider: codex, model: "" } # 使用 T3 模型 ID，项目按需登记，沿用 T3 权限
-  traecli: { enabled: false, path: ~/.local/bin/traecli } # 先运行 traecli login
-  agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后小刺可选，也可派活或继续原会话，使用本机 CLI 权限设置
-  workspaces: []              # 选一个已登录的工具，启用它，再把 [] 换成下方的项目列表
+  # 默认查找命令，添加工作区后可按项目确认。显式 enabled: false 禁止启用，true 对全部工作区生效。
+  claude_code: {}             # 可指定 path，留空时查找 claude
+  codex: {}
+  t3: { provider: codex, model: "" } # 使用 T3 模型 ID，项目按需登记，沿用 T3 权限
+  traecli: {}                 # 公网独立版，先运行 traecli login
+  agy: {}
+  workspaces: []              # 把 [] 换成下方的项目列表
     # - { name: life-agent, path: ~/Project/life-agent, worktree: true }
     # 从空闲会话创建分支时可以另配和原会话目录相同的工作区，两个会话共享文件
     # - { name: local-app, path: ~/Project/life-agent, worktree: false }
-  max_concurrent: 2           # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
+  max_concurrent: 20          # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
   outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（见 docs/design-agents.md 3.7）
     control: false             # 允许控制时会沿用原进程权限
     disabled: true             # 需要查看外部会话时改为 false
@@ -111,7 +112,7 @@ node:                         # 初次启动连接本机 Hub。在工作台右�
     # agy_dir: ~/.gemini/antigravity-cli  # 发现与执行使用同一配置目录
     # claude_dir: ~/.claude     # 默认 $CLAUDE_CONFIG_DIR 或 ~/.claude
     # codex_dir: ~/.codex       # 默认 $CODEX_HOME 或 ~/.codex
-  approval:                   # 默认：执行但每步审批（只读工具、工作区内改文件、白名单命令自动放行）
+  approval:                   # 默认沿用执行电脑的工具权限。显式配置下列任一规则列表将启用 Claude Code 节点审批策略
     timeout: 30m
     # auto_allow_tools: [Read, Glob, Grep, LS, TodoWrite, WebSearch]
     # auto_allow_bash: ["git status", "git diff", "go test"]

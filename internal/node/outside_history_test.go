@@ -47,7 +47,7 @@ func TestOutsideHistoryRestart(t *testing.T) {
 	}
 	// Power loss removes live probes. No shutdown callback runs.
 	s.procs = func(context.Context, []int) map[int]procInfo { return nil }
-	s.held = func(context.Context, []string) (map[string]bool, error) { return nil, nil }
+	s.held = func(context.Context, []string, int) (map[string]int, error) { return nil, nil }
 	n = newNode()
 	check := func(list []OutsideSession) {
 		t.Helper()
@@ -120,9 +120,11 @@ func TestOutsideHistoryTransitions(t *testing.T) {
 		}
 	}
 	check(OutsideWorking)
-	s.held = func(context.Context, []string) (map[string]bool, error) { return nil, nil }
+	s.held = func(context.Context, []string, int) (map[string]int, error) { return nil, nil }
 	check(OutsideStopped)
-	s.held = func(context.Context, []string) (map[string]bool, error) { return nil, errors.New("probe unavailable") }
+	s.held = func(context.Context, []string, int) (map[string]int, error) {
+		return nil, errors.New("probe unavailable")
+	}
 	check("")
 	s.held = held
 	check(OutsideWorking)

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Bot, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
 import { inspectAgent, inspectChannels, type Device } from "./checks";
 import "./style.css";
 
-interface Probes {
-  agents: () => Promise<Device[]>;
+interface Probes<Computer extends Device = Device> {
+  agents: () => Promise<Computer[]>;
   channels: () => Promise<{state: string}[]>;
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
 }
@@ -38,7 +38,7 @@ function useProbe<T>(run: () => Promise<T>, revision: number, enabled = true) {
     });
     return () => { active = false; };
   }, [run, revision, enabled]);
-  return state;
+  return { ...state, replace: (value: T) => set({value}) };
 }
 
 export function useConnectionStatus(probes: Probes, enabled: boolean) {
@@ -51,8 +51,9 @@ export function useConnectionStatus(probes: Probes, enabled: boolean) {
   };
 }
 
-export function Setup({ probes, links, selected, paired = false, embedded = false }: {
-  paired?: boolean; probes: Probes; links: Links; selected?: string | null; embedded?: boolean;
+export function Setup<Computer extends Device>({ probes, links, selected, paired = false, embedded = false, renderTools }: {
+  paired?: boolean; probes: Probes<Computer>; links: Links; selected?: string | null; embedded?: boolean;
+  renderTools?: (devices: Computer[], replace: (next: Computer[]) => void) => ReactNode;
 }) {
   const [revision, refresh] = useState(0);
   const nodes = useProbe(probes.agents, revision, !selected || selected === "agent");
@@ -121,6 +122,7 @@ export function Setup({ probes, links, selected, paired = false, embedded = fals
           {!paired && links.pair && <a href={links.pair} target="_blank" rel="noopener noreferrer">用另一台电脑运行 AI →</a>}
           <p>还没准备好项目？<a href={links.personal}>先记一条待办</a></p>
         </>)}
+      {selected === "agent" && nodes.value && renderTools?.(nodes.value, nodes.replace)}
       {selected === "channels" && <>
         <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channels.failed ? "有 " + channels.failed + " 个连接异常，请在渠道列表中查看原因。" : channels.connected ? "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。" : channels.total ? "正在等待连接或首次上报，稍后点「重新检查」。" : "尚未连接消息来源，暂无可新增的渠道。"}</p>
         <a className="setup-primary" href={links.channels}>渠道管理 <ArrowRight size={16}/></a>

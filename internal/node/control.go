@@ -16,6 +16,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/node/agyacp"
 	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/internal/node/persona"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // Control is the node's view of one explicitly joined live session. Lease
@@ -104,29 +105,54 @@ func (s *outsideScanner) notify() {
 	default:
 	}
 }
-func (s *outsideScanner) decorate(list []OutsideSession) {
-	if !s.control {
-		return
+
+func (s *outsideScanner) refreshAttachments(list []OutsideSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index, session := range list {
+		if session.Runtime != "codex" || session.State == OutsideStopped || session.Control == nil {
+			continue
+		}
+		joined := s.joined[session.ID]
+		if joined == nil && session.Control.Lease != "" || joined != nil && joined.lease != session.Control.Lease {
+			s.bindConnections(list[index : index+1])
+		}
 	}
+}
+
+func (o OutsideSession) processID() int {
+	if o.Runtime == "codex" {
+		return o.writerPID
+	}
+	return o.PID
+}
+
+func (s *outsideScanner) discoverControl(session *OutsideSession) {
+	switch session.Runtime {
+	case "claude-code":
+		session.Control = nil
+		if session.peer != "" && privateSocket(session.peer) {
+			session.Control = controlFor("peer")
+		}
+	case "codex":
+		session.Control = nil
+		if privateSocket(s.codexSocket()) {
+			session.Control = controlFor("app-server")
+		}
+	}
+}
+
+func (s *outsideScanner) bindConnections(list []OutsideSession) map[string]bool {
 	live := map[string]bool{}
 	for i := range list {
 		o := &list[i]
-		channel := ""
-		if o.Runtime == "claude-code" && o.peer != "" && privateSocket(o.peer) {
-			channel = "peer"
-		}
-		if o.Runtime == "codex" && privateSocket(s.codexSocket()) {
-			channel = "app-server"
-		}
-		if o.Runtime == "agy" && o.Control != nil {
-			channel = o.Control.Channel
-		}
-		if channel == "" {
+		if o.Control == nil {
 			continue
 		}
+		channel := o.Control.Channel
 		o.Control = controlFor(channel)
 		j := s.joined[o.ID]
-		if j == nil || j.pid != o.PID || j.channel != channel || j.peer != o.peer {
+		if j == nil || j.pid != o.processID() || j.channel != channel || j.peer != o.peer {
 			continue
 		}
 		if channel == "peer" && (!o.StartedAt.Equal(j.started) || j.socketAlive == nil || !j.socketAlive()) {
@@ -183,8 +209,24 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 			o.State = OutsideNeeds
 		}
 	}
-	for id, j := range s.joined {
-		if !live[id] {
+	return live
+}
+
+func (s *outsideScanner) decorate(list []OutsideSession, observed map[string]*joinedSession) {
+	if !s.control {
+		return
+	}
+	for index := range list {
+		s.discoverControl(&list[index])
+	}
+	var closing []*joinedSession
+	s.mu.Lock()
+	if list == nil {
+		observed = s.joined
+	}
+	live := s.bindConnections(list)
+	for id, j := range observed {
+		if !live[id] && s.joined[id] == j {
 			// A failed metadata/lock scan must not kill an in-flight ACP prompt.
 			if j.agy != nil && list != nil {
 				j.mu.Lock()
@@ -199,7 +241,7 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 				}
 			}
 			s.lost(id, j)
-			j.stop()
+			closing = append(closing, j)
 			delete(s.joined, id)
 		}
 	}
@@ -208,7 +250,49 @@ func (s *outsideScanner) decorate(list []OutsideSession) {
 			list[i].Control.Reconnect = r.token
 		}
 	}
+	s.mu.Unlock()
+	for _, joined := range closing {
+		joined.stop()
+	}
 }
+
+func (s *outsideScanner) controlSessions(ctx context.Context, request ControlRequest) []OutsideSession {
+	id, codex := strings.CutPrefix(request.ID, "codex:")
+	if !codex || (request.Action != "attach" && request.Action != "thread_effort" && request.Action != "turn_effort") {
+		return s.scan(ctx)
+	}
+	s.mu.Lock()
+	file := s.files[request.ID]
+	joined := s.joined[request.ID]
+	s.mu.Unlock()
+	writer := file.writer
+	if file.stopped || writer == nil || writer.pid <= 0 || !ValidOutsideID(id) {
+		return nil
+	}
+	held, err := s.held(ctx, []string{writer.lock}, writer.pid)
+	if err != nil || held[filepath.Base(writer.lock)] != writer.pid {
+		return nil
+	}
+	session, ok := liveCodexSession(id, file.path, writer.pid)
+	if !ok {
+		return nil
+	}
+	sum := writer.sum
+	if applyTranscript(&session, file.path, agent.ParseCodexRollout, &sum) == nil {
+		return nil
+	}
+	s.discoverControl(&session)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.files[request.ID]
+	if current.writer == nil || current.writer.pid != writer.pid || current.path != file.path || s.joined[request.ID] != joined {
+		return nil
+	}
+	list := []OutsideSession{session}
+	s.bindConnections(list)
+	return list
+}
+
 func (j *joinedSession) resolve(r ControlRequest) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -272,11 +356,24 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 		return errors.New("正在处理该会话的另一项操作，请稍后再试")
 	}
 	defer s.inflight.Delete(r.ID)
-	defer s.notify()
+	if r.Action == "thread_effort" || r.Action == "turn_effort" {
+		s.mu.Lock()
+		joined := s.joined[r.ID]
+		s.mu.Unlock()
+		if joined == nil || r.Lease == "" || joined.lease != r.Lease {
+			return errors.New("连接已失效，请重新连接")
+		}
+	}
+	refresh := true
+	defer func() {
+		if refresh {
+			s.notify()
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// Revalidate the registration, PID/start time and writer lock at action time.
-	for _, o := range s.scan(ctx) {
+	for _, o := range s.controlSessions(ctx, r) {
 		if o.ID != r.ID || o.Control == nil {
 			continue
 		}
@@ -299,11 +396,26 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 				return err
 			}
 			s.mu.Lock()
+			if joined.cx != nil {
+				current := s.files[o.ID]
+				if current.writer == nil || current.writer.pid != o.writerPID || current.path != file.path {
+					s.mu.Unlock()
+					joined.stop()
+					return errors.New("会话状态已变化，请刷新后重试")
+				}
+			}
 			if s.joined == nil {
 				s.joined = map[string]*joinedSession{}
 			}
 			s.joined[o.ID] = joined
 			delete(s.retries, o.ID)
+			if joined.cx != nil && s.attached != nil {
+				refresh = false
+				select {
+				case s.attached <- struct{}{}:
+				default:
+				}
+			}
 			s.mu.Unlock()
 			return nil
 		}
@@ -321,15 +433,17 @@ func (n *Node) ControlOutside(ctx context.Context, r ControlRequest) error {
 			if o.State == OutsideNeeds || r.State != o.State || r.TurnID != o.Control.TurnID || !r.TurnAt.Equal(o.TurnAt) {
 				return errors.New("会话状态已变化，请刷新后重试")
 			}
-			return j.cx.updateEffort(ctx, r)
+			err := j.cx.updateEffort(ctx, r)
+			refresh = err != nil
+			return err
 		case "detach":
 			if j.agy != nil && o.State != OutsideIdle {
 				return errors.New("请先中断 agy 当前轮次")
 			}
 			s.mu.Lock()
-			defer s.mu.Unlock()
-			j.stop()
 			delete(s.joined, o.ID)
+			s.mu.Unlock()
+			j.stop()
 			return nil
 		case "allow", "deny", "answer":
 			if j.agy != nil {

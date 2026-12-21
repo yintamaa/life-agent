@@ -2,6 +2,12 @@
 
 ## 能力包的移植与验收
 
+**用量统计**沿用标准库包 `pkg/agent`。调用 `report := agent.NewUsageReport(now)`，在 `[report.Since(), now]` 内对每条已去重的 `result` 或 `usage` 调用 `report.Add(at, node, workspace, agent.ReadUsage(payload, runtime))`。宿主负责鉴权、回执持久化、远端重放去重和选择时区。只读 `GET /api/usage` 按 Hub 自然日、小时、工具、模型、工作区和节点合并，不返回正文、路径或会话 ID。旧小刺可切换运行时，无法确认的归属留空。新节点记录本轮运行时及可获知的模型，缺少工具回传时采用本轮配置。
+
+`usage.input_tokens` 包含缓存读写，`output_tokens` 包含推理。Codex 交互通知仅在当前回合累计值增长时加 `last`，不用跨轮 `total` 求和。轻量升级和中断前已观测的消耗单独记 `usage`，不产生回复。顶层 `input_tokens` 保留首请求语义。完整的旧 `result.input` 按原格式读取。费用覆盖数与用量覆盖数分开统计。
+
+前端从 `web/src/packages/usage` 导入 `<UsageButton load={load} names={runtimeLabels}/>`、独立页面的 `UsagePanel` 和单轮 `<TurnUsage usage={usage} cost_usd={cost}/>`，依赖 React、lucide-react 和局部样式。按钮打开时才读取数据。宿主按 `AbortSignal` 获取 `UsageReport` 并提供工具名称映射。`UsageShortcut` 通过 `renderDialog` 把浮层挂在页面根部，避免在横竖屏切换时跟随侧栏或底栏隐藏。详见[用量统计](../guide.md#用量统计)。
+
 **流程包**沿用 `pkg/workflow`，调用 `plan, err := pack.Resolve(binding, authorize)`，用 `run.Arguments(completed)` 解析每步输入，`run` 为 `workflow.PackRun`。宿主提供授权回调、存储、派发和恢复时校验。前端从 `web/src/packages/workflow-packs` 引入 `PackLauncher`，依赖 React 和 lucide-react，注入 `list`、`preview`、`start`、`newKey` 与 `onRun`。配置与进程协议见[工作流插件](../workflow-plugins.md)。
 
 2026-12-17 起按 `AGENTS.md` 的 package 约束交付。先确定最小可复用单元和依赖方向，再编写宿主适配。可以直接复制整个目录或从公开入口导入，无需先建独立仓库、发布包或引入框架。
@@ -16,7 +22,17 @@
 
 **结构化正文**从 `web/src/packages/richtext` 导入 `Md`，用 `<Md text={reply} />` 显示回复，依赖 React、lucide-react、marked 和包内 CSS。TASK-112 需要同时处理表格中的链接、转义、强调、代码和分段回复，采用无运行时依赖的 marked 做 Markdown 分词，避免多套正则分别处理嵌套语法。只用分词结果创建 React 节点，不注入 HTML、不加载远端图片。宿主保留原文，负责选择可显示的消息、工具与审批边界，以及链接和卡片偏好。
 
-**任务来源**从 `web/src/packages/origin` 导入 `byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主负责状态、导航与数据。`OriginFilter` 在两种来源上增加 `all`，只在前端合并已载入的会话，不作为接口参数。自动提交任务时显式传 `automatic: true`，现有客户端缺省归手动。列表支持 `origin=manual|automatic|approvals`，不传仍返回混合结果。按来源查询后再限量。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。任务调度或审批权限不依赖这个标记。
+**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
+
+**任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、运行工具和原生会话 ID 匹配，已加载的平台任务优先，原窗口在「全部」保留，等待确认时也在所属来源显示。`all` 只在前端合并。
+
+自动提交任务时传 `automatic: true`。详情、父任务的子项和无来源参数的列表保留原始触发标记。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。`origin=manual|automatic|approvals` 返回面向会话列表的 `automatic`，由触发标记、非空父任务编号或 `sub`、`note` 角色共同判断。分类在限量前完成，审批查询跨来源。旧 Hub 若按原始标记分流，客户端合并两路再归类，超出旧限量的记录仍需升级 Hub。列表标记不用于调度或授权。见[会话查找](session-finding.md)。
+
+**会话列表**用 `sessionBranches(rows, catalog)` 从当前可见行和项目范围内的完整列表计算主项、子项与归属。宿主从 `GET /api/tasks?children=1` 取直接子任务摘要，补齐未进入活动列表的子项。旧 Hub 忽略参数时仍可整理已加载的任务。原窗口的可选 `subagents` 仅承载展示摘要。`web/src/packages/preferences` 的 `<SessionDisplay value={preferences} onChange={setPreferences}/>` 依赖 React、lucide-react、局部 CSS 和本机存储。宿主用 `readPreferences(pages)` 读取 `life-agent.preferences.v1`，在查找器传 `picker`，应用 `groupSize` 与 `compactSessions`。
+
+**正文检索**用 Go 标准库包 `pkg/dialog`。调用 `matcher, err := (dialog.Search{Query: term}).Compile()`，验证通过后由 `matcher.Find(text, &hit)` 匹配单条可见消息并截取片段。宿主提供消息类型、角色、权限、分页和导航。`POST /api/tasks/search` 查 Hub 事件，`POST /api/outside/{node}/search` 经可选 `outside_search` 请求在线节点读取已列出的文件。请求体为 `query` 与可选 `before`，下一页传上页 `next`，响应禁止缓存。只新增事件排序索引，不另存正文。旧服务无接口时可回到标题查找，旧节点或离线返回明确失败。
+
+`web/src/packages/session-search` 的 `<DialogueSearch term={term} change={setTerm} useResults={useResults} nodes={nodes} title={title} open={open} back={back} touch={touch}/>` 依赖 React、lucide-react 和局部样式。宿主注入支持取消、重试和错误反馈的查询钩子，绑定别名、电脑列表与原文入口，按需用 `position` 恢复。小刺动作块由 Hub `work.StripActions` 和前端 `packages/topics` 的 `stripActions` 处理。独立验证用 `go test ./pkg/dialog` 和各前端包入口的严格类型检查。
 
 **个人待办**使用标准库包 `pkg/todo`，例如 `c, err := (todo.Change{ID: "a", Title: "提交报销"}).Normalize()`。版本 0 创建，后续提交携带原版本。宿主负责鉴权、去重、版本检查和 SQLite 持久化。创建任务可选传 `personal_id`，在派发前同一事务写入任务及关联，个人完成状态单独维护。
 
@@ -52,7 +68,7 @@ patch, changed := current.AfterTurn("idle", "")
 
 宿主保留任务和便签之间的关联、锁、权限检查、通知与持久化。回合结束先写督办再保存变更，取消运行中的任务先确认节点已接收停止请求。`Decision.User` 只由已验证的用户操作设置，角色验收传入 `RequireEvidence` 和真实的 `Successful`，返工上限通过 `MaxRework` 传入。`internal/store/notes.go` 保留类型别名和原有 JSON、SQLite 字段。
 
-**任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
+**任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。新安装模板、独立节点示例和 `firststart.ConfigWithModel`、`firststart.ProfileWithModel` 默认 20。手写 YAML 省略该字段仍不限。调整模板时要核对 `firststart.CheckBlank` 对原版模板的识别和 `firststart.MatchesProfile` 对旧项目的逐字节校验，保留已有配置。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
 
 ```go
 ticket, immediate := pool.Reserve()
@@ -187,8 +203,9 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 ### 三端会话与消息（TASK-111）
 
-- `web/src/packages/model-picker` 依赖 React。给 `EffortPicker` 传节点目录、当前模型、值和回调，宿主负责请求、草稿隔离与提交。普通会话在 `tasks.effort` 保存覆盖值，续聊省略时沿用、空串时恢复默认。小刺沿用每轮选择。远端节点通过 `model_catalog` 声明并提供目录。
+- `web/src/packages/model-picker` 依赖 React、lucide-react 和包内样式。最短调用为 `<ModelPicker catalog={catalog} value={model} onChange={setModel}/>` 和 `<EffortPicker catalog={catalog} model={model} value={effort} onChange={setEffort}/>`。`ChoiceMenu` 处理桌面浮层、手机底部面板、焦点、搜索和取消。受控手填框用 `ModelMenu`，原窗口用 `EffortMenu` 的 `pending` 模式。宿主负责取得目录、按目标隔离草稿、切换模型时复核档位、提交和保存回执。普通会话在 `tasks.effort` 保存覆盖值，续聊省略时沿用、空串时恢复默认。小刺沿用每轮选择。远端节点通过 `model_catalog` 声明并提供目录。
 - `internal/node/persona` 只依赖 Go 标准库。宿主在已连接、授权的原线程上读取 `model/list` 和 `thread/read`，核实模型、等级、租约和轮次后调用 `Call.SetEffort(ctx, id, turn, scope, level)`。后续设置回读校验，本轮设置只接受 applied，拒绝后不走另一路径。
+- 排查会话等待时，先区分普通会话的 `Node.Models` 目录、原窗口读取和「应用」。[TASK-122](../../tasks/context/TASK-122.md) 定位到节点在进程探测期间拿着读请求也需要的锁。[TASK-124](../../tasks/context/TASK-124.md) 将发现串行化放在 `scanMu`，用 `mu` 保护已发布的路径表和连接。不要让扫描目录、调用 `lsof`、更新历史索引或释放旧订阅占用读请求的锁。Codex 原窗口连接和改档只复核本机已发现的目标，持锁进程、记录、租约、模型和轮次须与操作匹配。性能复验分开测扫描期间的历史读取、查连接、目标核验、原生回执和面板回读。
 - `web/src/packages/inbox/activity.tsx` 依赖 React、lucide-react 和局部样式。宿主给 `ActivityInbox` 提供 items、state、onOpen、onRefresh、onCreate，输入由 `lib/workMessages.ts` 从任务及在线会话映射。本机已读只记录标识、类型和时间，不同步为外部已读或关闭审批。
 - `ios/Sources/LifeCore` 是独立 Swift 包，使用 Foundation、Security 和 CryptoKit。配对及原生宿主职责见 [iOS](../ios.md)。私网 TLS 叶证书 180 天，在 90 天后首个握手换证，保留原公钥。Apple 系统实际拒绝旧十年期证书。
 

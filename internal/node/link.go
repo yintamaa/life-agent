@@ -451,7 +451,7 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 		if err := json.Unmarshal(f.Params, &runtime); err != nil {
 			return nil, err
 		}
-		return c.node.Models(ctx, runtime), nil
+		return c.node.ProjectModels(ctx, runtime, "")
 	case "outside_native":
 		var q NativeQuery
 		if err := json.Unmarshal(f.Params, &q); err != nil {
@@ -467,6 +467,12 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, errors.New("本人输入仅允许本机提交")
 		}
 		return nil, c.node.ControlOutside(ctx, r)
+	case "outside_search":
+		var request OutsideSearch
+		if err := json.Unmarshal(f.Params, &request); err != nil {
+			return nil, err
+		}
+		return c.node.SearchOutside(ctx, request)
 	case "outside_events":
 		var p OutsideEventsParams
 		if err := json.Unmarshal(f.Params, &p); err != nil {

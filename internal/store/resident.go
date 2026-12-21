@@ -30,7 +30,7 @@ type ResidentStats struct {
 
 func (s *Store) ResidentUsage(ctx context.Context, t Template) (ResidentStats, error) {
 	var stats ResidentStats
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(json_extract(payload,'$.cost_usd')),
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(COALESCE(json_extract(payload,'$.cost_usd'),NULLIF(json_extract(payload,'$.cost_reported'),0))),
  COALESCE(SUM(json_extract(payload,'$.cost_usd')),0),
  COALESCE((SELECT title FROM conversations WHERE id=?),''),
  EXISTS(SELECT 1 FROM tasks WHERE id=? AND status='done')

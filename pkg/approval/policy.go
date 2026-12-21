@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// Policy decides which tool calls run without asking. Default stance
-// (the user's choice): execute, but every side-effecting step needs approval.
+// Policy decides which tool calls run without asking.
 type Policy struct {
 	// AutoAllowTools run without asking (read-only / local tools).
 	AutoAllowTools []string `yaml:"auto_allow_tools"`
@@ -18,6 +17,10 @@ type Policy struct {
 	DenyBash []string `yaml:"deny_bash"`
 	// Timeout: how long to wait for a human before denying.
 	Timeout time.Duration `yaml:"timeout"`
+}
+
+func (p Policy) HasRules() bool {
+	return p.AutoAllowTools != nil || p.AutoAllowBash != nil || p.DenyBash != nil
 }
 
 // DefaultPolicy is used when the config leaves fields empty.

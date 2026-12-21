@@ -24,7 +24,7 @@ func (s *Server) registerPush(mux *http.ServeMux) {
 			writeErr(w, http.StatusServiceUnavailable, "推送未启用")
 			return
 		}
-		note := push.Notification{Title: "life-agent", Body: "推送已开启：Agent 需要审批或完成任务时会通知你", Kind: "test", Tag: "test", URL: "#/todo"}
+		note := push.Notification{Title: "小刺", Body: "推送已开启：Agent 需要审批或完成任务时会通知你", Kind: "test", Tag: "test", URL: "#/todo"}
 		// Devices on the long connection (the Android app) count as delivered
 		// once the hub hands the notification over.
 		streamed := 0

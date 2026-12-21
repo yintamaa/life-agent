@@ -1,4 +1,4 @@
-import { deliveryState, retryDelay, sendOnEnter, type Delivery } from "../packages/composer";
+import { composerKeyDown, deliveryState, liveKeys, queueKey, retryDelay, type Delivery } from "../packages/composer";
 import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
@@ -165,6 +165,18 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     peer ? "转达" : active && !terminal ? "立即追加" : "发送";
   const enterRetry = canRetry && unknown.action === primary;
   const enterHint = unknown ? enterRetry ? "Enter 原号重试" : "请先处理下方回执" : "Enter 发送";
+  const queueShortcut = active && queue && !unknown;
+  const keyHint = queueShortcut ? liveKeys : enterHint + " · Shift+Enter 换行";
+  const stopLabel = peer && !preciseStop ? "请求停止" : "中断";
+  const stop = () => send(preciseStop ? "abort" : "interrupt");
+  function enqueue() {
+    if (!hasDraft) return;
+    if (intent) cancel();
+    if (unknown) setError("请核对上一条消息后再排队。");
+    else if (!queue) setError("原会话不支持排队，草稿已保留。");
+    else if (!canSend) setError("当前无法排队，请确认连接后重试。");
+    else void send("queue");
+  }
   function submit() {
     if (!canSubmit) return;
     clearImageFeedback();
@@ -261,7 +273,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       <span className="connection-label" role="status">{pending === "detach" ? "正在断开…" : c.lease ? (acp ? "已恢复 agy 原会话 · ACP" : terminal ? "已连接 agy 原终端" : "原会话已连接") : c.reconnect ? "连接中断，正在自动重连" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
       {!!queued && <span>排队中 {queued >= 100 ? "100+" : queued}</span>}
       {peer && <span>{c.owner_input ? "本人输入可用" : "跨会话转达"}</span>}
-      {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={() => send(preciseStop ? "abort" : "interrupt")}><Square size={12} />{peer && !preciseStop ? "请求停止" : "中断"}</button>}
+      {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={stop} title={`${stopLabel}（Esc）`}><Square size={12} />{stopLabel}</button>}
       {c.lease || c.reconnect ? <button className="btn btn-quiet btn-sm disconnect" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? "停止重连" : "断开连接"}</button>
         : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { join.attempts = 0; void send("attach"); }}>重新连接</button>}
     </div>
@@ -284,7 +296,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => box.edit({ images: images.filter((_, n) => i !== n) })}>
               <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
             </button>)}</div>}
-          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title={enterHint + "，Shift+Enter 换行"} value={input}
+          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title={keyHint} value={input}
             placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => {
               clearImageFeedback();
               if (intent) cancel("已取消等待，修改后可重新发送");
@@ -293,7 +305,11 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
               setError("");
              }}
             onPaste={(e) => { if (canImage && e.clipboardData.files.length) { e.preventDefault(); void addImages(Array.from(e.clipboardData.files)); } }}
-            onKeyDown={e => { if (intent && e.key === "Escape") { e.preventDefault(); cancel("已取消发送"); } else sendOnEnter(e, submit); }} />
+            onKeyDown={event => composerKeyDown(event, {
+              submit,
+              queue: active ? enqueue : undefined,
+              stop: intent ? () => cancel("已取消发送") : c.lease && active ? stop : undefined,
+            })} />
           {intent && <div className="delivery-wait" role="status">3 秒内恢复将发送 · 编辑即取消<button type="button" onClick={() => cancel("已取消发送")}>取消发送</button></div>}
           {c.lease && supports(c, "effort") && <OutsideEffort key={JSON.stringify([o.node, o.id, c.lease, c.turn_id, o.state])}
             session={o} revision={settingsRevision} disabled={busy || !!intent || !!pending || !!unknown}
@@ -312,11 +328,12 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
                 <option value="">技能</option>
                 {skills.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.scope}</option>)}
               </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? "读取中…" : "技能"}</button>)}
-            <span className="key-guide">{enterHint} · Shift+Enter 换行</span>
+            <span className="key-guide">{keyHint}</span>
             <div className="native-send">
-              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("queue")}>排到下一轮</button>}
+              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={enqueue}
+                aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`}>排队</button>}
               {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>转达</button>}
-              {!enterRetry && <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{draft.pending ? "发送中" : intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>}
+              {!enterRetry && <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{draft.pending ? "发送中" : intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "插话" : "发送"}</button>}
             </div>
           </div>
         </form>}

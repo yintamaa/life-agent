@@ -19,11 +19,10 @@ try {
   page.on("response", r => { if (r.status() >= 500) errors.push(r.status()); });
   await page.goto(root + "/?ui=2#/settings?setup=agent");
   await page.locator(".setup-tools a").filter({ hasText: title }).click();
-  await page.locator(".first-tools summary").filter({ hasText: title }).click();
-  const project = page.getByLabel("节点 / 工作区");
-  await project.selectOption({ label: node + " / " + workspace });
-  assert.equal(await page.getByLabel("运行工具").inputValue(), tool);
-  await page.locator(".first-tools summary").click();
+  const project = page.getByRole("button", {name: /^节点 \/ 工作区/});
+  await project.click();
+  await page.getByRole("option", {name: workspace + " / " + node, exact: true}).click();
+  await page.getByRole("button", {name: "运行工具，" + title, exact: true}).waitFor();
   const prompt = token => "工作台接入验收。请只回复 " + token + "。不要用工具、读取或修改任何文件。";
   await page.getByLabel("第一条消息").fill(prompt("LIFE_OK"));
   const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url() === root + "/api/tasks");

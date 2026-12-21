@@ -4,6 +4,16 @@
   .app .sidebar { width: clamp(264px, 20vw, 306px); }
 }
 .sidebar .rail-top { margin: 14px 14px 6px; }
+.rail-top .usage-button { width: 32px; height: 32px; flex: none; color: var(--text-2); border-radius: 8px; }
+.rail-top .brand { min-width: 0; }
+.rail-top .brand-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tabbar .usage-button svg { height: 24px; }
+.agent-panel-bar .usage-button { display: none; }
+@media (max-width: 1100px) {
+  .app .sidebar .rail-top { margin-inline: 8px; }
+  .agent-panel-bar .usage-button { display: grid; width: 44px; height: 44px; color: var(--text-2); }
+  .agent-panel .agent-panel-bar { min-height: 48px; }
+}
 .sidebar .nav-scroll { padding-inline: 14px; }
 .rail-fold, .rail-create {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
@@ -18,12 +28,11 @@
 .sidebar .nav-row.is-active { color: var(--accent); box-shadow: 0 1px 3px #1714110d, inset 0 0 0 1px var(--edge); }
 .sidebar .nav-row:hover .nav-icon { color: var(--accent); }
 .sidebar .nav-badge { min-width: 17px; height: 17px; padding-inline: 4px; font-size: 11px; }
-.sidebar .rail-agents { margin-top: 12px; padding-top: 13px; }
-.sidebar .session-tools { top: 0; padding: 5px 0 7px; gap: 6px; }
+.sidebar .rail-agents { display: flex; flex-direction: column; flex: 1 1 auto; min-height: min(320px, 75dvh); margin-top: 12px; padding-top: 13px; }
+.sidebar .rail-agents > :not(.rail-session-list) { flex-shrink: 0; }
+.sidebar .session-tools { padding: 5px 0 7px; gap: 6px; }
 .sidebar .session-tools :is(button,select) { min-height: 33px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); }
 .sidebar .session-tools button:hover { border-color: var(--accent); color: var(--accent); }
-.sidebar .origin-switch { margin: 0 0 8px; background: color-mix(in srgb,var(--text) 5%,transparent); }
-.sidebar .origin-switch button { padding-inline: 4px; min-height: 31px; font-size: 12px; }
 .sidebar .session-row .agent-row { padding-block: 10px; border-radius: 12px; }
 .sidebar .session-row .is-selected { background: var(--surface); box-shadow: inset 3px 0 var(--accent), 0 2px 6px #17141109; }
 .sidebar .session-row .agent-row-title { font-weight: 600; font-size: 13.5px; }
@@ -76,11 +85,7 @@
 }
 @media (min-height: 610px) {
   .sidebar .nav-scroll { overflow: hidden; min-height: 0; }
-  .sidebar .rail-agents { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .sidebar .rail-create { position: sticky; top: 0; z-index: 3; box-shadow: 0 -12px 0 12px var(--sidebar); }
-  .sidebar .session-tools { top: 40px; }
-  .sidebar .rail-agents-title { top: 85px; }
-  .sidebar .session-row .agent-row { scroll-margin-top: 124px; }
+  .sidebar .rail-agents { min-height: 0; }
 }
 .action-dialog.more-pages { margin: auto auto max(12px,env(safe-area-inset-bottom)); padding: 16px; }
 .more-pages header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
@@ -100,7 +105,6 @@
 .app .page-head .channel-guide-button { min-height: 40px; }
 .thread .thread-actions .btn { min-height: 40px; }
 
-.modal-input .session-view { min-height: 40px; }
 .note .note-actions { gap: 10px; }
 .note .note-actions button { min-height: 40px; }
 

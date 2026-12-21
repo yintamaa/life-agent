@@ -68,12 +68,14 @@ export type TaskStatus = "queued" | "running" | "waiting_approval" | "idle" | "f
 
 export interface NodeInfo {
   name: string;
-  runtimes: Array<{ name: RuntimeName; version: string; error?: string }>;
+  runtimes: Array<import("./packages/runtime-picker/choices").Runtime & { name: RuntimeName; version: string }>;
+  tools?: import("./packages/runtime-picker/choices").Tool[];
   workspaces: Array<{ name: string; path: string; worktree: boolean }>;
 }
 
 export interface NodeStatus {
   name: string;
+  local?: boolean;
   online: boolean;
   last_seen: string;
   info?: NodeInfo;
@@ -93,6 +95,12 @@ export interface AgentPreset {
 }
 
 export interface Task {
+  children?: Pick<Task, "id" | "title" | "status" | "node" | "workspace" | "runtime" | "session_id" | "updated_at" | "pending_approvals">[];
+  controls?: {
+    ticket?: string;
+    queue: boolean;
+    pending?: { id: string; text: string; effort?: string; error?: string };
+  };
   automatic?: boolean;
   id: string;
   title: string;
@@ -154,11 +162,13 @@ export interface TeamState {
 }
 
 export type TaskEventType =
-  | "user" | "session" | "state" | "text" | "thinking" | "tool" | "tool_result"
+  | "user" | "session" | "state" | "text" | "thinking" | "tool" | "tool_result" | "usage"
   | "approval" | "approval_decided" | "log" | "error" | "result" | "team_round" | "team_results"
   | "supervision" | "assistant_actions";
 
 export interface TaskEventPayload {
+  usage?: import("./packages/usage").Tokens;
+  cost_reported?: boolean;
   goal?: AssistantGoal;
   mode?: string;
   runtime?: string;
@@ -277,6 +287,7 @@ export interface Note {
 export type ModelChoice = { model: string; effort: string };
 
 export interface AssistantState {
+  tool_target?: import("./packages/runtime-picker/choices").ToolTarget;
   preview?: string;
   can_start_topic?: boolean;
   review_issue?: string;
@@ -311,7 +322,17 @@ export interface NativeView {
   queued?: number;
   skills?: NativeSkill[];
 }
+export interface OutsideChild {
+  id: string;
+  parent_id: string;
+  title: string;
+  state: OutsideState;
+  updated_at: string;
+  last_text?: string;
+}
+
 export interface OutsideSession {
+  subagents?: OutsideChild[];
   project_root?: string;
   resume_original?: boolean;
   control?: {

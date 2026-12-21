@@ -16,7 +16,8 @@ const fakeAgy = `#!/usr/bin/env node
 const fs=require("node:fs"), assert=require("node:assert/strict")
 const dir=process.env.ANTIGRAVITY_CLI_CONFIG_DIR
 assert.equal(process.cwd(),fs.realpathSync(dir))
-assert.deepEqual(process.argv.slice(2,5),["acp","--sandbox","--disable-telemetry"])
+assert.deepEqual(process.argv.slice(2,4),["acp","--disable-telemetry"])
+assert.ok(!process.argv.includes("--sandbox"))
 let sid,active,answer
 function send(msg){console.log(JSON.stringify({jsonrpc:"2.0",...msg}))}
 function text(text,sessionId=sid,sessionUpdate="agent_message_chunk"){

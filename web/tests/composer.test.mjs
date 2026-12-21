@@ -1,6 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sendOnEnter } from "../src/packages/composer/index.ts";
+import { browserAction, composerKeyDown, liveKeys, queueKey, sendOnEnter } from "../src/packages/composer/index.ts";
+
+test("browser activity shows the title and hides truncated scripts", () => {
+  assert.equal(browserAction('{"code":"readSource()","title":"读取工作区配置"}'), "读取工作区配置");
+  assert.equal(browserAction('{"code":"readSou'), "操作浏览器或应用");
+  assert.equal(browserAction("读取工作区配置"), "读取工作区配置");
+});
+
+function press(props, running = true) {
+  const actions = [];
+  composerKeyDown({ key: "Enter", nativeEvent: {}, preventDefault: () => actions.push("prevent"), ...props }, {
+    submit: () => actions.push(running ? "steer" : "send"),
+    queue: running ? () => actions.push("queue") : undefined,
+    stop: running ? () => actions.push("stop") : undefined,
+  });
+  return actions;
+}
+
+test("Enter steers, Cmd/Ctrl+Enter queues, Shift+Enter always edits the draft", () => {
+  assert.deepEqual(press({}), ["prevent", "steer"]);
+  assert.deepEqual(press({}, false), ["prevent", "send"]);
+  for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+    assert.deepEqual(press(modifier), ["prevent", "queue"]);
+    assert.deepEqual(press(modifier, false), ["prevent", "send"]);
+    assert.deepEqual(press({ ...modifier, shiftKey: true }), []);
+    assert.deepEqual(press({ ...modifier, repeat: true }), ["prevent"]);
+  }
+  for (const running of [true, false]) {
+    assert.deepEqual(press({ shiftKey: true }, running), []);
+    assert.deepEqual(press({ altKey: true }, running), []);
+  }
+  assert.equal(liveKeys, `Enter 插话 · ${queueKey} 排队 · Shift+Enter 换行`);
+});
+
+test("only plain Escape stops an active turn, without taking over other shortcuts or IME", () => {
+  assert.deepEqual(press({ key: "Escape" }), ["prevent", "stop"]);
+  assert.deepEqual(press({ key: "Escape" }, false), []);
+  assert.deepEqual(press({ key: "Escape", repeat: true }), ["prevent"]);
+  for (const modifier of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) {
+    assert.deepEqual(press({ key: "Escape", [modifier]: true }), []);
+  }
+  for (const key of [{ key: "Escape" }, { ctrlKey: true }, { metaKey: true }, {}]) {
+    assert.deepEqual(press({ ...key, nativeEvent: { isComposing: true } }), []);
+    assert.deepEqual(press({ ...key, nativeEvent: { keyCode: 229 } }), []);
+    assert.deepEqual(press({ ...key, defaultPrevented: true }), []);
+  }
+});
 
 test("Enter sends once, preserves multiline, IME and previously handled keys", () => {
   function key(props) {

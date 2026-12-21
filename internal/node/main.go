@@ -49,6 +49,9 @@ func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	bin := expandHome(n.cfg.Agy.Path)
+	if cli, ok := n.activeRuntime("agy").(*agent.Agy); ok {
+		bin = cli.Path
+	}
 	if bin == "" {
 		bin = "agy"
 	}

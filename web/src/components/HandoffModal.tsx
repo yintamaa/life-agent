@@ -4,9 +4,11 @@ import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
-import { ArrowLeft, ArrowUp, SlidersHorizontal, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, FolderOpen, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import { RuntimeTools, toolTarget } from "./RuntimeTools";
+import { inProject } from "../packages/runtime-picker/choices";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ModelPicker, EffortPicker } from "../packages/model-picker";
+import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
 import { useSessionCatalog } from "./useSessionCatalog";
 import { api, ApiError, newOpKey } from "../api";
 import { StepSummary } from "./WorkflowStep";
@@ -45,7 +47,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [collapsed, setCollapsed] = useState(false);
   const presets = collapsed ? undefined : presetQuery.data;
   const goal = useRef<HTMLTextAreaElement>(null);
-  const workspaceSelect = useRef<HTMLSelectElement>(null);
+  const workspaceSelect = useRef<HTMLButtonElement>(null);
   const presetList = useRef<HTMLDivElement>(null);
   const [loadErr, setLoadErr] = useState("");
   const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
@@ -107,18 +109,18 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     (n.info!.workspaces ?? []).map((w) => ({ key: `${n.name}\u0000${w.name}`, node: n, ws: w }))), [nodes]);
   useEffect(() => {
     if (target || !options.length) return;
-    const preferred = requestedTool && options.find(o => o.node.info?.runtimes.some(r => !r.error && r.name === requestedTool));
-    if (preferred) {
-      setTarget(preferred.key);
-      setRuntime(requestedTool as RuntimeName);
-    } else if (!requestedTool) setTarget(options[0].key);
+    const preferred = requestedTool
+      ? options.find(o => o.node.info?.runtimes.some(r => !r.error && r.name === requestedTool && inProject(r, o.ws.name))) ??
+        options.find(o => o.node.info?.tools?.some(tool => tool.name === requestedTool) || o.node.info?.runtimes.some(r => r.name === requestedTool))
+      : options[0];
+    if (!preferred) return;
+    setTarget(preferred.key);
+    const available = preferred.node.info?.runtimes.filter(r => !r.error && inProject(r, preferred.ws.name)) ?? [];
+    const initial = available.find(item => item.name === "codex") ?? available[0];
+    setRuntime((requestedTool || initial?.name || "codex") as RuntimeName);
   }, [options, target, requestedTool]);
   const chosen = options.find((o) => o.key === target);
-  const runtimes = (chosen?.node.info?.runtimes ?? []).filter((r) => !r.error);
-  useEffect(() => {
-    if (runtimes.length && !runtimes.some((r) => r.name === runtime)) setRuntime(runtimes[0].name);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, nodes]);
+  const runnable = !!chosen?.node.info?.runtimes.some(item => item.name === runtime && !item.error && inProject(item, chosen.ws.name));
 
   // A team lead must be a preset (the hub briefs it with the other presets).
   useEffect(() => {
@@ -139,14 +141,15 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [setting, setSetting] = useState<{ scope: string; level: string }>();
   const effort = setting?.scope === scope ? setting.level : "";
   const { catalog, enabled, retry } = useSessionCatalog(
-    selected ? undefined : custom ? chosen?.node.name : preset?.node,
+    selected ? undefined : custom ? runnable ? chosen?.node.name : undefined : preset?.node,
     custom ? chosen?.ws.name : preset?.workspace, effRuntime);
-  const picker = enabled && <EffortPicker catalog={catalog} model={custom ? model : preset?.model}
+  const picker = enabled && <EffortPicker key={scope} catalog={catalog} model={custom ? model : preset?.model}
     disabled={busy} value={effort} onChange={level => setSetting({ scope, level })} retry={retry}/>;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const nativeNotice = effRuntime === "t3" ? "T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。" :
-    effRuntime === "traecli" ? "使用本机 TRAE CLI 的项目沙箱。如未登录，先在电脑终端运行 traecli login。" : "";
-  const ready = selected ? !wrongSource : custom ? !!chosen && runtimes.some(r => r.name === runtime) : !!preset?.available;
+    effRuntime === "traecli" ? "沿用执行电脑上 TRAE CLI 的权限。如未登录，先在电脑终端运行 traecli login。" : "";
+  const verifying = enabled && effRuntime === "traecli" && (!catalog || !!catalog.verification_required);
+  const ready = selected ? !wrongSource : !verifying && (custom ? runnable : !!preset?.available);
 
   // Background preset/node loading can change hidden controls during a retry.
   // Only the submitted payload identifies the operation.
@@ -198,21 +201,27 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   const targetFields = <>
-                  <label>
-                    <span>节点 / 工作区</span>
-                    <select ref={workspaceSelect} value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
-                      {requestedTool && !chosen && !noNode && <option value="">所选工具不可用，请重新选择</option>}
-                      {noNode && <option>没有在线节点</option>}
-                      {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    <span>运行工具</span>
-                    <select value={runtime} onChange={(e) => { setModel(""); setRuntime(e.target.value as RuntimeName); }} disabled={busy || !runtimes.length}>
-                      {!runtimes.length && <option>暂无可用工具</option>}
-                      {runtimes.map((r) => <option key={r.name} value={r.name}>{RUNTIME_LABEL[r.name] ?? r.name}</option>)}
-                    </select>
-                  </label>
+    <ChoiceMenu label="节点 / 工作区" buttonRef={workspaceSelect} value={target} icon={<FolderOpen size={15} aria-hidden/>}
+      summary={chosen ? (options.some(item => item.node !== chosen.node) ? `${chosen.ws.name} / ${chosen.node.name}` : chosen.ws.name)
+        : noNode ? "没有在线节点" : "选择工作区"}
+      disabled={busy || !options.length}
+      searchLabel={options.length > 7 ? "搜索节点或工作区" : undefined}
+      choices={options.map(option => ({ value: option.key, label: option.ws.name, detail: option.node.name }))}
+      accessibleName={chosen ? `节点 / 工作区，${chosen.node.name} / ${chosen.ws.name}` : undefined}
+      onChange={next => { setModel(""); setTarget(next); }}/>
+    <RuntimeTools key={target} target={chosen ? toolTarget(chosen.node, chosen.ws.name) : {node:"", workspace:""}}
+      value={runtime} disabled={busy} onSelect={next => { setModel(""); setRuntime(next as RuntimeName); }}
+      onUpdate={info => {
+        setNodes(current => current?.map(item => item.name === info.name ? {...item, info} : item) ?? null);
+        retry();
+      }}/>
+  </>;
+  const modelFields = <>
+    {custom && !selected && !nativeNotice && ready &&
+      <ModelPicker disabled={busy} key={target + runtime} catalog={catalog} value={model} onChange={setModel}/>}
+    {verifying ? <small role="status">{catalog?.warning || "正在核对 TRAE CLI 登录状态…"}
+      <button type="button" className="btn btn-quiet" onClick={retry}>重新检测</button></small> : picker}
+    {catalog?.warning && catalog.can_effort && <small role="status">{catalog.warning}</small>}
   </>;
   if (newSession) return (
     <section className="new-session" aria-label="新建会话" aria-busy={busy}>
@@ -223,25 +232,17 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <p>发送第一条消息后创建会话</p>
       </div>}
       <div className="first-message">
-        {nodes && !ready && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
+        {nodes && !ready && !verifying && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工具不可用，请在运行工具中查看原因或启用。")}
           <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button>
           <a className="btn btn-quiet" href="#/settings?setup=agent">怎么连接 AI？</a></div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
-        {requestedTool && nodes && !chosen && <p role="alert">这个工具暂不可用。请在会话设置中选择其他工作区和工具。</p>}
+        {requestedTool && nodes && !chosen && <p role="alert">这个工具暂不可用。请在输入框下方选择其他工作区和工具。</p>}
         {nativeNotice && <p role="status">{nativeNotice}</p>}
         <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
           rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
           onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
-        {picker}
         <div className="first-tools">
-          <details>
-            <summary title={recipient ? "会话设置 · " + recipient : "会话设置"} aria-label={recipient ? "会话设置 · " + recipient : "会话设置"}><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
-            <div className="handoff-grid no-ctx">
-              {targetFields}
-              {!nativeNotice && chosen && runtimes.some(r => r.name === runtime) &&
-                <ModelPicker disabled={busy} key={target + runtime} catalog={catalog} value={model} onChange={setModel}/>}
-            </div>
-          </details>
+          <div className="session-choices">{targetFields}{modelFields}</div>
           <button ref={submitButton} className="btn btn-primary" aria-label={busy ? "发送中" : "发送"}
             disabled={!ready || !instruction.trim()} aria-disabled={busy || undefined} onClick={submit}>
             {busy ? <LoaderCircle size={18}/> : <ArrowUp size={19}/>}
@@ -359,7 +360,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               )}
             </div>
           )}
-          {picker}
+          {!selected && <div className="session-choices">{modelFields}</div>}
           <p className="handoff-hint">
             {!selected && team && <>
               <span role="status" style={{ overflowWrap: "anywhere" }}>
@@ -368,9 +369,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               </span>
               子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。
             </>}
-            {selected ? "执行沿用各节点的权限设置。" : nativeNotice ? nativeNotice : effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
-              ? "Codex 在 workspace-write 沙箱里运行（只能写任务工作区、默认不联网），不逐步审批。"
-              : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
+            {selected ? "各工具沿用执行电脑上的权限设置。" : nativeNotice || (team ? "" : effRuntime === "agy"
+              ? "沿用执行电脑上 Antigravity CLI 的权限，普通任务不转发逐步审批。"
+              : "沿用执行电脑上工具的权限设置，可能访问项目外的文件。需要你确认的操作会显示审批卡片。")}
             {conv ? flow ? " 最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。" : " 会话内容会作为上下文发给模型。" : ""}
           </p>
           {loadErr && <div role="status" className="composer-err handoff-err">{loadErr}</div>}

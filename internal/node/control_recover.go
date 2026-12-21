@@ -30,7 +30,7 @@ func (s *outsideScanner) connect(ctx context.Context, o OutsideSession) (*joined
 	if channel == agyChannel && s.startACP != nil {
 		return s.startACP(ctx, o)
 	}
-	j := &joinedSession{channel: channel, peer: o.peer, started: o.StartedAt, native: nativeState{queueRevision: 1}, pid: o.PID, lease: nonce(), pending: map[string]waitingPrompt{}, wake: s.notify}
+	j := &joinedSession{channel: channel, peer: o.peer, started: o.StartedAt, native: nativeState{queueRevision: 1}, pid: o.processID(), lease: nonce(), pending: map[string]waitingPrompt{}, wake: s.notify}
 	switch channel {
 	case "app-server":
 		c, err := s.pool.join(ctx, s.codexSocket(), o.SessionID, o.Cwd, j)

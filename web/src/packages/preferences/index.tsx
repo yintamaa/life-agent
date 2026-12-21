@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import "./preferences.css";
 
 type Page = { key: string; label: string };
-export type Preferences = { start: string; groupSize: number; refreshSeconds: number };
+export type Preferences = { start: string; groupSize: number; compactSessions: boolean; refreshSeconds: number };
 const sizes = [4, 8, 12, 20];
 const intervals = [15, 30, 60, 120];
 const storageKey = "life-agent.preferences.v1";
@@ -14,16 +15,17 @@ export function readPreferences(pages: readonly Page[]): Preferences {
   return {
     start: pages.find(p => p.key === value.start)?.key ?? pages[0].key,
     groupSize: sizes.find(n => n === value.groupSize) ?? 8,
+    compactSessions: value.compactSessions === true,
     refreshSeconds: intervals.find(n => n === value.refreshSeconds) ?? 30,
   };
 }
 
-export function PreferenceFields({ pages, value, onChange, mobile = false }: {
-  pages: readonly Page[];
+export interface PreferenceEditor {
   value: Preferences;
-  mobile?: boolean;
   onChange: (next: Preferences) => void;
-}) {
+}
+
+function usePreferenceEditor(onChange: PreferenceEditor["onChange"]) {
   const [feedback, setFeedback] = useState<"saved" | "failed">();
   function update(next: Preferences) {
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
@@ -31,17 +33,61 @@ export function PreferenceFields({ pages, value, onChange, mobile = false }: {
     onChange(next);
     setFeedback("saved");
   }
+  return { update, feedback };
+}
+
+export function SessionDisplay({ value, onChange, picker = false }: PreferenceEditor & { picker?: boolean }) {
+  const { update, feedback } = usePreferenceEditor(onChange);
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      if (!container.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+  return <div ref={container} className="session-display" onKeyDown={event => {
+    if (open && event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+  }}>
+    <button type="button" ref={trigger} aria-label="会话显示" title="会话显示 · 条数和紧凑模式"
+      aria-controls={open ? id : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <SlidersHorizontal size={15} aria-hidden/>
+    </button>
+    {open && <div className="session-display-panel" id={id} role="group" aria-label="会话显示选项">
+      <span>{picker ? "每次显示" : "每组显示"}</span>
+      <div>{sizes.map(size => <button type="button" key={size} aria-pressed={value.groupSize === size}
+        onClick={() => update({ ...value, groupSize: size })}>{size} 条</button>)}</div>
+      <label>紧凑模式<input type="checkbox" checked={value.compactSessions}
+        onChange={event => update({ ...value, compactSessions: event.target.checked })}/></label>
+      {feedback === "failed" && <span role="alert">未保存，请允许本机存储后重试</span>}
+    </div>}
+  </div>;
+}
+
+export function PreferenceFields({ pages, value, onChange, mobile = false }: PreferenceEditor & {
+  pages: readonly Page[];
+  mobile?: boolean;
+}) {
+  const { update, feedback } = usePreferenceEditor(onChange);
   return <div className="pref-fields">
     <label>默认打开
       <select value={value.start} onChange={e => update({ ...value, start: e.target.value })}>
         {pages.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
       </select>
     </label>
-    {!mobile && <label>侧栏每组显示
-      <select value={value.groupSize} onChange={e => update({ ...value, groupSize: Number(e.target.value) })}>
-        {sizes.map(n => <option key={n} value={n}>{n} 条</option>)}
-      </select>
-    </label>}
     <label>状态刷新间隔
       <select value={value.refreshSeconds} onChange={e => update({ ...value, refreshSeconds: Number(e.target.value) })}>
         {intervals.map(n => <option key={n} value={n}>{n} 秒</option>)}

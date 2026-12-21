@@ -1,7 +1,46 @@
 import { useState } from "react";
+import { Box } from "lucide-react";
+import { ChoiceMenu, type Choice } from "./ChoiceMenu";
 import type { ModelCatalog } from "./effort";
-import "./picker.css";
 export * from "./effort";
+export { ChoiceMenu } from "./ChoiceMenu";
+
+export function modelOptions(catalog?: ModelCatalog, defaultLabel = "跟随默认") {
+  const models = catalog?.models ?? [];
+  const fallback = models.find(model => model.id === catalog?.default);
+  const choices: Choice[] = [
+    { value: "", label: defaultLabel, detail: fallback?.name || catalog?.default },
+    ...models.map(({ id, name }) => ({ value: id, label: name || id, detail: name && name !== id ? id : undefined })),
+  ];
+  return { choices, models };
+}
+
+export function ModelMenu({ label = "模型", catalog, value, disabled, manual, onChange, onCustom, defaultLabel }: {
+  label?: string; catalog?: ModelCatalog; value: string; disabled?: boolean; manual: boolean;
+  onChange: (value: string) => void; onCustom: () => void; defaultLabel?: string;
+}) {
+  const { choices, models } = modelOptions(catalog, defaultLabel);
+  const selected = models.find(model => model.id === (value || catalog?.default));
+  const full = selected?.name || selected?.id || value || catalog?.default || "默认模型";
+  const short = full.split(" · ")[0];
+  const ambiguous = models.some(model => model !== selected && (model.name || model.id).split(" · ")[0] === short);
+  const summary = manual ? "自定义模型" : ambiguous ? full : short;
+  const name = [label, !manual && !value && choices[0].label, manual ? value || summary : full].filter(Boolean).join("，");
+  return <ChoiceMenu label={label} choices={choices} value={manual ? "@custom" : value}
+    icon={<Box size={15} aria-hidden/>} summary={summary} accessibleName={name}
+    badge={!manual && !value && catalog?.default ? "默认" : undefined}
+    searchLabel={models.length > 7 ? "搜索模型名称或 ID" : undefined} disabled={disabled} onChange={onChange} custom={onCustom}/>;
+}
+
+export function ModelIdInput({ value, onChange, disabled, autoFocus, placeholder = "模型 ID" }: {
+  value: string; onChange: (value: string) => void; disabled?: boolean; autoFocus?: boolean; placeholder?: string;
+}) {
+  return <input autoFocus={autoFocus} className="custom-model" aria-label="模型 ID" disabled={disabled} maxLength={128}
+    placeholder={placeholder} value={value} onChange={event => onChange(event.target.value.trim())}
+    onKeyDown={event => {
+      if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+    }}/>;
+}
 
 export function ModelPicker({ catalog, value, onChange, disabled = false }: {
   disabled?: boolean;
@@ -9,21 +48,11 @@ export function ModelPicker({ catalog, value, onChange, disabled = false }: {
   value: string;
   onChange: (value: string) => void;
 }) {
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState(() => !!value && !catalog?.models?.some(model => model.id === value));
   return <div className="session-model-picker">
-    <label>模型
-      <select disabled={disabled} value={manual ? "@custom" : value} onChange={e => {
-        const custom = e.target.value === "@custom";
-        setManual(custom);
-        onChange(custom ? "" : e.target.value);
-      }}>
-        <option value="">跟随默认{catalog?.default ? " · " + catalog.default : ""}</option>
-        {catalog?.models?.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-        <option value="@custom">输入模型 ID</option>
-      </select>
-    </label>
-    {manual && <label>模型 ID<input disabled={disabled} maxLength={128} placeholder="留空使用默认模型" value={value}
-      onChange={e => onChange(e.target.value.trim())}/></label>}
-    {catalog?.warning && <small role="status">{catalog.warning}</small>}
+    <ModelMenu catalog={catalog} value={value} disabled={disabled} manual={manual}
+      onChange={id => { setManual(false); onChange(id); }}
+      onCustom={() => { if (!manual) { setManual(true); onChange(""); } }}/>
+    {manual && <ModelIdInput autoFocus disabled={disabled} placeholder="留空使用默认模型" value={value} onChange={onChange}/>}
   </div>;
 }

@@ -46,8 +46,8 @@ func TestAgyHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &n.outside
-	s.held = func(context.Context, []string) (map[string]bool, error) {
-		return map[string]bool{sidWork + ".lock": true}, nil
+	s.held = func(context.Context, []string, int) (map[string]int, error) {
+		return map[string]int{sidWork + ".lock": 123}, nil
 	}
 	list := s.scan(ctx)
 	if len(list) != 2 || list[0].State != OutsideIdle || list[0].ResumeOriginal || list[1].SessionID != sidIdle || !list[1].ResumeOriginal || list[1].State != OutsideStopped {

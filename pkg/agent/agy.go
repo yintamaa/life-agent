@@ -30,7 +30,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if s.ReadOnly || s.ForkFrom != "" {
 		return errors.New("agy 不支持只读任务或无交互分支")
 	}
-	args := []string{"--sandbox", "--disable-slash-commands", "--output-format", "stream-json"}
+	args := []string{"--disable-slash-commands", "--output-format", "stream-json"}
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
 	}
@@ -50,6 +50,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 		cmd.Env = append(cmd.Env, "ANTIGRAVITY_CLI_CONFIG_DIR="+a.ConfigDir)
 	}
 	var id, answer, status string
+	var usage *TokenUsage
 	var invalid bool
 	err := runJSONL(ctx, cmd, func(line []byte) {
 		var v struct {
@@ -62,6 +63,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 			Result struct {
 				ID               string `json:"conversation_id"`
 				Status, Response string
+				Usage            json.RawMessage
 			}
 		}
 		if invalid || json.Unmarshal(line, &v) != nil {
@@ -88,6 +90,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 			}
 		case "result":
 			status, answer = v.Result.Status, v.Result.Response
+			usage = uncachedUsage(v.Result.Usage)
 		}
 	})
 	if (err != nil && (strings.Contains(strings.ToLower(err.Error()), "verify your account") || strings.Contains(err.Error(), "accounts.google.com"))) || strings.Contains(answer, "Verification Required") {
@@ -107,7 +110,10 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if err != nil && answer == "" {
 		answer = err.Error()
 	}
-	emit(Event{Type: EvResult, Text: answer, IsError: err != nil})
+	if invalid || id == "" {
+		usage = nil
+	}
+	emit(Event{Type: EvResult, Text: answer, IsError: err != nil, Usage: usage})
 	return err
 }
 

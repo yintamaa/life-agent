@@ -76,6 +76,27 @@ func TestT3NeedsMatchingCompletion(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+func TestTraeNativePermissions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "traecli")
+	const script = `#!/bin/sh
+case "$*" in *--sandbox*|*--approval*) exit 1;; esac
+cat >/dev/null
+echo '{"type":"thread.started","thread_id":"12345678-1234-1234-1234-123456789012"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"reply"}}'
+echo '{"type":"turn.completed"}'
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []string{"", "12345678-1234-1234-1234-123456789012"} {
+		spec := Spec{Workdir: dir, SessionID: session, Prompt: "test"}
+		if err := (&Trae{Path: path}).Run(t.Context(), spec, func(Event) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTraeRequiresSessionAndCompletedTurn(t *testing.T) {
 	const id = "12345678-1234-1234-1234-123456789012"
 	lines := []string{`{"type":"thread.started","thread_id":"` + id + `"}`, `{"type":"item.completed","item":{"type":"agent_message","text":"reply"}}`, `{"type":"turn.completed"}`}

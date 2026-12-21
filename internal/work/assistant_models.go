@@ -10,6 +10,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/firststart"
 )
 
 type AssistantModels struct {
@@ -54,11 +55,12 @@ func assistantRuntimes(info node.Info, workspace string) []string {
 		return nil
 	}
 	var names []string
-	for _, runtime := range []string{"codex", "claude-code", "agy", "t3", "traecli"} {
-		if nativeCLI(runtime) && !slices.ContainsFunc(info.Runtimes, func(r node.RuntimeInfo) bool { return r.Name == runtime && r.MainTurns && r.Error == "" }) {
+	for _, tool := range firststart.Tools() {
+		runtime := tool.Runtime
+		if nativeCLI(runtime) && !slices.ContainsFunc(info.Runtimes, func(r node.RuntimeInfo) bool { return r.Name == runtime && r.MainTurns && r.Available(workspace) }) {
 			continue
 		}
-		if hasRuntime(info, runtime) {
+		if hasRuntime(info, runtime, workspace) {
 			names = append(names, runtime)
 		}
 	}
@@ -66,15 +68,32 @@ func assistantRuntimes(info node.Info, workspace string) []string {
 }
 
 func (m *Manager) RuntimeOptions(ctx context.Context) (string, []string) {
+	runtime, names, _ := m.AssistantTools(ctx)
+	return runtime, names
+}
+
+type ToolTarget struct {
+	Node      string             `json:"node"`
+	Workspace string             `json:"workspace"`
+	Local     bool               `json:"local"`
+	Tools     []node.ToolInfo    `json:"tools"`
+	Runtimes  []node.RuntimeInfo `json:"runtimes"`
+}
+
+func (m *Manager) AssistantTools(ctx context.Context) (string, []string, *ToolTarget) {
 	p, err := m.assistantPreset(ctx)
 	if err != nil {
-		return "", nil
+		return "", nil, nil
 	}
 	l, err := m.link(p.Node)
 	if err != nil {
-		return p.Runtime, nil
+		return p.Runtime, nil, nil
 	}
-	return p.Runtime, assistantRuntimes(l.Info(ctx), p.Workspace)
+	info := l.Info(ctx)
+	_, local := l.(LocalLink)
+	return p.Runtime, assistantRuntimes(info, p.Workspace), &ToolTarget{
+		Node: p.Node, Workspace: p.Workspace, Local: local, Tools: info.Tools, Runtimes: info.Runtimes,
+	}
 }
 
 func (m *Manager) AssistantModels(ctx context.Context, target string) (AssistantModels, error) {
@@ -101,7 +120,10 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 	}
 	out := AssistantModels{Runtime: p.Runtime, CanEffort: info.Effort && !nativeCLI(p.Runtime)}
 	if local, ok := l.(LocalLink); ok {
-		out.ModelCatalog = local.N.Models(ctx, p.Runtime)
+		out.ModelCatalog, err = local.N.ProjectModels(ctx, p.Runtime, p.Workspace)
+		if err != nil {
+			return AssistantModels{}, err
+		}
 	} else if remote, ok := l.(*remoteLink); ok && info.ModelCatalog {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()

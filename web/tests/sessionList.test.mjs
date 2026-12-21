@@ -1,12 +1,79 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byPriority, canHide, filterSessions, groupSessions, organize, sessionView } from "../src/lib/sessionList.ts";
+import { byPriority, canHide, filterSessions, groupSessions, organize, sessionProjects, sessionView } from "../src/lib/sessionList.ts";
 
 function entry(id, state, prefs, path = "/work/app", node = "dev", updatedAt = "2026-01-01T00:00:00Z") {
   return organize({ id, state, title: "原名 " + id, updatedAt, meta: "Claude Code" },
     node, path, "claude-code", "thread-" + id, prefs);
 }
 const ids = rows => rows.map(a => a.id);
+
+test("project tabs filter before the daily limit, preserving pins, history and repository identity", () => {
+  const rows = Array.from({ length: 8 }, (_, index) => entry(String(index), "idle", {}, "/work/other"));
+  const team = { id: "parent", title: "更新网站" };
+  const ninth = { ...entry("ninth", "idle", {}, "/work/site/mobile"), projectRoot: "/work/site/", team };
+  const cases = [
+    ...rows, ninth, { ...entry("branch", "idle", { pinned: true }, "/tree/branch"), projectRoot: "/work/site" },
+    entry("past", "stopped", {}, "/work/site"),
+    { ...entry("remote", "working", {}, "/work/site", "office"), team },
+    entry("private", "idle", { hiddenAt: ninth.updatedAt }, "/secret"),
+    entry("archived", "stopped", {}, "/archive", "dev", "2026-01-04T00:00:00Z"),
+  ];
+  const { choices, groups } = sessionProjects(cases, false, Date.parse(ninth.updatedAt));
+  assert.deepEqual(choices.map(choice => choice.name), ["other", "site · dev", "site · office"]);
+  assert.equal(choices[1].detail, "site · dev · /work/site");
+  assert.ok(choices.every(choice => !choice.menuOnly));
+  const selected = groups.get(choices[1].key).items;
+  assert.deepEqual(ids(selected), ["ninth", "branch", "past"]);
+  assert.deepEqual(groupSessions(selected, "recent", false, Date.parse(ninth.updatedAt)).map(group =>
+    [group.name, ids(group.items)]), [["置顶", ["branch"]], ["今天", ["ninth"]], ["历史会话", ["past"]]]);
+  assert.deepEqual(ids(filterSessions(selected, "最近", "更新 mobile")), ["ninth"]);
+  assert.deepEqual(ids(filterSessions(selected, "历史", "")), ["past"]);
+});
+
+test("recent projects use seven local dates, live work survives and history stays chronological", () => {
+  const now = new Date(2026, 2, 10, 12).getTime();
+  const dated = (name, day, state = "idle", prefs = {}) =>
+    entry(name, state, prefs, "/work/" + name, "dev", new Date(2026, 2, day).toISOString());
+  const rows = [
+    dated("archive", 1, "stopped", { pinned: true }), dated("newer", 10, "stopped"),
+    dated("week", 4), dated("old", 3), dated("pending", 2, "needs"), dated("running", 1, "working"),
+    dated("queued", 1, "queued"), dated("fresh", 9),
+  ];
+  const choices = sessionProjects(rows, false, now).choices;
+  assert.deepEqual(choices.filter(choice => !choice.menuOnly).map(choice => choice.name),
+    ["fresh", "week", "pending", "running", "queued"]);
+  assert.deepEqual(choices.filter(choice => choice.menuOnly).map(choice => choice.name), ["old"]);
+  assert.deepEqual(ids(groupSessions(rows, "recent", false, now).at(-1).items), ["newer", "archive"]);
+  assert.deepEqual(ids(filterSessions(rows, "历史", "archive")), ["archive"]);
+  assert.deepEqual(ids(filterSessions(rows, "最近", "old")), ["old"]);
+  assert.deepEqual(sessionProjects(rows.slice(0, 2), false, now).choices, []);
+});
+
+test("hidden-only projects stay private until browsing hidden sessions", () => {
+  const date = "2026-01-01T00:00:00Z";
+  const rows = [
+    entry("visible", "idle"),
+    entry("hidden", "idle", { hiddenAt: date }, "/other/app"),
+    entry("old", "stopped", { hiddenAt: date }, "/other/docs"),
+  ];
+  assert.deepEqual(sessionProjects(rows).choices.map(choice => choice.name), ["app"]);
+  const hidden = sessionProjects(rows, true);
+  assert.deepEqual(hidden.choices.map(choice => choice.name), ["app", "docs"]);
+  assert.deepEqual(ids(filterSessions(hidden.groups.get(hidden.choices[0].key).items, "已隐藏", "")), ["hidden"]);
+});
+
+test("different paths on one computer never share a project even with duplicate directory names", () => {
+  const { choices, groups } = sessionProjects([
+    entry("one", "idle", {}, "D:\\one\\app\\"),
+    entry("two", "idle", {}, "D:\\two\\app"),
+    entry("root", "idle", {}, "/"),
+    entry("missing", "idle", {}, ""),
+  ]);
+  assert.equal(groups.size, 4);
+  assert.equal(new Set(choices.map(choice => choice.name)).size, 4);
+  assert.deepEqual(choices.map(choice => ids(groups.get(choice.key).items)), [["one"], ["two"], ["root"], ["missing"]]);
+});
 
 test("prioritizes requests then active work, sorts timestamp offsets and keeps pinned history unique", () => {
   const entries = [

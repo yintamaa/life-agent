@@ -5,6 +5,15 @@ import "./topics.css";
 export type Topic = { id: string; title: string; created: number };
 export type Line = { author: string; text: string; type?: string };
 
+export function stripActions(text: string) {
+  for (let start = text.lastIndexOf("```xiaoci"); start >= 0; start = start > 0 ? text.lastIndexOf("```xiaoci", start - 1) : -1) {
+    if (start > 0 && text[start - 1] !== "\n") continue;
+    const block = /^```xiaoci[ \t]*\r?\n[\s\S]*?```/.exec(text.slice(start));
+    if (block) { text = text.slice(0, start) + text.slice(start + block[0].length); break; }
+  }
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function TopicHistory({ current, resume, list, read, renderLine }: {
   current?: string; resume: () => void;
   list: () => Promise<Topic[]>; read: (id: string) => Promise<Line[]>;

@@ -1,8 +1,12 @@
 <div align="center">
 
-# life-agent
+# 小刺 Moki
 
-**一个自托管的消息工作台。看今天有哪些事要处理，把任务交给你电脑上的 Agent。**
+**有事，交给小刺。**
+
+小刺是你的自托管 AI 工作平台。把消息整理成待办，把任务交给电脑上的 Agent，在手机上看进度、处理审批。
+
+原名 Life Agent。仓库、安装包和命令沿用原名，已有设备无需因改名重新配对。
 
 [下载 App](https://yintamaa.github.io/life-agent/) · [快速开始](#快速开始) · [消息验证范围](docs/guide.md#渠道) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
 

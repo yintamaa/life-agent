@@ -1,0 +1,59 @@
+diff --git a/extensions/larkx/src/larkx_persona/connector.py b/extensions/larkx/src/larkx_persona/connector.py
+--- a/extensions/larkx/src/larkx_persona/connector.py
++++ b/extensions/larkx/src/larkx_persona/connector.py
+@@ -1305,5 +1305,5 @@
+                     mid, until = recent.get(pos, ("", 0))
+                     if pos >= first and row["id"] == mid and until > now:
+-                        page[pos] = _archive_message(row)
++                        page[pos] = _archive_message(row, self._account_id)
+                         verified[pos] = (mid, until)
+             missing = [pos for pos in range(first, end) if pos not in page]
+@@ -1327,5 +1327,5 @@
+                 row = self._same_chat_message(chat, m["id"])
+                 if row and row["position"] == pos:
+-                    page[pos] = _archive_message(row)
++                    page[pos] = _archive_message(row, self._account_id)
+                     verified[pos] = (row["id"], now + 30)
+             if len(self._recent_history) >= 64:
+@@ -1925,4 +1925,4 @@
+         return {
+             "chat": info,
+-            "messages": [_archive_message(m) for m in rows],
++            "messages": [_archive_message(m, self._account_id) for m in rows],
+         }
+@@ -2253,9 +2253,11 @@
+-def _archive_message(m):
++def _archive_message(m, owner=""):
+     out = {"id": m["id"], "position": str(m["position"]), "sender_id": m["sender"], "sender_name": m["sender_name"],
+            "type": m["type"], "text": m["text"], "at": rfc3339(m["at"])}
+     if m["mine"]:
+         out["mine"] = True
+     elif m["sender"]:
+         out["sender_handles"] = [{"kind": "lark", "value": m["sender"]}]
++        if mention_request(m["text"], m.get("mentions"), owner) is not None:
++            out["mentioned"] = True
+     refs = [media_ref(m["id"], x["key"]) for x in m["media"] if x.get("key")]
+     if refs:
+diff --git a/extensions/larkx/tests/test_connector.py b/extensions/larkx/tests/test_connector.py
+--- a/extensions/larkx/tests/test_connector.py
++++ b/extensions/larkx/tests/test_connector.py
+@@ -1518,3 +1518,19 @@
++    def test_archive_requires_a_verified_owner_mention(self):
++        self.sign_in()
++        self.backend.chats["group"] = {"name": "Team", "last_position": 0, "mute": "normal"}
++        for position, (sender, target, label) in enumerate([
++            ("peer", ME, "@Me"), ("peer", "other", "@Me"), ("peer", ME, "bad"),
++            (ME, ME, "@Me"), ("peer", "all", "@Me"), ("peer", "", "@Me"),
++        ], 1):
++            msg = message(str(position), "group", position, kind="group", sender=sender,
++                          text="@Me review the plan", at_me=True)
++            msg["mentions"] = [{"id": target, "label": label, "start": 0, "end": 3}] if target else []
++            self.c.on_message(msg)
++        rows = self.c.archive_changes({})["batches"][0]["messages"]
++        self.assertEqual([row["id"] for row in rows if row.get("mentioned")], ["1"])
++        self.assertTrue(all("mentions" not in row for row in rows))
++        self.assertNotIn("mentioned", connector_mod._archive_message(self.c.store.message("1")))
++
+     def test_the_archive_walks_to_the_end_and_never_repeats(self):
+         self.sign_in()
+         for i in range(1, 4):

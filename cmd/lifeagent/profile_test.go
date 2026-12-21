@@ -113,6 +113,29 @@ func TestProfileRecovery(t *testing.T) {
 	}
 }
 
+func TestProfileKeepsPreviousLimit(t *testing.T) {
+	root, _ := blankStart(t)
+	addToolPath(t)
+	path, err := profilePath("codex", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := bytes.Replace(generated, []byte("max_concurrent: 20\n"), []byte("max_concurrent: 2\n"), 1)
+	if err := os.WriteFile(path, previous, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := profilePath("codex", root); err != nil || again != path {
+		t.Fatal("cannot reopen previous project", again, err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || !bytes.Equal(saved, previous) {
+		t.Fatal("changed previous configuration", err)
+	}
+}
+
 func TestProfileLocalCodex(t *testing.T) {
 	if os.Getenv("LIFEAGENT_TEST_LOCAL_CODEX") != "1" {
 		t.Skip("opt in to local codex --version")

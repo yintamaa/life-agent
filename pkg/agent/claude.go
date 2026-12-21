@@ -2,26 +2,21 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
-
-	"crypto/rand"
 )
 
 // ClaudeCode drives `claude -p --output-format stream-json`.
-//
-// Approvals: we pass a per-invocation settings file that registers a
-// PreToolUse hook (`lifeagent hook`). Every tool call blocks on that hook,
-// which asks the node's policy and, if needed, a human on any device.
-// `--permission-prompts none` makes sure nothing else can prompt (there is
-// no TTY), so the hook's allow/deny is the decision.
 type ClaudeCode struct {
 	Path           string
-	PermissionMode string        // default acceptEdits
+	PermissionMode string
 	HookTimeout    time.Duration // how long a tool call may wait for a human
 }
 
@@ -68,14 +63,21 @@ func (c *ClaudeCode) hookSettings(command string) ([]byte, error) {
 // Run implements Runtime. spec.SessionID: empty → a new session is created
 // with a fresh id (reported via EvSession); otherwise the turn resumes it.
 func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error {
-	mode := c.PermissionMode
-	if mode == "" {
-		mode = "acceptEdits"
+	if spec.ReadOnly && spec.HookCommand == "" {
+		return errors.New("Claude Code 只读任务缺少权限钩子")
 	}
-	args := []string{"-p", spec.Prompt, "--output-format", "stream-json", "--verbose",
-		"--permission-mode", mode, "--permission-prompts", "none"}
-	if spec.PublishInput != nil {
-		args = append([]string{"-p", "--input-format", "stream-json"}, args[2:]...)
+	stream := spec.PublishInput != nil || spec.Approve != nil
+	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
+	if c.PermissionMode != "" {
+		args = append(args, "--permission-mode", c.PermissionMode)
+	}
+	if stream {
+		args = append(args, "--input-format", "stream-json")
+	}
+	if spec.HookCommand != "" {
+		args = append(args, "--permission-prompts", "none")
+	} else if spec.Approve != nil {
+		args = append(args, "--permission-prompt-tool", "stdio")
 	}
 	if spec.ForkFrom != "" {
 		args = append(args, "--resume", spec.ForkFrom, "--fork-session")
@@ -109,6 +111,9 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 		f.Close()
 		args = append(args, "--settings", f.Name())
 	}
+	if !stream {
+		args = append(args, "--", spec.Prompt)
+	}
 	cmd := exec.CommandContext(ctx, c.path(), args...)
 	cmd.Dir = spec.Workdir
 	cmd.Env = append(os.Environ(), spec.Env...)
@@ -125,7 +130,7 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 		}
 	}
 	var err error
-	if spec.PublishInput != nil {
+	if stream {
 		err = runInputs(ctx, cmd, spec, consume)
 	} else {
 		err = runJSONL(ctx, cmd, consume)
@@ -143,16 +148,52 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	return err
 }
 
+type claudeControl struct {
+	Type, Subtype string
+	ID            string `json:"request_id"`
+	Request       struct {
+		Subtype string
+		Tool    string `json:"tool_name"`
+		Input   json.RawMessage
+		Reason  string `json:"decision_reason"`
+	}
+}
+
+func (control claudeControl) response(ctx context.Context, spec Spec) any {
+	request := control.Request
+	decision := map[string]any{"behavior": "deny", "message": "操作未获批准"}
+	var fields map[string]json.RawMessage
+	if spec.Approve != nil && !spec.ReadOnly && spec.HookCommand == "" && request.Subtype == "can_use_tool" &&
+		strings.TrimSpace(request.Tool) != "" && request.Tool != "AskUserQuestion" && request.Tool != "ExitPlanMode" &&
+		json.Unmarshal(request.Input, &fields) == nil && len(fields) > 0 {
+		detail := string(request.Input)
+		if request.Tool == "Bash" {
+			var command string
+			if json.Unmarshal(fields["command"], &command) != nil || strings.TrimSpace(command) == "" {
+				detail = ""
+			}
+		}
+		if detail != "" && ctx.Err() == nil && spec.Approve(ctx, request.Tool, detail, request.Reason) && ctx.Err() == nil {
+			decision = map[string]any{"behavior": "allow", "updatedInput": request.Input}
+		}
+	}
+	return map[string]any{"type": "control_response", "response": map[string]any{
+		"subtype": "success", "request_id": control.ID, "response": decision,
+	}}
+}
+
 // parseClaude maps one stream-json line to zero or more Events.
 func parseClaude(line []byte) []Event {
 	var v struct {
-		Type      string  `json:"type"`
-		Subtype   string  `json:"subtype"`
-		SessionID string  `json:"session_id"`
-		Result    string  `json:"result"`
-		IsError   bool    `json:"is_error"`
-		CostUSD   float64 `json:"total_cost_usd"`
-		Message   struct {
+		Type       string   `json:"type"`
+		Subtype    string   `json:"subtype"`
+		SessionID  string   `json:"session_id"`
+		Result     string   `json:"result"`
+		IsError    bool     `json:"is_error"`
+		CostUSD    *float64 `json:"total_cost_usd"`
+		Usage      json.RawMessage
+		ModelUsage json.RawMessage
+		Message    struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
@@ -165,7 +206,18 @@ func parseClaude(line []byte) []Event {
 			return []Event{{Type: EvSession, SessionID: v.SessionID}}
 		}
 	case "result":
-		return []Event{{Type: EvResult, Text: v.Result, IsError: v.IsError, CostUSD: v.CostUSD, SessionID: v.SessionID}}
+		result := Event{Type: EvResult, Text: v.Result, IsError: v.IsError, SessionID: v.SessionID, Usage: uncachedUsage(v.Usage)}
+		if v.CostUSD != nil && *v.CostUSD >= 0 {
+			result.CostUSD = *v.CostUSD
+			result.CostReported = true
+		}
+		var models map[string]json.RawMessage
+		if json.Unmarshal(v.ModelUsage, &models) == nil && len(models) == 1 {
+			for model := range models {
+				result.Model = model
+			}
+		}
+		return []Event{result}
 	case "assistant", "user":
 		var blocks []map[string]any
 		if json.Unmarshal(v.Message.Content, &blocks) != nil {

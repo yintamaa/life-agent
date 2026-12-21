@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
+import { UsageShortcut } from "./UsageShortcut";
 import { Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -12,9 +13,8 @@ export type NavKey = string;
 
 interface Item { key: NavKey; label: string; icon: LucideIcon; badge?: number; alert?: boolean }
 
-export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, approvalAlert = false, mood,
+export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, approvalAlert = false, mood,
   sessions, onSessions, onNewSession, peek, onPeek }: {
-  groupSize: number;
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
@@ -51,11 +51,12 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
   return (
     <aside className="sidebar">
       <div className="rail-top">
-        <button className="brand" onClick={() => onNavigate("today")} aria-label="life-agent 首页">
+        <button className="brand" onClick={() => onNavigate("today")} aria-label="小刺工作台首页">
           <Hedgehog mood={mood} size={32} animate={false} />
-          <span className="brand-name">Life Agent</span>
+          <span className="brand-name">小刺工作台</span>
         </button>
         <AppearancePicker />
+        <UsageShortcut />
         <button className="rail-search" aria-label="搜索会话与消息" title="搜索会话与消息 (⌘K)" onClick={onSearch}><Search size={17}/></button>
       </div>
       <nav className="nav-scroll" aria-label="主导航">
@@ -74,7 +75,7 @@ export function Sidebar({ groupSize, active, onNavigate, onSearch, memoryBadge =
           {row({ key: "settings", label: "设置", icon: Settings })}
         </div>
         </div>
-        <SessionRail onNewSession={onNewSession} pageSize={groupSize} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
+        <SessionRail onNewSession={onNewSession} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />
       </nav>
     </aside>
   );

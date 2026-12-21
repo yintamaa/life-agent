@@ -1,0 +1,20 @@
+.dialogue-input .btn { flex: none; white-space: nowrap; }
+.dialogue-scope, .dialogue-pages {
+  display: flex; gap: 10px; align-items: center; padding: 9px 14px;
+  color: var(--text-2, CanvasText); font-size: 12px;
+}
+.dialogue-scope select { flex: none; }
+.dialogue-pages { justify-content: center; }
+.dialogue-results .hit { padding-block: 12px; }
+.dialogue-results .hit:hover { background: var(--hover, #8882); }
+.dialogue-results .hit-main { gap: 5px; }
+.dialogue-results .hit-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dialogue-results .dialogue-snippet { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.dialogue-snippet mark { background: var(--badge-bg, #ffe49e); color: var(--badge-fg, #4e3213); border-radius: 3px; }
+.dialogue-results .hit-main small { padding: 0; overflow-wrap: anywhere; }
+.dialogue-input:has(input:focus) ~ .dialogue-results .is-cursor { outline: 2px solid currentColor; outline-offset: -2px; }
+.dialogue-match { border-radius: 10px; outline: 2px solid var(--accent, Highlight); outline-offset: 3px; scroll-margin: 16px; }
+@media (pointer: coarse), (max-width: 760px) {
+  .dialogue-pages button, .dialogue-input button, .dialogue-scope select { min-height: 48px; }
+  .dialogue-input .btn { padding-inline: 6px; }
+}

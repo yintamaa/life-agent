@@ -6,6 +6,24 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-134 | 整理工作区改动并推送主线 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-134.md) | 核对公开范围、提交内容和远端 main |
+| TASK-133 | 沿用底层 Agent 的原生权限与审批设置 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-133.md) | 检查五种运行时的启动、续聊、审批和只读边界，保留合并版积压改动 |
+| TASK-132 | 本机工作台积压改动合并上线与后续及时更新 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-132.md) | c44f49cf 已在线，节点、网页、用量和 10 条会话关联复核通过。按要求立即升级，已修复一条中断任务状态。真机和续聊待验 |
+| TASK-131 | 本机上线会话去重和平台停止入口 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-131.md) | 去重已随 TASK-132 合并版上线，待实际取消、续聊及手机复验 |
+| TASK-130 | 共享 Codex 提示和会话中断入口排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-130.md) | 核对 3 条平台任务和原窗口索引，三端离线复现提示与停止入口，未改产品 |
+| TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-129.md) | 续调项目范围，默认只显示近期项目，历史会话按时间查找 |
+| TASK-128 | 小刺 Moki 品牌更名 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-128.md) | 英文名确定为 Moki，待正式环境和设备升级验证 |
+| TASK-127 | 默认发现运行工具与 Orca 支持清单对照 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-127.md) | 候选包已测 T3 项目启停与公网 TRAE 同名拦截，Orca 对照完成，待正式 Hub、CLI 回复和真机验收 |
+| TASK-126 | 会话查找、紧凑显示、子代理折叠与 Orca 对照 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-126.md) | 列表显示按钮、正文检索和子代理折叠已打包，三端模拟及本机记录只读复验通过，待正式切换和真机验收 |
+| TASK-125 | Orca 源码对照与商业模式 | blocked | P1 | agent | 2026-12-21 | [context](context/TASK-125.md) | 已核对 fd496e6 源码与商业边界，独立克隆受父目录写入与 GitHub 网络限制 |
+| TASK-124 | 减少切换会话与调整思考等级时的扫描等待 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-124.md) | 候选节点同会话冲突读取中位 374→10 毫秒，隔离 Codex 后续档位应用和回读 160→51 毫秒，待正式切换和三端复验 |
+| TASK-123 | 工作台 Agent 用量统计 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-123.md) | TASK-132 正式进程已升级，用量接口返回 30 天数据，三端模拟入口和草稿恢复通过，真机及实发待验 |
+| TASK-122 | 会话切换与思考等级等待耗时排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-122.md) | 节点 12 组冲突对照、4 组回放和独立 Codex 回读，定位扫描等待，未变更产品 |
+| TASK-121 | 普通会话插话和后台排队 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-121.md) | 本机正式 Hub 已更新，Codex 插话、单次排队、停止与续聊通过，Android 模拟器已测，待桌面实键、真机及其他运行时补验 |
+| TASK-120 | 提高单机默认后台并发 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-120.md) | 本机在线节点及新建项目均为 20，隔离 Hub 满载、补位与取消通过。五种运行时真实并发验收待补 |
+| TASK-119 | 新建会话选择工作区的源码调研与方案 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-119.md) | 桌面实测唯一候选，核对三个上游源码和三组参考案例，交付设计建议，未变更产品 |
+| TASK-118 | 每日优先事项与聊天自动转待办 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-118.md) | 第二版支持私聊接手、本人决策和初稿建议、新急事提醒。飞书提及补丁离线验证通过，待安装、正式 Hub 增量和真机验收 |
+| TASK-117 | 统一模型与思考等级选择器 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-117.md) | 本机已更新，正式 Web 选模切档与 Android 模拟器回归通过，iOS 界面、真机和执行回执待验 |
 | TASK-116 | 飞书历史日历和消息展示 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-116.md) | 原本地 091，与主线富文本合并，待三端实测 |
 | TASK-115 | 业务流程可视化编排与复用 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-115.md) | 原本地 079，待正式绑定验证 |
 | TASK-114 | 小刺目标模式自主协作 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-114.md) | 原本地 078，待真实运行时验证 |
@@ -19,7 +37,7 @@
 | TASK-106 | 消息栏目与渠道端到端验收 | in_progress | P0 | agent | 2026-12-20 | [context](context/TASK-106.md) | 已撤下 12 类推荐，修复手机来源误报。四平台真实接入待授权和真机验证 |
 | TASK-105 | 小刺日常对话减负与执行进度 | completed | P0 | agent | 2026-12-20 | [context](context/TASK-105.md) | 主工作台真实首问 263 token，追问、升级、工具进度及重载通过 |
 | TASK-104 | Android 安装包与下载入口 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-104.md) | 0.3.3 官网下载、系统安装器覆盖升级与首次配对通过，实体手机安装和通知待验 |
-| TASK-103 | PD RSI 首次接入、Android 安装与 CLI 能力 | in_progress | P1 | agent | 2026-12-20 | [context](context/TASK-103.md) | 小刺和今天均可选四工具，T3 小刺对话与追问通过，TRAE 待登录 |
+| TASK-103 | PD RSI 首次接入、Android 安装与 CLI 能力 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-103.md) | 当前节点只启用三项，初始化不会补配。T3 和公网 TRAE CLI 默认可见性、启用和正式运行待验 |
 | TASK-102 | UX RSI 自动选型、适配与发布 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-102.md) | 独立包 3 项、前端 50 项、五宽度、调度与热更新验证 |
 | TASK-101 | README 首屏与上手指引 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-101.md) | 链接、构建、配置测试和零连接器启动通过 |
 | TASK-100 | 按节点选择 Hub、匹配码与公网中继 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-100.md) | 独立包、全量 Go、双端浏览器与本机中继实测通过，真实外网待验 |

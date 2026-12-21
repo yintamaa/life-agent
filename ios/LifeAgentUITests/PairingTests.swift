@@ -44,6 +44,27 @@ final class PairingTests: XCTestCase {
         let notice = app.staticTexts["模拟器收到了新消息"]
         XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["关闭"].firstMatch.tap()
+        let create = web.buttons["新建会话"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 20))
+        create.tap()
+        func control(_ name: String) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        }
+        XCTAssertTrue(control("思考等级，默认（高）").waitForExistence(timeout: 20))
+        control("模型，跟随默认").tap()
+        let search = control("搜索模型名称或 ID")
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("fast")
+        let fast = control("示例快速模型 / sample-fast")
+        XCTAssertTrue(fast.waitForExistence(timeout: 10))
+        fast.tap()
+        let changed = control("思考等级，默认（低）")
+        XCTAssertTrue(changed.waitForExistence(timeout: 10))
+        changed.tap()
+        web.buttons["关闭思考等级"].tap()
+        XCTAssertTrue(changed.waitForExistence(timeout: 10))
+        web.buttons["返回"].firstMatch.tap()
         // Read a real task through the paired HTTPS transport and bridge.
         let messages = web.buttons["消息"]
         XCTAssertTrue(messages.waitForExistence(timeout: 35), app.debugDescription)

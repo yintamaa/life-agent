@@ -1,13 +1,20 @@
 import { deskPreview } from "../lib/deskPreview";
-import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
+import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { dirName, isLiveAgent } from "../lib/agents";
+import { AGENT_STATE, dirName, isLiveAgent, outsideKey, parseOutsideKey } from "../lib/agents";
+import { relTime } from "../lib/time";
+import { api } from "../api";
 import { useStableCursor } from "../packages/controls/useStableCursor";
-import { OriginSwitch, originLabels } from "../packages/origin";
-import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
+import { QueryFeedback, useQueryRecovery } from "../packages/controls";
+import { byOrigin, OriginSwitch, originLabels, sessionBranches } from "../packages/origin";
+import { SessionDisplay } from "../packages/preferences";
+import { ProjectTabs, projectShortcuts, type ProjectChoice } from "../packages/project-tabs";
+import { DialogueSearch, type DialoguePosition, type DialogueRequest } from "../packages/session-search";
+import { canHide, filters, filterSessions, groupSessions, sessionProjects, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import { AgentRow } from "./AgentRow";
+import { StatusMark } from "./StatusMark";
 import type { Sessions } from "./useSessions";
 
 interface ListProps {
@@ -71,7 +78,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     setActions(null);
     trigger.current?.focus({ preventScroll: true });
   }
-  return <div className={"session-row" + (compact ? " compact" : "")}
+  return <div className={"session-row" + (compact ? " compact" : "") + (sessions.display.value.compactSessions ? " dense" : "")}
     onKeyDown={e => {
       if (actions && e.key === "Escape" && !e.nativeEvent.isComposing) {
         e.preventDefault(); e.stopPropagation(); close();
@@ -79,7 +86,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     }}>
     {!compact && item.pinned && <Pin className="session-pinned" size={13} aria-label="已置顶"/>}
     <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
-      project={compact && showActivity ? (deskPreview ? location || item.meta : sessions.view === "recent" ? project : undefined) : undefined}
+      project={compact && showActivity ? (deskPreview ? location || item.meta : project) : undefined}
       subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title="整理会话" aria-label={"整理会话 " + item.title}
       aria-haspopup="menu" aria-controls={actions ? panelId : undefined}
@@ -129,37 +136,98 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   </div>;
 }
 
-function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize: number; group: SessionGroup; first: boolean }) {
+type Branches = ReturnType<typeof sessionBranches<SessionEntry>>;
+
+function nativeChildren(item: SessionEntry, nested: SessionEntry[]) {
+  return [item, ...nested].flatMap(parent => (parent.subagents ?? []).map(child => ({
+    ...child, key: JSON.stringify([parent.node, child.id]),
+  })));
+}
+
+function SessionBranch({ item, nested = [], compact, expanded, toggle, ...props }: ListProps & {
+  item: SessionEntry; nested?: SessionEntry[]; compact?: boolean; expanded: boolean; toggle: () => void;
+}) {
+  const id = useId();
+  const native = nativeChildren(item, nested);
+  const children = [...nested, ...native];
+  const needs = children.filter(row => row.state === "needs").length;
+  const running = children.filter(row => row.state === "working" || row.state === "queued").length;
+  const failed = children.filter(row => row.state === "failed").length;
+  return <>
+    <SessionRow {...props} item={item} compact={compact}/>
+    {children.length > 0 && <>
+      <button type="button" className="session-branch" aria-expanded={expanded} aria-controls={expanded ? id : undefined} onClick={toggle}>
+        <ChevronRight size={13} className={"nav-chev" + (expanded ? " is-open" : "")} aria-hidden/>
+        {children.length} 个子代理
+        {needs > 0 && <strong>{needs} 等你</strong>}
+        {failed > 0 && <span className="error">{failed} 失败</span>}
+        {running > 0 && <span>{running} 进行中</span>}
+      </button>
+      {expanded && <div id={id} className="session-children" role="group" aria-label={item.title + " 的子代理"}>
+        {nested.map(child => <SessionRow key={child.id} {...props} item={child} compact={compact}/>)}
+        {native.map(child => <details key={child.key} className="native-child">
+          <summary><StatusMark state={child.state}/><b>{child.title}</b><span>{AGENT_STATE[child.state].label}</span></summary>
+          <small>原窗口 · 只读 · {relTime(child.updated_at)}</small>
+          {child.state === "needs" && <p>请到主会话的原窗口确认</p>}
+          <p>{child.last_text || "暂无可显示的回复"}</p>
+        </details>)}
+      </div>}
+    </>}
+  </>;
+}
+
+function useExpanded(initial: string[] = []) {
+  const [expanded, setExpanded] = useState(initial);
+  const toggle = (id: string) => setExpanded(ids => ids.includes(id) ? ids.filter(key => key !== id) : [...ids, id]);
+  return { expanded, toggle, setExpanded };
+}
+
+type GroupPosition = { collapsed?: boolean; limit: number; expanded: string[]; selected: string | null };
+type RailPosition = { top: number; groups: Map<string, GroupPosition> };
+
+function RailGroup({ pageSize, group, first, branches, position, ...props }: ListProps & {
+  pageSize: number; group: SessionGroup; first: boolean; branches: Branches; position: RailPosition;
+}) {
   const { items, key, name, detail } = group;
-  const live = items.filter(a => isLiveAgent(a.state)).length;
-  const needs = items.filter(a => a.state === "needs").length;
-  const index = items.findIndex(a => a.id === props.selected);
-  const [collapsed, fold] = useState<boolean>();
-  const defaultFolded = props.sessions.view === "recent"
-    ? key !== "date:今天" && key !== "pins"
-    : key === "history" || (!!detail && !live && !first);
+  const members = items.flatMap(item => {
+    const nested = branches.children.get(item.id) ?? [];
+    return [item, ...nested, ...nativeChildren(item, nested)];
+  });
+  const live = members.filter(a => isLiveAgent(a.state)).length;
+  const needs = members.filter(a => a.state === "needs").length;
+  const owner = props.selected ? branches.owners.get(props.selected) : undefined;
+  const index = items.findIndex(a => a.id === (owner ?? props.selected));
+  const saved = position.groups.get(key);
+  const { expanded, toggle, setExpanded } = useExpanded(saved?.expanded);
+  const [collapsed, fold] = useState(saved?.collapsed);
+  const defaultFolded = key !== "date:今天" && key !== "pins" &&
+    !(first && key !== "history" && (key !== "date:更早" || props.sessions.projects.value));
   const folded = collapsed ?? defaultFolded;
-  const [limit, setLimit] = useState(pageSize);
+  const [limit, setLimit] = useState(saved?.limit ?? pageSize);
   const active = key !== "history" && index >= 0 ? props.selected : null;
-  useEffect(() => {
-    if (active) fold(false);
-  }, [active]);
+  useLayoutEffect(() => {
+    if (active && position.groups.get(key)?.selected !== active) {
+      fold(false);
+      if (owner) setExpanded(ids => ids.includes(owner) ? ids : [...ids, owner]);
+    }
+    position.groups.set(key, { collapsed, limit, expanded, selected: active });
+  }, [position, key, active, owner, collapsed, limit, expanded, setExpanded]);
   const visible = items.slice(0, limit);
   // Opening an older result must not mount hundreds of rows to reach it.
   if (index >= limit) visible.push(items[index]);
-  const Icon = key === "pins" ? Pin : key.startsWith("team:") ? ListTree : detail ? Folder : null;
   return <section className={key === "history" ? "session-history" : ""}>
     <button className="rail-agents-title" aria-expanded={!folded} title={detail} onClick={() => {
       fold(!folded); setLimit(pageSize);
     }}>
       <ChevronRight size={13} className={"nav-chev" + (folded ? "" : " is-open")} aria-hidden />
-      {Icon && <Icon size={13}/>}<span className={"session-label" + (Icon === Folder ? " directory" : "")}><bdi>{name}</bdi></span>
+      {key === "pins" && <Pin size={13}/>}<span className="session-label"><bdi>{name}</bdi></span>
       <span className={"nav-group-hint" + (needs ? " waiting" : "")}>
         {needs ? needs + " 等你" : live ? live + " 活跃" : items.length}
       </span>
     </button>
     {!folded && <div className="rail-agents-list">
-      {visible.map(item => <SessionRow key={item.id} {...props} item={item} compact />)}
+      {visible.map(item => <SessionBranch key={item.id} {...props} item={item} compact nested={branches.children.get(item.id)}
+        expanded={expanded.includes(item.id)} toggle={() => toggle(item.id)}/>)}
       {(items.length > visible.length || limit > pageSize) && <div className="session-more">
         {items.length > visible.length && <button className="rail-agents-more" onClick={() => setLimit(limit + pageSize)}>
           更多 · 剩 {items.length - visible.length} 条</button>}
@@ -169,58 +237,122 @@ function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize:
   </section>;
 }
 
-export function SessionRail({ pageSize, search, onNewSession, ...props }: ListProps & { pageSize: number; onNewSession: () => void; search: (filter: SessionFilter) => void }) {
-  const { view, setView, entries, temporary } = props.sessions;
-  const now = useNow(view === "recent", 60000);
-  const groups = useMemo(() => groupSessions(entries, view, false, now), [entries, view, now]);
-  const rail = useRef<HTMLElement>(null);
-  const selectedGroup = groups.find(g => g.items.some(a => a.id === props.selected))?.key;
+function SessionEmpty({ sessions, clearProject, showAll, filtered, history }: {
+  sessions: Sessions; clearProject: () => void; showAll: () => void; filtered?: boolean; history?: boolean;
+}) {
+  const { origin, projects } = sessions;
+  const project = !history && projects.value;
+  return <div className="session-empty">
+    <span role="status">{project ? `${project.name} · ` : ""}
+      {filtered ? "没有匹配的会话" : origin === "all" ? "暂无会话" : `暂无${originLabels[origin]}的会话`}</span>
+    {project && <button type="button" onClick={clearProject}>查看全部项目</button>}
+    {origin !== "all" && <button type="button" onClick={showAll}>查看全部来源</button>}
+  </div>;
+}
+
+export function SessionRail({ search, onNewSession, ...props }: ListProps & { onNewSession: () => void; search: (filter: SessionFilter) => void }) {
+  const { projects, entries, projectEntries, temporary, display, origin, setOrigin } = props.sessions;
+  const pageSize = display.value.groupSize;
+  const now = useNow(true, 60000);
+  const branches = useMemo(() => {
+    if (!projects.value) return sessionBranches(entries, projectEntries);
+    const history = byOrigin(props.sessions.allEntries, origin).filter(item => item.state === "stopped");
+    return sessionBranches([...entries.filter(item => item.state !== "stopped"), ...history], projectEntries);
+  }, [entries, projectEntries, projects.value, props.sessions.allEntries, origin]);
+  const groups = useMemo(() => groupSessions(branches.roots, "recent", false, now), [branches, now]);
+  const rail = useRef<HTMLDivElement>(null);
+  const positions = useRef(new Map<string, RailPosition>());
+  const key = JSON.stringify([projects.value?.key, origin, pageSize]);
+  const position = useMemo(() => positions.current.get(key) ?? { top: 0, groups: new Map<string, GroupPosition>() }, [key]);
+  useLayoutEffect(() => {
+    positions.current.set(key, position);
+    if (rail.current) rail.current.scrollTop = position.top;
+  }, [key, position]);
+  const selected = props.selected && (branches.owners.get(props.selected) ?? props.selected);
+  const selectedGroup = groups.find(g => g.items.some(a => a.id === selected))?.key;
+  const lastKey = useRef(key);
   useEffect(() => {
-    if (!selectedGroup) return;
+    const changed = lastKey.current !== key;
+    lastKey.current = key;
+    if (!selectedGroup || changed) return;
     const id = requestAnimationFrame(() => rail.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(id);
-  }, [props.selected, selectedGroup, view]);
-  return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
+  }, [props.selected, selectedGroup, key]);
+  return <section className="rail-agents" aria-label="Agent 会话">
     <button aria-label="新建会话" className="rail-create" onClick={onNewSession}><Plus size={17}/>新建会话</button>
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
-      <select className="session-view" aria-label="会话排列方式" value={view}
-        title="按会话更新时间或所属项目浏览" onChange={e => setView(sessionView(e.target.value))}>
-        <option value="recent">最近活动</option>
-        <option value="projects">按项目</option>
+      <select className="session-view" aria-label="会话来源" value={origin}
+        onChange={event => setOrigin(event.target.value as typeof origin)}>
+        {Object.entries(originLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-
+      <SessionDisplay {...display}/>
     </div>
-    <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
-    {!entries.length && <small className="muted">{props.sessions.origin === "all" ? "暂无会话" : `暂无${originLabels[props.sessions.origin]}的会话`}</small>}
+    <ProjectTabs {...projects}/>
     {temporary && <small>偏好仅在本标签页生效</small>}
-    {groups.map((group, i) => <RailGroup pageSize={pageSize} key={pageSize + props.sessions.origin + view + group.key} first={i === 0} group={group} {...props} />)}
-    {entries.some(a => a.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}
+    <div className="rail-session-list" ref={rail} onScroll={event => { position.top = event.currentTarget.scrollTop; }}>
+      {(!groups.length || (projects.value && groups[0].key === "history")) &&
+        <SessionEmpty sessions={props.sessions} clearProject={() => projects.onChange(undefined)} showAll={() => setOrigin("all")}/>}
+      {groups.map((group, index) => <RailGroup pageSize={pageSize} key={key + group.key} first={index === 0} position={position}
+        group={group} branches={branches} {...props} />)}
+      {entries.some(item => item.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}
+    </div>
   </section>;
 }
 
-export interface PickerPosition {
-  query: string;
-  filter: SessionFilter;
-  scope?: Pick<SessionGroup, "key" | "name">;
-  limit: number;
-  top: number;
+const readDialogue = (key: string, signal: AbortSignal) => api.searchDialogue(JSON.parse(key), signal);
+
+function useDialogueResults(request: DialogueRequest | null) {
+  const result = useQueryRecovery(request ? JSON.stringify(request) : null, readDialogue, request?.node ? 0 : 250, () => 0);
+  return { ...result, feedback: <QueryFeedback query={result} label="对话正文"/> };
 }
 
-export function SessionPicker({ initial, browseByTouch, position, remember, ...props }: ListProps & {
+interface PickerPage {
+  limit: number;
+  top: number;
+  expanded?: string[];
+  target?: string;
+}
+
+export interface PickerPosition extends PickerPage {
+  query: string;
+  filter: SessionFilter;
+  scope?: ProjectChoice;
+  pages?: Map<string, PickerPage>;
+  dialogue?: DialoguePosition;
+}
+
+export function SessionPicker({ initial, browseByTouch, position, remember, openMatch, ...props }: ListProps & {
   initial: SessionFilter;
   browseByTouch: boolean;
   position?: PickerPosition;
   remember: (value: PickerPosition) => void;
+  openMatch: (id: string, seq: number) => void;
 }) {
   const [query, setQuery] = useState(position?.query ?? "");
+  const [dialogue, showDialogue] = useState(!!position?.dialogue);
   const [filter, setFilter] = useState(position?.filter ?? initial);
   const targetLabel = useId();
   const scrollRequested = useRef(false);
-  const [limit, setLimit] = useState(position?.limit ?? 30);
+  const { entries, allEntries, projectEntries, projects, display } = props.sessions;
+  const pageSize = display.value.groupSize;
+  const [limit, setLimit] = useState(position?.limit ?? pageSize);
+  const { expanded, toggle, setExpanded } = useExpanded(position?.expanded);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [scope, setScope] = useState<PickerPosition["scope"]>(position?.scope);
+  const pages = useRef(position?.pages ?? new Map<string, PickerPage>());
+  const restoreTop = useRef<number>();
+  const { value: scope, onChange: setScope } = projects;
+  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(allEntries, true).choices : undefined, [filter, allEntries]);
+  useLayoutEffect(() => {
+    if (position) setScope(position.scope);
+  }, [position, setScope]);
+  useLayoutEffect(() => {
+    if (list.current && restoreTop.current !== undefined) {
+      list.current.scrollTop = restoreTop.current;
+      restoreTop.current = undefined;
+    }
+  }, [scope?.key]);
   // Wait for showModal before restoring the list's scroll range.
   useEffect(() => {
     if (!position?.top) return;
@@ -228,33 +360,50 @@ export function SessionPicker({ initial, browseByTouch, position, remember, ...p
     return () => cancelAnimationFrame(frame);
   }, [position]);
   function open(id: string) {
-    remember({ query, filter, scope, limit, top: list.current?.scrollTop ?? 0 });
+    remember({ query, filter, scope, limit, expanded, pages: pages.current, top: list.current?.scrollTop ?? 0 });
     props.open(id);
   }
-  const { entries, view } = props.sessions;
-  const now = useNow(view === "recent", 60000);
-  const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "projects", true), [entries, filter]);
-  const selectedGroup = groups.find(g => g.key === scope?.key);
-  // Keep an empty scope when changing filters instead of showing unrelated projects.
+  const now = useNow(filter === "最近", 60000);
   const headings = new Map<string, string>();
-  const filtered = filterSessions(scope ? selectedGroup?.items ?? [] : entries, filter, query);
-  const matches = filter === "最近" && (view === "recent" || !scope)
-    ? groupSessions(filtered, view, true, now).flatMap(group => {
+  const history = filter === "历史";
+  const filtered = filterSessions(history ? byOrigin(allEntries, props.sessions.origin) : entries, filter, query);
+  const branches = sessionBranches(filtered, filter === "最近" && !query.trim() ? projectEntries : []);
+  const matches = filter === "最近"
+    ? groupSessions(branches.roots, "recent", true, now).flatMap(group => {
         headings.set(group.items[0].id, group.name);
         return group.items;
       })
-    : filtered;
+    : branches.roots;
   const cursor = useStableCursor(matches);
   const current = cursor.index;
   const target = matches[current];
   function locate() {
     input.current?.focus({ preventScroll: true });
     scrollRequested.current = true;
-    setLimit((Math.floor(current / 30) + 1) * 30);
+    setLimit((Math.floor(current / pageSize) + 1) * pageSize);
   }
   function reset() {
-    cursor.reset(); setLimit(30);
+    pages.current.clear();
+    cursor.reset(); setLimit(pageSize);
     if (list.current) list.current.scrollTop = 0;
+  }
+  function switchProject(next?: ProjectChoice) {
+    if (next?.key === scope?.key) return;
+    pages.current.set(scope?.key ?? "", { limit, expanded, top: list.current?.scrollTop ?? 0, target: target?.id });
+    const saved = pages.current.get(next?.key ?? "");
+    scrollRequested.current = false;
+    restoreTop.current = saved?.top ?? 0;
+    if (saved?.target) cursor.select(saved.target);
+    else cursor.reset();
+    setLimit(saved?.limit ?? pageSize);
+    setExpanded(saved?.expanded ?? []);
+    setScope(next);
+    if (!browseByTouch) input.current?.focus({ preventScroll: true });
+  }
+  function switchOrigin(next: Sessions["origin"]) {
+    props.sessions.setOrigin(next);
+    reset();
+    if (!browseByTouch) input.current?.focus({ preventScroll: true });
   }
   // Background updates must not pull the list away from a touch reader.
   useLayoutEffect(() => {
@@ -263,18 +412,17 @@ export function SessionPicker({ initial, browseByTouch, position, remember, ...p
     if (current < 0 || current >= limit) return;
     list.current?.children[current]?.scrollIntoView({ block: "nearest" });
   });
+  if (dialogue) return <DialogueSearch term={query} change={value => { setQuery(value); reset(); }}
+    useResults={useDialogueResults} touch={browseByTouch} position={position?.dialogue}
+    nodes={[...new Set(allEntries.filter(item => parseOutsideKey(item.id)).map(item => item.node))]}
+    title={(hit, node) => props.sessions.alias(node ? outsideKey({ node, id: hit.id }) : hit.id) || hit.title}
+    back={() => { showDialogue(false); reset(); }} open={(hit, dialogue) => {
+      remember({ query, filter, scope, limit, expanded, pages: pages.current, top: 0, dialogue });
+      openMatch(dialogue.node ? outsideKey({ node: dialogue.node, id: hit.id }) : hit.id, hit.seq);
+    }}/>;
   return <>
     <div className="modal-input">
-      {groups.length > 1 || scope ? <select className="session-view" aria-label="按分组查找" value={scope?.key ?? ""}
-        onChange={e => {
-          const group = groups.find(g => g.key === e.target.value);
-          setScope(group && { key: group.key, name: group.name });
-          reset(); if (!browseByTouch) input.current?.focus();
-        }}>
-        <option value="">所有项目</option>
-        {scope && !selectedGroup && <option value={scope.key}>{scope.name}</option>}
-        {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
-      </select> : <Search size={16} className="muted"/>}
+      <Search size={16} className="muted"/>
       <input autoFocus={!browseByTouch} ref={input} type="search" aria-label="查找会话" aria-describedby={targetLabel} placeholder={browseByTouch ? "搜索会话" : "搜索标题、项目、路径或 Agent"}
         value={query} onChange={e => { setQuery(e.target.value); reset(); }}
         onKeyDown={e => {
@@ -290,7 +438,7 @@ export function SessionPicker({ initial, browseByTouch, position, remember, ...p
             if (current >= limit) return locate();
             const next = current < 0 ? 0
               : Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
-            if (next >= limit) setLimit(limit + 30);
+            if (next >= limit) setLimit(limit + pageSize);
             if (next === current) {
               list.current?.children[current]?.scrollIntoView({ block: "nearest" });
               return;
@@ -299,15 +447,26 @@ export function SessionPicker({ initial, browseByTouch, position, remember, ...p
             cursor.select(matches[next].id);
           }
         }}/>
+      <SessionDisplay {...display} picker onChange={next => {
+        display.onChange(next);
+        if (next.groupSize !== pageSize) {
+          pages.current.clear();
+          setLimit(next.groupSize);
+          if (list.current) list.current.scrollTop = 0;
+        }
+      }}/>
     </div>
     <div className="session-filters">
-      <OriginSwitch label="搜索来源" value={props.sessions.origin} onChange={next => {
-        props.sessions.setOrigin(next); setScope(undefined); reset(); if (!browseByTouch) input.current?.focus();
-      }} />
+      <div className="session-origin-filter">
+        <OriginSwitch label="搜索来源" value={props.sessions.origin} onChange={switchOrigin} />
+        <button type="button" className="dialogue-trigger" title="按电脑搜索正文，范围独立于项目筛选" onClick={() => showDialogue(true)}><Search size={14}/>搜正文</button>
+      </div>
       {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
         setFilter(f); reset(); if (!browseByTouch) input.current?.focus();
       }}>{f}</button>)}
     </div>
+    {!history && <ProjectTabs choices={hiddenProjects ?? projects.choices} value={scope}
+      tabs={hiddenProjects ? projectShortcuts(hiddenProjects, [], scope) : projects.tabs} onChange={switchProject}/>}
     <div className="session-target" data-inline={!!target && current < limit} id={targetLabel}>
       {target && <>
         {current < limit && <span>回车打开</span>}
@@ -328,10 +487,12 @@ export function SessionPicker({ initial, browseByTouch, position, remember, ...p
     <div className="modal-results session-results" ref={list}>
       {matches.slice(0, limit).map((item, i) => <div key={item.id} className={current === i ? "is-cursor" : ""}>
         {headings.has(item.id) && <h3 className="session-result-group">{headings.get(item.id)}</h3>}
-        <SessionRow {...props} open={open} item={item} />
+        <SessionBranch {...props} open={open} item={item} nested={branches.children.get(item.id)}
+          expanded={expanded.includes(item.id)} toggle={() => toggle(item.id)}/>
       </div>)}
-      {!matches.length && <div className="modal-hint">{query ? "没有匹配的会话" : "暂无相关会话"}</div>}
-      {matches.length > limit && <button className="ask-more" onClick={() => setLimit(limit + 30)}>再显示 {Math.min(30, matches.length - limit)} 条</button>}
+      {!matches.length && <SessionEmpty sessions={props.sessions} history={history} filtered={!!query || filter !== "最近"}
+        clearProject={() => switchProject()} showAll={() => switchOrigin("all")}/>}
+      {matches.length > limit && <button className="ask-more" onClick={() => setLimit(limit + pageSize)}>再显示 {Math.min(pageSize, matches.length - limit)} 条</button>}
     </div>
   </>;
 }

@@ -1,0 +1,14 @@
+.runtime-list { display: grid; gap: 4px; margin-block: 10px; }
+.runtime-list > button { display: flex; justify-content: space-between; gap: 12px; min-height: 44px; align-items: center; flex-wrap: wrap; }
+.runtime-list > button span { font-size: .9em; color: var(--text-2); }
+.action-dialog.runtime-access {
+  width: min(420px, calc(100vw - 32px)); max-height: 85dvh; overflow: auto;
+  padding: 20px; overflow-wrap: anywhere; line-height: 1.6; font-size: 14px;
+}
+.runtime-access h3 { margin: 0 0 8px; font-size: 16px; }
+.runtime-access p { margin-block: 8px; }
+.runtime-access footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+.runtime-access [role=alert] { color: var(--err); }
+@media (pointer: coarse) {
+  .runtime-access footer button { min-height: 44px; }
+}

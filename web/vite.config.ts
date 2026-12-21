@@ -15,6 +15,8 @@ export default defineConfig({
       "/api/device/info": { target: hub },
       "/api/pairing": { target: hub },
       "/api/this-node": { target: hub },
+      "/api/nodes": { target: hub },
+      "/api/assistant": { target: hub },
       "/api": { target: hub, changeOrigin: true },
     },
   },

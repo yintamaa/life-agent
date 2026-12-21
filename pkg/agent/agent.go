@@ -28,19 +28,24 @@ const (
 	EvApproval   = "approval"    // a tool call is waiting for human approval (emitted by the node)
 	EvLog        = "log"         // CLI warnings etc.
 	EvError      = "error"
+	EvUsage      = "usage"
 	EvResult     = "result" // turn finished (Text = final message, CostUSD, IsError)
 )
 
 // Event is one normalized item of an agent's output stream.
 type Event struct {
-	Workdir     string `json:"workdir,omitempty"` // native session after deferred checkout
-	Chat        bool   `json:"chat,omitempty"`
-	InputTokens int64  `json:"input_tokens,omitempty"` // first observed request of this turn
-	Type        string `json:"type"`
-	Text        string `json:"text,omitempty"`
-	Tool        string `json:"tool,omitempty"`
-	Input       string `json:"input,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
+	Runtime      string      `json:"runtime,omitempty"`
+	Model        string      `json:"model,omitempty"`
+	Usage        *TokenUsage `json:"usage,omitempty"`
+	CostReported bool        `json:"cost_reported,omitempty"`
+	Workdir      string      `json:"workdir,omitempty"` // native session after deferred checkout
+	Chat         bool        `json:"chat,omitempty"`
+	InputTokens  int64       `json:"input_tokens,omitempty"` // first observed request of this turn
+	Type         string      `json:"type"`
+	Text         string      `json:"text,omitempty"`
+	Tool         string      `json:"tool,omitempty"`
+	Input        string      `json:"input,omitempty"`
+	SessionID    string      `json:"session_id,omitempty"`
 	// CallID pairs a tool call with its result (calls can run in parallel).
 	CallID  string    `json:"call_id,omitempty"`
 	CostUSD float64   `json:"cost_usd,omitempty"`
@@ -58,16 +63,15 @@ type Spec struct {
 	NativeWorkdir func(context.Context) (string, error)
 	Chat          *Chat
 	Preview       func(string) // transient assistant text, replaced on each update
-	// PublishInput is set only for the managed assistant, never for review tasks.
-	PublishInput func(LiveInput)
-	Approve      func(context.Context, string, string, string) bool
-	TaskID       string
-	Workdir      string
-	Prompt       string
-	ForkFrom     string // only the first turn of a takeover
-	SessionID    string // native session/thread id to resume; empty = new session
-	Model        string
-	Effort       string
+	PublishInput  func(LiveInput)
+	Approve       func(context.Context, string, string, string) bool
+	TaskID        string
+	Workdir       string
+	Prompt        string
+	ForkFrom      string // only the first turn of a takeover
+	SessionID     string // native session/thread id to resume; empty = new session
+	Model         string
+	Effort        string
 	// Env is appended to the CLI's environment (e.g. hook socket for approvals).
 	Env []string
 	// HookCommand is the command Claude Code runs for PreToolUse approval.

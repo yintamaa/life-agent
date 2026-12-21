@@ -85,7 +85,7 @@ func Run(args []string) error {
 		err = os.Chmod(path, 0600)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Life Agent 无法建立本机连接，保留普通终端模式")
+		fmt.Fprintln(os.Stderr, "小刺无法建立本机连接，保留普通终端模式")
 	} else {
 		go serve(ctx, ln, dir, pid, key)
 	}

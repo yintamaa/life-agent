@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -67,6 +68,24 @@ type RuntimeConfig struct {
 	Path     string `yaml:"path"`
 	Model    string `yaml:"model"`
 	Provider string `yaml:"provider"`
+	disabled bool
+}
+
+func (cfg *RuntimeConfig) UnmarshalYAML(unmarshal func(any) error) error {
+	var fields struct {
+		Enabled  *bool `yaml:"enabled"`
+		Path     string
+		Model    string
+		Provider string
+	}
+	if err := unmarshal(&fields); err != nil {
+		return err
+	}
+	*cfg = RuntimeConfig{Path: fields.Path, Model: fields.Model, Provider: fields.Provider}
+	if fields.Enabled != nil {
+		cfg.Enabled, cfg.disabled = *fields.Enabled, !*fields.Enabled
+	}
+	return nil
 }
 
 // Workspace is a directory agents may work in.
@@ -80,6 +99,7 @@ type Workspace struct {
 type Info struct {
 	Name          string          `json:"name"`
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
+	Tools         []ToolInfo      `json:"tools,omitempty"`
 	Workspaces    []WorkspaceInfo `json:"workspaces"`
 	MaxConcurrent int             `json:"max_concurrent,omitempty"`
 	// ForkTurns ensures an older node never silently starts an empty session.
@@ -94,10 +114,15 @@ type Info struct {
 // RuntimeInfo describes one detected CLI.
 type RuntimeInfo struct {
 	// Older T3/TRAE adapters accepted ordinary tasks but rejected Main.
-	MainTurns bool   `json:"main_turns,omitempty"`
-	Name      string `json:"name"`
-	Version   string `json:"version"`
-	Error     string `json:"error,omitempty"`
+	MainTurns  bool     `json:"main_turns,omitempty"`
+	Name       string   `json:"name"`
+	Version    string   `json:"version"`
+	Error      string   `json:"error,omitempty"`
+	Workspaces []string `json:"workspaces,omitempty"`
+}
+
+func (runtime RuntimeInfo) Available(workspace string) bool {
+	return runtime.Error == "" && (len(runtime.Workspaces) == 0 || slices.Contains(runtime.Workspaces, workspace))
 }
 
 // WorkspaceInfo describes one workspace.
@@ -109,8 +134,9 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
-	Chat    *agent.Chat  `json:"chat,omitempty"`
-	Preview func(string) `json:"-"`
+	Interactive bool         `json:"-"`
+	Chat        *agent.Chat  `json:"chat,omitempty"`
+	Preview     func(string) `json:"-"`
 	// Only set in-process for a server-generated, isolated delivery checkout.
 	DeliveryDir string `json:"-"`
 	ForkFrom    string `json:"fork_from,omitempty"`
@@ -169,6 +195,8 @@ type Node struct {
 	agyModels modelCache
 	infoMu    sync.Mutex
 	info      *Info
+	toolMu    sync.Mutex
+	scoped    map[string]scopedRuntime
 }
 
 type session struct {
@@ -190,7 +218,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		cfg.DataDir = "data"
 	}
 	cfg.DataDir = expandHome(cfg.DataDir)
-	cfg.Approval = cfg.Approval.WithDefaults()
+	cfg.Approval.Timeout = cfg.Approval.WithDefaults().Timeout
 	cfg.Claude.Path, cfg.Codex.Path = expandHome(cfg.Claude.Path), expandHome(cfg.Codex.Path)
 	if cfg.MaxConcurrent < 0 {
 		return nil, fmt.Errorf("max_concurrent must be >= 0, got %d", cfg.MaxConcurrent)
@@ -198,16 +226,16 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	n := &Node{foreground: scheduler.NewPool(1), workers: scheduler.NewPool(cfg.MaxConcurrent), cfg: cfg, hub: hub, runtimes: map[string]agent.Runtime{},
 		sessions: map[string]*session{}, pending: map[string]chan hookResponse{}}
 	if cfg.Claude.Enabled {
-		n.runtimes["claude-code"] = &agent.ClaudeCode{Path: cfg.Claude.Path, HookTimeout: cfg.Approval.Timeout}
+		n.runtimes["claude-code"] = n.adapter("claude-code", cfg.Claude.Path)
 	}
 	if cfg.Codex.Enabled {
-		n.runtimes["codex"] = &agent.Codex{Path: cfg.Codex.Path}
+		n.runtimes["codex"] = n.adapter("codex", cfg.Codex.Path)
 	}
 	if cfg.T3.Enabled {
-		n.runtimes["t3"] = &agent.T3{Path: expandHome(cfg.T3.Path), Provider: cfg.T3.Provider}
+		n.runtimes["t3"] = n.adapter("t3", expandHome(cfg.T3.Path))
 	}
 	if cfg.Trae.Enabled {
-		n.runtimes["traecli"] = &agent.Trae{Path: expandHome(cfg.Trae.Path)}
+		n.runtimes["traecli"] = n.adapter("traecli", expandHome(cfg.Trae.Path))
 	}
 	agyDir := expandHome(cfg.Outside.AgyDir)
 	if agyDir == "" {
@@ -230,7 +258,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	}
 	if cfg.Agy.Enabled {
 		n.outside.agyWorkspaces = map[string]bool{}
-		n.runtimes["agy"] = &agent.Agy{Path: expandHome(cfg.Agy.Path), ConfigDir: agyDir}
+		n.runtimes["agy"] = n.adapter("agy", expandHome(cfg.Agy.Path))
 	}
 	n.outside.control = cfg.Outside.Control
 	n.outside.wake = make(chan struct{}, 1)
@@ -255,8 +283,8 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 
 // RegisterRuntime adds or replaces a runtime (tests, custom CLIs).
 func (n *Node) RegisterRuntime(rt agent.Runtime) {
-	n.runtimes[rt.Name()] = rt
 	n.infoMu.Lock()
+	n.runtimes[rt.Name()] = rt
 	n.info = nil
 	n.infoMu.Unlock()
 }
@@ -265,7 +293,11 @@ func (n *Node) RegisterRuntime(rt agent.Runtime) {
 func (n *Node) Name() string { return n.cfg.Name }
 
 // SetHub sets the hub link (used by the remote client, which is created after the node).
-func (n *Node) SetHub(h Hub) { n.hub = h }
+func (n *Node) SetHub(h Hub) {
+	n.infoMu.Lock()
+	defer n.infoMu.Unlock()
+	n.hub, n.info, n.scoped = h, nil, nil
+}
 
 // ExpandHome expands a leading ~/ to the user's home directory.
 func ExpandHome(p string) string { return expandHome(p) }
@@ -311,7 +343,10 @@ func (n *Node) Info(ctx context.Context) Info {
 	for _, ws := range n.cfg.Workspaces {
 		info.Workspaces = append(info.Workspaces, WorkspaceInfo{Name: ws.Name, Path: ws.Path, Worktree: ws.Worktree})
 	}
-	n.info = &info
+	n.discover(ctx, &info)
+	if ctx.Err() == nil {
+		n.info = &info
+	}
 	return info
 }
 
@@ -372,8 +407,8 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if !taskIDRe.MatchString(req.TaskID) {
 		return fmt.Errorf("bad task id %q", req.TaskID)
 	}
-	rt, ok := n.runtimes[req.Runtime]
-	if !ok {
+	rt := n.runtimeFor(ctx, req.Runtime, req.Workspace)
+	if rt == nil {
 		return fmt.Errorf("节点 %s 未启用运行时 %s", n.cfg.Name, req.Runtime)
 	}
 	ws, ok := n.workspace(req.Workspace)
@@ -386,6 +421,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	}
 	if nativeCLI && (req.ReadOnly || req.ForkFrom != "" || req.Effort != "" || req.Chat != nil) {
 		return errors.New("此工具不支持只读复核、分支、推理强度或轻量问答")
+	}
+	if cli, ok := rt.(*agent.Trae); ok {
+		if err := cli.CheckLogin(ctx); err != nil {
+			return err
+		}
 	}
 	var agyID string
 	if req.Runtime == "agy" {
@@ -423,11 +463,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	n.sessions[req.TaskID] = &session{agyID: agyID} // reserve
 	n.mu.Unlock()
 
-	release := func() {
+	release := sync.OnceFunc(func() {
 		n.mu.Lock()
 		delete(n.sessions, req.TaskID)
 		n.mu.Unlock()
-	}
+	})
 	if req.DeliveryDir != "" {
 		ws.Path, ws.Worktree = req.DeliveryDir, false
 	}
@@ -467,9 +507,18 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, Effort: req.Effort, ReadOnly: req.ReadOnly,
 		Env: []string{EnvHookSock + "=" + n.sock, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
-		HookCommand: n.hookCmd,
 	}
-	if req.Main && !req.ReadOnly && !nativeCLI {
+	interactive := req.Interactive && req.ForkFrom == "" && req.DeliveryDir == "" && (req.Runtime == "claude-code" || req.Runtime == "codex")
+	if req.Runtime == "claude-code" && (req.ReadOnly || n.cfg.Approval.HasRules()) {
+		spec.HookCommand = n.hookCmd
+	}
+	if !req.ReadOnly && (req.Runtime == "claude-code" && spec.HookCommand == "" || req.Runtime == "codex" && (req.Main || interactive)) {
+		spec.Approve = func(ctx context.Context, tool, input, reason string) bool {
+			decision, _ := n.askPermission(ctx, req.TaskID, tool, input, reason)
+			return decision == Allow
+		}
+	}
+	if (req.Main || interactive) && !req.ReadOnly && !nativeCLI {
 		spec.Chat, spec.Preview = req.Chat, req.Preview
 		n.mu.Lock()
 		current := n.sessions[req.TaskID]
@@ -494,12 +543,14 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 				current.token = newID()
 			}
 		}
-		spec.Approve = func(ctx context.Context, tool, input, reason string) bool {
-			decision, _ := n.askPermission(ctx, req.TaskID, tool, input, reason)
-			return decision == Allow
-		}
 	}
 	emit := func(ev agent.Event) {
+		if ev.Type == agent.EvResult || ev.Type == agent.EvUsage {
+			ev.Runtime = req.Runtime
+			if ev.Model == "" {
+				ev.Model = model
+			}
+		}
 		if req.Runtime == "agy" && ev.Type == agent.EvSession {
 			n.mu.Lock()
 			n.sessions[req.TaskID].agyID = ev.SessionID
@@ -531,6 +582,10 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 				emit(agent.Event{Type: EvState, Text: StateCancelled})
 				return
 			}
+			if n.runtimeFor(runCtx, req.Runtime, req.Workspace) == nil {
+				emit(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: "排队期间工具或授权已变化，请重新检测"})
+				return
+			}
 			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 		}
 		// The source may have resumed while the new task waited for a slot.
@@ -553,8 +608,9 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			spec.Effort = n.Models(runCtx, "codex").ResumeEffort(spec.Model)
 		}
 		err := rt.Run(runCtx, spec, emit)
+		release()
 		switch {
-		case errors.Is(err, context.Canceled):
+		case errors.Is(err, context.Canceled) || errors.Is(runCtx.Err(), context.Canceled):
 			emit(agent.Event{Type: EvState, Text: StateCancelled})
 		case err != nil:
 			emit(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: err.Error()})
@@ -626,7 +682,7 @@ func (n *Node) handleHook(w http.ResponseWriter, r *http.Request) {
 		reply(approval.DecideReadOnly(req.ToolName, req.ToolInput))
 		return
 	}
-	decision, reason := n.cfg.Approval.Decide(req.ToolName, req.ToolInput, dir)
+	decision, reason := n.cfg.Approval.WithDefaults().Decide(req.ToolName, req.ToolInput, dir)
 	if decision != Ask {
 		reply(decision, reason)
 		return
@@ -655,7 +711,7 @@ func (n *Node) askPermission(ctx context.Context, taskID, tool, input, reason st
 	select {
 	case resp := <-ch:
 		if resp.Reason == "" {
-			resp.Reason = map[string]string{Allow: "已在 life-agent 批准", Deny: "已在 life-agent 拒绝"}[resp.Decision]
+			resp.Reason = map[string]string{Allow: "已在小刺工作台批准", Deny: "已在小刺工作台拒绝"}[resp.Decision]
 		}
 		return resp.Decision, resp.Reason
 	case <-time.After(wait):

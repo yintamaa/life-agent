@@ -2,7 +2,7 @@ import { messageText } from "../packages/message-display";
 import { pairedPhone } from "../packages/phone";
 import { PairingLink } from "../packages/desk";
 import { ActionMenu } from "../packages/controls";
-import { Bot, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
+import { Bot, ChartColumn, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isMock, newOpKey, subscribe } from "../api";
 import { actionName, ConfirmInputs, PackLauncher, StepLabel } from "../packages/workflow-packs";
@@ -10,7 +10,8 @@ import { Hedgehog } from "../hedgehog/Hedgehog";
 import { StepSummary } from "./WorkflowStep";
 import { Md } from "../lib/md";
 import { RuleInfo } from "./MessageRules";
-import { STATUS, TEAM_PHASE, isLive } from "../lib/task";
+import { RUNTIME_LABEL, STATUS, TEAM_PHASE, isLive } from "../lib/task";
+import { UsagePanel } from "../packages/usage";
 import { relTime } from "../lib/time";
 import type { AgentPreset, Conversation, MessageRule, Task, Template, TemplateKind, WorkflowRun } from "../types";
 import { TemplateEditor, templateLabel } from "./TemplateEditor";
@@ -20,6 +21,7 @@ const tabs = [
   { key: "team", icon: Users, label: "团队", hint: "选择团队，写下目标。确认计划后，成员才会开始执行。" },
   { key: "workflow", icon: Workflow, label: "工作流", hint: "按步骤安排 Agent 和团队接力。要用新消息触发，请在对应会话打开「消息规则」。" },
   { key: "runs", icon: History, label: "运行记录", hint: "查看工作流的每一步，确认下一步或重试失败的步骤。" },
+  { key: "usage", icon: ChartColumn, label: "用量统计", hint: "" },
 ] as const;
 const packStorage = () => window.localStorage;
 type Tab = typeof tabs[number]["key"];
@@ -40,6 +42,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   conversation: string | null;
 }) {
   const tab = tabs.find((t) => t.key === (runID ? "runs" : section)) ?? tabs[0];
+  const showingUsage = tab.key === "usage";
   const [data, setData] = useState<{ templates: Template[]; presets: AgentPreset[]; runs: WorkflowRun[]; rules: MessageRule[] }>();
   const [edit, setEdit] = useState<{ kind: TemplateKind; initial?: Template }>();
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -56,13 +59,14 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
     } catch (e) { if (id === seq.current) setLoadError((e as Error).message); }
   }, [conversation, templateID, runID]);
   useEffect(() => {
+    if (showingUsage) return;
     setData(undefined); setPendingOnly(false);
     load();
     let tick: ReturnType<typeof setTimeout>;
     const unsub = subscribe(() => { clearTimeout(tick); tick = setTimeout(load, 500); });
     const timer = setInterval(() => { if (!document.hidden) load(); }, 15000);
     return () => { ++seq.current; clearTimeout(tick); clearInterval(timer); unsub(); };
-  }, [load]);
+  }, [load, showingUsage]);
   const act = async (f: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true); setError("");
@@ -90,7 +94,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         <h1>Agent</h1>
         {isMock() && <span className="mock-tag">示例数据</span>}
         <div className="page-title-actions">
-          {kind !== "runs" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />新建{tab.label}</button>}
+          {kind !== "runs" && kind !== "usage" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />新建{tab.label}</button>}
         </div>
         <PairingLink/>
       </div>
@@ -110,7 +114,9 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         </button>)}
       </div>
     </header>
-    <div className="agent-library" key={kind + runID}>
+    {kind === "usage" ? <div className="agent-library" key={kind}>
+      <UsagePanel load={api.usage} names={RUNTIME_LABEL}/>
+    </div> : <div className="agent-library" key={kind + runID}>
       {(loadError || error) && <div role="alert" className="notice">{loadError || error} <button className="btn btn-ghost" onClick={() => { setError(""); load(); }}>刷新</button></div>}
       {!data && !loadError && <p>加载中…</p>}
       {data && <>
@@ -223,7 +229,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
           phase={phase(r)} open={open} send={(text) => act(() => api.workflowReply(r, text))}
           act={(action) => act(() => api.workflowAction(r, action))} />)}
       </>}
-    </div>
+    </div>}
     {edit && data && <TemplateEditor {...edit} teams={teams} presets={data.presets} onClose={() => setEdit(undefined)} onSaved={() => { setEdit(undefined); load(); }} />}
   </div>;
 }

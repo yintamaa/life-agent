@@ -29,13 +29,58 @@ test("模型目录控制等级，切换后不会把原模型的档位当作受�
   const pick = value => renderToStaticMarkup(createElement(EffortPicker,{catalog,value,onChange(){}}));
   assert.match(pick("low"), /aria-label="思考等级，低"/);
   assert.match(pick(""), /aria-label="思考等级，默认（高）"/);
+  assert.match(pick(""), /aria-haspopup="dialog"/);
+  assert.doesNotMatch(pick("low"), /<select|low/);
   assert.match(html,/请重选/);
   assert.doesNotMatch(html,/persistent/);
   for (const runtime of ["t3","traecli"]) {
     const text = renderToStaticMarkup(createElement(EffortPicker,{catalog:{runtime},value:"",onChange(){}}));
     assert.match(text,/原工具管理/);
-    assert.doesNotMatch(text,/<select/);
+    assert.doesNotMatch(text,/<select|aria-haspopup/);
   }
+});
+
+test("模型菜单按名称和 ID 搜索，跟随默认和明确选择相同模型仍可区分", async t => {
+  const v = await server(t);
+  const { modelOptions, ModelMenu, EffortMenu } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");
+  const { filterChoices } = await v.ssrLoadModule("/src/packages/model-picker/ChoiceMenu.tsx");
+  const catalog = { default:"a/v1", models:[
+    {id:"a/v1", name:"Long Model · A"}, {id:"b/v2", name:"Long Model · B"}, {id:"other"}
+  ]};
+  const { choices } = modelOptions(catalog);
+  assert.deepEqual(filterChoices(choices, "  LONG  /v2 ").map(item => item.value), ["b/v2"]);
+  assert.deepEqual(filterChoices(choices, "a/v1").map(item => item.value), ["a/v1"]);
+  assert.deepEqual(filterChoices(choices, "默认").map(item => item.value), [""]);
+  assert.equal(filterChoices(choices, "  ").length, 4);
+  assert.deepEqual(filterChoices(choices, "unknown"), []);
+  const render = (value, manual = false) => renderToStaticMarkup(createElement(ModelMenu, {
+    catalog, value, manual, onChange(){}, onCustom(){},
+  }));
+  assert.match(render(""), /模型，跟随默认，Long Model · A/);
+  assert.match(render("a/v1"), />Long Model · A</);
+  assert.doesNotMatch(render("a/v1"), /跟随默认|model-badge/);
+  assert.match(render("other"), /模型，other/);
+  assert.match(render("my-id",true), /模型，my-id/);
+  const pending = renderToStaticMarkup(createElement(EffortMenu, {
+    pending:true, disabled:true, levels:["low"], value:"low", onChange(){},
+  }));
+  assert.match(pending, /思考等级，待应用 低/);
+  assert.match(pending, /disabled/);
+  assert.doesNotMatch(pending, /默认/);
+});
+
+test("输入模型 ID 时回车不提交外层消息，保留输入法确认", async t => {
+  const v = await server(t);
+  const { ModelIdInput } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");
+  const changes = [];
+  const input = ModelIdInput({ value: "", onChange: value => changes.push(value) });
+  input.props.onChange({ target: { value: "  custom/model  " } });
+  assert.deepEqual(changes, ["custom/model"]);
+  const prevented = [];
+  for (const [key, isComposing] of [["Enter",true], ["Enter",false], ["Tab",false]]) {
+    input.props.onKeyDown({ key, nativeEvent: { isComposing }, preventDefault: () => prevented.push([key,isComposing]) });
+  }
+  assert.deepEqual(prevented, [["Enter",false]]);
 });
 
 test("工作台只显示真实动态，待处理优先，手动和自动任务可区分", async t => {

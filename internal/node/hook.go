@@ -58,7 +58,7 @@ func RunHook(stdin io.Reader, stdout io.Writer, timeout time.Duration) (exitCode
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			exitCode = decide("deny", fmt.Sprintf("life-agent 审批钩子异常：%v", r))
+			exitCode = decide("deny", fmt.Sprintf("小刺审批钩子异常：%v", r))
 		}
 	}()
 
@@ -69,11 +69,11 @@ func RunHook(stdin io.Reader, stdout io.Writer, timeout time.Duration) (exitCode
 		Cwd       string         `json:"cwd"`
 	}
 	if err := json.NewDecoder(io.LimitReader(stdin, 4<<20)).Decode(&ev); err != nil {
-		return decide("deny", "life-agent 无法解析钩子输入")
+		return decide("deny", "小刺无法解析钩子输入")
 	}
 	sock, task := os.Getenv(EnvHookSock), os.Getenv(EnvTaskID)
 	if sock == "" || task == "" {
-		return decide("deny", "life-agent 节点信息缺失，拒绝执行")
+		return decide("deny", "小刺节点信息缺失，拒绝执行")
 	}
 	if d, err := time.ParseDuration(os.Getenv(EnvHookTimeout)); err == nil && d > 0 {
 		timeout = d
@@ -96,12 +96,12 @@ func RunHook(stdin io.Reader, stdout io.Writer, timeout time.Duration) (exitCode
 		if ctx.Err() != nil {
 			return decide("deny", "等待审批超时，已拒绝")
 		}
-		return decide("deny", "life-agent 节点不可达，已拒绝："+err.Error())
+		return decide("deny", "小刺节点不可达，已拒绝："+err.Error())
 	}
 	defer resp.Body.Close()
 	var hr hookResponse
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&hr) != nil {
-		return decide("deny", fmt.Sprintf("life-agent 节点返回异常（%d），已拒绝", resp.StatusCode))
+		return decide("deny", fmt.Sprintf("小刺节点返回异常（%d），已拒绝", resp.StatusCode))
 	}
 	if hr.Decision != "allow" {
 		return decide("deny", hr.Reason)

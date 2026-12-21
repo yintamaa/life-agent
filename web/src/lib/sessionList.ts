@@ -1,10 +1,13 @@
 import type { AgentItem } from "../components/AgentRow";
+import type { SessionOrigin } from "../packages/origin";
+import type { OutsideChild } from "../types";
 
-export interface SessionEntry extends AgentItem {
-  automatic?: boolean;
+export interface SessionEntry extends AgentItem, SessionOrigin {
   node: string;
   path: string;
   projectRoot?: string;
+  parentId?: string;
+  subagents?: OutsideChild[];
   team?: { id: string; title: string };
   runtime: string;
   sessionId: string;
@@ -70,11 +73,57 @@ export interface SessionGroup {
   items: SessionEntry[];
 }
 
-export function groupSessions(entries: SessionEntry[], view: SessionView, forPicker = false, now = Date.now()) {
+function projectOf(item: SessionEntry) {
+  const root = item.projectRoot || item.path || "";
+  const path = root.replace(/[\\/]+$/, "") || root;
+  const name = path.split(/[\\/]/).pop() || path || "无工作目录";
+  return { key: JSON.stringify([item.node, path]), name, detail: [item.node, path].filter(Boolean).join(" · ") || name };
+}
+
+function recentDays(now: number) {
   const day = new Date(now);
   const today = day.setHours(0, 0, 0, 0);
   const yesterday = day.setDate(day.getDate() - 1);
   const week = day.setDate(day.getDate() - 5);
+  return { today, yesterday, week };
+}
+
+export function sessionProjects(entries: SessionEntry[], hidden = false, now = Date.now()) {
+  const { week } = recentDays(now);
+  const groups = new Map<string, SessionGroup>();
+  const latest = new Map<string, number>();
+  const recent = new Set<string>();
+  for (const item of entries) {
+    const project = projectOf(item);
+    if (!groups.has(project.key)) groups.set(project.key, { ...project, items: [] });
+    groups.get(project.key)!.items.push(item);
+    if (item.hidden === hidden && (hidden || item.state !== "stopped")) {
+      const updated = Date.parse(item.updatedAt ?? "") || 0;
+      latest.set(project.key, Math.max(latest.get(project.key) ?? 0, updated));
+      if (hidden || updated >= week || ["needs", "working", "queued"].includes(item.state)) recent.add(project.key);
+    }
+  }
+  const visible = [...groups.values()].filter(group => latest.has(group.key));
+  const names = new Map<string, number>();
+  const locations = new Map<string, number>();
+  for (const group of visible) {
+    const location = JSON.stringify([group.items[0].node, group.name]);
+    names.set(group.name, (names.get(group.name) ?? 0) + 1);
+    locations.set(location, (locations.get(location) ?? 0) + 1);
+  }
+  const choices = visible
+    .sort((left, right) => (latest.get(right.key) ?? -1) - (latest.get(left.key) ?? -1))
+    .map(({ key, name, detail, items }) => {
+      const node = items[0].node;
+      const sameNode = locations.get(JSON.stringify([node, name]))! > 1;
+      const label = names.get(name) === 1 ? name : `${name} · ${sameNode ? detail : node}`;
+      return { key, name: label, detail: detail && detail !== name ? `${name} · ${detail}` : name, menuOnly: !recent.has(key) };
+    });
+  return { groups, choices };
+}
+
+export function groupSessions(entries: SessionEntry[], view: SessionView, forPicker = false, now = Date.now()) {
+  const { today, yesterday, week } = recentDays(now);
   const groups = new Map<string, SessionGroup>();
   const latest = new Map<string, number>();
   const history: SessionGroup = { key: "history", name: "历史会话", items: [] };
@@ -96,13 +145,7 @@ export function groupSessions(entries: SessionEntry[], view: SessionView, forPic
       key = "team:" + item.team.id;
       name = item.team.title;
       detail = "团队任务 · " + name;
-    } else {
-      const root = item.projectRoot || item.path;
-      const path = root.replace(/[\\/]+$/, "") || root;
-      key = JSON.stringify([item.node, path]);
-      name = path.split(/[\\/]/).pop() || path || "无工作目录";
-      detail = [item.node, path].filter(Boolean).join(" · ") || name;
-    }
+    } else ({ key, name, detail } = projectOf(item));
     if (!groups.has(key)) groups.set(key, { key, name, detail, items: [] });
     groups.get(key)!.items.push(item);
     latest.set(key, Math.max(latest.get(key) ?? 0, Date.parse(item.updatedAt ?? "") || 0));
@@ -126,7 +169,8 @@ export function groupSessions(entries: SessionEntry[], view: SessionView, forPic
     }
   }
   if (history.items.length) {
-    history.items.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+    history.items.sort((left, right) => (Date.parse(right.updatedAt ?? "") || 0) - (Date.parse(left.updatedAt ?? "") || 0)
+      || Number(right.pinned) - Number(left.pinned));
     result.push(history);
   }
   return result;

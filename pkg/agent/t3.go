@@ -114,6 +114,7 @@ func t3Result(out []byte, runErr error, expected string, emit func(Event)) error
 		ThreadID             string `json:"threadId"`
 		RunID                string `json:"runId"`
 		Status, Reply, Error string
+		Usage                json.RawMessage
 	}
 	if json.Unmarshal(out, &result) != nil || result.ThreadID == "" || result.RunID == "" || strings.HasPrefix(result.ThreadID, "-") || (expected != "" && result.ThreadID != expected) {
 		return errors.New("未收到匹配的 T3 线程回执，请先在 T3 Code 核对，避免重复提交")
@@ -129,6 +130,18 @@ func t3Result(out []byte, runErr error, expected string, emit func(Event)) error
 		return errors.New("T3 未返回成功的回复，请在 T3 Code 原线程检查模型和执行结果")
 	}
 	emit(Event{Type: EvText, Text: result.Reply, At: time.Now()})
-	emit(Event{Type: EvResult, Text: result.Reply, At: time.Now()})
+	event := Event{Type: EvResult, Text: result.Reply, At: time.Now()}
+	var counts struct {
+		nativeCounts
+		UsageStatus string
+		Models      []string
+	}
+	if json.Unmarshal(result.Usage, &counts) == nil && counts.UsageStatus == "complete" {
+		event.Usage = counts.usage()
+		if len(counts.Models) == 1 {
+			event.Model = counts.Models[0]
+		}
+	}
+	emit(event)
 	return nil
 }

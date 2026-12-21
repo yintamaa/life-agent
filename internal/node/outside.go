@@ -24,10 +24,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,19 +61,21 @@ const (
 
 // OutsideSession is one live or stopped session the user runs themselves.
 type OutsideSession struct {
-	ResumeOriginal bool     `json:"resume_original,omitempty"`
-	ID             string   `json:"id"` // "claude:<session>" / "codex:<thread>"
-	Runtime        string   `json:"runtime"`
-	SessionID      string   `json:"session_id"`
-	PID            int      `json:"pid,omitempty"`
-	Title          string   `json:"title"`
-	Cwd            string   `json:"cwd"`
-	ProjectRoot    string   `json:"project_root,omitempty"` // display grouping only, never used to run commands
-	Where          string   `json:"where"`                  // 终端 / VS Code / 桌面 App / 后台
-	State          string   `json:"state"`
-	Control        *Control `json:"control,omitempty"`
+	Subagents      []OutsideChild `json:"subagents,omitempty"`
+	ResumeOriginal bool           `json:"resume_original,omitempty"`
+	ID             string         `json:"id"` // "claude:<session>" / "codex:<thread>"
+	Runtime        string         `json:"runtime"`
+	SessionID      string         `json:"session_id"`
+	PID            int            `json:"pid,omitempty"`
+	Title          string         `json:"title"`
+	Cwd            string         `json:"cwd"`
+	ProjectRoot    string         `json:"project_root,omitempty"` // display grouping only, never used to run commands
+	Where          string         `json:"where"`                  // 终端 / VS Code / 桌面 App / 后台
+	State          string         `json:"state"`
+	Control        *Control       `json:"control,omitempty"`
 	peer           string
 	turnID         string
+	writerPID      int
 	// Tool / ToolInput: the latest step when nothing was said after it (the hub turns it into an activity line).
 	Tool      string `json:"tool,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
@@ -131,26 +135,58 @@ func (n *Node) WatchOutside(ctx context.Context) {
 		n.outside.recoveryWG.Wait()
 		n.outside.acting.Lock()
 		defer n.outside.acting.Unlock()
+		n.outside.decorate(nil, nil)
 		n.outside.mu.Lock()
-		defer n.outside.mu.Unlock()
-		n.outside.decorate(nil)
+		n.outside.attached = nil
 		n.outside.retries = nil
+		n.outside.mu.Unlock()
 	}()
 	var last []byte
 	var sent time.Time
-	t := time.NewTicker(outsideEvery)
-	defer t.Stop()
+	var list []OutsideSession
+	attached := make(chan struct{}, 1)
+	n.outside.mu.Lock()
+	n.outside.attached = attached
+	n.outside.mu.Unlock()
+	updates := make(chan []OutsideSession)
+	go n.discoverOutside(ctx, updates)
 	for {
-		list := n.outside.scan(ctx)
-		setSessionProjects(list)
-		n.outside.rejoin(ctx, list)
-		b, _ := json.Marshal(list)
-		if r, ok := n.hub.(outsideReporter); ok && (!bytes.Equal(b, last) || time.Since(sent) > outsideHeartbeat) {
-			if err := r.OutsideSessions(ctx, n.cfg.Name, list); err != nil {
+		select {
+		case next, open := <-updates:
+			if !open {
+				return
+			}
+			list = next
+			n.outside.rejoin(ctx, list)
+		case <-attached:
+			if list == nil {
+				continue
+			}
+			list = slices.Clone(list)
+		}
+		n.outside.refreshAttachments(list)
+		data, _ := json.Marshal(list)
+		if reporter, ok := n.hub.(outsideReporter); ok && (!bytes.Equal(data, last) || time.Since(sent) > outsideHeartbeat) {
+			if err := reporter.OutsideSessions(ctx, n.cfg.Name, list); err != nil {
 				slog.Debug("report outside sessions", "err", err)
 			} else {
-				last, sent = b, time.Now()
+				last, sent = data, time.Now()
 			}
+		}
+	}
+}
+
+func (n *Node) discoverOutside(ctx context.Context, updates chan<- []OutsideSession) {
+	defer close(updates)
+	t := time.NewTicker(outsideEvery)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		list := n.outside.scan(ctx)
+		setSessionProjects(list)
+		select {
+		case <-ctx.Done():
+			return
+		case updates <- list:
 		}
 		select {
 		case <-ctx.Done():
@@ -183,6 +219,7 @@ type outsideScanner struct {
 	agyACP                      map[string]string
 	control                     bool
 	wake                        chan struct{}
+	attached                    chan struct{}
 	acting                      sync.RWMutex
 	inflight                    sync.Map
 	pool                        codexPool
@@ -193,20 +230,29 @@ type outsideScanner struct {
 	// procs: the processes alive among pids.
 	procs func(ctx context.Context, pids []int) map[int]procInfo
 	// held: base names of the files some process holds open; an error means it could not tell.
-	held func(ctx context.Context, files []string) (map[string]bool, error)
+	held func(ctx context.Context, files []string, pid int) (map[string]int, error)
 
-	history *outsideHistory
-	mu      sync.Mutex
-	files   map[string]outsideFile // session id → its transcript (only these are ever read)
-	sums    map[string]*outsideSum // transcript path → running summary
-	paths   map[string]string      // session id → transcript path (found once)
-	heldErr bool                   // the last lock probe failed (logged once)
+	history      *outsideHistory
+	liveChildren map[string]OutsideChild
+	scanMu       sync.Mutex
+	mu           sync.Mutex
+	files        map[string]outsideFile // session id → its transcript (only these are ever read)
+	sums         map[string]*outsideSum // transcript path → running summary
+	paths        map[string]string      // session id → transcript path (found once)
+	heldErr      bool                   // the last lock probe failed (logged once)
 }
 
 type outsideFile struct {
 	stopped bool
 	path    string // "" while the session has no transcript yet
 	runtime string
+	writer  *codexWriter
+}
+
+type codexWriter struct {
+	lock string
+	pid  int
+	sum  outsideSum
 }
 
 func (s *outsideScanner) init() {
@@ -236,15 +282,21 @@ func (s *outsideScanner) init() {
 }
 
 func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.init()
+	observed := maps.Clone(s.joined)
+	s.mu.Unlock()
 	files := map[string]outsideFile{}
 	out := []OutsideSession{}
 	out = append(out, s.scanClaude(ctx, files)...)
 	out = append(out, s.scanCodex(ctx, files)...)
-	agy, stopped := s.scanAgy(ctx, files)
+	agy, stopped := s.scanAgy(ctx, files, observed)
 	out = append(out, agy...)
+	if ctx.Err() != nil {
+		return nil
+	}
 	live := map[string]bool{}
 	for _, f := range files {
 		if !f.stopped {
@@ -256,7 +308,7 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 			delete(s.sums, p)
 		}
 	}
-	s.decorate(out)
+	s.decorate(out, observed)
 	rank := map[string]int{OutsideNeeds: 0, OutsideWorking: 1, OutsideIdle: 2}
 	sort.SliceStable(out, func(i, j int) bool {
 		if rank[out[i].State] != rank[out[j].State] {
@@ -270,6 +322,12 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	if s.history != nil {
 		out = s.withHistory(ctx, out, files)
 	}
+	s.attachCodexChildren(out)
+	if ctx.Err() != nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.files = files
 	for _, o := range stopped {
 		if r := s.retries[o.ID]; r != nil && r.matches(o) {
@@ -418,14 +476,17 @@ func (s *outsideScanner) claudeTranscript(id string) string {
 }
 
 type codexMeta struct {
-	ID         string    `json:"id"`
-	Cwd        string    `json:"cwd"`
-	Originator string    `json:"originator"`
-	Source     string    `json:"source"`
-	Timestamp  time.Time `json:"timestamp"`
+	ID           string    `json:"id"`
+	Cwd          string    `json:"cwd"`
+	Originator   string    `json:"originator"`
+	Source       string    `json:"source"`
+	ThreadSource string    `json:"thread_source"`
+	ThreadOrigin string    `json:"threadSource"`
+	Timestamp    time.Time `json:"timestamp"`
 }
 
 func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outsideFile) []OutsideSession {
+	s.liveChildren = make(map[string]OutsideChild)
 	locks, _ := filepath.Glob(filepath.Join(s.codexDir, "thread-writer-locks", "*.lock"))
 	var cands []string
 	for _, l := range locks {
@@ -437,7 +498,7 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 		s.heldErr = false
 		return nil
 	}
-	held, err := s.held(ctx, cands)
+	held, err := s.held(ctx, cands, 0)
 	if err != nil {
 		if !s.heldErr {
 			slog.Warn("outside sessions: can't tell which Codex threads are live; Codex sessions are not listed", "err", err)
@@ -449,7 +510,8 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 	var titles map[string]string
 	var out []OutsideSession
 	for _, l := range cands {
-		if !held[filepath.Base(l)] {
+		pid := held[filepath.Base(l)]
+		if pid <= 0 {
 			continue
 		}
 		id := strings.TrimSuffix(filepath.Base(l), ".lock")
@@ -457,22 +519,38 @@ func (s *outsideScanner) scanCodex(ctx context.Context, files map[string]outside
 		if path == "" {
 			continue
 		}
-		meta, ok := readCodexMeta(path)
-		if !ok || strings.Contains(meta.Originator, "exec") {
+		session, ok := liveCodexSession(id, path, pid)
+		if !ok {
+			if child, found := readCodexChild(path, true); found && child.ID == id {
+				s.liveChildren[id] = child
+			}
 			continue // headless runs (codex exec, ours included) are someone else's to show
 		}
 		if titles == nil {
 			titles = s.codexTitles()
 		}
-		o := OutsideSession{
-			ID: "codex:" + id, Runtime: "codex", SessionID: id, Title: titles[id], Cwd: meta.Cwd,
-			Where: codexWhere(meta), State: OutsideIdle, StartedAt: meta.Timestamp,
+		session.Title = titles[id]
+		s.apply(&session, path, agent.ParseCodexRollout)
+		sum := s.sums[path]
+		if sum == nil {
+			continue
 		}
-		files[o.ID] = outsideFile{path: path, runtime: o.Runtime}
-		s.apply(&o, path, agent.ParseCodexRollout)
-		out = append(out, o)
+		writer := &codexWriter{lock: l, pid: pid, sum: *sum}
+		files[session.ID] = outsideFile{path: path, runtime: session.Runtime, writer: writer}
+		out = append(out, session)
 	}
 	return out
+}
+
+func liveCodexSession(id, path string, pid int) (OutsideSession, bool) {
+	meta, ok := readCodexMeta(path)
+	if !ok || meta.ID != id {
+		return OutsideSession{}, false
+	}
+	return OutsideSession{
+		ID: "codex:" + id, Runtime: "codex", SessionID: id, Cwd: meta.Cwd,
+		Where: codexWhere(meta), State: OutsideIdle, StartedAt: meta.Timestamp, writerPID: pid,
+	}, true
 }
 
 func codexWhere(m codexMeta) string {
@@ -521,7 +599,13 @@ func readCodexMeta(path string) (codexMeta, bool) {
 	if json.Unmarshal(line, &v) != nil || v.Type != "session_meta" {
 		return codexMeta{}, false
 	}
-	return v.Payload, true
+	meta := v.Payload
+	if strings.Contains(meta.Originator, "exec") || meta.Source == "exec" ||
+		strings.EqualFold(meta.ThreadSource, "subagent") || strings.EqualFold(meta.ThreadOrigin, "subagent") ||
+		strings.EqualFold(meta.Source, "subagent") {
+		return codexMeta{}, false
+	}
+	return meta, true
 }
 
 // codexTitles reads thread names from session_index.jsonl (its tail; the latest name wins).
@@ -568,18 +652,20 @@ type outsideSum struct {
 }
 
 func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte) agent.TranscriptLine) {
+	s.sums[path] = applyTranscript(o, path, parse, s.sums[path])
+}
+
+func applyTranscript(o *OutsideSession, path string, parse func([]byte) agent.TranscriptLine, sum *outsideSum) *outsideSum {
 	fi, err := os.Stat(path)
 	if err != nil {
-		return
+		return nil
 	}
-	sum := s.sums[path]
 	if sum == nil || fi.Size() < sum.off || fi.Size()-sum.off > sumRestart {
 		sum = &outsideSum{off: max(0, fi.Size()-sumWindow)}
 		sum.partial, sum.aligned = sum.off > 0, sum.off == 0
-		s.sums[path] = sum
 	}
-	if fi.Size() > sum.off {
-		sum.read(path, parse)
+	if fi.Size() > sum.off && sum.read(path, parse) != nil {
+		return nil
 	}
 	if sum.title != "" && (sum.custom || o.Runtime == "claude-code" || o.Title == "") {
 		o.Title = sum.title
@@ -613,26 +699,28 @@ func (s *outsideScanner) apply(o *OutsideSession, path string, parse func([]byte
 	if o.Title == "" {
 		o.Title = filepath.Base(o.Cwd)
 	}
+	return sum
 }
 
 // read folds the lines appended since off into the summary.
-func (sum *outsideSum) read(path string, parse func([]byte) agent.TranscriptLine) {
+func (sum *outsideSum) read(path string, parse func([]byte) agent.TranscriptLine) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return
+		return err
 	}
 	defer f.Close()
 	start := sum.off
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return
+		return err
 	}
-	end, _ := eachLineFrom(f, start, !sum.aligned, func(_ int64, line []byte) bool {
+	end, err := eachLineFrom(f, start, !sum.aligned, func(_ int64, line []byte) bool {
 		sum.fold(parse(line))
 		return true
 	})
 	if end > start {
 		sum.off, sum.aligned = end, true
 	}
+	return err
 }
 
 func (sum *outsideSum) fold(l agent.TranscriptLine) {
@@ -697,12 +785,7 @@ func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) 
 	if f.path == "" {
 		return []OutsideEvent{}, nil // listed, but nothing said yet
 	}
-	parse := agent.ParseClaudeTranscript
-	if f.runtime == "codex" {
-		parse = agent.ParseCodexRollout
-	} else if f.runtime == "agy" {
-		parse = agent.ParseAgyTranscript
-	}
+	parse := transcriptReader(f.runtime)
 	file, err := os.Open(f.path)
 	if err != nil {
 		return nil, err
@@ -718,6 +801,9 @@ func (s *outsideScanner) events(id string, after int64) ([]OutsideEvent, error) 
 		skipFirst = start > 0
 	} else {
 		start = after>>seqShift - 1 // the line the cursor event is in
+		if after == seqLine {
+			start = 0
+		}
 		if start < 0 || start > fi.Size() {
 			return nil, errors.New("读取位置无效")
 		}
@@ -850,18 +936,29 @@ func fileExists(p string) bool {
 // may print a resolved path). It only reads; nothing is locked here. lsof
 // exits 1 when some of the files are not open: that is an answer, not a
 // failure; not being able to run it is.
-func lsofHeld(ctx context.Context, files []string) (map[string]bool, error) {
-	out := map[string]bool{}
+func lsofHeld(ctx context.Context, files []string, pid int) (map[string]int, error) {
+	out := map[string]int{}
+	if len(files) == 0 {
+		return out, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, systemTool("lsof"), append([]string{"-F", "n", "--"}, files...)...).Output()
+	args := []string{"-nP", "-F", "pn"}
+	if pid > 0 {
+		args = append(args, "-a", "-p", strconv.Itoa(pid))
+	}
+	args = append(args, "--")
+	b, err := exec.CommandContext(ctx, systemTool("lsof"), append(args, files...)...).Output()
 	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || ctx.Err() != nil) {
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || ctx.Err() != nil || pid > 0) {
 		return nil, err
 	}
+	var holder int
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "n") {
-			out[filepath.Base(line[1:])] = true
+		if raw, ok := strings.CutPrefix(line, "p"); ok {
+			holder, _ = strconv.Atoi(raw)
+		} else if strings.HasPrefix(line, "n") && holder > 0 && (pid == 0 || pid == holder) {
+			out[filepath.Base(line[1:])] = holder
 		}
 	}
 	return out, nil

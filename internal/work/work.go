@@ -92,6 +92,8 @@ type Manager struct {
 	delivery     deliveryRunner
 	digestMu     sync.Mutex
 	inputMu      sync.Mutex
+
+	pendingInputs sync.Map
 	// activity caches each task's last activity line to skip redundant writes.
 	activity sync.Map
 	previews sync.Map       // latest transient assistant message per active turn
@@ -164,6 +166,19 @@ type NodeStatus struct {
 	Online   bool       `json:"online"`
 	LastSeen time.Time  `json:"last_seen"`
 	Info     *node.Info `json:"info,omitempty"`
+	Local    bool       `json:"local,omitempty"`
+}
+
+func (m *Manager) ChangeTool(ctx context.Context, name, workspace, runtime, action, key string) (node.Info, error) {
+	link, err := m.link(name)
+	if err != nil {
+		return node.Info{}, err
+	}
+	local, ok := link.(LocalLink)
+	if !ok {
+		return node.Info{}, errors.New("请在执行电脑上管理该节点的运行工具")
+	}
+	return local.N.ChangeTool(ctx, workspace, runtime, action, key)
 }
 
 // Nodes lists known nodes.
@@ -184,6 +199,7 @@ func (m *Manager) Nodes(ctx context.Context) []NodeStatus {
 		if l, ok := links[name]; ok {
 			info := l.Info(ctx)
 			ns.Online, ns.Info = true, &info
+			_, ns.Local = l.(LocalLink)
 		}
 		out = append(out, ns)
 	}
@@ -205,7 +221,7 @@ func (m *Manager) Agents(ctx context.Context) []AgentStatus {
 		a := AgentStatus{Preset: p}
 		if l, err := m.link(p.Node); err != nil {
 			a.Reason = err.Error()
-		} else if info := l.Info(ctx); !hasRuntime(info, p.Runtime) {
+		} else if info := l.Info(ctx); !hasRuntime(info, p.Runtime, p.Workspace) {
 			a.Reason = "节点上没有可用的 " + p.Runtime
 		} else if !hasWorkspace(info, p.Workspace) {
 			a.Reason = "节点上没有工作区 " + p.Workspace
@@ -413,11 +429,22 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	if readOnly && !info.ReadOnlyTurns {
 		return store.Task{}, errNoReadOnly(req.Node)
 	}
-	if !hasRuntime(info, req.Runtime) {
+	if !hasRuntime(info, req.Runtime, req.Workspace) {
 		return store.Task{}, fmt.Errorf("节点 %s 上没有可用的 %s", req.Node, req.Runtime)
 	}
 	if !hasWorkspace(info, req.Workspace) {
 		return store.Task{}, fmt.Errorf("节点 %s 上没有工作区 %s", req.Node, req.Workspace)
+	}
+	if req.Runtime == "traecli" && !readOnly && req.mainGen == 0 {
+		if local, ok := l.(LocalLink); ok {
+			catalog, err := local.N.ProjectModels(ctx, req.Runtime, req.Workspace)
+			if err != nil {
+				return store.Task{}, err
+			}
+			if catalog.VerificationRequired {
+				return store.Task{}, errors.New(catalog.Warning)
+			}
+		}
 	}
 	for _, ws := range info.Workspaces {
 		if ws.Name == req.Workspace {
@@ -502,6 +529,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 // per-turn override also works after a reload or a failed dispatch.
 func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
 	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, Effort: t.Effort, SessionID: t.SessionID, ReadOnly: readOnly}
+	turn.Interactive = ordinaryTask(t) && !readOnly
 	if isMain(t) {
 		turn.Main = true
 	}
@@ -525,9 +553,9 @@ func errNoReadOnly(node string) error {
 	return fmt.Errorf("节点 %s 的 lifeagent 版本太旧，不支持只读回合；先升级这台机器上的 lifeagent", node)
 }
 
-func hasRuntime(info node.Info, name string) bool {
+func hasRuntime(info node.Info, name, workspace string) bool {
 	for _, r := range info.Runtimes {
-		if r.Name == name && r.Error == "" {
+		if r.Name == name && r.Available(workspace) {
 			return true
 		}
 	}
@@ -553,7 +581,7 @@ var platformName = map[string]string{
 // history — the core of "message-driven work": the agent sees what you saw.
 func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing string) (string, string, error) {
 	var b strings.Builder
-	b.WriteString("你是用户在个人工作平台 life-agent 里派出的 Agent。\n")
+	b.WriteString("你是用户在个人工作平台「小刺 Moki」里派出的 Agent。\n")
 	if s := strings.TrimSpace(standing); s != "" {
 		b.WriteString("\n## 你的设定\n" + s + "\n")
 	}
@@ -663,6 +691,13 @@ func (m *Manager) continueWithOrigin(ctx context.Context, taskID, text, prompt s
 func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort *string) error {
 	m.inputMu.Lock()
 	defer m.inputMu.Unlock()
+	if value, ok := m.pendingInputs.Load(taskID); ok && value.(*PendingInput).Error == "" {
+		return errors.New("已有待发消息，请先撤回或等待发送")
+	}
+	return m.continueLocked(ctx, taskID, text, prompt, source, automatic, effort)
+}
+
+func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort *string) error {
 	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
 		return err
 	} else if active {
@@ -952,6 +987,9 @@ func (m *Manager) sessionReceipt(ctx context.Context, taskID string, ev agent.Ev
 		m.activity.Store(taskID, *p.Activity)
 	}
 	if r.EndTurn {
+		if pending, ok := m.pendingInputs.Load(taskID); ok {
+			m.bg.Go(func() { m.finishInput(taskID, pending.(*PendingInput), ev.Text) })
+		}
 		// Only a committed transition may notify users or advance a team.
 		// Team work may contact the node, so keep it off the link reader.
 		if t, err := m.store.GetTask(ctx, taskID); err == nil && t.Team != nil {

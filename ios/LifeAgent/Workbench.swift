@@ -41,7 +41,7 @@ private struct WorkbenchScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Text("life-agent").font(.headline)
+                Text("小刺工作台").font(.headline)
                 Spacer()
                 Button("待我审批") { approvals = true }.disabled(session.error != nil)
                 Menu {
@@ -104,7 +104,7 @@ private struct WorkbenchScreen: View {
             NavigationStack {
                 Form {
                     Section("已连接的工作台") {
-                        Text(hub.name.isEmpty ? "Life Agent Hub" : hub.name)
+                        Text(hub.name.isEmpty ? "小刺 Hub" : hub.name)
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
                         Button("断开并移除本机配对", role: .destructive) { confirming = true }

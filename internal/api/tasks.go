@@ -5,17 +5,33 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/nodes", s.nodes)
+	mux.HandleFunc("POST /api/nodes/tools", workbenchManagement(s.changeTool))
+	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !s.workOK(w) {
+			return
+		}
+		report, err := s.Store.AgentUsage(r.Context(), time.Now())
+		if err != nil {
+			writeErr(w, 500, "用量统计读取失败，请重试")
+			return
+		}
+		writeJSON(w, report)
+	})
 	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) {
 		if s.workOK(w) {
 			writeJSON(w, s.Work.Agents(r.Context()))
@@ -23,9 +39,12 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
 	mux.HandleFunc("POST /api/tasks", s.createTask)
+	mux.HandleFunc("POST /api/tasks/search", s.searchSessions)
+	mux.HandleFunc("POST /api/outside/{node}/search", s.searchSessions)
 	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
 	mux.HandleFunc("GET /api/tasks/{id}/events", s.taskEvents)
 	mux.HandleFunc("POST /api/tasks/{id}/input", s.taskInput)
+	mux.HandleFunc("POST /api/tasks/{id}/action", s.taskAction)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.taskCancel)
 	mux.HandleFunc("POST /api/tasks/{id}/close", s.taskClose)
 	mux.HandleFunc("GET /api/tasks/{id}/children", s.taskChildren)
@@ -101,15 +120,46 @@ func notFoundOr500(w http.ResponseWriter, err error) {
 	writeErr(w, 500, err.Error())
 }
 
+func canManageTools(r *http.Request) bool {
+	return phoneManager(r) || (!isPhone(r) && UserFrom(r.Context()) == "local" && directLocalRequest(r))
+}
+
 func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
 	out := s.Work.Nodes(r.Context())
+	for index := range out {
+		out[index].Local = out[index].Local && canManageTools(r)
+	}
 	if out == nil {
 		out = []work.NodeStatus{}
 	}
 	writeJSON(w, out)
+}
+
+func (s *Server) changeTool(w http.ResponseWriter, r *http.Request) {
+	if !s.workOK(w) {
+		return
+	}
+	if !canManageTools(r) || !phoneManager(r) && (r.Header.Get("Origin") == "" || r.Header.Get("Sec-Fetch-Site") != "same-origin") {
+		writeErr(w, 403, "请在执行电脑上管理工具，或先为这台手机开启管理权限")
+		return
+	}
+	var request struct{ Node, Workspace, Runtime, Action, Key string }
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF {
+		writeErr(w, 400, "运行工具请求无效")
+		return
+	}
+	info, err := s.Work.ChangeTool(r.Context(), request.Node, request.Workspace, request.Runtime, request.Action, request.Key)
+	if err != nil {
+		writeErr(w, 409, err.Error())
+		return
+	}
+	s.Notify("nodes")
+	writeJSON(w, info)
 }
 
 func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +170,15 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	ts, err := s.Store.TasksByOrigin(r.Context(), q.Get("status"), atoi(q.Get("limit")), q.Get("origin"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
+		return
+	}
+	if q.Get("children") == "1" {
+		sessions, err := s.Store.SessionTasks(r.Context(), ts)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "读取子代理失败，请刷新会话")
+			return
+		}
+		writeJSON(w, sessions)
 		return
 	}
 	writeJSON(w, ts)
@@ -191,7 +250,26 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		notFoundOr500(w, err)
 		return
 	}
-	writeJSON(w, t)
+	writeJSON(w, struct {
+		store.Task
+		Controls work.TaskControls `json:"controls"`
+	}{t, s.Work.TaskControls(r.Context(), t)})
+}
+
+func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
+	if !s.workOK(w) {
+		return
+	}
+	var action work.TaskAction
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&action); err != nil {
+		writeErr(w, 400, "消息格式错误或内容过长")
+		return
+	}
+	if err := s.Work.TaskAction(r.Context(), r.PathValue("id"), action); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) taskEvents(w http.ResponseWriter, r *http.Request) {
@@ -203,6 +281,19 @@ func (s *Server) taskEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	for index, event := range evs {
+		if event.Type != agent.EvResult {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(event.Payload, &fields) != nil || fields["usage"] != nil || fields["input"] == nil {
+			continue
+		}
+		if usage := agent.ReadUsage(event.Payload, "").Tokens; usage != nil {
+			fields["usage"], _ = json.Marshal(usage)
+			evs[index].Payload, _ = json.Marshal(fields)
+		}
 	}
 	writeJSON(w, evs)
 }

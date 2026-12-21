@@ -127,7 +127,7 @@ export async function auditPages(page, origin, out, width, failures) {
     for (const name of [labels[1], labels[2], labels[0]]) {
       await sources.getByRole("button", { name, exact: true }).click();
       if (await sources.locator('[aria-pressed=true]').innerText() !== name) throw Error("来源切换失败");
-      if (width > 760 && await page.locator('.rail-agents .origin-switch [aria-pressed=true]').innerText() !== name)
+      if (width > 760 && await page.locator('.rail-agents select[aria-label="会话来源"] option:checked').textContent() !== name)
         throw Error("侧栏与搜索来源不同步");
     }
     await page.keyboard.press("Escape");
@@ -471,9 +471,10 @@ export async function auditPages(page, origin, out, width, failures) {
     await page.locator(".desk-trigger").click();
     await record("desk-overview", ".desk-drawer[open]");
     await page.keyboard.press("Escape");
-    const rail = page.locator(".rail-agents .origin-switch");
+    const rail = page.locator('.rail-agents select[aria-label="会话来源"]');
     if (width > 760) {
-      const labels = await rail.locator("button").allTextContents();
+      const labels = await rail.locator("option").allTextContents();
+      if (labels.length !== 3) throw Error("侧栏缺少会话来源");
       measure("desk.legacyOriginLabels", labels.filter(v => ["人工触发", "平台派生"].includes(v)).length, 0);
     }
     await page.locator(width > 760 ? ".rail-primary" : ".tabbar").getByRole("button", { name: /小刺/ }).click();

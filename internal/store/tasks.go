@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS task_events (
   at INTEGER NOT NULL,
   PRIMARY KEY (task_id, seq)
 );
+CREATE INDEX IF NOT EXISTS task_dialogue_order ON task_events(at,task_id,seq) WHERE type IN ('user','text','result','error');
+CREATE INDEX IF NOT EXISTS task_usage_at ON task_events(at) WHERE type IN ('result','usage');
 
 CREATE TABLE IF NOT EXISTS approvals (
   id TEXT PRIMARY KEY,
@@ -390,7 +392,8 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	return nil
 }
 
-const taskCols = `t.automatic,t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
+const taskCols = `t.automatic,` + taskFields
+const taskFields = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
@@ -444,16 +447,19 @@ func (s *Store) TasksByOrigin(ctx context.Context, status string, limit int, ori
 		where = "t.status = ?"
 		args = append(args, status)
 	}
+	columns := taskCols
 	switch origin {
 	case "manual", "automatic":
-		where += " AND t.automatic=?"
+		columns = automaticSessionSQL + "," + taskFields
+		where += " AND " + automaticSessionSQL + "=?"
 		args = append(args, origin == "automatic")
 	case "approvals":
+		columns = automaticSessionSQL + "," + taskFields
 		where += " AND EXISTS (SELECT 1 FROM approvals a WHERE a.task_id=t.id AND a.status='pending' AND a.expires_at>?)"
 		args = append(args, args[0])
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks t WHERE `+where+` ORDER BY `+order+` LIMIT ?`, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+columns+` FROM tasks t WHERE `+where+` ORDER BY `+order+` LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

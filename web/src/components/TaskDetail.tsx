@@ -1,8 +1,9 @@
-import { sendOnEnter, deliveryState, type Delivery } from "../packages/composer";
+import { browserAction, composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys, deliveryState, type Delivery } from "../packages/composer";
 import { useSessionCatalog } from "./useSessionCatalog";
 import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
+import { TurnUsage } from "../packages/usage";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
   ShieldCheck, ShieldX, Square, Terminal, Users, Wrench, X,
@@ -16,7 +17,7 @@ import { Md } from "../lib/md";
 import { activityLine, elapsed, taskAgentState } from "../lib/agents";
 import { StatusMark } from "./StatusMark";
 import { inTurn } from "./AgentRow";
-import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS } from "../lib/task";
+import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, stopLabel } from "../lib/task";
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
 
@@ -38,7 +39,7 @@ type Item =
 export function toItems(events: TaskEvent[]): Item[] {
   const items: Item[] = [];
   for (const [i, ev] of events.entries()) {
-    if (ev.type === "session") continue;
+    if (ev.type === "session" || ev.type === "usage") continue;
     // Some runtimes finish a turn with the full answer in both events.
     // Prefer the result, which also carries the cost and save action.
     const next = events[i + 1];
@@ -77,8 +78,8 @@ export function ToolRow({ ev, result }: { ev: TaskEvent; result?: TaskEvent }) {
     <div className={`tl-tool${failed ? " is-error" : ""}`}>
       <button className="tl-tool-head" onClick={() => result?.payload.text && setOpen((o) => !o)} aria-expanded={open}>
         <Icon size={13} className="tl-tool-icon" />
-        <span className="tl-tool-name">{tool}</span>
-        <span className="tl-tool-input">{ev.payload.input}</span>
+        <span className="tl-tool-name">{tool === "cua_repl.js" ? "界面操作" : tool}</span>
+        <span className="tl-tool-input">{tool === "cua_repl.js" ? browserAction(ev.payload.input) : ev.payload.input}</span>
         {result?.payload.text ? <ChevronRight size={13} className={`tl-chev${open ? " is-open" : ""}`} /> : null}
       </button>
       {open && result?.payload.text && <pre className="tl-pre tl-tool-out">{result.payload.text}</pre>}
@@ -226,7 +227,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
   const p = ev.payload;
   switch (ev.type) {
     case "user":
-      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.effort !== undefined && <small className="chat-queued">思考 · {effortName(p.effort)}</small>}</div></div>;
+      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">已追加到本轮</small> : p.effort !== undefined && <small className="chat-queued">思考 · {effortName(p.effort)}</small>}</div></div>;
     case "text":
       return <div className="tl-text"><Md text={p.text ?? ""} /></div>;
     case "thinking":
@@ -260,7 +261,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
     case "result":
       return (
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
-          <div className="tl-result-head">{p.is_error ? "失败" : "结果"}{p.cost_usd ? <span className="tl-cost">${p.cost_usd.toFixed(2)}</span> : null}</div>
+          <div className="tl-result-head">{p.is_error ? "失败" : "结果"}<TurnUsage {...p}/></div>
           <Md text={p.text ?? ""} />
           {!p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
         </div>
@@ -344,6 +345,9 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const posting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [deferred, defer] = useState<Delivery>();
+  const pending = task?.controls?.pending;
+  const ticket = task?.controls?.ticket;
+  const [revision, refresh] = useState(0);
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
   const lastSeq = useRef(0);
@@ -373,7 +377,15 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
     }).catch(() => {});
     api.approvals(false, id).then((a) => live && current.current === id && setApprovals(a)).catch(() => {});
     return () => { live = false; };
-  }, [taskId, version]);
+  }, [taskId, version, revision]);
+
+  useEffect(() => {
+    if (!task || (!isLive(task.status) && (!pending || pending.error))) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh(value => value + 1);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [task?.status, taskId, pending?.id, pending?.error]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -386,12 +398,29 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setActionErr("");
-    try { await fn(); onChanged(); } catch (e) { setActionErr((e as Error).message); } finally { setBusy(false); }
+    try { await fn(); onChanged(); } catch (e) {
+      if (current.current === taskId) setActionErr((e as Error).message);
+    } finally { setBusy(false); refresh(value => value + 1); }
   };
-  const submit = () => {
+  const submit = (steer = false) => {
     const t = input.trim();
-    if (!t || busy || posting.current || !task || task.id !== taskId) return;
+    if (!t || busy || posting.current || !task || task.id !== taskId || (steer && !ticket)) return;
     if (task.status === "running" || task.status === "queued") {
+      if (task.controls?.queue) {
+        if (!steer && pending) {
+          setActionErr("已有待发消息，请先撤回或等待发送。");
+          return;
+        }
+        posting.current = true;
+        void act(async () => {
+          await api.taskAction(taskId, steer ? { mode: "steer", text: t, ticket } :
+            { mode: "queue", text: t, turn_at: task.turn_at, effort: adjustable && pendingEffort ? effort : undefined });
+          setInput("");
+          if (!steer) setPendingEffort("");
+          if (current.current === taskId) stick.current = true;
+        }).finally(() => { posting.current = false; });
+        return;
+      }
       if (!deferred) defer({ text: input, target: taskId, until: Date.now() + 300000 });
       return;
     }
@@ -425,10 +454,16 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   }, [deferred, taskId, task?.status, busy, input]);
 
   if (err && !task) return <div className="thread-empty error">加载失败：{err}</div>;
-  if (!task) return <div className="thread-empty">加载中…</div>;
+  if (!task || task.id !== taskId) return <div className="thread-empty">加载中…</div>;
   const st = STATUS[task.status];
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
     !task.session_id && canContinue(task.status);
+  const live = isLive(task.status);
+  const canQueue = task.status === "running" || task.status === "queued";
+  const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? "Shift+Enter 换行" : idleKeys;
+  const stop = () => {
+    if (!busy && live) void act(() => api.taskCancel(task.id));
+  };
 
   return (
     <section className="task-detail" aria-label={task.title}>
@@ -445,8 +480,8 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           </span>
         </div>
         <div className="thread-actions">
-          {isLive(task.status) && (
-            <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskCancel(task.id))}><Square size={13} /> {task.runtime === "t3" ? "停止等待" : "取消"}</button>
+          {live && (
+            <button className="btn btn-ghost" disabled={busy} onClick={stop} title={`${stopLabel(task)}（Esc）`}><Square size={13} /> {stopLabel(task)}</button>
           )}
           {canContinue(task.status) && (
             <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskClose(task.id))}><Ban size={13} /> 关闭任务</button>
@@ -487,27 +522,45 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
 
       {isLive(task.status) && <RunningBar task={task} />}
       {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className="composer task-composer">
+        {pending && <div className="delivery-wait" role="status">
+          <span className="pending-text">{pending.error || "已排到下一轮，可离开此页"} · {pending.text}</span>
+          <button disabled={busy} onClick={() => act(async () => {
+            await api.taskAction(taskId, { mode: "withdraw", ticket: pending.id });
+            setInput(input ? input + "\n" + pending.text : pending.text);
+            if (!input) {
+              setPendingEffort(pending.effort === undefined ? "" : ":" + pending.effort);
+            }
+          })}>{pending.error ? "取回草稿" : "撤回编辑"}</button>
+        </div>}
         {missingThread && <div role="status">
           没有收到原会话编号，无法追问。请先在 {RUNTIME_LABEL[task.runtime]} 核对执行情况，避免重复提交。
           <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>新建 {RUNTIME_LABEL[task.runtime]} 会话</a>
         </div>}
-        {(!missingThread || input) && <textarea rows={2} aria-label="继续会话" readOnly={missingThread} enterKeyHint="send" value={input} disabled={task.status === "done" || busy}
+        {(!missingThread || input) && <textarea rows={2} aria-label="继续会话" title={keys} readOnly={missingThread || busy} enterKeyHint="send" value={input} disabled={task.status === "done"}
           placeholder={task.status === "done" ? "任务已关闭" : task.status === "waiting_approval" ? "等待审批中，可以先写草稿" :
-            isLive(task.status) ? "继续输入，按 Enter 排到本轮结束后发送" : isLead(task) ? "和主 Agent 讨论或调整计划…" : "继续追问或补充要求…"}
+            ticket ? "补充本轮要求，或排到下一轮…" :
+            live ? "当前无法插话，可以排到下一轮" : isLead(task) ? "和主 Agent 讨论或调整计划…" : "继续追问或补充要求…"}
           onChange={e => { defer(undefined); setActionErr(""); setInput(e.target.value); }}
-          onKeyDown={e => {
-            if (e.key === "Escape" && deferred) { e.preventDefault(); defer(undefined); }
-            else if (!missingThread) sendOnEnter(e, submit);
-          }} />}
+          onKeyDown={event => !missingThread && composerKeyDown(event, {
+            submit: () => {
+              if (canQueue && !ticket) setActionErr(pending ? "已有待发消息，请先撤回或等待发送。" : noSteer);
+              else submit(!!ticket);
+            },
+            queue: canQueue ? () => submit() : undefined,
+            stop: deferred ? () => defer(undefined) : live ? stop : undefined,
+          })} />}
         {actionErr && <span role="alert" className="composer-err">{actionErr}</span>}
         {!missingThread && <div className="composer-toolbar">
-          {deferred ? <div role="status" className="delivery-wait">本页等待本轮结束，离开即取消<button onClick={() => defer(undefined)}>取消发送</button></div> :
+          {deferred ? <div role="status" className="delivery-wait">此任务仅支持留在页面等待，离开将取消待发<button onClick={() => defer(undefined)}>取消发送</button></div> :
             <>{enabled && <EffortPicker catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
               disabled={busy} retry={retry} onChange={level => { setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
-            <span className="key-guide">Enter 发送 · Shift+Enter 换行</span>
-            <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval"} onClick={submit}>
-              {isLive(task.status) ? "排到下一轮" : "发送"}<CornerDownLeft size={15} />
-            </button></>}
+            <span className="key-guide">{keys}</span>
+            <div className="composer-send">
+              {ticket && <button className="btn btn-quiet" aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`} disabled={busy || !input.trim() || !!pending} onClick={() => submit()}>排队</button>}
+              <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval" || (!ticket && !!pending && live)} onClick={() => submit(!!ticket)}>
+                {ticket ? "插话" : canQueue ? "排队" : "发送"}{(!canQueue || ticket) && <CornerDownLeft size={15} />}
+              </button>
+            </div></>}
         </div>}
       </div>}
     </section>

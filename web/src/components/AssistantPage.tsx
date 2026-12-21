@@ -1,14 +1,16 @@
 import { PairingLink } from "../packages/desk";
+import { TurnUsage } from "../packages/usage";
 import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
-import { TopicHistory, type Line, type Topic } from "../packages/topics";
-import { sendOnEnter } from "../packages/composer";
+import { stripActions, TopicHistory, type Line, type Topic } from "../packages/topics";
+import { composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys, sendOnEnter } from "../packages/composer";
+import { useAssistantStop } from "./useAssistantStop";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isMock, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -23,16 +25,6 @@ import { AssistantProgress } from "./AssistantProgress";
 import { AssistantTeam } from "./AssistantTeam";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
-
-// Same rule as the hub: the last ```xiaoci block that starts a line is the action block; text after it stays.
-const stripActions = (s: string) => {
-  for (let i = s.lastIndexOf("```xiaoci"); i >= 0; i = i > 0 ? s.lastIndexOf("```xiaoci", i - 1) : -1) {
-    if (i > 0 && s[i - 1] !== "\n") continue;
-    const m = /^```xiaoci[ \t]*\r?\n[\s\S]*?```/.exec(s.slice(i));
-    if (m) { s = s.slice(0, i) + s.slice(i + m[0].length); break; }
-  }
-  return s.replace(/\n{3,}/g, "\n\n").trim();
-};
 
 /** Which column of the wall a note belongs in. */
 function column(n: Note): "needs" | "review" | "running" | "closed" {
@@ -242,7 +234,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             return (
               <div key={e.seq} className="chat-row is-xiaoci">
                 <Hedgehog mood="idle" size={32} animate={false} className="chat-avatar" />
-                <div className="chat-bubble is-md"><Md text={text} /><Contribute text={text} source={"小刺回复 · " + e.at} /><span className="chat-time">{relTime(e.at)}</span></div>
+                <div className="chat-bubble is-md"><Md text={text} /><Contribute text={text} source={"小刺回复 · " + e.at} /><TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span></div>
               </div>
             );
           }
@@ -370,7 +362,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply");
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
-  const models = useAssistantModels(state, sending, "chat", fresh);
+  const models = useAssistantModels(state, sending, "chat", fresh, () => void load());
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
   const mainRef = useRef<string>("");
@@ -439,13 +431,18 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const goalIssue = openCount ? "请先处理未完成的任务" : "";
   const reviewIssue = state?.review_issue || "";
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
+  const live = !blank && state?.busy && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused";
+  const steer = live && !!state?.ticket;
+  const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
+  const changed = () => { load(); onCountsChanged?.(); };
+  const { stop, button: stopButton, stopping } = useAssistantStop(live ? state?.main : null, sending, changed, setErr);
+  const canSend = text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
-    const t = text.trim();
-    if (!t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused") return;
+    if (!canSend || sending) return;
     setErr("");
     follow.current = true;
     void submission.run(
-      () => models.send(t, mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined),
+      () => models.send(text.trim(), mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined),
       () => { setText(""); setReplyTo(""); chooseGoal(""); },
     );
   };
@@ -453,7 +450,6 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     if (!confirm("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。")) return;
     api.handoff().then(() => load()).catch((e) => setErr((e as Error).message));
   };
-  const changed = () => { load(); onCountsChanged?.(); };
 
   const m = mood(state);
   const notes = state?.notes ?? [];
@@ -540,23 +536,30 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
-            <textarea ref={draft} rows={1} value={text} readOnly={sending} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
-              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
-              onChange={e => { if (!sending) { submission.dismiss(); setText(e.target.value); } }}
-              onKeyDown={e => sendOnEnter(e, send)} />
-            {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!sending && (!text.trim() || !!blocked || staleReply || models.incomplete || goal?.state === "paused")} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
-              {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
-            </button>
+            <textarea ref={draft} rows={1} value={text} readOnly={sending} title={keys} disabled={!ready && !isMock()}
+              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : steer ? "补充本轮要求…" : live ? "当前无法插话，可以排队" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
+              onChange={e => { if (!sending) { setErr(""); submission.dismiss(); setText(e.target.value); } }}
+              onKeyDown={event => composerKeyDown(event, {
+                submit: () => live && !steer ? setErr(noSteer) : send(steer ? "steer" : undefined),
+                queue: live ? () => send() : undefined,
+                stop,
+              })} />
+            <div className="composer-send">
+              {stopButton}
+              {steer && <button type="button" className="btn btn-quiet turn-action" disabled={sending || !canSend} onClick={() => send()}
+                aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`}>排队</button>}
+              <button className={`btn btn-primary${live ? " turn-action" : ""}`} onClick={() => send(steer ? "steer" : undefined)} aria-disabled={sending} disabled={!sending && !canSend} aria-label={steer ? "立即插话" : live ? "排到下一轮" : "发送"} title={newGoal ? "启动目标" : steer ? "立即插话（Enter）" : live ? `排到下一轮（${queueKey}）` : "发送"}>
+                {steer ? "插话" : live ? "排队" : <ArrowUp size={18} />}
+              </button>
+            </div>
+            {err && <span className="composer-err" role="alert">{err}</span>}
             {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
             {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
             {models.picker}
             {!blank && state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
-              {state.ticket && <button type="button" aria-disabled={sending} disabled={!text.trim()} onClick={() => send("steer")}
-                title="使用当前回合的模型，交由原生会话处理">追加到本轮</button>}
               {!openGoal && <button type="button" aria-disabled={sending} disabled={!text.trim() || models.incomplete} onClick={() => send("background")}
                 title="新建独立任务，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
-              {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : "回车排队"}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
+              {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : <span className="key-guide">{keys}</span>}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
             </div>}
             {staleReply && <button disabled={sending} className="assistant-exit-reply" onClick={() => setReplyTo("")}>问题已处理，退出回复</button>}
           </div>

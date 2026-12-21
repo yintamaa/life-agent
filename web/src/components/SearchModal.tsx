@@ -12,7 +12,7 @@ import { SessionPicker, type PickerPosition } from "./SessionList";
 
 type Mode = "消息" | SessionFilter;
 
-export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, openMatch }: {
   position?: PickerPosition;
   remember: (value: PickerPosition) => void;
   onNew: () => void;
@@ -23,6 +23,7 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
   sessions: Sessions;
   selected: string | null;
   onOpen: (id: string) => void;
+  openMatch: (id: string, seq: number) => void;
 }) {
   const browseByTouch = window.matchMedia("(pointer: coarse)").matches;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -44,7 +45,7 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>
     {mode === "消息" ? <MessageSearch onPick={onPick}/> :
-      <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen}/>}
+      <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
   </dialog>;
 }
 

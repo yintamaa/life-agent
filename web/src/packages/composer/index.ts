@@ -1,14 +1,30 @@
-type Key = Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "repeat" | "defaultPrevented" | "preventDefault"> & {
+type Key = Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "repeat" | "defaultPrevented" | "preventDefault"> & {
   nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
 };
 
-// Let the IME commit its candidate, including WebKit's trailing keydown.
-export function sendOnEnter(event: Key, submit: () => void) {
-  if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.altKey ||
+type ComposerActions = { submit: () => void; queue?: () => void; stop?: () => void };
+
+export function composerKeyDown(event: Key, { submit, queue, stop }: ComposerActions) {
+  if (event.defaultPrevented || event.shiftKey || event.altKey ||
       event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+  const modified = event.metaKey || event.ctrlKey;
+  let action;
+  if (event.key === "Enter") action = modified && queue ? queue : submit;
+  if (event.key === "Escape" && !modified) action = stop;
+  if (!action) return;
   event.preventDefault();
-  if (!event.repeat) submit();
+  if (!event.repeat) action();
 }
+
+export function sendOnEnter(event: Key, submit: () => void, queue?: () => void) {
+  composerKeyDown(event, { submit, queue });
+}
+
+export const queueKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘+Enter" : "Ctrl+Enter";
+export const idleKeys = "Enter 发送 · Shift+Enter 换行";
+export const queueKeys = `${queueKey} 排队 · Shift+Enter 换行`;
+export const liveKeys = `Enter 插话 · ${queueKeys}`;
+export const noSteer = `当前无法插话，草稿已保留。按 ${queueKey} 或点「排队」。`;
 
 // Pending intent is local to the open composer. Never persist or replay a POST.
 export type Delivery = { target: string; text: string; until: number };
@@ -18,4 +34,13 @@ export function deliveryState(intent: Delivery, target: string, text: string, re
 }
 export function retryDelay(attempt: number) {
   return [500, 1500, 4000][attempt] ?? null;
+}
+
+export function browserAction(input = "") {
+  if (!input.trimStart().startsWith("{")) return input || "操作浏览器或应用";
+  try {
+    const action = JSON.parse(input);
+    if (typeof action.title === "string" && action.title.trim()) return action.title;
+  } catch {}
+  return "操作浏览器或应用";
 }

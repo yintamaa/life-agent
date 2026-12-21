@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, newOpKey } from "../api";
-import { effortName } from "../packages/model-picker";
+import { ChevronDown, Gauge, Layers } from "lucide-react";
+import { ChoiceMenu, EffortMenu, effortName } from "../packages/model-picker";
 import type { NativeView, OutsideSession } from "../types";
 
 // The parent keys this component by the current connection and turn.
@@ -61,23 +62,16 @@ export function OutsideEffort({ session, revision, disabled, onPending }: {
     }
   }
   return <details className="effort-panel">
-    <summary>思考 · {info ? effortName(info.thread) : loading ? "读取中…" : "重试"}{active && "（后续）"}{applied && " · 本轮已设" + effortName(applied)}</summary>
+    <summary className="model-trigger"><Gauge size={16} aria-hidden/>思考 · {info ? effortName(info.thread) : loading ? "读取中…" : "重试"}{active && "（后续）"}{applied && " · 本轮已设" + effortName(applied)}<ChevronDown className="model-chevron" size={13} aria-hidden/></summary>
     <div>
       {info && <small>{info.model || "原窗口未报告模型"} · 后续轮次 {effortName(info.thread)}
         {applied && " · 本轮上次已设为" + effortName(applied)}</small>}
       {info?.levels?.length ? <>
-        {canSwitch && <select aria-label="生效范围" value={scope} disabled={disabled} onChange={e => {
-          setScope(e.target.value); setLevel(""); setReceipt(""); setError("");
-        }}>
-          <option value="thread_effort">后续轮次</option>
-          <option value="turn_effort">仅本轮</option>
-        </select>}
-        <select aria-label={level ? "思考等级，待应用 " + effortName(level) : "思考等级"} disabled={disabled || loading} value={level} onChange={e => {
-          setLevel(e.target.value); setReceipt(""); setError("");
-        }}>
-          <option value="">选择等级</option>
-          {info.levels.map(v => <option value={v} key={v}>{effortName(v)} · {v}</option>)}
-        </select>
+        {canSwitch && <ChoiceMenu label="生效范围" icon={<Layers size={15} aria-hidden/>} value={scope} disabled={disabled || loading}
+          choices={[{ value: "thread_effort", label: "后续轮次" }, { value: "turn_effort", label: "仅本轮" }]}
+          onChange={next => { setScope(next); setLevel(""); setReceipt(""); setError(""); }}/>}
+        <EffortMenu pending levels={info.levels} value={level} disabled={disabled || loading}
+          onChange={next => { setLevel(next); setReceipt(""); setError(""); }}/>
         <button type="button" className="btn btn-primary" disabled={disabled || loading || !level || (running ? !canSwitch : level === info.thread)} onClick={apply}>
           {posting.current ? "更新中…" : "应用"}
         </button>

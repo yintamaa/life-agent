@@ -1,6 +1,6 @@
 {
-  "name": "life-agent",
-  "short_name": "life-agent",
+  "name": "小刺 Moki",
+  "short_name": "小刺",
   "description": "小刺替你看着消息、审批和 Agent 任务",
   "start_url": "./#/today",
   "scope": "./",

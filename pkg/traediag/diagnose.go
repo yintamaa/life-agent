@@ -37,7 +37,11 @@ type Capabilities struct {
 // Diagnose checks absolute PATH entries and macOS application directories.
 // Names are search hypotheses, never a registry of supported executables.
 func Diagnose(path string, appDirs ...string) Report {
-	r := Report{Status: "missing", Hits: []Hit{}, Gap: "仅检查安装线索，未验证 CLI 身份或数据可读性。Persona 记录的启动命令为 traecli，另见 traex。"}
+	return DiagnoseWithFilter(path, nil, appDirs...)
+}
+
+func DiagnoseWithFilter(path string, accept func(string) bool, appDirs ...string) Report {
+	r := Report{Status: "missing", Hits: []Hit{}, Gap: "仅检查公网独立版 traecli 的安装线索，未验证发行来源或数据可读性。"}
 	stat := func(p string) os.FileInfo {
 		f, err := os.Stat(p)
 		if err != nil && !os.IsNotExist(err) {
@@ -72,7 +76,7 @@ func Diagnose(path string, appDirs ...string) Report {
 	}
 	r.Launcher = len(launchers) > 0
 	candidate, blocked := false, false
-	for _, name := range []string{"traecli", "traex", "trae", "trae-cn", "trae-cli", "traecn", "trae-agent", "trae-solo", "solo-cli", "solo"} {
+	for _, name := range []string{"traecli", "trae", "trae-cn", "trae-cli", "traecn", "trae-agent", "trae-solo", "solo-cli", "solo"} {
 		for _, dir := range filepath.SplitList(path) {
 			if !filepath.IsAbs(dir) {
 				continue
@@ -92,6 +96,10 @@ func Diagnose(path string, appDirs ...string) Report {
 					kind = "ide_launcher"
 					break
 				}
+			}
+			real, err := filepath.EvalSymlinks(filepath.Join(dir, name))
+			if kind == "unverified_candidate" && (name != "traecli" || err != nil || accept != nil && !accept(real)) {
+				kind = "other_program"
 			}
 			if kind == "unverified_candidate" {
 				candidate = true
@@ -122,6 +130,6 @@ func Diagnose(path string, appDirs ...string) Report {
 		}
 		r.Recovery = append(r.Recovery, "部分元数据检查失败。检查目录可访问性及链接循环，在原权限下重试。")
 	}
-	r.Recovery = append(r.Recovery, "核对节点 PATH 中的 traecli 和 traex。已有离线数据可用 lifeagent trae --root <绝对目录> list 检查，无需启动 CLI。")
+	r.Recovery = append(r.Recovery, "核对节点 PATH 中的公网独立版 traecli。已有离线数据可用 lifeagent trae --root <绝对目录> list 检查，无需启动 CLI。")
 	return r
 }

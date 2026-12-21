@@ -23,18 +23,26 @@ func runInputs(ctx context.Context, cmd *exec.Cmd, s Spec, consume func([]byte))
 		return err
 	}
 	var mu sync.Mutex
+	var approvals sync.WaitGroup
+	pending := make(map[string]context.CancelFunc)
+	defer approvals.Wait()
 	closed := false
 	closeInput := func() {
+		for _, cancel := range pending {
+			cancel()
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if !closed {
 			closed = true
-			s.PublishInput(nil)
+			if s.PublishInput != nil {
+				s.PublishInput(nil)
+			}
 			in.Close()
 		}
 	}
 	defer closeInput()
-	send := func(ctx context.Context, text string) error {
+	write := func(ctx context.Context, message any) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if closed {
@@ -49,18 +57,38 @@ func runInputs(ctx context.Context, cmd *exec.Cmd, s Spec, consume func([]byte))
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return json.NewEncoder(in).Encode(map[string]any{"type": "user", "uuid": NewSessionID(), "message": map[string]string{"role": "user", "content": text}})
+		return json.NewEncoder(in).Encode(message)
+	}
+	send := func(ctx context.Context, text string) error {
+		return write(ctx, map[string]any{"type": "user", "uuid": NewSessionID(), "message": map[string]string{"role": "user", "content": text}})
 	}
 	// The first prompt may exceed the pipe buffer. Start the reader first.
 	start := make(chan error, 1)
 	go func() { start <- send(ctx, s.Prompt) }()
 	initialized, answered := false, false
 	err = runJSONL(ctx, cmd, func(line []byte) {
-		var v struct{ Type, Subtype string }
+		var v claudeControl
 		if json.Unmarshal(line, &v) == nil {
-			if v.Type == "system" && v.Subtype == "init" && !initialized && !answered {
+			if v.Type == "system" && v.Subtype == "init" && !initialized && !answered && s.PublishInput != nil {
 				initialized = true
 				s.PublishInput(send)
+			}
+			if v.Type == "control_cancel_request" && pending[v.ID] != nil {
+				pending[v.ID]()
+			}
+			if v.Type == "control_request" && !answered {
+				if v.ID == "" || pending[v.ID] != nil {
+					_ = cmd.Cancel()
+					return
+				}
+				request, cancel := context.WithCancel(ctx)
+				pending[v.ID] = cancel
+				approvals.Go(func() {
+					defer cancel()
+					if err := write(request, v.response(request, s)); err != nil && request.Err() == nil {
+						_ = cmd.Cancel()
+					}
+				})
 			}
 			if v.Type == "result" {
 				answered = true
@@ -169,7 +197,13 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 	defer startup.Stop()
 	var thread, turn, answer string
 	var partial draft
-	var firstInput int64
+	var meter codexMeter
+	model := s.Model
+	defer func() {
+		if err != nil && meter.usage != nil {
+			emit(Event{Type: EvUsage, Usage: meter.usage, Model: model})
+		}
+	}()
 	requests := make(chan followup)
 	defer s.PublishInput(nil)
 	steer := func(caller context.Context, text string) error {
@@ -252,10 +286,15 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 					if err = enc.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
 						return err
 					}
-					p := map[string]any{"cwd": s.Workdir, "sandbox": "workspace-write", "approvalPolicy": "on-request"}
+					p := map[string]any{"cwd": s.Workdir}
 					method := "thread/start"
 					if s.Chat != nil {
 						p = s.Chat.params()
+					} else if c.Sandbox != "" {
+						p["sandbox"] = c.Sandbox
+						if c.Sandbox == "read-only" {
+							p["approvalPolicy"] = "never"
+						}
 					}
 					if s.SessionID != "" {
 						method = "thread/resume"
@@ -270,6 +309,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 				case "2":
 					var res struct {
 						Thread               struct{ ID string }
+						Model                string
 						IsolatedDynamicTools bool
 					}
 					// An older server may silently ignore unknown keys. Do not send the
@@ -282,6 +322,9 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 						return errors.New("Codex 会话 ID 不匹配")
 					}
 					thread = res.Thread.ID
+					if res.Model != "" {
+						model = res.Model
+					}
 					if s.Chat == nil {
 						session := Event{Type: EvSession, SessionID: thread}
 						if s.NativeWorkdir != nil {
@@ -319,12 +362,19 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 			}
 			var p struct {
 				ThreadID, TurnID, Command, Reason, GrantRoot, Delta, ItemID string
-				TokenUsage                                                  struct{ Last struct{ InputTokens int64 } }
+				TokenUsage                                                  json.RawMessage
 				Turn                                                        struct {
 					ID, Status string
 					Error      struct{ Message string }
 				}
-				Item struct{ ID, Type, Text, Command string }
+				Item struct {
+					ID, Type, Text, Command, Server, Tool, AggregatedOutput, Status string
+					Arguments                                                       json.RawMessage
+					Changes                                                         []struct {
+						Path string `json:"path"`
+					}
+					Query string
+				}
 			}
 			if e := json.Unmarshal(m.Params, &p); e != nil {
 				return e
@@ -362,18 +412,31 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 			}
 			switch m.Method {
 			case "thread/tokenUsage/updated":
-				if firstInput == 0 && p.TurnID == turn {
-					firstInput = p.TokenUsage.Last.InputTokens
+				if turn == "" || p.TurnID == turn {
+					meter.observe(p.TokenUsage, turn != "")
 				}
 			case "item/agentMessage/delta":
 				if turn != "" && p.TurnID == turn {
 					partial.add(p.ItemID, p.Delta, s)
 				}
 			case "item/started":
-				if p.Item.Type != "agentMessage" && p.Item.Type != "userMessage" && p.Item.Type != "reasoning" {
+				switch p.Item.Type {
+				case "mcpToolCall":
+					emit(Event{Type: EvTool, Tool: p.Item.Server + "." + p.Item.Tool, Input: toolArguments(p.Item.Server, p.Item.Tool, p.Item.Arguments), CallID: p.Item.ID})
+				case "commandExecution":
+					emit(Event{Type: EvTool, Tool: "shell", Input: clip(p.Item.Command, 2000), CallID: p.Item.ID})
+				case "fileChange":
+					emit(Event{Type: EvTool, Tool: "edit", Input: compactJSON(p.Item.Changes, 500), CallID: p.Item.ID})
+				case "webSearch":
+					emit(Event{Type: EvTool, Tool: "web_search", Input: clip(p.Item.Query, 300), CallID: p.Item.ID})
+				case "agentMessage", "userMessage", "reasoning":
+				default:
 					emit(Event{Type: EvTool, Tool: p.Item.Type, Input: clip(p.Item.Command, 2000), CallID: p.Item.ID})
 				}
 			case "item/completed":
+				if p.Item.Type == "commandExecution" {
+					emit(Event{Type: EvToolResult, Tool: "shell", Text: clip(p.Item.AggregatedOutput, 2000), CallID: p.Item.ID, IsError: p.Item.Status == "failed"})
+				}
 				if p.Item.Type == "agentMessage" {
 					answer = p.Item.Text
 					if s.Chat == nil {
@@ -387,14 +450,16 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 				if p.Turn.Status != "completed" {
 					return fmt.Errorf("Codex %s: %s", p.Turn.Status, p.Turn.Error.Message)
 				}
+				result := Event{Type: EvResult, Text: answer, Model: model, Usage: meter.usage, InputTokens: meter.firstInput}
 				if s.Chat != nil {
 					if strings.TrimSpace(answer) == "" || strings.TrimSpace(answer) == s.Chat.Escalate {
 						return errNativeRequired
 					}
-					emit(Event{Type: EvResult, Text: answer, Chat: true, InputTokens: firstInput})
+					result.Chat = true
 				} else {
-					emit(Event{Type: EvResult, Text: answer, SessionID: thread, InputTokens: firstInput})
+					result.SessionID = thread
 				}
+				emit(result)
 				return nil
 			}
 		}

@@ -1,6 +1,6 @@
 export interface Device {
   online: boolean;
-  info?: { workspaces?: { name: string }[]; runtimes?: { name: string; error?: string }[] };
+  info?: { workspaces?: { name: string }[]; runtimes?: { name: string; error?: string; workspaces?: string[] }[] };
 }
 
 export function inspectAgent(nodes: readonly Device[]) {
@@ -8,7 +8,8 @@ export function inspectAgent(nodes: readonly Device[]) {
   if (!online.length) return { state: nodes.length ? "offline" : "empty", tools: [] } as const;
   const configured = online.filter(n => n.info?.workspaces?.length);
   if (!configured.length) return { state: "workspace", tools: [] } as const;
-  const tools = [...new Set(configured.flatMap(n => (n.info?.runtimes ?? []).filter(t => !t.error).map(t => t.name)))];
+  const tools = [...new Set(configured.flatMap(n => (n.info?.runtimes ?? []).filter(t =>
+    !t.error && (!t.workspaces?.length || n.info?.workspaces?.some(project => t.workspaces!.includes(project.name)))).map(t => t.name)))];
   return { state: tools.length ? "ready" : "runtime", tools } as const;
 }
 

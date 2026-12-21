@@ -163,6 +163,7 @@ func (s *Server) handler(phone bool) http.Handler {
 	mux.HandleFunc("POST /api/personal-todos", s.personalTodos)
 	mux.HandleFunc("GET /api/priorities", s.priorities)
 	mux.HandleFunc("POST /api/priorities", s.priorities)
+	mux.HandleFunc("POST /api/priorities/capture", workbenchManagement(s.priorityCapture))
 	mux.HandleFunc("GET /api/triage/models", workbenchManagement(s.triageModels))
 	mux.HandleFunc("POST /api/triage", workbenchManagement(s.triageSettings))
 	mux.HandleFunc("GET /api/conversations", s.conversations)

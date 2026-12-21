@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
 
 // Only return display metadata. In particular config/read may contain secrets.
@@ -60,7 +62,7 @@ func (n *Node) Models(ctx context.Context, runtime string) ModelCatalog {
 	}
 	if runtime == "traecli" {
 		result := ModelCatalog{Default: n.cfg.Trae.Model}
-		if checker, ok := n.runtimes[runtime].(interface{ CheckLogin(context.Context) error }); ok {
+		if checker, ok := n.activeRuntime(runtime).(interface{ CheckLogin(context.Context) error }); ok {
 			if err := checker.CheckLogin(ctx); err != nil {
 				result.Warning = err.Error()
 				result.VerificationRequired = true
@@ -87,6 +89,9 @@ func (n *Node) Models(ctx context.Context, runtime string) ModelCatalog {
 		return cache.result
 	}
 	bin := n.cfg.Codex.Path
+	if cli, ok := n.activeRuntime("codex").(*agent.Codex); ok {
+		bin = cli.Path
+	}
 	if bin == "" {
 		bin = "codex"
 	}

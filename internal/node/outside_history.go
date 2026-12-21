@@ -20,6 +20,7 @@ import (
 const historyPerRuntime = 200
 
 type outsideHistory struct {
+	children  map[string]OutsideChild
 	path      string
 	saved     []byte
 	entries   map[string]historyEntry // keyed by locally discovered path, never an input to Open
@@ -30,6 +31,7 @@ type historyEntry struct {
 	ID, Cwd, Where, Title string
 	StartedAt, UpdatedAt  time.Time
 	Size                  int64
+	CodexOriginChecked    bool `json:",omitempty"`
 }
 
 func (s *outsideScanner) withHistory(ctx context.Context, out []OutsideSession, files map[string]outsideFile) []OutsideSession {
@@ -68,6 +70,7 @@ func (s *outsideScanner) withHistory(ctx context.Context, out []OutsideSession, 
 		}
 		e.Size, e.UpdatedAt = fi.Size(), fi.ModTime()
 		e.ID, e.Cwd, e.Where, e.Title, e.StartedAt = o.ID, o.Cwd, o.Where, o.Title, o.StartedAt
+		e.CodexOriginChecked = o.Runtime == "codex"
 		h.entries[p] = e
 	}
 	h.persist()
@@ -114,6 +117,7 @@ func (s *outsideScanner) withHistory(ctx context.Context, out []OutsideSession, 
 func (s *outsideScanner) refreshHistory(ctx context.Context) bool {
 	h := s.history
 	next := map[string]historyEntry{}
+	children := map[string]OutsideChild{}
 	titles := s.codexTitles()
 	for _, spec := range []struct{ pattern, runtime string }{
 		{filepath.Join(s.claudeDir, "projects", "*", "*.jsonl"), "claude-code"},
@@ -138,7 +142,7 @@ func (s *outsideScanner) refreshHistory(ctx context.Context) bool {
 				return false
 			}
 			e, ok := h.entries[c.path]
-			if !ok || e.Size != c.info.Size() || !e.UpdatedAt.Equal(c.info.ModTime()) {
+			if !ok || spec.runtime == "codex" && !e.CodexOriginChecked || e.Size != c.info.Size() || !e.UpdatedAt.Equal(c.info.ModTime()) {
 				prev := e
 				e = readHistoryEntry(c.path, spec.runtime)
 				if prev.ID == e.ID && e.Title == "" {
@@ -147,6 +151,11 @@ func (s *outsideScanner) refreshHistory(ctx context.Context) bool {
 				e.Size, e.UpdatedAt = c.info.Size(), c.info.ModTime()
 			}
 			if e.ID == "" || seen[e.ID] {
+				if e.ID == "" && spec.runtime == "codex" && len(children) < historyPerRuntime {
+					if child, ok := readCodexChild(c.path, false); ok {
+						children[child.ID] = child
+					}
+				}
 				continue
 			}
 			if id, ok := strings.CutPrefix(e.ID, "codex:"); ok && titles[id] != "" {
@@ -159,17 +168,17 @@ func (s *outsideScanner) refreshHistory(ctx context.Context) bool {
 			}
 		}
 	}
-	h.entries, h.refreshed = next, time.Now()
+	h.entries, h.children, h.refreshed = next, children, time.Now()
 	return true
 }
 
 func readHistoryEntry(path, runtime string) historyEntry {
 	if runtime == "codex" {
 		m, ok := readCodexMeta(path)
-		if !ok || !ValidOutsideID(m.ID) || !strings.HasSuffix(path, "-"+m.ID+".jsonl") || strings.Contains(m.Originator, "exec") || m.Source == "exec" || !filepath.IsAbs(m.Cwd) {
+		if !ok || !ValidOutsideID(m.ID) || !strings.HasSuffix(path, "-"+m.ID+".jsonl") || !filepath.IsAbs(m.Cwd) {
 			return historyEntry{}
 		}
-		return historyEntry{ID: "codex:" + m.ID, Cwd: m.Cwd, Where: codexWhere(m), StartedAt: m.Timestamp}
+		return historyEntry{ID: "codex:" + m.ID, Cwd: m.Cwd, Where: codexWhere(m), StartedAt: m.Timestamp, CodexOriginChecked: true}
 	}
 	id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	if !ValidOutsideID(id) {

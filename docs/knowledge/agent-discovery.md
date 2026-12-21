@@ -1,0 +1,48 @@
+# 运行工具发现与 Orca 对照
+
+2026-12-21 · [TASK-127](../../tasks/context/TASK-127.md) · [逐项验收](agent-coverage.md)
+
+## 为什么只看到三个工具
+
+原来节点只注册 `enabled: true` 的运行时。新建会话还会隐藏版本检测失败的项。小刺和今天按当前节点、工作区与主回合能力筛选。已有配置不会在升级时被重写。于是即便安装了 T3，只配置 Codex、Claude Code、Antigravity CLI 的节点仍只显示三项。
+
+现在「新会话 → 运行工具」「交给 Agent → 自定义」「小刺」「今天」与「设置 → AI 工具与项目」共用节点状态。内置节点按下表处理配置。工作区必须已经存在，初次发现只查找命令文件，不为候选项启动进程。
+
+| `node` 下的工具配置 | 状态与操作 |
+| --- | --- |
+| 省略、`{}` 或只设路径和模型 | 查找命令。可在本机同源工作台或已有管理授权的配对手机逐项目确认。设置里可撤销 |
+| `enabled: false` | 保留禁用，包括早期模板中写死的关闭项。需在电脑配置里去掉该字段并重启，才能改用逐项目确认 |
+| `enabled: true` | 沿用原来节点范围的配置。检测错误可见，修复安装后重新检测。停用需改原配置 |
+| 独立节点或切换到另一 Hub | 由执行电脑配置启用项。远程 Hub 不能使用原来本机的项目授权，旧节点仅展示已有上报项 |
+
+T3 使用命令 `t3`。执行首轮才登记项目，沿用 T3 服务的权限和模型。**按项目允许调用不提供操作系统级隔离**。TRAE 只接公网独立版 `traecli`。发现已知同名程序或 IDE 启动器时先修复安装和 PATH。命令名、版本输出和登录状态不能证明发行来源。确认来源后在执行电脑完成登录，回到原草稿重新检测。不要把登录检查当成已收到模型回复。
+
+## 对照 Orca
+
+依据本地官方源码归档 [stablyai/orca `fd496e6`](https://github.com/stablyai/orca/tree/fd496e64a2379bba808e2b28e904dcfed419b9b9)，包版本 `1.4.214`。本表比较该快照的声明和代码注册，未逐项运行上游产品，也没有使用率数据。
+
+| 口径 | 证据与结论 |
+| --- | --- |
+| 终端启动 | [`TuiAgent`](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/shared/agent-launch/catalog/tui-agent.ts) 共 47 个标识，含别名和模式。[命令映射](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/shared/agent-launch/catalog/tui-agent-config.ts#L80) 将 TRAE 映射为 `traecli`，Gemini 与 Antigravity 分别映射为 `gemini`、`agy`。目录里没有 T3 Code 独立项 |
+| 结构化对话文档 | [Native Chat](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/docs/site/content/docs/agents/native-chat.mdx#L10) 明列 20 种，含 OpenCode 2.x。其他会话可由终端承载 |
+| 结构化对话代码 | [目录](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/main/runtime/agent-session/installation/structured-agent-runtime-metadata.ts#L185) 注册 Pi、Codex、Claude，加上 [22 个 ACP 启动项](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/main/acp/launch/acp-launch-registry.ts#L205)。[适配器工厂](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/main/runtime/agent-session/installation/structured-agent-runtime-registrations.ts#L275) 消费同一目录。25 项合并 `opencode2` 别名得 24 种。比文档多 Cline、Devin、CodeBuddy、Qoder CN，是否对每台机器开放仍受版本、位置和安装条件限制 |
+| 本项目交集 | 核对 [命令表](../../pkg/firststart/start.go)、[节点注册](../../internal/node/node.go)、[适配器](../../pkg/agent)、[主会话筛选](../../internal/work/assistant_models.go) 和 [Web 类型](../../web/src/types.ts)。共有 Codex、Claude Code、Antigravity CLI 三种，另有 T3 和公网 TRAE。Orca 的终端预设与本项目的完整运行时验收范围不同 |
+
+### 值得补的工具
+
+按本机可验证性、与现有工具的区别和可复用协议排优先级。以下 21 种为结构化注册差集，尚未在本项目接入。
+
+| 顺序 | 工具 | 判断依据 |
+| --- | --- | --- |
+| 首批 | OpenCode、GitHub Copilot CLI、Cursor CLI、Gemini CLI、Cline | 先用 OpenCode 验证跨工具 ACP 会话和权限。Copilot、Cursor 接入已有开发者账号和项目流程。Gemini CLI 有独立命令，本机已有 0.27.3，可先核对当前版本、账号和兼容性。Cline 见代码注册，先确认最低版本和可用入口 |
+| 中文开发工具 | Kimi Code、Qwen Code、MiMo Code、DeepSeek Harness、CodeBuddy、Qoder CN | 先验证命令发现、地区与账号匹配、模型目录、权限和续聊 |
+| 其余注册项 | Pi、OMP、Grok、Hermes、Kiro、Goose、Auggie、Factory Droid、Kilo Code、Devin | 按实际安装和用户需求选取。Pi 单独使用 RPC，需要独立验证 |
+
+另外，[终端预设](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/docs/site/content/docs/agents/supported.mdx) 还有 Aider、Amp、Continue、Crush、OpenClaw 等，未在上述结构化目录找到，不计入 21 种。接入前逐个验证新建、原线程追问、取消、审批、只读隔离、模型和失败恢复，不能将启动终端视作全部通过。
+
+## 复用与验证
+
+- Go 入口为 `firststart.Tools()`、`tool.Find(path, agent.PublicTraeCandidate)` 和 `firststart.Grant`。各包只依赖标准库。宿主传入 CLI 判定函数、真实工作区与受控数据目录。`Grant.Key()` 绑定节点、项目名称及路径、工作树模式、命令路径、解析路径和文件元数据。文件更新后需重新确认。指纹用于核对目标，管理权限由 Hub 单独校验。
+- Hub 在 `GET /api/nodes` 和 `GET /api/assistant` 上报状态。`POST /api/nodes/tools` 只接收节点、工作区、固定运行时、动作和确认指纹。`enable`、`disable`、`refresh` 都不会派发消息或注册项目。授权记录位于节点数据目录的 `runtime-access/`，不改 YAML。排队任务取得执行名额后重新检查。
+- Web 用 `runtimeRows(target, allowed)` 合并状态，`<RuntimePicker>` 接收菜单、对话框、工具名、说明及更新回调。依赖 React、lucide-react 和局部样式，[宿主](../../web/src/components/RuntimeTools.tsx) 负责 API 和展示文案。移动端走同一组件和配对通道。
+- 单包与宿主回归见 `pkg/firststart/discovery_test.go`、`pkg/agent/trae_public_test.go`、`internal/node/tools_test.go`、`internal/api/tools_test.go` 和 `web/tests/runtimePicker.test.mjs`。真实服务、设备、登录和回复的验收范围以任务记录为准。

@@ -1,3 +1,98 @@
-.session-model-picker { display: grid; grid-column: 1 / -1; gap: 8px; }
-.session-model-picker > label { display: grid; min-width: 0; gap: 4px; }
-.session-model-picker :is(select, input) { width: 100%; min-width: 0; box-sizing: border-box; }
+.session-model-picker { display: contents; }
+.model-trigger {
+  display: inline-flex; gap: 6px; align-items: center; justify-content: flex-start;
+  box-sizing: border-box; min-width: 0; max-width: min(100%, 260px); min-height: 34px;
+  border: 1px solid transparent; border-radius: 10px; padding: 5px 8px;
+  color: var(--text-2); background: transparent; font: inherit;
+  font-weight: 500; font-size: 13px; line-height: 1.4; text-align: left; cursor: pointer;
+}
+.model-trigger > svg { flex: none; }
+.model-trigger .model-chevron { opacity: .7; margin-left: auto; transition: transform 140ms ease; }
+.model-trigger .model-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-badge {
+  flex: none; font-size: 11px; font-weight: 500; padding: 1px 5px;
+  line-height: 16px; border-radius: 5px; background: var(--surface-2); color: var(--text-2);
+}
+.model-trigger:disabled { cursor: default; opacity: .6; }
+@media (hover: hover) {
+  .model-trigger:enabled:hover, summary.model-trigger:hover { color: var(--text); background: var(--hover); }
+  .model-menu button:enabled:hover { background: var(--hover); color: var(--text); }
+}
+.model-trigger[aria-expanded=true], details[open] > .model-trigger { background: var(--accent-soft); color: var(--accent); }
+.model-trigger[aria-expanded=true] .model-chevron, details[open] > .model-trigger .model-chevron { transform: rotate(180deg); }
+.model-trigger:focus-visible, .model-menu button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+.custom-model {
+  min-width: 0; max-width: 100%; flex: 0 1 180px; border: 1px solid var(--border-strong);
+  padding: 6px 9px; border-radius: 9px; color: var(--text); background: var(--canvas); font: inherit; font-size: 14px;
+}
+dialog.model-menu {
+  position: fixed; inset: auto; margin: 0; padding: 6px; box-sizing: border-box;
+  width: min(272px, 100vw - 16px); max-width: none; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text);
+  font: 14px/1.4 var(--font, system-ui); text-align: left; box-shadow: var(--shadow-pop);
+}
+dialog.model-menu[open] { display: flex; flex-direction: column; }
+dialog.model-menu::backdrop { background: transparent; }
+dialog.model-menu.model-catalog { width: min(346px, 100vw - 16px); }
+dialog.model-menu[data-searchable=true] { height: 480px; }
+.model-menu[data-searchable=true] [role=listbox] { flex: 1; max-height: none; }
+.model-menu > header {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none;
+  color: var(--text-2); padding: 0 2px 4px 10px; font-size: 12px; font-weight: 600;
+}
+.model-menu button {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0;
+  font: inherit; background: transparent; color: inherit; border: 0; border-radius: 9px;
+  text-align: left; padding: 8px 10px; cursor: pointer;
+}
+.model-menu > header button { justify-content: center; padding: 0; min-width: 30px; min-height: 30px; }
+.model-menu [role=listbox] { overflow-y: auto; overscroll-behavior: contain; max-height: 344px; min-height: 0; scrollbar-width: thin; }
+.model-menu button[role=option], .model-menu .model-custom { width: 100%; min-height: 38px; }
+.model-menu button[role=option] > span {
+  display: flex; flex: 1; min-width: 0; align-items: baseline; overflow-wrap: anywhere; gap: 8px;
+}
+.model-menu button[role=option] small { font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.model-menu:not(.model-catalog) button[role=option] small { margin-left: auto; }
+.model-menu:not(.model-catalog) button[aria-selected=false]::after { content: ""; flex: 0 0 16px; }
+.model-menu.model-catalog button[role=option] > span { display: block; }
+.model-menu.model-catalog button[role=option] small { display: block; margin-top: 2px; }
+.model-menu button[aria-selected=true] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.model-menu button[aria-selected=true] small { font-weight: 400; }
+.model-menu svg { flex: none; }
+.model-menu button:disabled { opacity: .6; cursor: default; }
+.model-menu .model-custom {
+  flex: none; color: var(--accent); margin-top: 6px; box-shadow: 0 -4px 0 -3px var(--border);
+}
+.model-menu > [role=status] { padding: 20px 10px; color: var(--text-2); text-align: center; font-size: 13px; }
+.model-search {
+  display: flex; align-items: center; gap: 8px; flex: none; padding: 0 10px;
+  margin: 0 4px 6px; border: 1px solid var(--border); border-radius: 10px;
+  color: var(--text-2); background: var(--canvas);
+}
+.model-search:focus-within { border-color: var(--accent); }
+.model-menu .model-search input {
+  flex: 1; min-width: 0; width: 100%; height: 36px; padding: 0; margin: 0; outline: 0;
+  font: inherit; font-size: 13px; color: var(--text); border: 0; background: transparent;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .model-trigger, .model-menu button[role=option], .model-menu .model-custom, .model-menu > header button,
+  .model-menu .model-search input, .custom-model { min-height: 44px; }
+  .model-menu > header button { min-width: 44px; }
+  .model-menu .model-search input, .custom-model { font-size: 16px; }
+}
+@media (max-width: 600px) {
+  dialog.model-menu, dialog.model-menu.model-catalog {
+    width: 100%; padding: 6px 10px max(10px, env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0;
+    border: 0; font-size: 16px;
+  }
+  dialog.model-menu::backdrop { background: rgb(14 12 10 / 30%); }
+  .model-menu > header { padding-left: 10px; font-size: 15px; color: var(--text); }
+  .model-menu [role=listbox] { max-height: 58dvh; }
+  .model-menu button[role=option] { min-height: 48px; }
+  .model-menu button[role=option] small { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-trigger .model-chevron { transition: none; }
+}

@@ -146,7 +146,7 @@ func (s *Store) FinishTriage(ctx context.Context, source string, batch []TriageI
 				if index < 0 || index >= len(t.messageIDs) || !t.Input.Lines[index].Current || action.Quote == "" {
 					continue
 				}
-				if err := trackPriority(ctx, tx, t.messageIDs[index], action.Quote, now); err != nil {
+				if err := trackPriority(ctx, tx, t.messageIDs[index], action, now, !t.Incomplete); err != nil {
 					return err
 				}
 			}

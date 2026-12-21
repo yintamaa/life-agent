@@ -74,7 +74,6 @@
 .desk-dock { padding:12px var(--desk-pad) 20px; }
 .desk-v2 .home-ask { margin-block:0; border-radius:var(--desk-radius); }
 .desk-v2 .new-session .first-message { margin:auto; box-shadow:0 8px 32px #4826110c; }
-.desk-v2 .new-session:has(details[open]) .first-message { margin-block:0 auto; }
 .desk-v2 .new-session textarea { min-height:100px; }
 @container (max-width:620px) {
   .desk-v2 .home-scroll { padding:16px 14px; }
@@ -94,7 +93,6 @@
 .desk-intro h1 { margin:12px 0 6px; font-size:clamp(24px,3vw,32px); }
 .desk-intro p { margin:0; font-size:14px; color:var(--text-2); }
 .desk-v2 .new-session .first-message { margin-top:0; }
-.desk-v2 .new-session:has(details[open]) .desk-intro { display:none; }
 .desk-v2 .session-page .tl-user .bubble { background:var(--desk-ink); }
 .desk-v2 .session-page .composer { border-radius:var(--desk-radius); background:var(--surface); }
 .desk-v2 .session-page .task-head { border-bottom:1px solid var(--border); }
@@ -111,7 +109,7 @@
 @media (max-height: 580px) {
   .desk-v2 .new-session .desk-intro { display: none; }
   .desk-v2 .new-session { padding-block: 6px 10px; }
-  .desk-v2 .new-session header { padding-bottom: 6px; }
+  .desk-v2 .new-session > header { padding-bottom: 6px; }
   .desk-v2 .new-session .first-message { margin-block: auto; }
   .desk-v2 .new-session textarea { min-height: 52px; max-height: 26dvh; }
   .desk-v2 .assistant-chat { overflow-y: auto; }

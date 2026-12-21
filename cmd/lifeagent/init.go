@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/yintamaa/life-agent/internal/config"
+	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/firststart"
 )
 
@@ -99,12 +99,15 @@ func createConfig(target string, data []byte) error {
 	return nil
 }
 
-func projectPaths(agent, project string) (string, string, error) {
-	tool, e := firststart.Select(agent)
+func projectPaths(command, project string) (string, string, error) {
+	tool, e := firststart.Select(command)
 	if e != nil {
 		return "", "", e
 	}
-	path, e := exec.LookPath(tool.Command)
+	path, e := tool.Find("", agent.PublicTraeCandidate)
+	if errors.Is(e, firststart.ErrWrongCLI) {
+		return "", "", e
+	}
 	if e != nil {
 		return "", "", fmt.Errorf("找不到 %s，请先安装并在终端登录，再重试，或用原命令打开工作台", tool.Command)
 	}
@@ -211,7 +214,7 @@ func profileWithModel(agent, project, model string) (string, error) {
 			return "", err
 		}
 	}
-	if !bytes.Equal(existing, data) {
+	if !firststart.MatchesProfile(existing, data) {
 		return "", fmt.Errorf("项目配置或工具路径已变化，未覆盖。请核对 %s，确认后可用 -config 指定该文件启动", path)
 	}
 	return path, nil

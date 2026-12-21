@@ -5,10 +5,13 @@ import { pairedPhone } from "./packages/phone";
 import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
+import { classifyWindows } from "./packages/origin";
+import { WorkdayReminder } from "./components/InboxPriorities";
+import { prepareDraft } from "./packages/priority";
 import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, isMock, req, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
@@ -22,6 +25,7 @@ import { MessagesPage } from "./components/MessagesPage";
 import type { PickerPosition } from "./components/SessionList";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
+import { UsageShortcut } from "./components/UsageShortcut";
 import { isLead } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
@@ -107,6 +111,7 @@ export default function App() {
   const agentReady = inspectAgent(nodes).state === "ready";
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const session = hash.route === "session" ? hash.params.get("id") : null;
+  const matchedEvent = Number(hash.params.get("event"));
   const preview = hash.params.get("agent");
   const peek = preview && preview !== session ? preview : null;
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
@@ -247,7 +252,8 @@ export default function App() {
   const openRow = (id: string) => {
     if (id === peek) return closeDetail();
     const task = taskFeed.tasks.find(t => t.id === id);
-    if (task?.parent_id || task?.team?.role === "note" || task?.team?.role === "sub") openPreview(id);
+    if (task?.parent_id || task?.team?.role === "note" || task?.team?.role === "sub" ||
+        (!task && sessions.allEntries.some(row => row.id === id && row.parentId))) openPreview(id);
     else openFull(id);
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
@@ -258,14 +264,14 @@ export default function App() {
     : counts?.needs ?? 0);
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
-  const sessions = useSessions(ts, outside, agentTitles, nodes);
+  const windows = useMemo(() => classifyWindows(ts, outside ?? []), [ts, outside]);
+  const sessions = useSessions(ts, windows, agentTitles, nodes, { value: preferences, onChange: setPreferences });
   const mood = readMood({
     approvals,
     notes: notesNeeds,
     plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
     failed: ts.filter((t) => t.status === "failed").length,
-    running: ts.filter((t) => !t.automatic && (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
-      + (outside ?? []).filter((o) => o.state === "working").length,
+    running: sessions.manual.filter(row => row.state === "working" || row.state === "queued").length,
     needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
   }).mood;
@@ -302,7 +308,7 @@ export default function App() {
         openSettings(link.hash);
       }}>
       {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
-      <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
+      <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {route === "settings" && <main className="main">
@@ -310,6 +316,8 @@ export default function App() {
           params={hash.params} settings={settings} open={openSettings}/>
       </main>}
       {!session && contentRoute !== "settings" && <main className="main" hidden={!!editor}>
+        {(route === "messages" || route === "xiaoci" || route === "agents" || route === "memory" || route === "dev") &&
+          <WorkdayReminder open={() => navigate("today")}/>}
         {fixedTitle && <header className="desk-top"><h1>{fixedTitle}</h1><PairingLink/></header>}
         {contentRoute === "new" ? (
           <HandoffModal newSession key={tool} requestedTool={tool} onClose={closeDetail} onRun={() => {}} onCreated={t => {
@@ -325,14 +333,15 @@ export default function App() {
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
-          <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
+          <PersonalPage showTitle={!fixedTitle} target={hash.params.get("item")} delegate={item => setHandoff({ personalID: item.id,
+            instruction: item.capture || item.conversation || item.advice ? prepareDraft(item.title, item.advice) : item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
           <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
-          <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
+          <MessagesPage activity={{ items: workMessages(ts, windows), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
               onRefresh: loadWork, onOpen: id => {
                 if (ts.some(t => t.id === id && t.team?.role === "main")) visit("#/xiaoci?topic=current");
                 else openPreview(id);
@@ -351,6 +360,7 @@ export default function App() {
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
         <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
+          focusSeq={id === session && Number.isSafeInteger(matchedEvent) && matchedEvent > 0 ? matchedEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
       ))}
       <nav className="tabbar" aria-label="主导航">
@@ -368,6 +378,7 @@ export default function App() {
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
+        <UsageShortcut tab/>
         <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label="更多页面" aria-haspopup="dialog" onClick={() => setMore(true)}>
           <span className="tabbar-icon"><Grid2X2 size={20}/>{!!extraBadge && <span className="tabbar-badge">{extraBadge}</span>}</span>
           <span>{currentExtra?.label ?? "更多"}</span>
@@ -386,7 +397,15 @@ export default function App() {
       {search && <SearchModal
         position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}
         remember={position => {
+          if (position.dialogue && !history.state?.sessionPicker) {
+            history.pushState({ ...history.state, sessionPicker: Date.now() }, "");
+          }
           if (history.state?.sessionPicker) setReturnTo({ key: history.state.sessionPicker, position });
+        }}
+        openMatch={(id, seq) => {
+          if (id === session && seq === matchedEvent && !peek) return closeSearch();
+          setSearch(null);
+          visit(`#/session?id=${encodeURIComponent(id)}&event=${seq}`);
         }}
         onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
         onOpen={id => {

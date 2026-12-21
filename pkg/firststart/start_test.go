@@ -1,9 +1,40 @@
 package firststart
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
+
+func TestBackgroundLimit(t *testing.T) {
+	for _, tool := range []string{"codex", "claude", "agy", "t3", "traecli"} {
+		model := ""
+		if tool == "t3" {
+			model = "chosen"
+		}
+		initial, err := ConfigWithModel(tool, "/repo", "/bin/tool", model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, profile, err := ProfileWithModel(tool, "/repo", "/bin/tool", model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, generated := range [][]byte{initial, profile} {
+			if !bytes.Contains(generated, []byte("\n  max_concurrent: 20\n")) {
+				t.Fatalf("%s missing default limit", tool)
+			}
+		}
+		old := bytes.Replace(profile, []byte("max_concurrent: 20\n"), []byte("max_concurrent: 2\n"), 1)
+		if !MatchesProfile(old, profile) || MatchesProfile(append(bytes.Clone(old), '#'), profile) {
+			t.Fatalf("%s must accept only the exact previous profile", tool)
+		}
+		prefix, _, _ := bytes.Cut(old, []byte("agents:\n"))
+		if PreviousProfile(tool, prefix, profile) != (tool == "t3" || tool == "traecli") {
+			t.Fatalf("unexpected task-only profile recognition for %s", tool)
+		}
+	}
+}
 
 func TestConfig(t *testing.T) {
 	for _, name := range []string{"codex", "agy", "claude"} {

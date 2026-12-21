@@ -1,11 +1,44 @@
 package extension
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	model "github.com/yintamaa/life-agent/pkg/channel"
 )
+
+func TestArchivePriorityMention(t *testing.T) {
+	ctx, db := t.Context(), database(t)
+	archive := &Archive{pkg: &Package{Report: Report{ID: "larkx", Connector: ConnectorItem{ID: "larkx"}}}}
+	for _, scenario := range []string{"legacy", "broadcast", "bot", "agent", "muted", "initial", "owner"} {
+		var batch ConnectorChatBatch
+		if err := json.Unmarshal([]byte(`{"chat":{"id":"team","kind":"group"},"messages":[{"id":"m","sender_id":"peer","text":"@Me 请确认上线方案","mentioned":true,"type":"TEXT"}]}`), &batch); err != nil {
+			t.Fatal(err)
+		}
+		message := &batch.Messages[0]
+		message.ID, message.At = scenario, time.Now()
+		switch scenario {
+		case "legacy":
+			message.Mentioned = false
+		case "broadcast":
+			message.Text = "@所有人 请确认上线方案"
+		case "bot":
+			batch.Chat.ID, batch.Chat.Kind = "robot", "bot"
+		case "agent":
+			message.SenderType = "agent"
+		case "muted":
+			batch.Chat.Muted = true
+		}
+		if err := archive.ingest(ctx, db, batch, scenario == "initial"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := db.PersonalTodos(ctx)
+	if err != nil || len(items) != 1 || items[0].Advice != "decide" || items[0].Capture == nil || items[0].Capture.Text != "@Me 请确认上线方案" {
+		t.Fatal(items, err)
+	}
+}
 
 func TestContentRepair(t *testing.T) {
 	ctx, db := t.Context(), database(t)

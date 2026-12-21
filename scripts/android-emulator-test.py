@@ -15,7 +15,7 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def find(label, tap=False, match="exact"):
+def find(label, tap=False, match="exact", clickable=False):
     end = time.monotonic() + 45
     labels = []
     while time.monotonic() < end:
@@ -26,9 +26,11 @@ def find(label, tap=False, match="exact"):
         nodes = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + 12])
         labels = []
         for node in nodes.iter("node"):
-            values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", "")]
+            values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", ""), node.get("class", "")]
             labels.extend(v for v in values if v)
             if not any((label in v if match == "contains" else label == v) for v in values):
+                continue
+            if clickable and node.get("clickable") != "true":
                 continue
             if tap:
                 left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
@@ -54,7 +56,19 @@ find("输入 Hub 配对码", tap=True)
 find("android:id/edit", tap=True)
 shell("input", "text", sys.argv[1])
 shell("input", "keyevent", "KEYCODE_ENTER")
-find("消息", tap=True)
+find("新建会话", tap=True)
+find("思考等级，默认（高）", match="contains")
+find("模型，跟随默认", tap=True, match="contains")
+find("关闭模型")
+find("android.widget.EditText", tap=True, clickable=True)
+shell("input", "text", "fast")
+find("示例快速模型 / sample-fast", tap=True, match="contains")
+find("思考等级，默认（低）", tap=True, match="contains")
+find("低 / low", match="contains")
+shell("input", "keyevent", "KEYCODE_BACK")
+find("思考等级，默认（低）", match="contains")
+find("返回", tap=True)
+find("消息", tap=True, clickable=True)
 find("外部消息")
 find("模拟器会话", tap=True, match="contains")
 find("思考等级，高", tap=True, match="contains")

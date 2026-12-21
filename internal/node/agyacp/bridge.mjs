@@ -79,7 +79,7 @@ async function open(cfg) {
     // agy records the process cwd as an additional workspace. Keep Persona's
     // temporary log directory out of the original session. No shell interpolation.
     sandbox: ["/bin/sh", "-c", 'cd "$1" && shift && exec "$@"', "life-agent", cfg.cwd],
-    bin: cfg.bin, args: ["acp", "--sandbox", "--disable-telemetry"],
+    bin: cfg.bin, args: ["acp", "--disable-telemetry"],
     env: { ANTIGRAVITY_CLI_CONFIG_DIR: cfg.dir }, onPermissionRequest: permission, onElicitationRequest: elicit,
     initTimeoutMs: 10000,
   });

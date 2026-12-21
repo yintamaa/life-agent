@@ -45,7 +45,7 @@ object Notifier {
     fun status(context: Context, text: String): Notification =
         Notification.Builder(context, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("life-agent")
+            .setContentTitle(context.getString(R.string.app_name))
             .setContentText(text)
             .setOngoing(true)
             .setShowWhen(false)

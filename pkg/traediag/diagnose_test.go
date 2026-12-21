@@ -16,8 +16,8 @@ func TestDiagnose(t *testing.T) {
 		{"ide", "ide_only", ""},
 		{"bundle", "ide_launcher_only", ""},
 		{"alias", "ide_launcher_only", "ide_launcher"},
-		{"unrelated", "candidate_unverified", "unverified_candidate"},
-		{"both", "candidate_unverified", "unverified_candidate"},
+		{"unrelated", "missing", "other_program"},
+		{"both", "ide_launcher_only", "other_program"},
 		{"no-exec", "not_executable", "not_executable"},
 		{"loop", "inconclusive", ""},
 	} {
@@ -87,12 +87,12 @@ func TestRealExecutableIsNotIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := Diagnose(dir)
-	if r.Status != "candidate_unverified" || r.Capabilities != (Capabilities{}) {
+	if r.Status != "missing" || r.Capabilities != (Capabilities{}) {
 		t.Fatalf("%+v", r)
 	}
 }
 
-func TestPersonaCommandNames(t *testing.T) {
+func TestPublicCommandName(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"traecli", "traex"} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0700); err != nil {
@@ -100,7 +100,7 @@ func TestPersonaCommandNames(t *testing.T) {
 		}
 	}
 	r := Diagnose(dir)
-	if r.Status != "candidate_unverified" || len(r.Hits) != 2 || r.Hits[0] != (Hit{"traecli", "unverified_candidate"}) || r.Hits[1] != (Hit{"traex", "unverified_candidate"}) || r.Capabilities != (Capabilities{}) {
+	if r.Status != "candidate_unverified" || len(r.Hits) != 1 || r.Hits[0] != (Hit{"traecli", "unverified_candidate"}) || r.Capabilities != (Capabilities{}) {
 		t.Fatal(r)
 	}
 }

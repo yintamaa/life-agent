@@ -85,7 +85,7 @@ func TestOutsideRecoverOnlySubscriptions(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		s.decorate(list)
+		s.decorate(list, s.joined)
 		if list[0].Control.Reconnect == "" || list[0].Control.Lease != "" {
 			t.Fatal("no recovery state")
 		}
@@ -93,7 +93,7 @@ func TestOutsideRecoverOnlySubscriptions(t *testing.T) {
 	drop(j)
 	s.rejoin(ctx, list)
 	s.recoveryWG.Wait()
-	s.decorate(list)
+	s.decorate(list, s.joined)
 	current := s.joined[id]
 	if current == nil || current.lease == j.lease || list[0].Control.TurnID != "current" || resumes.Load() != 2 {
 		t.Fatal("did not restore the exact live turn with a new lease")
@@ -132,7 +132,7 @@ func TestOutsideClaudeRejoinBoundToOriginalProcess(t *testing.T) {
 	s := &outsideScanner{control: true, claudeDir: dir, joined: map[string]*joinedSession{}}
 	o := OutsideSession{ID: "claude:" + sidWork, SessionID: sidWork, Runtime: "claude-code", State: OutsideIdle, PID: 123, StartedAt: time.Now(), peer: path}
 	list := []OutsideSession{o}
-	s.decorate(list)
+	s.decorate(list, s.joined)
 	ctx := context.Background()
 	j, err := s.connect(ctx, list[0])
 	if err != nil {
@@ -140,7 +140,7 @@ func TestOutsideClaudeRejoinBoundToOriginalProcess(t *testing.T) {
 	}
 	s.joined[o.ID] = j
 	defer j.stop()
-	s.decorate(list)
+	s.decorate(list, s.joined)
 	if list[0].Control.Lease == "" || !list[0].Control.supports("relay") {
 		t.Fatal("missing initial lease")
 	}
@@ -148,7 +148,7 @@ func TestOutsideClaudeRejoinBoundToOriginalProcess(t *testing.T) {
 	if err := os.Remove(approvalPath(dir, sidWork)); err != nil {
 		t.Fatal(err)
 	}
-	s.decorate(list)
+	s.decorate(list, s.joined)
 	if list[0].Control.Reconnect == "" || list[0].Control.Lease != "" {
 		t.Fatal("not retrying")
 	}

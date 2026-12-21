@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+func TestExampleConcurrency(t *testing.T) {
+	hub, err := Load("../../config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	standalone, err := LoadNode("../../node.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hub.Node.MaxConcurrent != 20 || standalone.MaxConcurrent != 20 {
+		t.Fatalf("background limits: embedded %d, standalone %d", hub.Node.MaxConcurrent, standalone.MaxConcurrent)
+	}
+}
+
 func TestMessagingConfig(t *testing.T) {
 	sample, err := Load("../../config.example.yaml")
 	if err != nil {

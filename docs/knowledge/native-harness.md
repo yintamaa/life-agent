@@ -24,7 +24,15 @@
 - [agy ACP](../../internal/node/control_agy.go) 复用 Persona 的 `AgyAcpClient` 和 `PromptSession`，按原 ID 使用 `session/resume`。配置见[协同设计 3.8](../design-agents.md#38-antigravity-cli)。一个连接持有一个原生子进程，发送和审批绑定连接令牌、轮次和请求 ID。发送回执代表写入 ACP，`end_turn` 也可能只返回账号验证提示。当前连接在内存保留最后一条回复，页面与历史末条去重。独立终端没有共享此 stdio 通道。原生问题和计划按上游映射，普通回答与批准操作分别校验。
 - [agy 终端](../../internal/node/agyterminal/)改编自 Persona 的 `agyoutside.go` 和 `agyinput.go`。仅连接由 `lifeagent agy` 配对的子进程。启动器为子进程创建一次性连接凭据，节点只通过当前用户的私有 Unix socket 提交限定操作，不读其他进程的环境。每次都核验 presence 持有者和数据库占用，仅访问本子进程的回环服务。使用内部接口，升级 CLI 后需重验。没有配对、目录或记录时不发送。终端请求回执不代表模型已执行完毕。
 - agy 1.5.30 会把进程当前目录记入工作区。必须在原目录启动，避免临时日志目录成为第二个工作区。恢复前、恢复后、发送和批准时核对数据库与 presence 文件的持有者，和本节点的任务执行相互排斥。检查无法原子阻止外部程序随后打开同一 ID。
-- 平台启动的任务另走 [codex exec](../../pkg/agent/codex.go) 或 [claude -p](../../pkg/agent/claude.go)。它们也使用原生执行循环，但可带有平台任务的沙箱、工具策略和指令。不要把这条路径用作在线直连失败后的隐式重试。
+- 平台任务由节点管理。支持插话的本机普通 Codex 任务使用[每轮独立的 stdio app-server](../../pkg/agent/interactive.go)，其他执行路径包括 [codex exec](../../pkg/agent/codex.go) 和 [claude -p](../../pkg/agent/claude.go)。不要把平台执行路径用作在线直连失败后的隐式重试。
+
+### 能看见进度却没有「中断」
+
+「该线程不在共享 Codex 服务中」表示节点已查询共享服务的 `thread/loaded/list`，返回列表里没有这个线程。原窗口发现依据持锁进程和会话文件，能读到进度并不保证能控制该轮。外部会话只有连接成功且在执行或等待处理时才显示「中断」，实际提交还要核对当前轮次。
+
+从工作台发起的任务，电脑打开「查找会话」，手机点「会话」，选「进行中」，按工作区和节点找平台记录。详情顶部显示「运行中」时点「停止执行」，或在输入框按 Esc。等待审批的任务查「等你」。独立窗口未连接时回到实际启动它的客户端操作。「断开连接」只解除 Codex 订阅。
+
+旧版会将部分 `originator=life_agent`、`source=vscode` 的平台任务也列为「VS Code」原窗口。诊断时按节点、运行工具和原生会话 ID 对照，不能只凭标题或来源标签判断。见 [TASK-130](../../tasks/context/TASK-130.md) 和[列表去重范围](session-finding.md)。
 
 ## 复用边界和恢复行为
 

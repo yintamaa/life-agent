@@ -24,7 +24,7 @@ type AssistantInput struct {
 }
 
 func (m *Manager) InputTicket(main store.Task) string {
-	if !isMain(main) || main.Status != store.TaskRunning || main.PendingApprovals != 0 {
+	if (!isMain(main) && !ordinaryTask(main)) || main.Status != store.TaskRunning || main.PendingApprovals != 0 {
 		return ""
 	}
 	l, _ := m.link(main.Node)

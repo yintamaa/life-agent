@@ -16,7 +16,7 @@ func TestAgyRun(t *testing.T) {
 printf '%s\n' "$@" > args
 echo '{"event":"init","conversation_id":"` + id + `"}'
 echo '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"ok"}}'
-echo '{"event":"result","result":{"conversation_id":"` + id + `","status":"SUCCESS","response":"ok"}}'
+echo '{"event":"result","result":{"conversation_id":"` + id + `","status":"SUCCESS","response":"ok","usage":{"input_tokens":2,"cache_read_tokens":3,"output_tokens":1}}}'
 `
 	if err := os.WriteFile(a.Path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -27,9 +27,12 @@ echo '{"event":"result","result":{"conversation_id":"` + id + `","status":"SUCCE
 		if err != nil || len(got) != 3 || got[0].SessionID != id || got[1].Text != "ok" || got[2].Type != EvResult || got[2].IsError {
 			t.Fatal(got, err)
 		}
+		if got[2].Usage == nil || got[2].Usage.Total() != 6 || got[2].Usage.CacheRead != 3 {
+			t.Fatal(got[2].Usage)
+		}
 		b, _ := os.ReadFile(filepath.Join(d, "args"))
 		args := string(b)
-		if !strings.Contains(args, "--model\nfixture\n--effort\nmedium\n") || !strings.Contains(args, "--sandbox\n--disable-slash-commands\n") || !strings.HasSuffix(args, "--print=--dangerously-skip-permissions\n") || strings.Contains(args, "--conversation\n"+id) != (sid != "") {
+		if !strings.Contains(args, "--model\nfixture\n--effort\nmedium\n") || strings.Contains(args, "--sandbox") || !strings.Contains(args, "--disable-slash-commands\n") || !strings.HasSuffix(args, "--print=--dangerously-skip-permissions\n") || strings.Contains(args, "--conversation\n"+id) != (sid != "") {
 			t.Fatal(args)
 		}
 	}

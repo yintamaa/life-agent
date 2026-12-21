@@ -4,6 +4,7 @@ import { isAndroidApp, isIOSApp } from "../lib/push";
 import { pairedPhone } from "../packages/phone";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
+import { ProjectTools } from "./RuntimeTools";
 import { api, ApiError, isMock, postJSON, req } from "../api";
 import { ArrowLeft, Bot, Clock3, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
@@ -131,7 +132,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const categories: Category[] = [
     { title:"常用设置", links:[
       { title:localTitle, icon:<Settings2/>, href:preferenceLink, hint:"默认打开「" + start + "」 · 外观与通知",
-        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 侧栏 刷新间隔 配色" },
+        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 刷新间隔 配色" },
       ...connection,
     ]},
   ];
@@ -187,6 +188,8 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
           {isMock() && <p className="settings-state">示例模式不读取服务端配置。</p>}
         </>}
         {guide && <Setup embedded paired={mobile} selected={setup} probes={setupProbes}
+          renderTools={(nodes, replace) => <ProjectTools nodes={nodes} update={info =>
+            replace(nodes.map(node => node.name === info.name ? {...node, info} : node))}/>}
           links={{ ...setupLinks, pair:pairing, phone:pairing }}/>}
         {!guide && preferences && <section className="settings-detail">
           <h1>{localTitle}</h1>

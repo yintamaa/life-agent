@@ -37,7 +37,8 @@ case "$thread" in
     echo '{"method":"item/completed","params":{"threadId":"abc","item":{"type":"agentMessage","text":"hello world"}}}'
    fi
    ;;
- *workspace-write*)
+ *'"sandbox"'*|*'"approvalPolicy"'*) exit 5;;
+ *'"cwd"'*)
    echo '{"id":2,"result":{"thread":{"id":"abc"}}}'
    read -r start
    case "$start" in *'"effort":"high"'*'full prompt'*) ;; *) exit 4;; esac

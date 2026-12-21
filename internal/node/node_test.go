@@ -99,6 +99,103 @@ func (h *recHub) ApprovalRequest(_ context.Context, r ApprovalReq) error {
 	return nil
 }
 
+type permissionRuntime struct {
+	name  string
+	turns chan agent.Spec
+}
+
+func (runtime *permissionRuntime) Name() string { return runtime.name }
+func (runtime *permissionRuntime) Detect(context.Context) (string, error) {
+	return "test", nil
+}
+func (runtime *permissionRuntime) Run(ctx context.Context, spec agent.Spec, emit func(agent.Event)) error {
+	runtime.turns <- spec
+	return nil
+}
+
+func TestNativeTurnPermissions(t *testing.T) {
+	for _, test := range []struct {
+		name, runtime                                 string
+		interactive, main, readOnly, rules, hook, ask bool
+	}{
+		{name: "codex ordinary", runtime: "codex", interactive: true, ask: true},
+		{name: "codex main", runtime: "codex", main: true, ask: true},
+		{name: "codex review", runtime: "codex", readOnly: true},
+		{name: "claude ordinary", runtime: "claude-code", interactive: true, ask: true},
+		{name: "claude main", runtime: "claude-code", main: true, ask: true},
+		{name: "claude team", runtime: "claude-code", ask: true},
+		{name: "claude review", runtime: "claude-code", readOnly: true, hook: true},
+		{name: "claude explicit rules", runtime: "claude-code", rules: true, hook: true},
+		{name: "agy", runtime: "agy"},
+		{name: "t3", runtime: "t3"},
+		{name: "trae", runtime: "traecli"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			hub := &recHub{approvals: make(chan ApprovalReq, 2)}
+			config := Config{Name: "test", DataDir: dir, Workspaces: []Workspace{{Name: "ws", Path: dir}}, Approval: Policy{Timeout: 10 * time.Second}}
+			if test.rules {
+				config.Approval.AutoAllowTools = []string{}
+			}
+			node, err := New(config, hub, "/bin/true")
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime := &permissionRuntime{name: test.runtime, turns: make(chan agent.Spec, 1)}
+			node.RegisterRuntime(runtime)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			request := TurnReq{TaskID: "task", Workspace: "ws", Runtime: test.runtime, Interactive: test.interactive, Main: test.main, ReadOnly: test.readOnly}
+			if err := node.RunTurn(ctx, request); err != nil {
+				t.Fatal(err)
+			}
+			var spec agent.Spec
+			select {
+			case spec = <-runtime.turns:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if (spec.HookCommand != "") != test.hook || (spec.Approve != nil) != test.ask || spec.ReadOnly != test.readOnly {
+				t.Fatalf("hook=%t approve=%t readonly=%t", spec.HookCommand != "", spec.Approve != nil, spec.ReadOnly)
+			}
+			if test.ask {
+				for _, allow := range []bool{true, false} {
+					decision := make(chan bool, 1)
+					go func() { decision <- spec.Approve(ctx, "Bash", "pwd", "confirm") }()
+					select {
+					case approval := <-hub.approvals:
+						if approval.TaskID != request.TaskID || approval.Input != "pwd" || approval.Tool != "Bash" {
+							t.Fatal(approval)
+						}
+						if err := node.Decide(approval.ID, allow, ""); err != nil || <-decision != allow {
+							t.Fatal("wrong decision", err)
+						}
+						if node.Decide(approval.ID, !allow, "") != ErrUnknownApproval {
+							t.Fatal("accepted replay")
+						}
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestNativeApprovalTimeout(t *testing.T) {
+	hub := &recHub{approvals: make(chan ApprovalReq, 1)}
+	node, err := New(Config{DataDir: t.TempDir(), Approval: Policy{Timeout: 5 * time.Second}}, hub, "/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decision, _ := node.askPermission(t.Context(), "task", "Bash", "pwd", ""); decision != Deny {
+		t.Fatal(decision)
+	}
+	if node.Decide((<-hub.approvals).ID, true, "") != ErrUnknownApproval {
+		t.Fatal("accepted expired approval")
+	}
+}
+
 func TestRunTurnWithApproval(t *testing.T) {
 	dir := t.TempDir()
 	hub := &recHub{approvals: make(chan ApprovalReq, 4)}

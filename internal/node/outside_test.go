@@ -77,8 +77,8 @@ func fixture(t *testing.T) *outsideScanner {
 			return map[int]procInfo{101: {"claude", started}, 102: {"/usr/local/bin/node", started}, 103: {"claude", started},
 				105: {"vim", started}, 106: {"claude", time.Time{}}, 107: {"node", started.Add(time.Hour)}}
 		},
-		held: func(_ context.Context, files []string) (map[string]bool, error) {
-			return map[string]bool{tidLive + ".lock": true, tidExec + ".lock": true}, nil
+		held: func(_ context.Context, files []string, pid int) (map[string]int, error) {
+			return map[string]int{tidLive + ".lock": 123, tidExec + ".lock": 123}, nil
 		},
 	}
 }
@@ -194,7 +194,9 @@ func TestOutsideDisabled(t *testing.T) {
 
 func TestOutsideLockProbeFails(t *testing.T) {
 	s := fixture(t)
-	s.held = func(context.Context, []string) (map[string]bool, error) { return nil, errors.New("lsof: not found") }
+	s.held = func(context.Context, []string, int) (map[string]int, error) {
+		return nil, errors.New("lsof: not found")
+	}
 	for _, o := range s.scan(context.Background()) {
 		if o.Runtime == "codex" {
 			t.Fatalf("a failed probe must not guess: %+v", o)

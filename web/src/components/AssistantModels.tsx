@@ -1,14 +1,13 @@
 import { createSubmissionGroup } from "../packages/composer/submission";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ChevronDown } from "lucide-react";
+import { RuntimeTools } from "./RuntimeTools";
 import { api, isMock, req } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
 import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
 
-import { EffortPicker, type ModelCatalog as Catalog } from "../packages/model-picker";
+import { ModelMenu, ModelIdInput, EffortPicker, type ModelCatalog as Catalog } from "../packages/model-picker";
 const defaults: ModelChoice = { model: "", effort: "" };
-const custom = "@custom";
 const entry = createSubmissionGroup();
 export const assistantSubmissions = { today: entry(), chat: entry(), priority: entry() };
 
@@ -31,11 +30,11 @@ function modelDraft() {
 }
 const selections = { today: modelDraft(), chat: modelDraft() };
 
-export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections, fresh = false) {
+export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections, fresh = false, reload?: () => void) {
   const active = state?.main?.runtime || state?.runtime;
   const store = selections[source];
   const stored = useSyncExternalStore(store.subscribe, store.snapshot);
-  const session = JSON.stringify([state?.main?.id, active]);
+  const session = JSON.stringify([state?.main?.id, active, state?.tool_target?.node, state?.tool_target?.workspace]);
   const selected = stored?.session === session ? stored : undefined;
   const { target = "", draft, typing = false } = selected ?? {};
   const setDraft = (next: ModelChoice, manual = typing) =>
@@ -49,15 +48,16 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const catalog = loaded?.runtime === runtime ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
-  const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
+  const available = runtime && (state?.tool_target || state?.runtimes) ? !!state.runtimes?.includes(runtime) : state?.agent_ready;
   useEffect(() => {
+    setCatalog(undefined);
+    setFailed(false);
     if (isMock() || !runtime || !available) return;
     const controller = new AbortController();
-    setFailed(false);
     req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setCatalog(data); }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [retry, runtime, available]);
+  }, [retry, runtime, available, session]);
 
   // A different tab can change the active runtime while this page is open.
   useEffect(() => {
@@ -71,31 +71,21 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const native = runtime === "t3" || runtime === "traecli";
   const incomplete = !state || (native && !catalog) || !!catalog?.verification_required || (runtime === "agy" && !catalog && !failed) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
-    {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>
-      <select aria-label="小刺运行时" value={runtime} disabled={busy || locked || !state?.runtimes?.length}
-        onChange={e => { store.set({ session, target: e.target.value, typing: false }); }}>
-        {!state?.runtimes?.includes(runtime) && <option value={runtime} disabled>{RUNTIME_LABEL[runtime] ?? runtime} · 不可用</option>}
-        {state?.runtimes?.map(id => <option key={id} value={id}>{RUNTIME_LABEL[id] ?? id}</option>)}
-      </select><ChevronDown size={12}/>
-    </label>}
+    {runtime && <RuntimeTools key={session} label="小刺运行时" value={runtime}
+      title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"} disabled={busy || locked}
+      target={state?.tool_target ?? { node: "", workspace: state?.main?.workspace || "default" }}
+      allowed={state?.runtimes ?? []} onUpdate={() => { refresh(v => v + 1); reload?.(); }}
+      onSelect={target => store.set({ session, target, typing: false })}/>}
     {catalog && native ? <>
       {catalog.warning ? <small className="runtime-hint" role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> :
-        <small className="runtime-hint">{catalog.default && catalog.default + " · "}{runtime === "t3" ? "沿用 T3 的权限和线程设置，停止等待后任务可能仍在运行。" : "使用 TRAE CLI 的工作区沙箱。"}</small>}
+        <small className="runtime-hint">{catalog.default && catalog.default + " · "}{runtime === "t3" ? "沿用 T3 的权限和线程设置，停止等待后任务可能仍在运行。" : "沿用执行电脑上 TRAE CLI 的权限设置。"}</small>}
     </> : catalog ? <>
-      <label title="选择小刺下一条消息的模型">
-        <select aria-label="小刺模型" disabled={busy} value={manual ? custom : choice.model}
-          onChange={e => {
-            const id = e.target.value;
-            setDraft({ model: id === custom ? "" : id, effort: "" }, id === custom);
-          }}>
-          <option value="">默认{catalog.default ? " · " + catalog.default : ""}</option>
-          {models.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-          <option value={custom}>自定义模型…</option>
-        </select><ChevronDown size={12}/>
-      </label>
-      {manual && <input className="custom-model" aria-label="模型 ID" placeholder="模型 ID" value={choice.model} disabled={busy}
-        maxLength={128} onChange={e => setDraft({ ...choice, model: e.target.value.trim() })}/>}
-      <EffortPicker catalog={catalog} model={choice.model} value={choice.effort} disabled={busy}
+      <ModelMenu key={runtime} label="小刺模型" catalog={catalog} disabled={busy} manual={manual} value={choice.model}
+        onCustom={() => { if (!manual) setDraft(defaults, true); }}
+        onChange={model => setDraft({ model, effort: "" }, false)}/>
+      {manual && <ModelIdInput autoFocus={typing} value={choice.model} disabled={busy}
+        onChange={model => setDraft({ model, effort: "" }, true)}/>}
+      <EffortPicker key={JSON.stringify([session, runtime, choice.model])} catalog={catalog} model={choice.model} value={choice.effort} disabled={busy}
         onChange={effort => setDraft({ ...choice, effort })} retry={() => refresh(v => v + 1)}/>
       {catalog.warning ? <small role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> : !models.length && <small>未取得目录，可输入模型 ID</small>}
     </> : failed ? <button type="button" onClick={() => refresh(v => v + 1)}>重试加载模型</button>

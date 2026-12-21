@@ -1,8 +1,14 @@
 # 知识库索引
 
-最近整理：2026-12-21
+项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。首页入口为「小刺工作台」，与「小刺」助理会话区分。`life-agent`、`lifeagent` 和 `LifeAgent` 仍用于仓库、命令、工程、应用标识、存储和协议，避免破坏升级与配对。见 [TASK-128](../../tasks/context/TASK-128.md)。
+
+最近整理：2026-12-22
 
 2026-12-17 起，本机在 `~/Project/life-agent` 的 `main` 开发、构建和运行。旧预览路径是指向主目录的兼容链接。飞书登录绑定数据目录路径，保留本机 `data_dir` 的旧路径和链接，直到重新登录或完成迁移。见 [TASK-068](../../tasks/context/TASK-068.md) 和[扩展说明](../extensions.md)。
+
+本机改动通过验证后及时更新工作台。Hub 默认把 `web/dist` 嵌入程序，替换 `bin/lifeagent` 后已启动的进程仍会提供旧页面和旧接口。发布前将运行版本、磁盘版本和待发功能逐项核对，保留实际运行版供回退。等任务、排队、审批和配对空闲后切换，在原入口复查服务资源、接口、节点和会话。仅替换文件或刷新浏览器不能证明上线。各次切换脚本只适用于对应的前后版本，见[合并上线记录](../../tasks/context/TASK-132.md)。
+
+排查权限差异时，先确认任务实际使用的节点版本、启动时间、执行账号和工作目录。旧 Hub 会给普通 Codex 任务指定 `workspace-write` 和 `never`。[TASK-133](../../tasks/context/TASK-133.md) 改为默认沿用本机工具设置，普通交互式 Codex 和小刺均可转交命令及文件审批。系统限制、原有线程权限和显式只读复核仍有效，重启节点也无法修改已运行进程的权限。各工具差异与旧配置兼容见[审批与沙箱](../guide.md#审批与沙箱)。
 
 本目录沉淀跨任务复用的稳定事实。一次性排障细节、未验证猜想写入 `tasks/context/`。
 
@@ -11,10 +17,13 @@
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
 | [ux-iteration.md](ux-iteration.md) | 设计变更历史、决策和可复用工作台 skill | 评审界面、整理设计经验或追溯交互变化 |
-| [inbox-triage.md](inbox-triage.md) | 消息三档分拣、飞书 AI 开关与数据范围 | 排查需要看、知悉、噪音或分拣失败时 |
+| [session-finding.md](session-finding.md) | 紧凑模式、项目标签、正文搜索和子代理折叠 | 按项目找最近会话、侧栏只显示八条、只记得一句话、手动列表混入子任务、找不回原窗口或比较 Orca 时 |
+| [session-workspace.md](session-workspace.md) | 新建会话的工作区候选、节点授权与竞品源码比较 | 设计项目切换、同一工作台添加目录、手机选电脑和首发失败恢复时 |
+| [inbox-triage.md](inbox-triage.md) | 每日提醒、聊天自动转待办、三档分拣与飞书 AI 授权 | 核对今日重点、误判恢复、截止日期、筛选和模型范围 |
 | [meego-delivery.md](meego-delivery.md) | Meego 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
 | [memory-dev.md](memory-dev.md) | 贡献知识、飞书目录与 Codebase 前缀同步、归纳、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
+| [用量统计](../guide.md#用量统计) | 三端入口、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
 | [设备配对](../pairing.md) | Android 和 iOS 扫码、电脑切换 Hub、网络与授权 | 找二维码、切回本机或排查配对、直连与中继时 |
 | [../ios.md](../ios.md) | iOS 原生配对、信任、工作台和平台边界 | 构建 iPhone 端、检查消息和系统权限时 |
 | [tech-stack.md](tech-stack.md) | 能力 package 边界与移植示例、后端语言、客户端形态与轻量约束 | 拆分能力、换语言、加外部服务或依赖、新增客户端前 |
@@ -22,6 +31,7 @@
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [agent-coverage.md](agent-coverage.md) | Agent 全功能接入表、证据和已知缺口 | 新增或更换运行时、开发 Agent 功能、产品复核与验收时 |
+| [agent-discovery.md](agent-discovery.md) | 默认发现、按项目启用、TRAE 同名冲突与 Orca 清单对照 | 排查工具缺项、授权恢复或选择下一批编程 Agent 时 |
 | [native-harness.md](native-harness.md) | 原会话输入、Persona 实现与取舍建议 | 评估原生执行、消息来源、追加、排队或兼容路径时 |
 | [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、原会话直连、分支与历史恢复（3.7）、agy 原生 ACP（3.8）、常驻 Agent、团队与原生工作流（3.9）、消息规则和确认回复（3.10）、远程重连恢复（3.11） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
 | [../extensions.md](../extensions.md) | 插件管理、飞书消息与任务工具的边界、会话发送授权与防重、进程协议、账号授权和原版插件验证 | 接入插件、变更宿主或核对支持范围时 |
@@ -29,6 +39,7 @@
 | [../connectors.md](../connectors.md) | 各消息连接器的配置、机器人可见范围和多渠道筛选 | 接入或排查连接器时 |
 | [../feishu-personal.md](../feishu-personal.md) | 飞书个人会话指令、插件与账号网关的分工 | 评估本人回复、引用和防重时（个人服务仅模拟验证） |
 | [../competitive-analysis.md](../competitive-analysis.md) | 竞品调研、借鉴清单与跟踪机制 | 做产品取舍、引用竞品做法时 |
+| [orca.md](orca.md) | Orca 源码对照与 Life Agent 商业模式 | 确定自托管、跨网连接、可靠提醒和企业授权的边界时 |
 
 ## 维护规则
 

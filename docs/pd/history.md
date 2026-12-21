@@ -28,7 +28,7 @@
 ./bin/lifeagent trae --root "/离线副本目录" show "会话ID"
 ```
 
-doctor 只检查安装线索。发现编辑器启动器不代表有独立的 traecli 或 traex。后两条需要 macOS 或 Linux 及 Python 3.11+。使用已授权的绝对目录，不跟随软链接。支持尝试读取 sessions 年月日目录的 rollout JSONL，或单一版本的 state 和 thread_history SQLite 数据库对。数据库优先，需 Python sqlite3 支持 deserialize，且两库均为完整非 WAL 离线副本。单文件上限 128 MiB。不支持实时分页、分叉继承或完整回滚重建。当前仅验证了格式测试和本机 IDE 识别，尚未用真实独立 CLI 的历史验证。
+doctor 只检查安装线索。发现编辑器启动器不代表有公网独立版 `traecli`。后两条需要 macOS 或 Linux 及 Python 3.11+。使用已授权的绝对目录，不跟随软链接。支持尝试读取 sessions 年月日目录的 rollout JSONL，或单一版本的 state 和 thread_history SQLite 数据库对。数据库优先，需 Python sqlite3 支持 deserialize，且两库均为完整非 WAL 离线副本。单文件上限 128 MiB。不支持实时分页、分叉继承或完整回滚重建。当前仅验证了格式测试和本机 IDE 识别，尚未用真实独立 CLI 的历史验证。
 
 ## 移植与验证
 

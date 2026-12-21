@@ -6,9 +6,9 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (event) => {
   let p = {};
-  try { p = event.data ? event.data.json() : {}; } catch { p = { title: "life-agent", body: event.data && event.data.text() }; }
+  try { p = event.data ? event.data.json() : {}; } catch { p = { title: "小刺", body: event.data && event.data.text() }; }
   const data = Object.assign({}, p.data || {}, { url: p.url || "./#/todo", kind: p.kind || "" });
-  event.waitUntil(self.registration.showNotification(p.title || "life-agent", {
+  event.waitUntil(self.registration.showNotification(p.title || "小刺", {
     body: p.body || "",
     tag: p.tag,
     renotify: p.kind === "approval",
@@ -33,8 +33,8 @@ async function decide(id, allow) {
       msg = `已在其他设备处理${s === "allowed" ? "：允许" : s === "denied" ? "：拒绝" : ""}`;
     } else if (r.status === 410) msg = "已过期";
     else if (!r.ok) msg = `操作失败（${r.status}）`;
-  } catch { msg = "网络错误，请打开 life-agent 处理"; }
-  await self.registration.showNotification("life-agent", { body: msg, tag: `decided-${id}` });
+  } catch { msg = "网络错误，请打开小刺处理"; }
+  await self.registration.showNotification("小刺", { body: msg, tag: `decided-${id}` });
 }
 
 async function focusOrOpen(url) {

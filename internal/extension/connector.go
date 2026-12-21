@@ -249,7 +249,7 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 		if !ok {
 			continue
 		}
-		msg.IsBot = msg.IsBot || ch.Bot
+		msg.IsBot = msg.IsBot || ch.Bot || ch.Kind == "bot"
 		msg.AlreadyRead = initial || ch.Muted
 		if !initial && m.Mine && m.Type == "TEXT" && !a.started.IsZero() {
 			cfg, since, err := a.CommandDefaults().CommandsFor(ctx, sink, a.ID(), ch.ID)

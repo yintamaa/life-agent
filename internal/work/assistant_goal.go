@@ -149,7 +149,7 @@ func (m *Manager) snapshotAssignments(ctx context.Context, current *goal.Goal, i
 		}
 		team := task.Team
 		var tokens int64
-		if (current.State == "done" || current.State == "candidate") && task.Runtime == "codex" {
+		if current.State == "done" || current.State == "candidate" {
 			tokens, _ = m.store.ReportedTokens(ctx, task.ID)
 		}
 		current.Assignments = append(current.Assignments, goal.Assignment{

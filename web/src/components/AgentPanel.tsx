@@ -7,10 +7,13 @@ import type { OutsideSession } from "../types";
 import { OutsideDetail } from "./OutsideDetail";
 import { TaskDetail } from "./TaskDetail";
 import { PanelResize } from "./PanelResize";
+import { UsageShortcut } from "./UsageShortcut";
+import { DialogueContext } from "./DialogueContext";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside }: {
   full: boolean;
+  focusSeq?: number;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
   taskId: string;
@@ -35,7 +38,8 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   useEffect(() => {
     if (full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !document.querySelector("dialog[open], .modal-scrim")) onClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !e.repeat && !e.isComposing && e.keyCode !== 229 &&
+          !document.querySelector("dialog[open], .modal-scrim")) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -55,6 +59,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
           <div className="agent-panel-bar">
             <PanelResize />
             <span className="agent-panel-label">{ext ? "会话预览" : "Agent 实时过程"}</span>
+            <UsageShortcut/>
             <PairingLink/>
             <button className="btn btn-quiet btn-sm" onClick={() => onOpenFull(taskId)} title="在主区打开">
               <Maximize2 size={14}/>展开
@@ -62,7 +67,10 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
             <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
           </div>
         )}
-        {ext ? (
+        {focusSeq ? (
+          <DialogueContext key={taskId + ":" + focusSeq} id={taskId} seq={focusSeq} onOpen={onOpenFull}
+            title={displayTitle || outside?.find(row => row.node === ext?.node && row.id === ext?.id)?.title}/>
+        ) : ext ? (
           <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (

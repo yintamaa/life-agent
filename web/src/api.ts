@@ -1,8 +1,10 @@
 import { request, nativeEvents } from "./packages/phone";
 import type { createDemoStore } from "./packages/demo";
 import { byOrigin, type Origin } from "./packages/origin";
+import type { DialoguePage, DialogueRequest } from "./packages/session-search";
 import type { mock } from "./mock";
 import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
+import type { UsageReport } from "./packages/usage";
 import type {
   AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
@@ -66,7 +68,22 @@ export interface Connection extends Source {
 export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expires_at?: number; url?: string; user_code?: string; interval?: number; done?: boolean };
 export type Commands = { agent: string; prefix: string; default_agent: string; runtime: string };
 const admin = { "X-Lifeagent-Admin": "1" };
+const searchDialogue = async ({ query, before, node }: DialogueRequest, signal: AbortSignal) => {
+  try {
+    const path = node ? `/api/outside/${enc(node)}/search` : "/api/tasks/search";
+    return await req<DialoguePage>(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, before }), signal,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
+      throw new Error("当前服务不支持正文搜索，请更新工作台或返回会话列表按标题查找");
+    }
+    throw error;
+  }
+};
 export const api = {
+  searchDialogue,
+  usage: (signal: AbortSignal) => req<UsageReport>("/api/usage", { signal }),
   packs: () => req<PackOption[]>("/api/workflow-packs", { headers: admin }),
   previewPack: (request: PackRequest) => postJSON<PackPreview>("/api/workflow-packs/preview", request, admin),
   startPack: (request: PackRequest, key: string) => postJSON<WorkflowRun>("/api/workflow-packs/runs", request, { ...admin, "Idempotency-Key": key }),
@@ -153,20 +170,24 @@ export const api = {
 
   // ---- agent orchestration ----
   nodes: () => call(() => req<NodeStatus[]>("/api/nodes"), mock => mock.nodes()),
+  changeTool: (change: import("./packages/runtime-picker/choices").ToolChange) =>
+    postJSON<import("./types").NodeInfo>("/api/nodes/tools", change, admin),
   agents: () => call(() => req<AgentPreset[]>("/api/agents"), mock => mock.agents()),
-  tasks: async (status: string, origin: Origin | "approvals") => {
-    const rows = await call(() => req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}`), mock => mock.tasks(status));
-    // Older hubs ignore the parameter. Never duplicate their rows in the two feeds.
-    return origin === "approvals" ? rows.filter(t => t.pending_approvals > 0) : byOrigin(rows, origin);
-  },
+  tasks: (status: string, origin: Origin | "approvals") =>
+    call(() => req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`), mock => {
+      const rows = mock.tasks(status);
+      return origin === "approvals" ? rows.filter(t => t.pending_approvals > 0) : byOrigin(rows, origin);
+    }),
   task: (id: string) => call(() => req<Task>(`/api/tasks/${enc(id)}`), mock => mock.task(id)),
   /** Incremental: only events with seq > after. */
-  taskEvents: (id: string, after: number) =>
-    call(() => req<TaskEvent[]>(`/api/tasks/${enc(id)}/events?after=${after}`), mock => mock.taskEvents(id, after)),
+  taskEvents: (id: string, after: number, limit?: number) =>
+    call(() => req<TaskEvent[]>(`/api/tasks/${enc(id)}/events?after=${after}${limit ? "&limit=" + limit : ""}`), mock => mock.taskEvents(id, after).slice(0, limit)),
   /** opKey: keep the same key across automatic retries of one submit. */
   createTask: (body: CreateTaskReq, opKey: string) =>
     call(() => postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }), mock => mock.createTask(body)),
   taskInput: (id: string, text: string, effort?: string) => call(() => post(`/api/tasks/${enc(id)}/input`, { text, effort }), mock => mock.taskInput(id, text)),
+  taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }) =>
+    post(`/api/tasks/${enc(id)}/action`, action),
   taskCancel: (id: string) => call(() => post(`/api/tasks/${enc(id)}/cancel`), mock => mock.taskCancel(id)),
   taskClose: (id: string) => call(() => post(`/api/tasks/${enc(id)}/close`), mock => mock.taskClose(id)),
   children: (id: string) => call(() => req<Task[]>(`/api/tasks/${enc(id)}/children`), mock => mock.children(id)),

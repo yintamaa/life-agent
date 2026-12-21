@@ -17,7 +17,6 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/triage"
 	model "github.com/yintamaa/life-agent/pkg/channel"
-	"github.com/yintamaa/life-agent/pkg/priority"
 )
 
 const schema = `
@@ -137,6 +136,9 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	s := &Store{db: db, tri: tri}
 	if err := s.migrateTriage(); err != nil {
 		return nil, fmt.Errorf("migrate triage: %w", err)
+	}
+	if err := s.migratePriorityTodos(); err != nil {
+		return nil, fmt.Errorf("migrate priority todos: %w", err)
 	}
 	if err := s.seedPriorities(); err != nil {
 		return nil, fmt.Errorf("seed priorities: %w", err)
@@ -381,10 +383,10 @@ WHERE source=? AND id=? AND last_message_at=? AND last_preview=substr(?,1,120)`,
 
 		sent := ms(m.SentAt)
 		fresh := s.tri.IsFresh(m, now) && sent > lastRead && !m.AlreadyRead
-		if fresh && !m.SentAt.After(now) && m.Source == prioritySource && c.Source == m.Source && !m.IsBot && m.Type == model.TypeText && m.Command == nil && !s.tri.MessageIsAlert(m) && !s.tri.ConversationIsAlert(c) {
+		if fresh && !m.SentAt.After(now) && priorityChat(c) && c.Source == m.Source && !m.IsBot && m.Type == model.TypeText && m.Command == nil && !s.tri.MessageIsAlert(m) && !s.tri.ConversationIsAlert(c) {
 			if decision := s.tri.Classify(c, m); decision.Mode != "mute" {
-				signal := priority.Signal{At: m.SentAt.Local(), Text: m.Text, Self: m.IsSelf, Directed: decision.Tier == "action"}
-				if err := recordPriority(ctx, tx, m.ID, c.ID, m.SenderID, signal, "", now, decision.Mode == "rule" && !m.IsSelf); err != nil {
+				candidate := c.Source == prioritySource && decision.Mode == "rule" && !m.IsSelf
+				if err := ingestPriority(ctx, tx, c, m, candidate, now); err != nil {
 					return err
 				}
 			}

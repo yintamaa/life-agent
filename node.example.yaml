@@ -15,8 +15,8 @@ workspaces:
   - name: client
     path: ~/Project/client
     worktree: true
-max_concurrent: 2                # 这台机器最多同时跑几个 Agent，其余排队；0 或不填表示不限
-approval:
+max_concurrent: 20               # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
+approval:                       # 只设超时沿用工具原生权限，配置规则列表将启用 Claude Code 节点审批策略
   timeout: 30m
 outside:                         # 列出你在这台机器上自己开的 Claude Code / Codex / agy 会话
   control: true              # 默认允许直连原会话，沿用原进程权限。仅查看请设为 false

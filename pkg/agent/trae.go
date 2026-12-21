@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -19,16 +20,39 @@ func (t *Trae) path() string {
 	}
 	return t.Path
 }
+
+func PublicTraeCandidate(path string) bool {
+	switch strings.ToLower(filepath.Base(path)) {
+	case "coco", "traex", "trae", "trae-cn", "marscode":
+		return false
+	}
+	return true
+}
+
 func (t *Trae) Detect(ctx context.Context) (string, error) {
+	path, err := exec.LookPath(t.path())
+	if err != nil {
+		return "", errors.New("请安装公网版 TRAE CLI 并检查 traecli 路径")
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", errors.New("无法确认公网版 TRAE CLI 路径")
+	}
+	if !PublicTraeCandidate(path) || !PublicTraeCandidate(real) {
+		return "", errors.New("当前命令不是公网版 TRAE CLI，请检查 traecli 路径")
+	}
 	v, err := version(ctx, t.path())
-	if err == nil && !strings.HasPrefix(v, "traecli ") && !strings.HasPrefix(v, "traex ") {
-		return "", errors.New("需要独立 TRAE CLI，编辑器启动器不支持执行任务")
+	if err == nil && !strings.HasPrefix(v, "traecli ") {
+		return "", errors.New("需要公网独立版 TRAE CLI，请检查 traecli 路径")
 	}
 	return v, err
 }
 
 // CheckLogin never captures account information or opens a login flow.
 func (t *Trae) CheckLogin(ctx context.Context) error {
+	if _, err := t.Detect(ctx); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := exec.CommandContext(ctx, t.path(), "login", "status").Run(); err != nil {
@@ -43,7 +67,7 @@ func (t *Trae) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	if s.ReadOnly || s.ForkFrom != "" || s.Effort != "" || s.PublishInput != nil {
 		return errors.New("TRAE CLI 不支持只读、分支、推理强度或轮中追加")
 	}
-	args := []string{"exec", "--json", "--sandbox", "workspace-write", "-C", s.Workdir}
+	args := []string{"exec", "--json", "-C", s.Workdir}
 	if s.Model != "" {
 		args = append(args, "-m", s.Model)
 	}
@@ -73,6 +97,7 @@ func (t *Trae) Run(ctx context.Context, s Spec, emit func(Event)) error {
 type traeTurn struct {
 	expected, id, answer string
 	failed, complete     bool
+	usage                *TokenUsage
 }
 
 func (t *traeTurn) consume(line []byte, emit func(Event)) {
@@ -87,7 +112,10 @@ func (t *traeTurn) consume(line []byte, emit func(Event)) {
 		t.failed = true
 		return
 	}
-	event, answer, _ := parseCodex(line)
+	event, answer, usage := parseCodex(line)
+	if envelope.Type == "turn.completed" {
+		t.usage = ParseTokenUsage(usage)
+	}
 	if event == nil {
 		return
 	}
@@ -111,6 +139,6 @@ func (t *traeTurn) finish(emit func(Event)) error {
 	if t.failed || !t.complete || t.id == "" || strings.TrimSpace(t.answer) == "" {
 		return errors.New("TRAE CLI 没有返回匹配会话的完整回复，请检查原会话")
 	}
-	emit(Event{Type: EvResult, Text: t.answer, At: time.Now()})
+	emit(Event{Type: EvResult, Text: t.answer, At: time.Now(), Usage: t.usage})
 	return nil
 }

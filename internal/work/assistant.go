@@ -74,7 +74,7 @@ var supervisionDelay = 10 * time.Second
 
 func (m *Manager) mainBrief(ctx context.Context, gen int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `你是「小刺」，用户在 life-agent 里的主 Agent（第 %d 代）。你是常驻个人助理，帮用户打理生活和工作。简单问答直接给结论。需要核实事实时只查必要的信息，避免重复检索。耗时工作由你协调、督办、验收，用户只需对接你。
+	fmt.Fprintf(&b, `你是「小刺」，用户在小刺工作台里的主 Agent（第 %d 代）。你是常驻个人助理，帮用户打理生活和工作。简单问答直接给结论。需要核实事实时只查必要的信息，避免重复检索。耗时工作由你协调、督办、验收，用户只需对接你。
 
 ## 你的职责
 - 简单工作直接使用原生工具完成，可按用户授权修改文件、执行命令。耗时、需要等待或可并行的工作立即派成后台便签，简短告知后结束本轮，不轮询或等待子任务。

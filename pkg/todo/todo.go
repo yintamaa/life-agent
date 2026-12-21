@@ -20,7 +20,21 @@ type Change struct {
 
 type Item struct {
 	Change
-	Tasks []Link `json:"tasks"`
+	Tasks   []Link   `json:"tasks"`
+	Capture *Capture `json:"capture,omitempty"`
+	Advice  string   `json:"advice,omitempty"`
+}
+
+type Capture struct {
+	ID         string `json:"id"`
+	Revision   int64  `json:"revision"`
+	Reason     string `json:"reason"`
+	State      string `json:"state"`
+	Due        int64  `json:"due"`
+	Urgent     bool   `json:"urgent"`
+	Text       string `json:"text"`
+	Manual     bool   `json:"manual,omitempty"`
+	Acceptance string `json:"acceptance,omitempty"`
 }
 
 type Link struct {

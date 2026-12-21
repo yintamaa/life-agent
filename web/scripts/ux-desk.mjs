@@ -98,7 +98,7 @@ try {
       const original = page.viewportSize();
       await page.setViewportSize({ width, height: 360 });
       await page.locator(".desk-intro").waitFor({ state: "hidden" });
-      for (const selector of [".first-tools summary", ".first-tools .btn-primary"]) {
+      for (const selector of [".first-tools .session-choices > .model-trigger:first-child", ".first-tools .btn-primary"]) {
         const visible = await page.locator(selector).evaluate(e => {
           const box = e.getBoundingClientRect();
           return box.top >= 0 && box.bottom <= innerHeight &&

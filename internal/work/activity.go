@@ -25,6 +25,8 @@ func Activity(tool, input string) string {
 	}
 	var s string
 	switch tool {
+	case "cua_repl.js":
+		s = firstLine(in)
 	case "Read", "NotebookRead":
 		s = "读 " + base(in)
 	case "Edit", "MultiEdit", "NotebookEdit":

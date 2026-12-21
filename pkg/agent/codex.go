@@ -9,15 +9,21 @@ import (
 	"time"
 )
 
-// Codex drives `codex exec --json`.
-//
-// Codex's non-interactive mode has no channel for a human to answer approval
-// prompts (that needs the experimental app-server), so safety comes from the
-// sandbox instead: workspace-write (writes only inside the task worktree,
-// network off by default) with approval_policy=never.
 type Codex struct {
 	Path    string
-	Sandbox string // default workspace-write
+	Sandbox string
+}
+
+func toolArguments(server, tool string, args any) string {
+	if server == "cua_repl" && tool == "js" {
+		var action struct{ Title string }
+		raw, err := json.Marshal(args)
+		if err == nil && json.Unmarshal(raw, &action) == nil && action.Title != "" {
+			return clip(action.Title, 200)
+		}
+		return "操作浏览器或应用"
+	}
+	return compactJSON(args, 500)
 }
 
 func (c *Codex) Name() string { return "codex" }
@@ -32,15 +38,12 @@ func (c *Codex) path() string {
 func (c *Codex) Detect(ctx context.Context) (string, error) { return version(ctx, c.path()) }
 
 func (c *Codex) args(spec Spec) []string {
-	sandbox := c.Sandbox
-	if sandbox == "" {
-		sandbox = "workspace-write"
-	}
+	a := []string{"exec", "--json", "--skip-git-repo-check", "-C", spec.Workdir}
 	if spec.ReadOnly {
-		sandbox = "read-only"
+		a = append(a, "--sandbox", "read-only", "-c", `approval_policy="never"`)
+	} else if c.Sandbox != "" {
+		a = append(a, "--sandbox", c.Sandbox)
 	}
-	a := []string{"exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check",
-		"-c", `approval_policy="never"`, "-C", spec.Workdir}
 	if spec.Model != "" {
 		a = append(a, "-m", spec.Model)
 	}
@@ -48,11 +51,11 @@ func (c *Codex) args(spec Spec) []string {
 		a = append(a, "-c", fmt.Sprintf("model_reasoning_effort=%q", spec.Effort))
 	}
 	if spec.ForkFrom != "" {
-		a = append(a, "fork", spec.ForkFrom, "--")
+		a = append(a, "fork", spec.ForkFrom)
 	} else if spec.SessionID != "" {
 		a = append(a, "resume", spec.SessionID)
 	}
-	return append(a, spec.Prompt)
+	return append(a, "--", spec.Prompt)
 }
 
 // Run implements Runtime.
@@ -65,7 +68,7 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	cmd.Env = append(os.Environ(), spec.Env...)
 	cmd.Stdin = nil
 	var last string
-	var usage map[string]any
+	var usage json.RawMessage
 	err := runJSONL(ctx, cmd, func(line []byte) {
 		ev, final, u := parseCodex(line)
 		if final != "" {
@@ -81,6 +84,7 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	})
 	res := Event{Type: EvResult, Text: last, At: time.Now()}
 	if usage != nil {
+		res.Usage = ParseTokenUsage(usage)
 		res.Input = compactJSON(usage, 300)
 	}
 	if err != nil {
@@ -95,12 +99,12 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 
 // parseCodex maps one JSONL line to an Event. It also returns the latest
 // agent message (final answer candidate) and turn usage when present.
-func parseCodex(line []byte) (ev *Event, final string, usage map[string]any) {
+func parseCodex(line []byte) (ev *Event, final string, usage json.RawMessage) {
 	var v struct {
-		Type     string         `json:"type"`
-		ThreadID string         `json:"thread_id"`
-		Usage    map[string]any `json:"usage"`
-		Message  string         `json:"message"`
+		Type     string          `json:"type"`
+		ThreadID string          `json:"thread_id"`
+		Usage    json.RawMessage `json:"usage"`
+		Message  string          `json:"message"`
 		Error    struct {
 			Message string `json:"message"`
 		} `json:"error"`
@@ -145,7 +149,7 @@ func parseCodex(line []byte) (ev *Event, final string, usage map[string]any) {
 			}
 		case "mcp_tool_call":
 			if !done {
-				return &Event{Type: EvTool, Tool: str("server") + "." + str("tool"), Input: compactJSON(v.Item["arguments"], 500)}, "", nil
+				return &Event{Type: EvTool, Tool: str("server") + "." + str("tool"), Input: toolArguments(str("server"), str("tool"), v.Item["arguments"])}, "", nil
 			}
 		case "web_search":
 			if !done {

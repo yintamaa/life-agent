@@ -87,7 +87,7 @@ func agyMetadata(ctx context.Context, dir string) map[string]agyMeta {
 }
 
 // An old presence file alone survives crashes. Only an open one counts.
-func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFile) (live, stopped []OutsideSession) {
+func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFile, observed map[string]*joinedSession) (live, stopped []OutsideSession) {
 	if s.agyDir == "" {
 		return
 	}
@@ -103,16 +103,16 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			locks = append(locks, db)
 		}
 	}
-	var held map[string]bool
+	var held map[string]int
 	if len(locks) > 0 {
 		var err error
-		held, err = s.held(ctx, locks)
+		held, err = s.held(ctx, locks, 0)
 		if err != nil {
 			return nil, nil
 		}
 	}
 	for id, m := range meta {
-		j := s.joined["agy:"+id]
+		j := observed["agy:"+id]
 		ours := j != nil && j.agy != nil
 		if ours {
 			select {
@@ -121,7 +121,7 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			default:
 			}
 		}
-		active := ours || held[id+".lock"] || held[id+".db"]
+		active := ours || held[id+".lock"] > 0 || held[id+".db"] > 0
 		if !active && s.history == nil {
 			continue
 		}
@@ -146,7 +146,7 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			if ours {
 				o.Where = "agy ACP"
 				o.Control = controlFor(agyChannel)
-			} else if s.control && held[id+".lock"] && m.Cwd != "" {
+			} else if s.control && held[id+".lock"] > 0 && m.Cwd != "" {
 				if pid, path := s.agyTerminal(ctx, id); path != "" {
 					o.PID, o.peer, o.Control = pid, path, controlFor(agyterminal.Channel)
 				}

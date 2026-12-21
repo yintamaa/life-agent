@@ -26,6 +26,7 @@ export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Co
 
 export const canContinue = (s: TaskStatus) => s === "idle" || s === "failed" || s === "cancelled";
 export const isLive = (s: TaskStatus) => s === "running" || s === "waiting_approval" || s === "queued";
+export const stopLabel = (task: Task) => task.runtime === "t3" ? "停止等待" : task.status === "queued" ? "取消排队" : "停止执行";
 
 /** Extract the agent's suggested reply from a ```reply fenced block. */
 export function extractReply(result: string): string | null {

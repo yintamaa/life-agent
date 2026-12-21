@@ -12,19 +12,25 @@ import (
 
 type Tool struct{ Command, Key, Runtime string }
 
-func Select(name string) (Tool, error) {
-	switch name {
-	case "codex":
-		return Tool{"codex", "codex", "codex"}, nil
-	case "claude":
-		return Tool{"claude", "claude_code", "claude-code"}, nil
-	case "t3", "traecli":
-		return Tool{name, name, name}, nil
-	case "agy":
-		return Tool{"agy", "agy", "agy"}, nil
-	default:
-		return Tool{}, fmt.Errorf("请选择 codex、claude、agy、t3 或 traecli")
+const defaultLimit = "  max_concurrent: 20\n"
+
+func Tools() []Tool {
+	return []Tool{
+		{"codex", "codex", "codex"},
+		{"claude", "claude_code", "claude-code"},
+		{"agy", "agy", "agy"},
+		{"t3", "t3", "t3"},
+		{"traecli", "traecli", "traecli"},
 	}
+}
+
+func Select(name string) (Tool, error) {
+	for _, tool := range Tools() {
+		if tool.Command == name {
+			return tool, nil
+		}
+	}
+	return Tool{}, fmt.Errorf("请选择 codex、claude、agy、t3 或 traecli")
 }
 
 // Config assumes that the caller has checked the repository and executable.
@@ -77,13 +83,18 @@ node:
   workspaces:
     - {name: project, path: %s, worktree: true}
   outside: {disabled: true, control: false}
-  max_concurrent: 2
 `, port, dir, t.Key, command, extra, project)
+	data += defaultLimit
 	data += fmt.Sprintf(`agents:
   - {name: xiaoci, title: 小刺, node: local, workspace: project, runtime: %s}
 assistant: {agent: xiaoci}
 `, t.Runtime)
 	return []byte(data), nil
+}
+
+func MatchesProfile(current, generated []byte) bool {
+	return bytes.Equal(current, generated) || bytes.Equal(current,
+		bytes.Replace(generated, []byte(defaultLimit), []byte("  max_concurrent: 2\n"), 1))
 }
 
 // PreviousProfile recognizes the exact task-only profile emitted before
@@ -93,16 +104,22 @@ func PreviousProfile(name string, current, generated []byte) bool {
 		return false
 	}
 	prefix, _, ok := bytes.Cut(generated, []byte("\nagents:\n"))
-	return ok && bytes.Equal(current, append(bytes.Clone(prefix), '\n'))
+	return ok && MatchesProfile(current, append(bytes.Clone(prefix), '\n'))
 }
 
 // CheckBlank requires an exact match with a trusted installation template.
 func CheckBlank(current, template []byte) error {
-	// The last shipped blank config disabled the node. Continue to allow
-	// opening a separate project without rewriting the old configuration.
-	const previous = "d54b8c8a134f699308ab99b13cf0932895d9ed0151a6844c5515368ea247fb52"
-	if len(template) == 0 || (!bytes.Equal(current, template) && fmt.Sprintf("%x", sha256.Sum256(current)) != previous) {
-		return fmt.Errorf("已有自定义配置，未更改。请用原命令启动，在「设置 → 配置说明」查看步骤")
+	if len(template) > 0 {
+		if bytes.Equal(current, template) {
+			return nil
+		}
+		switch fmt.Sprintf("%x", sha256.Sum256(current)) {
+		case "ddfc6bbcc867f3287e41ecaedbe9f5b9be841711d86f07a45332587632ded4f6",
+			"d54b8c8a134f699308ab99b13cf0932895d9ed0151a6844c5515368ea247fb52",
+			"b6ed3b5b62b8a523cddd3e03bcd589b9d0f40286688be36758d3ea3f8e380c27",
+			"7c2fd29f64aadb25522ca0b8063fff37939948f59d76031dbb4aaaf66f1a1849":
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("已有自定义配置，未更改。请用原命令启动，在「设置 → 配置说明」查看步骤")
 }

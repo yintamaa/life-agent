@@ -15,6 +15,11 @@
 .pt-list nav span { font: 12px var(--mono,monospace); }
 .pt-list article { align-items: flex-start; padding: 18px 0 12px; gap: 10px; }
 .pt-list article div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pt-list article:focus { outline: 2px solid var(--accent); border-radius: 8px; outline-offset: 3px; }
+.pt-list article { scroll-margin-block: 48px; }
+.pt-list details { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.pt-list summary { cursor: pointer; padding: 6px 0; }
+.pt-list blockquote { margin: 0; background: var(--surface-2); padding: 10px; border-radius: 8px; white-space: pre-wrap; }
 .pt-list strong { font-size: 16px; font-weight: 500; }
 .pt-list .pt-check { min-height: 0; width: 19px; height: 19px; justify-content: center; margin: 3px; border-radius: 50%; border: 1.5px solid var(--muted,#666); }
 .pt-list [aria-checked=true] + div strong { text-decoration: line-through; color: var(--muted,#666); }
@@ -24,3 +29,11 @@
 .pt-list :is(footer button:hover,.pt-task:hover) { color: var(--text,#222); text-decoration: underline; }
 .pt-list .pt-task { display: block; font-size: 13px; }
 .pt-list .pt-task svg { vertical-align: middle; }
+@media (pointer: coarse) {
+  .pt-list footer button, .pt-list summary { min-height: 40px; }
+  .pt-list .pt-check { position: relative; }
+  .pt-list .pt-check::after { content: ""; position: absolute; inset: -11px; }
+}
+@media (max-width: 390px) {
+  .pt-list nav { gap: 12px; font-size: 13px; flex-wrap: wrap; }
+}

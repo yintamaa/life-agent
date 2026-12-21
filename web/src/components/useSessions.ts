@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { byOrigin, type OriginFilter } from "../packages/origin";
+import { byOrigin, isAutomaticSession, type OriginFilter, type SessionOrigin } from "../packages/origin";
+import { useProjectTabs } from "../packages/project-tabs";
 import type { NodeStatus, OutsideSession, Task } from "../types";
-import { isAgentTask } from "../lib/agents";
-import { byPriority, organize, sessionView, type Preference, type SessionView } from "../lib/sessionList";
+import type { PreferenceEditor } from "../packages/preferences";
+import { isAgentTask, taskAgentState } from "../lib/agents";
+import { byPriority, organize, sessionProjects, sessionView, type Preference, type SessionView } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
+import { useNow } from "../lib/useNow";
 import { outsideItem, taskItem } from "./AgentRow";
 
 const key = "lifeagent.sessions.v1";
@@ -29,7 +32,7 @@ function readSettings(): Settings {
   } catch { return { view: "recent", prefs: {} }; }
 }
 
-export function useSessions(tasks: Task[], outside: OutsideSession[] | null, titles: Record<string, string>, nodes: NodeStatus[]) {
+export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOrigin)[], titles: Record<string, string>, nodes: NodeStatus[], display: PreferenceEditor) {
   const [origin, setOrigin] = useState<OriginFilter>("manual");
   const [settings, setSettings] = useState(readSettings);
   const [temporary, setTemporary] = useState(false);
@@ -50,32 +53,58 @@ export function useSessions(tasks: Task[], outside: OutsideSession[] | null, tit
     const agents = tasks.filter(isAgentTask);
     const parents = new Map(agents.map(t => [t.id, t]));
     const children = new Set(agents.map(t => t.parent_id).filter(Boolean));
+    const nativeKey = (row: Pick<Task, "node" | "runtime" | "session_id">) => JSON.stringify([row.node, row.runtime, row.session_id]);
+    const native = new Map(outside.filter(row => row.subagents?.length && row.session_id)
+      .map(row => [nativeKey(row), row.subagents]));
     const internal = agents.map(t => {
       const a = taskItem(t, titles);
       a.meta = [RUNTIME_LABEL[t.runtime] ?? t.runtime, t.workspace, a.meta].filter(Boolean).join(" · ");
       const entry = organize(a, t.node, t.workdir || t.workspace, t.runtime, t.session_id, prefs[a.id]);
-      entry.automatic = t.automatic;
+      entry.automatic = isAutomaticSession(t);
+      entry.parentId = t.parent_id;
+      entry.subagents = native.get(nativeKey(t));
       const ws = nodes.find(n => n.name === t.node)?.info?.workspaces?.find(w => w.name === t.workspace);
-      entry.projectRoot = ws?.path || t.workspace;
-      const parent = t.parent_id ? parents.get(t.parent_id) : children.has(t.id) ? t : undefined;
+      entry.projectRoot = ws?.path || t.workdir || t.workspace;
+      const parent = t.parent_id ? parents.get(t.parent_id) : children.has(t.id) || t.children?.length ? t : undefined;
       if (parent) entry.team = { id: parent.id, title: prefs[parent.id]?.alias || parent.title };
       return entry;
     });
-    const external = (outside ?? []).map(o => {
+    const extra = agents.flatMap(parent => (parent.children ?? []).filter(child => !parents.has(child.id)).map(child => {
+      const item = organize({
+        id: child.id, title: child.title, updatedAt: child.updated_at, meta: [child.node, child.workspace].join(" · "),
+        state: child.status === "done" ? "stopped" : taskAgentState(child.status, child.pending_approvals),
+      }, child.node, child.workspace, child.runtime, child.session_id, prefs[child.id]);
+      item.automatic = true;
+      item.parentId = parent.id;
+      item.team = { id: parent.id, title: prefs[parent.id]?.alias || parent.title };
+      item.subagents = native.get(nativeKey(child));
+      item.projectRoot = nodes.find(node => node.name === child.node)?.info?.workspaces?.find(workspace => workspace.name === child.workspace)?.path;
+      return item;
+    }));
+    const external = outside.map(o => {
       const a = outsideItem(o);
       const entry = organize(a, o.node, o.cwd, o.runtime, o.session_id, prefs[a.id]);
       entry.projectRoot = o.project_root;
+      entry.automatic = o.automatic;
+      entry.mirrored = o.mirrored;
+      entry.subagents = o.subagents;
       return entry;
     });
-    return [...internal, ...external].sort(byPriority);
+    return [...internal, ...extra, ...external].sort(byPriority);
   }, [tasks, outside, titles, prefs, nodes]);
-  const entries = useMemo(() => byOrigin(allEntries, origin), [allEntries, origin]);
+  const manual = useMemo(() => byOrigin(allEntries, "manual"), [allEntries]);
+  const now = useNow(true, 60000);
+  const catalog = useMemo(() => sessionProjects(allEntries, false, now), [allEntries, now]);
+  const projects = useProjectTabs(catalog.choices);
+  const projectEntries = projects.value ? catalog.groups.get(projects.value.key)?.items ?? [] : allEntries;
+  const entries = useMemo(() => origin === "manual" && projectEntries === allEntries
+    ? manual : byOrigin(projectEntries, origin), [projectEntries, allEntries, manual, origin]);
   function update(id: string, patch: Preference) {
     const next = { ...prefs, [id]: { ...prefs[id], ...patch } };
     if (!Object.values(next[id]).some(Boolean)) delete next[id];
     save({ view, prefs: next });
   }
-  return { entries, allEntries, origin, setOrigin, view, temporary, update, alias: (id: string) => prefs[id]?.alias, setView: (view: SessionView) => save({ prefs, view }) };
+  return { entries, allEntries, projectEntries, projects, manual, origin, setOrigin, temporary, update, display, alias: (id: string) => prefs[id]?.alias };
 }
 
 export type Sessions = ReturnType<typeof useSessions>;

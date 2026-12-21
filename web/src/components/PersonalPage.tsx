@@ -7,13 +7,13 @@ import type { TaskStatus } from "../types";
 const path = "/api/personal-todos";
 const date = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
-async function write({ id, title, due, done, revision, source, conversation }: Change) {
+export async function writePersonal({ id, title, due, done, revision, source, conversation }: Change) {
   return postJSON<{ notice: string } | undefined>(path, { id, title, due, done, revision, source, conversation }, { "X-Lifeagent-Admin": "1" });
 }
 
-export async function collect(id: string, text: string, conversation: string, source: string, due = 0) {
-  const result = await write({ id, title: text.trim().slice(0, 500) || "跟进消息", source: source.slice(0, 300),
-    conversation, due: due > 0 ? date(new Date(due)) : "", done: false, revision: 0 });
+export async function collect(id: string, text: string, conversation: string, source: string, due = 0, day?: string) {
+  const result = await writePersonal({ id, title: text.trim().slice(0, 500) || "跟进消息", source: source.slice(0, 300),
+    conversation, due: day || (due > 0 ? date(new Date(due)) : ""), done: false, revision: 0 });
   return result?.notice ?? "已加入待办";
 }
 
@@ -41,20 +41,9 @@ function usePersonal() {
   return { items, error, load };
 }
 
-export function DueToday({ open }: { open: () => void }) {
-  const { items } = usePersonal();
-  const today = date(new Date());
-  const due = items?.filter(item => !item.done && item.due && item.due <= today);
-  if (!due?.length) return null;
-  const late = due.filter(item => item.due < today).length;
-  return <button className="priority-link" onClick={open}>
-    <b>待办 · {late ? `${late} 件逾期` : `${due.length} 件今天截止`}</b>
-    <span>{due[0].title}</span><span>›</span>
-  </button>;
-}
-
-export function PersonalPage({ showTitle, delegate, openTask, openChat }: {
+export function PersonalPage({ showTitle, delegate, openTask, openChat, target }: {
   showTitle: boolean;
+  target?: string | null;
   delegate: (item: Entry) => void; openTask: (id: string) => void; openChat: (id: string) => void;
 }) {
   const { items, error, load } = usePersonal();
@@ -62,7 +51,11 @@ export function PersonalPage({ showTitle, delegate, openTask, openChat }: {
     {isMock() && <p className="notice">示例数据 · 待办仅保留到本页刷新</p>}
     {error && <p role="alert" className="notice">待办刷新失败 · {error} <button onClick={load}>重试</button></p>}
     {!items && !error && <p className="muted">正在读取待办…</p>}
-    {items && <Checklist showTitle={showTitle} {...{ items, delegate, openTask, openChat }} today={date(new Date())} newID={newOpKey}
-      save={async change => { try { await write(change); } finally { await load(); } }} />}
+    {items && <Checklist showTitle={showTitle} {...{ items, delegate, openTask, openChat, target }} today={date(new Date())} newID={newOpKey}
+      setState={async ({ id, revision }, state) => {
+        try { await postJSON("/api/priorities", { id, revision, state }, { "X-Lifeagent-Admin": "1" }); }
+        finally { await load(); }
+      }}
+      save={async change => { try { await writePersonal(change); } finally { await load(); } }} />}
   </div>;
 }
