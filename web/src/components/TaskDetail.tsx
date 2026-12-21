@@ -1,5 +1,5 @@
 import { browserAction, composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys, deliveryState, type Delivery } from "../packages/composer";
-import { useSessionCatalog } from "./useSessionCatalog";
+import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
@@ -552,7 +552,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         {actionErr && <span role="alert" className="composer-err">{actionErr}</span>}
         {!missingThread && <div className="composer-toolbar">
           {deferred ? <div role="status" className="delivery-wait">此任务仅支持留在页面等待，离开将取消待发<button onClick={() => defer(undefined)}>取消发送</button></div> :
-            <>{enabled && <EffortPicker catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
+            <>{enabled && <EffortPicker settingsHref={reasoningSettings} catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
               disabled={busy} retry={retry} onChange={level => { setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
             <span className="key-guide">{keys}</span>
             <div className="composer-send">

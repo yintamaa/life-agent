@@ -22,10 +22,12 @@ import (
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/reasoning"
 )
 
 // Config is the whole file.
 type Config struct {
+	Reasoning      reasoning.Defaults `yaml:"reasoning"`
 	WorkflowPacks  []string           `yaml:"workflow_packs"`
 	WorkflowGrants []work.PackGrant   `yaml:"workflow_grants"`
 	Extensions     []extension.Config `yaml:"extensions"`
@@ -84,6 +86,11 @@ func decodeConfig(b []byte, path string) (*Config, error) {
 	c.Node.Outside.Control = true // YAML may explicitly opt out of live session control.
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for runtime, value := range c.Reasoning {
+		if !reasoning.Valid(runtime, value) {
+			return nil, fmt.Errorf("reasoning.%s: invalid runtime or effort", runtime)
+		}
 	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:7788"

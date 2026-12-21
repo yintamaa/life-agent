@@ -83,3 +83,36 @@ func TestDeviceInfoIncludesReadOnlyConnectionSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneReasoningRequiresManagement(t *testing.T) {
+	s, _, _ := setup(t)
+	s.Auth = NewAuthenticator(AuthConfig{})
+	calls := 0
+	s.EditSettings = func(change *configedit.Change) (configedit.Snapshot, error) {
+		calls++
+		if change == nil || change.Values["reasoning.codex"] != "high" {
+			t.Fatal("setting missing")
+		}
+		return configedit.Snapshot{Version: "new"}, nil
+	}
+	handle := s.PhoneHandler()
+	for _, tc := range []struct {
+		grant  bool
+		marker string
+		want   int
+	}{
+		{false, "1", 403}, {true, "", 403}, {true, "1", 200}, {false, "1", 403},
+	} {
+		r := httptest.NewRequest("POST", "https://localhost/api/settings", strings.NewReader(`{"version":"current","values":{"reasoning.codex":"high"}}`))
+		r.Header.Set("X-Lifeagent-Admin", tc.marker)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handle(tc.grant, w, r)
+		if w.Code != tc.want {
+			t.Fatalf("unexpected %d: %s", w.Code, w.Body)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("%d edits after permission changes", calls)
+	}
+}

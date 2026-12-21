@@ -5,6 +5,8 @@ import type { OutsideChild } from "../types";
 export interface SessionEntry extends AgentItem, SessionOrigin {
   node: string;
   path: string;
+  workspace?: string;
+  workspacePath?: string;
   projectRoot?: string;
   parentId?: string;
   subagents?: OutsideChild[];
@@ -55,7 +57,7 @@ export function filterSessions(entries: SessionEntry[], filter: SessionFilter, q
     if (filter === "等你" && a.state !== "needs") return false;
     if (filter === "进行中" && a.state !== "working" && a.state !== "queued") return false;
     if (!words.length) return true;
-    const text = [a.title, a.original, a.node, a.path, a.projectRoot, a.team?.title, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
+    const text = [a.title, a.original, a.node, a.path, a.workspacePath, a.projectRoot, a.team?.title, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
     return words.every(word => text.includes(word));
   });
 }
@@ -73,7 +75,17 @@ export interface SessionGroup {
   items: SessionEntry[];
 }
 
+function workspaceKey(node: string, name: string) {
+  return JSON.stringify([node, "workspace", name]);
+}
+
 function projectOf(item: SessionEntry) {
+  // An offline node has no directory mapping. Keep all of its task worktrees
+  // together without confusing the workspace name with a filesystem path.
+  if (!item.projectRoot && item.workspace) {
+    const { node, workspace } = item;
+    return { key: workspaceKey(node, workspace), name: workspace, detail: [node, "工作区 " + workspace].filter(Boolean).join(" · ") };
+  }
   const root = item.projectRoot || item.path || "";
   const path = root.replace(/[\\/]+$/, "") || root;
   const name = path.split(/[\\/]/).pop() || path || "无工作目录";
@@ -115,9 +127,15 @@ export function sessionProjects(entries: SessionEntry[], hidden = false, now = D
     .sort((left, right) => (latest.get(right.key) ?? -1) - (latest.get(left.key) ?? -1))
     .map(({ key, name, detail, items }) => {
       const node = items[0].node;
+      // Only a configured workspace on this node can bridge an offline
+      // selection and its resolved directory. Never match by the short label.
+      const aliases = new Set<string>();
+      for (const item of items) {
+        if (item.projectRoot && item.workspace) aliases.add(workspaceKey(node, item.workspace));
+      }
       const sameNode = locations.get(JSON.stringify([node, name]))! > 1;
       const label = names.get(name) === 1 ? name : `${name} · ${sameNode ? detail : node}`;
-      return { key, name: label, detail: detail && detail !== name ? `${name} · ${detail}` : name, menuOnly: !recent.has(key) };
+      return { key, aliases: [...aliases], name: label, detail: detail && detail !== name ? `${name} · ${detail}` : name, menuOnly: !recent.has(key) };
     });
   return { groups, choices };
 }

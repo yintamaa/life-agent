@@ -24,7 +24,7 @@ func TestEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	var live *triage.Engine
-	edit := Editor(path, c, func(engine *triage.Engine) { live = engine })
+	edit := Editor(path, c, Live{Triage: func(engine *triage.Engine) { live = engine }})
 	first, err := edit(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestDeviceInboxRequiresRestartAndKeepsExistingFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit := Editor(path, startup, func(*triage.Engine) { t.Fatal("unexpected live change") })
+	edit := Editor(path, startup, Live{Triage: func(*triage.Engine) { t.Fatal("unexpected live change") }})
 	read := func(result configedit.Snapshot, value string, pending bool) {
 		t.Helper()
 		for _, field := range result.Fields {
@@ -108,7 +108,7 @@ func TestDeviceInboxRequiresRestartAndKeepsExistingFilters(t *testing.T) {
 	if err != nil || !c.Device.Enabled || c.Device.KeepOTP || c.Device.IMApps["app"] != "Chat" {
 		t.Fatal("receiver or existing filters lost", err)
 	}
-	reloaded := Editor(path, c, nil)
+	reloaded := Editor(path, c, Live{})
 	snap, err = reloaded(nil)
 	if err != nil {
 		t.Fatal(err)

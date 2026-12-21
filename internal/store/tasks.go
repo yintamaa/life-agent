@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   runtime TEXT NOT NULL,
   model TEXT NOT NULL DEFAULT '',
   effort TEXT NOT NULL DEFAULT '',
+  workspace_effort TEXT NOT NULL DEFAULT '',
   conversation_id TEXT NOT NULL DEFAULT '',
   session_id TEXT NOT NULL DEFAULT '',
   workdir TEXT NOT NULL DEFAULT '',
@@ -83,6 +84,7 @@ type Task struct {
 	Runtime          string    `json:"runtime"`
 	Model            string    `json:"model"`
 	Effort           string    `json:"effort,omitempty"`
+	WorkspaceEffort  string    `json:"workspace_effort,omitempty"` // last turn, never a user override
 	ConversationID   string    `json:"conversation_id"`
 	SessionID        string    `json:"session_id"`
 	Workdir          string    `json:"workdir"`
@@ -120,11 +122,19 @@ const (
 	PhaseStopped        = "stopped"
 )
 
-// ModelChoice applies to one main-session turn. Zero values follow the
-// preset and native CLI defaults. No effect on a delegated task.
+// ModelChoice applies to one main-session turn. WorkspaceEffort is a
+// server-captured snapshot for queued messages and retries, not user input.
 type ModelChoice struct {
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
+	Model           string `json:"model"`
+	Effort          string `json:"effort"`
+	WorkspaceEffort string `json:"workspace_effort,omitempty"`
+}
+
+func (c ModelChoice) EffectiveEffort() string {
+	if c.Effort != "" {
+		return c.Effort
+	}
+	return c.WorkspaceEffort
 }
 
 // MainSession remembers a parked native session. IDs are runtime-specific.
@@ -262,9 +272,9 @@ func (s *Store) CreateLinkedTask(ctx context.Context, t Task, personalID string)
 		}
 		exec = tx.ExecContext
 	}
-	_, err = exec(ctx, `INSERT INTO tasks (automatic, id, title, agent, instruction, status, node, workspace, runtime, model, effort, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.Automatic, t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.Effort, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
+	_, err = exec(ctx, `INSERT INTO tasks (automatic, id, title, agent, instruction, status, node, workspace, runtime, model, effort, workspace_effort, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.Automatic, t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.Effort, t.WorkspaceEffort, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
 	if err == nil && tx != nil {
 		err = tx.Commit()
 	}
@@ -285,7 +295,7 @@ func teamJSON(t *Team) (string, error) {
 // TaskPatch updates selected fields; nil means unchanged.
 type TaskPatch struct {
 	Automatic                                 *bool
-	Runtime, Model, Effort                    *string
+	Runtime, Model, Effort, WorkspaceEffort   *string
 	ConversationID                            *string
 	Status, SessionID, Workdir, Result, Error *string
 	CostUSD                                   *float64
@@ -346,6 +356,9 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 	if p.Runtime != nil {
 		add("runtime", *p.Runtime)
 	}
+	if p.WorkspaceEffort != nil {
+		add("workspace_effort", *p.WorkspaceEffort)
+	}
 	if p.Effort != nil {
 		add("effort", *p.Effort)
 	}
@@ -393,14 +406,14 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 }
 
 const taskCols = `t.automatic,` + taskFields
-const taskFields = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
+const taskFields = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.effort, t.workspace_effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var created, updated, activityAt, turnAt int64
 	var team string
-	err := sc.Scan(&t.Automatic, &t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.Effort, &t.ConversationID,
+	err := sc.Scan(&t.Automatic, &t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.Effort, &t.WorkspaceEffort, &t.ConversationID,
 		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.ParentID, &team, &t.Activity, &activityAt, &turnAt, &t.PendingApprovals)
 	t.CreatedAt, t.UpdatedAt = fromMS(created), fromMS(updated)
 	if activityAt > 0 {

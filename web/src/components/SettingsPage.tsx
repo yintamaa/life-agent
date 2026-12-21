@@ -1,4 +1,5 @@
 import { PairingLink, PairingURL, HubConnections, type ConnectionCheck } from "../packages/desk";
+import { effortName } from "../packages/model-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { pairedPhone } from "../packages/phone";
@@ -6,7 +7,7 @@ import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react"
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
 import { api, ApiError, isMock, postJSON, req } from "../api";
-import { ArrowLeft, Bot, Wifi, Clock3, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
+import { ArrowLeft, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { PushControl } from "./PushControl";
 import { ConfigForm, PreferenceFields, SettingsDirectory, durationLabel, useConfigEditor,
@@ -35,9 +36,20 @@ const setupLinks = { ios: repo + "/blob/main/docs/ios.md", downloads: "https://y
 
 const headers = { "X-Lifeagent-Admin": "1" };
 const load = () => req<Snapshot>("/api/settings", { headers });
-const save = (change: Change) => postJSON<Snapshot>("/api/settings", change, headers);
+const save = async (change: Change) => {
+  const snapshot = await postJSON<Snapshot>("/api/settings", change, headers);
+  // Native shells can keep the new-session form mounted without a web SSE stream.
+  if (Object.keys(change.values).some(k => k.startsWith("reasoning."))) {
+    window.dispatchEvent(new Event("lifeagent:reasoning"));
+  }
+  return snapshot;
+};
 const restart = "重启工作台后生效。请先等运行中的任务结束。";
 const groups = [
+  { id:"reasoning", title:"默认思考等级", icon:<Gauge/>,
+    hint:"保存后，选择「跟随默认」的新消息会使用这里的等级。已发送和排队中的消息保持原样。模型不支持时跟随工具默认。T3、TRAE CLI 和原窗口使用各自的设置。",
+    summary:"按 AI 工具设置默认等级", keywords:"模型 推理强度 深度 thinking reasoning effort Codex Claude agy",
+    optionLabel: (level: string) => level ? effortName(level) + " (" + level + ")" : "跟随工具默认" },
   { id:"device", title:"手机消息接收", icon:<Smartphone/>, hint:"此设置只影响 Android 短信和通知。查看工作台消息、接收审批提醒无需开启。" + restart,
     summary:"接收安卓手机上传的短信和通知", keywords:"Android 设备上报 采集 接入" },
   { id:"triage", title:"消息规则", icon:<Inbox/>, hint:"只影响新收到的消息，已有分类保持不变。",
@@ -95,7 +107,8 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const group = groups.find(g => (g.id === "device" ? "receiver" : g.id) === section && allowed);
   const phone = mobile && (section === "device" || setup === "phone");
   const paths = !mobile && !isMock() && section === "paths";
-  const detail = guide || preferences || !!group || phone || paths;
+  const restrictedReasoning = section === "reasoning" && !allowed;
+  const detail = guide || preferences || !!group || phone || paths || restrictedReasoning;
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const previous = useRef<{ y: number; href: string }>();
@@ -122,7 +135,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const fields = editor.snapshot?.fields || [];
   const get = (key: string) => fields.find(f => f.key === key)?.value;
   const limit = get("node.max_concurrent");
+  const defaults = fields.filter(f => f.group === "reasoning" && f.value);
   const summaries: Record<string, string> = {
+    reasoning: defaults.map(f => f.label + " " + effortName(f.value)).join(" · ") || "跟随各工具默认",
     device: get("device.enabled") === "true" ? "接收 Android 短信和通知" : "不接收 Android 短信和通知",
     node: (limit === "0" ? "不限任务数" : "同时 " + limit + " 个任务") + " · 审批限时 " + durationLabel(get("node.approval.timeout") || ""),
     team: "每轮最多 " + get("team.max_subtasks") + " 个子任务 · 最多 " + get("team.max_rounds") + " 轮",
@@ -214,6 +229,13 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
             <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}
           {!paired && <p>正在使用旧版连接。请在电脑生成配对码，再从「手机设置」重新配对。</p>}
           <a className="setup-primary" href="#/agents">打开 Agent 工作台</a>
+        </section>}
+        {!guide && restrictedReasoning && <section className="settings-detail">
+          <h1>默认思考等级</h1>
+          <p role="status">{paired && failed ? "暂时无法检查管理权限，正在重试。" :
+            paired && manager === undefined ? "正在检查管理权限…" :
+            paired ? "这台手机可以选择会话的思考等级。要更改工作台默认值，请在电脑的「设备配对」中为它开启「允许管理」。" :
+              "请在运行工作台的电脑上打开设置，或使用已允许管理的手机。"}</p>
         </section>}
         {!guide && !phone && group && <section className="settings-detail">
           <h1>{group.title}</h1>

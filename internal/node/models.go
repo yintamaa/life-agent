@@ -109,8 +109,8 @@ func (n *Node) Models(ctx context.Context, runtime string) ModelCatalog {
 	} else {
 		cache.until = time.Now().Add(5 * time.Minute)
 	}
-	if n.cfg.Codex.Model != "" {
-		result.Default = n.cfg.Codex.Model
+	if n.cfg.Codex.Model != "" && n.cfg.Codex.Model != result.Default {
+		result.Default, result.Effort = n.cfg.Codex.Model, ""
 	}
 	cache.result = result
 	return result

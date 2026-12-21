@@ -158,6 +158,7 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	// Additive column migrations (ignore "duplicate column" on existing DBs).
 	_, _ = db.Exec(`ALTER TABLE client_ops ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN effort TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN workspace_effort TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN team TEXT NOT NULL DEFAULT ''`)

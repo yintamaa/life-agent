@@ -53,7 +53,15 @@ final class PairingTests: XCTestCase {
         func control(_ name: String) -> XCUIElement {
             web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
         }
-        XCTAssertTrue(control("思考等级，默认（高）").waitForExistence(timeout: 20))
+        let following = control("思考等级，工作台默认（高）")
+        XCTAssertTrue(following.waitForExistence(timeout: 20))
+        following.tap()
+        let defaults = control("设置默认思考等级")
+        XCTAssertTrue(defaults.waitForExistence(timeout: 10))
+        defaults.tap()
+        XCTAssertTrue(control("允许管理").waitForExistence(timeout: 15))
+        web.buttons["返回新会话"].firstMatch.tap()
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
         control("模型，跟随默认").tap()
         let search = control("搜索模型名称或 ID")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
@@ -62,6 +70,7 @@ final class PairingTests: XCTestCase {
         let fast = control("示例快速模型 / sample-fast")
         XCTAssertTrue(fast.waitForExistence(timeout: 10))
         fast.tap()
+        XCTAssertTrue(control("当前模型不支持工作台默认").waitForExistence(timeout: 10))
         let changed = control("思考等级，默认（低）")
         XCTAssertTrue(changed.waitForExistence(timeout: 10))
         changed.tap()

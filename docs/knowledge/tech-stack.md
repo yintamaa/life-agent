@@ -22,7 +22,9 @@
 
 **结构化正文**从 `web/src/packages/richtext` 导入 `Md`，用 `<Md text={reply} />` 显示回复，依赖 React、lucide-react、marked 和包内 CSS。TASK-112 需要同时处理表格中的链接、转义、强调、代码和分段回复，采用无运行时依赖的 marked 做 Markdown 分词，避免多套正则分别处理嵌套语法。只用分词结果创建 React 节点，不注入 HTML、不加载远端图片。宿主保留原文，负责选择可显示的消息、工具与审批边界，以及链接和卡片偏好。
 
-**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
+**项目归属**由会话所在电脑解析。[pkg/sessionproject](../../pkg/sessionproject) 只用 Go 标准库。每次收集时声明 `var projects sessionproject.Resolver`，按配置顺序先传工作区路径，再传原窗口目录给 `projects.Root(dir)`。同一批按文件系统确认目录身份，Git 关联工作树需核对双向指针。解析失败返回空串。用 `go test ./pkg/sessionproject` 独立验证。节点通过工作区和原窗口可选的 `project_root` 上报显示分组，旧节点回退到原路径。执行、授权和原路径搜索仍用各自的 `path`、`workdir` 或 `cwd`。
+
+**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
 
 **任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、运行工具和原生会话 ID 匹配，已加载的平台任务优先，原窗口在「全部」保留，等待确认时也在所属来源显示。`all` 只在前端合并。
 
@@ -207,6 +209,8 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 ### 三端会话与消息（TASK-111）
 
+- `pkg/reasoning` 仅依赖标准库。`reasoning.Levels(runtime)` 提供各工具允许的档位，`reasoning.Valid(runtime, value)` 校验输入。宿主负责持久化 `reasoning.Defaults`、核对节点与模型能力、提交时记录档位。用 `go test ./pkg/reasoning` 单独验证。
+- 配置表单的 `configedit.Field{Kind: "choice", Options: values}` 对应 `web/src/packages/preferences` 的下拉选择。宿主提供 `optionLabel` 和带权限、版本的读写。思考等级菜单接收 `catalog.workspace_effort` 和可选 `settingsHref`，仅在与模型兼容时标注工作台默认。详见 [TASK-138](../../tasks/context/TASK-138.md)。
 - `web/src/packages/model-picker` 依赖 React、lucide-react 和包内样式。最短调用为 `<ModelPicker catalog={catalog} value={model} onChange={setModel}/>` 和 `<EffortPicker catalog={catalog} model={model} value={effort} onChange={setEffort}/>`。`ChoiceMenu` 处理桌面浮层、手机底部面板、焦点、搜索和取消。受控手填框用 `ModelMenu`，原窗口用 `EffortMenu` 的 `pending` 模式。宿主负责取得目录、按目标隔离草稿、切换模型时复核档位、提交和保存回执。普通会话在 `tasks.effort` 保存覆盖值，续聊省略时沿用、空串时恢复默认。小刺沿用每轮选择。远端节点通过 `model_catalog` 声明并提供目录。
 - `internal/node/persona` 只依赖 Go 标准库。宿主在已连接、授权的原线程上读取 `model/list` 和 `thread/read`，核实模型、等级、租约和轮次后调用 `Call.SetEffort(ctx, id, turn, scope, level)`。后续设置回读校验，本轮设置只接受 applied，拒绝后不走另一路径。
 - 排查会话等待时，先区分普通会话的 `Node.Models` 目录、原窗口读取和「应用」。[TASK-122](../../tasks/context/TASK-122.md) 定位到节点在进程探测期间拿着读请求也需要的锁。[TASK-124](../../tasks/context/TASK-124.md) 将发现串行化放在 `scanMu`，用 `mu` 保护已发布的路径表和连接。不要让扫描目录、调用 `lsof`、更新历史索引或释放旧订阅占用读请求的锁。Codex 原窗口连接和改档只复核本机已发现的目标，持锁进程、记录、租约、模型和轮次须与操作匹配。性能复验分开测扫描期间的历史读取、查连接、目标核验、原生回执和面板回读。

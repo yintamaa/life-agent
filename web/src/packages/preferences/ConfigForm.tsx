@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useConfigEditor, type Backend, type Editor, type Field } from "./editor";
 import "./config.css";
 
-export type Group = { id: string; title: string; hint: string; expanded?: boolean; search?: string };
+export type Group = { id: string; title: string; hint: string; expanded?: boolean; search?: string; optionLabel?: (value: string) => string };
 
 const units: Record<string, string> = { m: "分钟", h: "小时", s: "秒" };
 export function durationLabel(value: string) {
@@ -35,14 +35,14 @@ function Duration({ id, field, value, edit, invalid }: {
   </div>;
 }
 
-function Control({ field: f, editor, match }: { field: Field; editor: Editor; match: boolean }) {
+function Control({ field: f, editor, match, optionLabel }: { field: Field; editor: Editor; match: boolean; optionLabel?: Group["optionLabel"] }) {
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const value = editor.draft[f.key] ?? f.value;
   const edit = (v: string) => editor.edit(f, v);
   const review = f.key in editor.draft && editor.review.includes(f.key);
   const latest = f.kind === "bool" ? (f.value === "true" ? "开启" : "关闭")
-    : f.kind === "duration" ? durationLabel(f.value) : f.value;
+    : f.kind === "duration" ? durationLabel(f.value) : f.kind === "choice" && optionLabel ? optionLabel(f.value) : f.value;
   const problem = editor.feedback?.error?.includes(f.label);
   useEffect(() => {
     if (match) row.current?.scrollIntoView({block:"nearest"});
@@ -62,6 +62,10 @@ function Control({ field: f, editor, match }: { field: Field; editor: Editor; ma
     </div>
     {f.kind === "bool"
       ? <input {...props} type="checkbox" role="switch" checked={value === "true"} onChange={e => edit(String(e.target.checked))}/>
+      : f.kind === "choice"
+      ? <select {...props} value={value} onChange={e => edit(e.target.value)}>
+          {f.options?.map(option => <option key={option} value={option}>{optionLabel ? optionLabel(option) : option}</option>)}
+        </select>
       : f.kind === "list" || f.kind === "patterns"
       ? <textarea {...props} rows={2} placeholder="未设置" value={value} onChange={e => edit(e.target.value)}/>
       : f.kind === "duration" ? <Duration id={id} field={f} invalid={problem || undefined} value={value} edit={edit}/>
@@ -84,7 +88,7 @@ function Section({ group, fields, editor }: { group: Group; fields: Field[]; edi
   }}>
     <p>{group.hint}</p>
     <fieldset disabled={busy}>
-      {fields.map(f => <Control key={f.key} field={f} editor={editor} match={match === f}/>)}
+      {fields.map(f => <Control key={f.key} field={f} editor={editor} optionLabel={group.optionLabel} match={match === f}/>)}
     </fieldset>
     {count > 0 && <footer>
       {info?.error && <div role="alert">{info.error}

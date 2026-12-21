@@ -8,6 +8,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/reasoning"
 )
 
 func TestCodexResetSendsConcreteDefaultAndStoresNoOverride(t *testing.T) {
@@ -69,6 +70,38 @@ done`
 			t.Fatal("resume did not receive the configured default in the original session")
 		}
 	}
+	// A removed preference needs the same native reset even if an old
+	// client doesn't send an effort field on the next message.
+	m.SetReasoning(reasoning.Defaults{"codex": "low"})
+	following, err := m.Create(ctx, CreateReq{Node: "reset", Workspace: "repo", Runtime: "codex", Instruction: "follow"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := waitStatus(t, st, following.ID, store.TaskIdle)
+	if before.WorkspaceEffort != "low" || before.Effort != "" {
+		t.Fatal("workspace default stored as a session choice")
+	}
+	m.SetReasoning(nil)
+	if err = m.Continue(ctx, following.ID, "after reset"); err != nil {
+		t.Fatal(err)
+	}
+	after := waitStatus(t, st, following.ID, store.TaskIdle)
+	if after.SessionID != before.SessionID || after.WorkspaceEffort != "" || after.Effort != "" {
+		t.Fatal("workspace reset left a sticky override")
+	}
+	checkEfforts(t, rt, following.ID, "low", "high")
+	m.SetReasoning(reasoning.Defaults{"codex": "max"})
+	unsupported, err := m.Create(ctx, CreateReq{Node: "reset", Workspace: "repo", Runtime: "codex", Instruction: "unsupported"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, st, unsupported.ID, store.TaskIdle)
+	checkEfforts(t, rt, unsupported.ID, "")
+	catalog, err := m.modelCatalog(ctx, Preset{Node: "reset", Workspace: "repo", Runtime: "codex", Model: "different"})
+	if err != nil || catalog.Effort != "" || catalog.Default != "different" {
+		t.Fatal("CLI default leaked to a different preset", err, catalog)
+	}
+
 }
 
 func TestSessionEffortSurvivesFollowUpAndClear(t *testing.T) {

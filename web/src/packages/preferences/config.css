@@ -26,6 +26,7 @@
   border:1px solid var(--border-strong, #888); flex:none; min-width:0;
 }
 .cfg-form :is(input,textarea,select):hover { border-color:var(--muted, currentColor); }
+.cfg-form .cfg-choice select { width:min(194px, 57%); }
 .cfg-form textarea { width:45%; min-height:70px; resize:vertical; line-height:1.6; }
 .cfg-form input[type=number] { text-align:right; }
 .cfg-time { flex:none; display:grid; width:194px; grid-template-columns:minmax(0,1fr) 98px; gap:6px; }
@@ -73,8 +74,8 @@
   .cfg-form button[type=submit] { padding-inline:12px; }
 }
 @container (max-width:340px) {
-  .cfg-form .cfg-row:is(.cfg-limit,.cfg-number) { align-items:stretch; flex-direction:column; }
-  .cfg-form input[type=number] { width:100%; text-align:left; }
+  .cfg-form .cfg-row:is(.cfg-limit,.cfg-number,.cfg-choice) { align-items:stretch; flex-direction:column; }
+  .cfg-form .cfg-choice select, .cfg-form input[type=number] { width:100%; text-align:left; }
 }
 @media (forced-colors:active) {
   .cfg-form input[type=checkbox] { appearance:auto; }

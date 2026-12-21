@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 export type Field = {
   key: string; label: string; hint: string; group: string; value: string; pending?: boolean;
-  kind: "bool" | "list" | "patterns" | "duration" | "number" | "limit";
+  options?: string[];
+  kind: "choice" | "bool" | "list" | "patterns" | "duration" | "number" | "limit";
 };
 export type Snapshot = { version: string; fields: Field[] };
 export type Change = { version: string; values: Record<string, string> };
