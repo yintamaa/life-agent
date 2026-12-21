@@ -9,7 +9,7 @@
 | TASK-116 | 飞书历史日历和消息展示 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-116.md) | 原本地 091，与主线富文本合并，待三端实测 |
 | TASK-115 | 业务流程可视化编排与复用 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-115.md) | 原本地 079，待正式绑定验证 |
 | TASK-114 | 小刺目标模式自主协作 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-114.md) | 原本地 078，待真实运行时验证 |
-| TASK-113 | 合并两份本地暂存与主线 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-113.md) | 按已确认方案整合，保留两份暂存 |
+| TASK-113 | 合并两份本地暂存与主线 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-113.md) | 949c3b7 已推送并核对，待三端与真实运行时验收 |
 | TASK-112 | 对话表格和飞书日程的结构化展示 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-112.md) | 0f4508d 已部署。历史回放、76 项前端测试和日程样例通过，待原始日程与浏览器、真机复验 |
 | TASK-111 | 三端会话思考等级、消息与 iOS 客户端 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-111.md) | 已更新正式 Hub。双端模拟器完成配对、切档、消息和重开。待实体设备、真实外部渠道和运行时验收 |
 | TASK-110 | 设备配对导航与设置页交互 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-110.md) | 9d7adef 已部署。双工作台切换、设置冲突恢复、安装包和双版本只读检查通过，待浏览器复验 |
