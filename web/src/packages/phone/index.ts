@@ -9,6 +9,28 @@ interface Port {
 declare global { interface Window { LifeAgentPair?: Port } }
 export const pairedPhone = () => typeof window !== "undefined" && !!window.LifeAgentPair;
 
+export const phoneMenu = () => pairedPhone() && /\bLifeAgentMenu\/1\b/.test(navigator.userAgent);
+export const phoneSettings = () => typeof navigator !== "undefined" && /\bLifeAgentSettings\/1\b/.test(navigator.userAgent)
+  ? "life-agent://phone/settings" : undefined;
+
+// Only announce the menu after its React host has mounted. Older Hubs or a
+// broken bundle must leave the shell's fallback actions in place.
+export function syncPhoneAppearance() {
+  const port = window.LifeAgentPair;
+  if (!port || !phoneMenu()) return;
+  const root = document.documentElement;
+  const send = () => {
+    // iOS needs to release its preferred color scheme in system mode.
+    const appearance = port.ios && root.dataset.appearance === "auto" ? "auto"
+      : root.dataset.mode === "dark" ? "dark" : "light";
+    try { port.postMessage(JSON.stringify({ appearance })); } catch { /* Keep native fallback. */ }
+  };
+  send();
+  const observer = new MutationObserver(send);
+  observer.observe(root, { attributes: true, attributeFilter: ["data-mode", "data-appearance"] });
+  return () => observer.disconnect();
+}
+
 export const nativeEvents = () => pairedPhone() && !!window.LifeAgentPair?.ios;
 export function phoneTransport(port: Port) {
   let sequence = 0;

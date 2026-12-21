@@ -3,6 +3,11 @@ import Security
 import SwiftUI
 
 enum HubStore {
+    // Only a revision is exposed to the WebView, never Hub credentials.
+    static var draftGeneration: Int { UserDefaults.standard.integer(forKey: "draftGeneration") }
+    private static func rotateDrafts() {
+        UserDefaults.standard.set(draftGeneration + 1, forKey: "draftGeneration")
+    }
     private static let address: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: Bundle.main.bundleIdentifier ?? "io.github.yintamaa.lifeagent",
@@ -31,11 +36,13 @@ enum HubStore {
             result = SecItemAdd(address.merging(values) { _, value in value } as CFDictionary, nil)
         }
         guard result == errSecSuccess else { throw PhoneError.storage }
+        rotateDrafts()
     }
 
     static func forget() throws {
         let status = SecItemDelete(address as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw PhoneError.storage }
+        rotateDrafts()
     }
 }
 

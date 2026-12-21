@@ -22,6 +22,7 @@ function apply(choice: Choice) {
   const dark = choice.mode === "auto" ? matchMedia("(prefers-color-scheme: dark)").matches : choice.mode === "dark";
   const [, , ink, highlight] = colors.find(([id]) => id === choice.color)!;
   root.dataset.mode = dark ? "dark" : "light";
+  root.dataset.appearance = choice.mode;
   root.dataset.palette = choice.color;
   root.style.setProperty("--theme-ink", ink);
   root.style.setProperty("--theme-highlight", highlight);

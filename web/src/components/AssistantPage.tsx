@@ -5,7 +5,7 @@ import { ViewTabs } from "../packages/controls";
 import { stripActions, TopicHistory, type Line, type Topic } from "../packages/topics";
 import { composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys, sendOnEnter } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
-import { useSessionDraft } from "../lib/useSessionDraft";
+import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
@@ -350,17 +350,19 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const fresh = !!state?.can_start_topic && view !== "current";
   const blank = !state?.main || fresh;
   const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
+  const previousDraft = useHasDraft("assistant-" + state?.main?.id);
+  const nextDraft = useHasDraft("assistant-new");
   const [text, setText] = useSessionDraft(draftKey);
-  const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal");
+  const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal", true);
   const goalMode = modeDraft as GoalMode | "";
-  const [limitDraft, saveLimit] = useSessionDraft(draftKey + "-limit");
+  const [limitDraft, saveLimit] = useSessionDraft(draftKey + "-limit", true);
   const limit = Number(limitDraft) || 12;
   const setLimit = (value: number) => saveLimit(String(value));
   const goal = state?.main?.team?.goal;
   const openGoal = goal?.state === "active" || goal?.state === "paused" || goal?.state === "candidate";
   const sending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
-  const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply");
+  const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply", true);
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh, () => void load());
   const [err, setErr] = useState("");
@@ -377,6 +379,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
       const s = await api.assistant();
       if (seq !== request.current) return;
       if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
+      else if (s.main && !mainRef.current && drafts.read("assistant-" + s.main.id).text && !drafts.read("assistant-new").text) {
+        setView(view => view ?? "current");
+      }
       setState(s); setDisabled("");
       const id = s.main?.id ?? "";
       if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
@@ -436,7 +441,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
   const { stop, button: stopButton, stopping } = useAssistantStop(live ? state?.main : null, sending, changed, setErr);
-  const canSend = text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
+  const ready = !!models.available || isMock();
+  const canSend = ready && text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
     if (!canSend || sending) return;
     setErr("");
@@ -454,7 +460,6 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const m = mood(state);
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
-  const ready = models.available ?? false;
   function showCurrent() {
     setView("current");
     setTab("chat");
@@ -469,7 +474,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           <div className="assistant-title">
             <h1>小刺
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}</h1>
-            <div className="assistant-line">{disabled || m.line}</div>
+            <div className={`assistant-line${state && !state.main && !disabled ? " introduction" : ""}`}>{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
             <Contribute />
@@ -499,7 +504,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             <strong>{blank ? "新话题" : "当前对话"}</strong>
             {!blank && state.can_start_topic && <button disabled={sending} onClick={() => {
               setView("new"); draft.current?.focus();
-            }}><Plus size={16}/>新话题</button>}
+            }}><Plus size={16}/>{nextDraft ? "新话题草稿" : "新话题"}</button>}
             {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
               list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}
               renderLine={line => line.type === "error" ? <p>{line.text}</p> :
@@ -515,7 +520,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
                 <Hedgehog mood={m.mood} size={82} />
                 <h2>有什么交给我？</h2>
                 <p>{notes.some(n => n.state !== "closed") ? "我会继续跟进未完成的任务。" : "可以直接问我，也可以让我安排和跟进任务。"}</p>
-                {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>继续上次对话 <ChevronRight size={14}/></button>}
+                {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>继续上次对话{previousDraft && " · 有草稿"} <ChevronRight size={14}/></button>}
               </div>
             )}
           </div>
@@ -535,9 +540,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>}
-          <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
-            <textarea ref={draft} rows={1} value={text} readOnly={sending} title={keys} disabled={!ready && !isMock()}
-              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : steer ? "补充本轮要求…" : live ? "当前无法插话，可以排队" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
+          <div className="composer assistant-composer">
+            <textarea ref={draft} aria-label="给小刺的消息" rows={1} value={text} readOnly={sending || !state} title={keys}
+              placeholder={!state ? "正在连接小刺…" : !ready ? "可以先写草稿…" : replyTo ? "回答选中的问题，其他工作继续执行" : steer ? "补充本轮要求…" : live ? "当前无法插话，可以排队" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
               onChange={e => { if (!sending) { setErr(""); submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={event => composerKeyDown(event, {
                 submit: () => live && !steer ? setErr(noSteer) : send(steer ? "steer" : undefined),
@@ -557,7 +562,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
             {models.picker}
             {!blank && state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
-              {!openGoal && <button type="button" aria-disabled={sending} disabled={!text.trim() || models.incomplete} onClick={() => send("background")}
+              {!openGoal && <button type="button" aria-disabled={sending} disabled={!canSend} onClick={() => send("background")}
                 title="新建独立任务，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
               {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : <span className="key-guide">{keys}</span>}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
             </div>}

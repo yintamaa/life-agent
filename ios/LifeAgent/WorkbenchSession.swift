@@ -34,6 +34,10 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     private var active = true
     @Published var error: PhoneError?
     @Published var openSettings = false
+    @Published var openApprovals = false
+    @Published var confirmReload = false
+    @Published var menuReady = false
+    @Published var appearance: ColorScheme?
     @Published var loading = true
     @Published var manage = false
     @Published var stream = false
@@ -49,13 +53,17 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
 
     func createView() -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.applicationNameForUserAgent = "LifeAgentIOS/0.1 LifeAgentSettings/1"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
+        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentDraft/\(HubStore.draftGeneration)"
         config.setURLSchemeHandler(self, forURLScheme: Self.scheme)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "lifeAgent")
         config.userContentController.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let view = WKWebView(frame: .zero, configuration: config)
         web = view
         view.navigationDelegate = self
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
         view.allowsBackForwardNavigationGestures = true
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.keyboardDismissMode = .interactive
@@ -66,6 +74,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func load() {
         guard let web, let url = URL(string: "\(Self.scheme)://\(host)/?ui=2") else { return }
         loading = true
+        menuReady = false
         error = nil
         if sameOrigin(web.url) { web.reload() }
         else { web.load(URLRequest(url: url)) }
@@ -209,7 +218,17 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, message.webView === web, sameOrigin(message.frameInfo.request.url),
-              let body = message.body as? String, let request = try? BridgeRequest.parse(body) else {
+              let body = message.body as? String else {
+            replyHandler(nil, "invalid request")
+            return
+        }
+        if [#"{"appearance":"dark"}"#, #"{"appearance":"light"}"#, #"{"appearance":"auto"}"#].contains(body) {
+            menuReady = true
+            appearance = body == #"{"appearance":"auto"}"# ? nil : (body == #"{"appearance":"dark"}"# ? .dark : .light)
+            replyHandler("{}", nil)
+            return
+        }
+        guard let request = try? BridgeRequest.parse(body) else {
             replyHandler(nil, "invalid request")
             return
         }
@@ -230,9 +249,15 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url
-        if url?.absoluteString == "life-agent://phone/settings", navigationAction.navigationType == .linkActivated,
-           navigationAction.sourceFrame.isMainFrame, sameOrigin(webView.url) {
-            openSettings = true
+        if url?.scheme == "life-agent", navigationAction.navigationType == .linkActivated,
+           navigationAction.sourceFrame.isMainFrame, navigationAction.targetFrame?.isMainFrame == true,
+           sameOrigin(webView.url), error == nil {
+            switch url?.absoluteString {
+            case "life-agent://phone/settings": openSettings = true
+            case "life-agent://phone/approvals": openApprovals = true
+            case "life-agent://phone/reload": confirmReload = true
+            default: break
+            }
             decisionHandler(.cancel)
         } else if sameOrigin(url), url?.path == "/", navigationAction.targetFrame?.isMainFrame == true {
             decisionHandler(.allow)

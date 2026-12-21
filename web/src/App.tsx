@@ -1,7 +1,11 @@
 import { PairingLink, PairingURL } from "./packages/desk";
 import { isAndroidApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
-import { pairedPhone } from "./packages/phone";
+import { pairedPhone, syncPhoneAppearance } from "./packages/phone";
+import { fitKeyboard } from "./packages/phone/keyboard";
+import { PhoneActions } from "./components/PhoneActions";
+import { useHasDraft, useDraftWarning } from "./lib/useSessionDraft";
+import { newDraftKey } from "./lib/useTaskDraft";
 import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
@@ -79,6 +83,25 @@ function useLocalPairing() {
 
 export default function App() {
   const pairing = useLocalPairing();
+  useEffect(syncPhoneAppearance, []);
+  useEffect(fitKeyboard, []);
+  const hasDraft = useHasDraft(newDraftKey());
+  const draftWarning = useDraftWarning();
+  const [more, setMore] = useState(() => !!history.state?.morePages);
+  const afterDismiss = useRef<() => void>();
+  const openMore = () => {
+    history.pushState({ ...history.state, morePages: true }, "");
+    setMore(true);
+  };
+  const closeMore = (then?: () => void) => {
+    if (history.state?.morePages) {
+      afterDismiss.current = then;
+      history.back();
+    } else {
+      setMore(false);
+      then?.();
+    }
+  };
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
@@ -97,7 +120,13 @@ export default function App() {
     else setSearch(null);
   };
   useEffect(() => {
-    const restore = () => setSearch(history.state?.sessionPicker ? "最近" : null);
+    const restore = () => {
+      setSearch(history.state?.sessionPicker ? "最近" : null);
+      setMore(!!history.state?.morePages);
+      const then = afterDismiss.current;
+      afterDismiss.current = undefined;
+      then?.();
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
@@ -207,6 +236,7 @@ export default function App() {
     setHash(parseHash());
   };
   const navigate = (k: string) => {
+    if (k === "new") return visit("#/new");
     if (k === "settings") {
       if (hash.route !== "settings") openSettings("#/settings");
       else if (history.state?.settingsFrom === "#/settings") history.back();
@@ -277,7 +307,6 @@ export default function App() {
   }).mood;
   const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
 
-  const [more, setMore] = useState(false);
   const tabs = navigationTabs(counts, homeBadge, notesNeeds);
   const route = !hash.route ? preferences.start : session ? "session" : hash.route === "new" ? "new" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
@@ -290,7 +319,11 @@ export default function App() {
   const extra = tabs.filter(tab => !primary.includes(tab.key));
   const currentExtra = extra.find(tab => tab.key === route);
   const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
-  const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
+  const newSession = () => {
+    if (location.hash === "#/new" && history.state?.sessionPicker) return closeSearch();
+    setSearch(null);
+    visit("#/new");
+  };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   // These pages normally put their titles inside the scrolling content.
   const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
@@ -308,6 +341,7 @@ export default function App() {
         openSettings(link.hash);
       }}>
       {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
+      {draftWarning && <div className="draft-warning" role="status">本机存储不可用，刷新前请复制草稿。</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
@@ -379,20 +413,21 @@ export default function App() {
           <span>会话</span>
         </button>
         <UsageShortcut tab/>
-        <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label="更多页面" aria-haspopup="dialog" onClick={() => setMore(true)}>
+        <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label="更多页面" aria-haspopup="dialog" aria-expanded={more} onClick={openMore}>
           <span className="tabbar-icon"><Grid2X2 size={20}/>{!!extraBadge && <span className="tabbar-badge">{extraBadge}</span>}</span>
-          <span>{currentExtra?.label ?? "更多"}</span>
+          <span>更多</span>
         </button>
       </nav>
-      {more && <ActionDialog title="更多页面" className="more-pages" busy={false} onDismiss={() => setMore(false)}>
-        <header><strong>工作台</strong><button aria-label="关闭" onClick={() => setMore(false)}><X size={18}/></button></header>
+      {more && <ActionDialog title="更多页面" className="more-pages" busy={false} onDismiss={() => closeMore()}>
+        <header><strong>工作台</strong><button aria-label="关闭" onClick={() => closeMore()}><X size={18}/></button></header>
         <nav>{extra.map(({ key, icon: Icon, label, badge }) =>
-          <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => { setMore(false); navigate(key); }}>
+          <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => closeMore(() => navigate(key))}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
           </button>)}
-          <button onClick={() => { setMore(false); setSearch("消息"); }}><Search size={19}/>搜索消息</button>
+          <button onClick={() => closeMore(() => setSearch("消息"))}><Search size={19}/>搜索消息</button>
         </nav>
-        <button className="rail-create" onClick={newSession}><Plus size={18}/>新建会话</button>
+        <PhoneActions approvals={approvals} onReload={() => closeMore()}/>
+        <button className="rail-create" onClick={() => closeMore(newSession)}><Plus size={18}/>{hasDraft ? "继续草稿" : "新建会话"}</button>
       </ActionDialog>}
       {search && <SearchModal
         position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}

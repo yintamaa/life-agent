@@ -3,7 +3,9 @@ import { StartHere } from "../packages/onboarding";
 import { deskPreview } from "../lib/deskPreview";
 import { ActivityDrawer, Overview, PairingLink } from "../packages/desk";
 import { Plus, Sun } from "lucide-react";
-import { useSessionDraft } from "../lib/useSessionDraft";
+import { useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
+import { newDraftKey } from "../lib/useTaskDraft";
+import { phoneMenu } from "../packages/phone";
 import { composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
 import { AppearancePicker } from "../packages/appearance";
@@ -54,6 +56,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk] = useSessionDraft("today-ask");
+  const hasDraft = useHasDraft(newDraftKey());
   const pending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [brief, setBrief] = useState<Brief>();
@@ -266,7 +269,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
         {isMock() && <span className="mock-tag">示例数据</span>}
         <div className="desk-tools">
           <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
-          <button aria-label="新建会话" onClick={() => onNavigate("new")}><Plus size={18}/></button>
+          <button className={hasDraft ? "has-draft" : undefined} aria-label={hasDraft ? "继续草稿" : "新建会话"} onClick={() => onNavigate("new")}><Plus size={20}/></button>
           <AppearancePicker/>
           <PairingLink/>
         </div>
@@ -276,6 +279,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
           mascot={<Hedgehog mood={read.mood} size={90}/>}
           title={!loaded ? "正在更新…" : summary || (askCount ? `有 ${askCount} 件事等你处理` : loadFailed ? "部分数据未加载" : "暂无待决事项")}>
           <div className="desk-summary">
+            {phoneMenu() && !!(approvals.length || counts?.approvals) && <a href="life-agent://phone/approvals">待我审批 {approvals.length || counts?.approvals}</a>}
             <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} 条消息待看</button>
             <span>·</span><span>{running} 个任务进行中</span>
           </div>

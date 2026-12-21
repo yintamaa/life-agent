@@ -35,6 +35,9 @@ class Prefs(context: Context) {
             }
         }
 
+    // Separate from notification routing: a new token also invalidates unsent text.
+    val draftGeneration: Int get() = sp.getInt("draft_generation", 0)
+
     /** Replaces the connection in one commit; a new address gets a new generation. */
     @android.annotation.SuppressLint("ApplySharedPref") // must be on disk before the switch proceeds
     @Synchronized
@@ -45,6 +48,9 @@ class Prefs(context: Context) {
         val h = Hub(u, token.trim(), gen, pin, name)
         val o = org.json.JSONObject().put("url", h.url).put("token", h.token).put("gen", h.gen).put("pin", pin).put("name", name)
         val edit = sp.edit().putString("hub", o.toString())
+        if (old.pin != h.pin || old.url != h.url || old.token != h.token) {
+            edit.putInt("draft_generation", draftGeneration + 1)
+        }
         if (pin.isNotEmpty() && pin != old.pin) {
             edit.putBoolean("sms_enabled", false).putBoolean("notify_enabled", false)
         }

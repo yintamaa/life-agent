@@ -60,7 +60,7 @@ export function EffortPicker({ catalog, model, value, onChange, disabled, retry 
   return <>
     {(!unavailable || value) && <EffortMenu levels={unavailable ? [] : levels} defaultLevel={defaultLevel}
       value={value} onChange={onChange} disabled={disabled}/>}
-    {unavailable && <span className="effort-hint" role="status">{hint}
+    {(unavailable || !!catalog.warning) && <span className="effort-hint" role="status">{hint}
       {!native && retry && <button type="button" disabled={disabled} onClick={retry}>重试</button>}
     </span>}
   </>;

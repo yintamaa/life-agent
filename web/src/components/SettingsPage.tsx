@@ -1,7 +1,8 @@
 import { PairingLink, PairingURL } from "../packages/desk";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
-import { pairedPhone } from "../packages/phone";
+import { pairedPhone, phoneSettings } from "../packages/phone";
+import { PhoneActions } from "./PhoneActions";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
@@ -195,13 +196,14 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
           <h1>{localTitle}</h1>
           <div className="pref-options">
             <div><span>外观与主题</span><AppearancePicker/></div>
-            <div><span>设备通知</span>{mobile ? <small>在右上角菜单的「手机设置」中管理</small> : <PushControl showUnsupported/>}</div>
+            <div><span>设备通知</span>{mobile ? <a href={phoneSettings()}>在手机设置中管理</a> : <PushControl showUnsupported/>}</div>
           </div>
           <PreferenceFields pages={pages} value={value} onChange={onChange} mobile={mobile}/>
         </section>}
         {!guide && !preferences && phone && <section className="setup-check">
           <h2>已连接电脑工作台</h2>
-          <p>在右上角菜单的「手机设置」中查看提醒和重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
+          <PhoneActions/>
+          <p>在「手机设置」中查看提醒和重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
           {paired && (failed ? <p role="alert">暂时无法检查管理权限，正在重试。</p> :
             manager === undefined ? <p role="status">正在检查权限…</p> : manager ? <p>这台手机可以管理工作台。请在设置里选择要修改的规则。</p> :
             <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}

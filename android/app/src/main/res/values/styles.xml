@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="AppTheme" parent="android:Theme.Material.Light.DarkActionBar">
-        <!-- Android 15 draws content under the action bar by default; this app keeps the classic layout. -->
+    <style name="AppTheme" parent="android:Theme.Material.Light">
+        <!-- The secondary activities retain their native Up affordance. -->
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
-        <item name="android:colorPrimary">#1F2937</item>
-        <item name="android:colorPrimaryDark">#111827</item>
-        <item name="android:colorAccent">#2563EB</item>
+        <item name="android:colorPrimary">#FCFAF7</item>
+        <item name="android:colorPrimaryDark">#FCFAF7</item>
+        <item name="android:statusBarColor">#FCFAF7</item>
+        <item name="android:navigationBarColor">#FCFAF7</item>
+        <item name="android:colorAccent">#8A5A3C</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+    </style>
+    <style name="WorkbenchTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FCFAF7</item>
+        <item name="android:colorAccent">#8A5A3C</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
     </style>
 </resources>

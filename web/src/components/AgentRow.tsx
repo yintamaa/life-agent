@@ -4,6 +4,7 @@ import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentS
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
+import { useHasDraft } from "../lib/useSessionDraft";
 import type { OutsideSession, Task } from "../types";
 import { StatusMark } from "./StatusMark";
 
@@ -64,6 +65,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
  */
 export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
   const timing = !!(a.inTurn && a.turnAt);
+  const hasDraft = useHasDraft("task:" + a.id);
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
@@ -72,7 +74,7 @@ export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { 
       title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
-        <span className="agent-row-title">{a.title}</span>
+        <span className="agent-row-title">{hasDraft && <span className="draft-tag">草稿</span>}{a.title}</span>
         <span className="agent-row-sub">{subtitle || line}</span>
         {project && <span className="agent-row-meta">{project}</span>}
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}

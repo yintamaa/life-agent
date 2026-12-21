@@ -19,7 +19,12 @@ import java.util.concurrent.Executors
  * the pinned client. WebView sees an isolated origin per Hub and no device
  * token. Never override WebView SSL errors or inject credentials into HTML.
  */
-internal class PairedWeb(private val web: WebView, private val hub: Hub, private val onFailure: (Int) -> Unit) {
+internal class PairedWeb(
+    private val web: WebView,
+    private val hub: Hub,
+    private val onAppearance: (Boolean) -> Unit,
+    private val onFailure: (Int) -> Unit,
+) {
     val origin = "https://hub-${hub.pin.take(48)}.invalid"
     private val client = HubClient.from(hub)
     private val workers = Executors.newFixedThreadPool(4)
@@ -31,6 +36,10 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
         WebViewCompat.addWebMessageListener(web, "LifeAgentPair", setOf(origin)) { _, message, source, main, reply ->
             if (!main || !sameOrigin(source) || closed) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
+            if (raw == """{"appearance":"dark"}""" || raw == """{"appearance":"light"}""") {
+                onAppearance(raw == """{"appearance":"dark"}""")
+                return@addWebMessageListener
+            }
             workers.execute {
                 val result = JSONObject()
                 try {

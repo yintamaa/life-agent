@@ -1,6 +1,7 @@
 .new-session { flex: 1; overflow: auto; display: flex; flex-direction: column; padding: 12px clamp(12px, 3vw, 36px) 24px; }
 .new-session > header { display: flex; align-items: center; gap: 8px; font-weight: 600; padding-bottom: 16px; }
 .new-session > header button { min-height: 40px; min-width: 40px; }
+.new-session > header .clear-draft { margin-left:auto; font-size:13px; font-weight:400; color:var(--text-2); }
 .first-message { margin: auto auto 0; width: min(100%, 800px); padding: 14px; border: 1px solid var(--border-strong); border-radius: 22px; background: var(--surface); box-shadow: 0 4px 20px #18131108; }
 .first-message:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .first-message textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 60px; max-height: 32dvh; font: inherit; font-size: 16px; line-height: 1.55; padding: 4px 6px; background: transparent; color: inherit; border: 0; outline: none; }
@@ -9,6 +10,9 @@
 .handoff-grid > .model-trigger { background: var(--surface-2); align-self: end; min-height: 44px; max-width: 100%; }
 .first-tools .btn-primary { flex: none; width: 40px; height: 40px; border-radius: 50%; padding: 0; }
 @media (max-width: 600px) {
+  .new-session > header button { min-width: 44px; min-height: 44px; }
+  .first-message { padding: 12px; }
+  .first-message .session-choices .model-trigger { min-height: 44px; }
   .first-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .first-tools .session-choices { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
   .first-tools .model-trigger { gap: 4px; padding-inline: 4px; max-width: 100%; }

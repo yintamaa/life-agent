@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-137 | 手机工作台去掉黑色标题栏、回退保留会话草稿与交互精简 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-137.md) | Android 15 实测回退、冷启动、重试和续聊，待正式切换、签名包和 iOS 验收 |
 | TASK-134 | 整理工作区改动并推送主线 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-134.md) | 主工作区已对齐增量包，6c34ad9 与 255a49b 已推送，GitHub main 回读一致 |
 | TASK-133 | 沿用底层 Agent 的原生权限与审批设置 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-133.md) | b655124b 已安装，原进程 c44f49cf 仍在线。当前会话无法连接 tmux，待切换后复验真实回合 |
 | TASK-132 | 本机工作台积压改动合并上线与后续及时更新 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-132.md) | c44f49cf 已在线，节点、网页、用量和 10 条会话关联复核通过。按要求立即升级，已修复一条中断任务状态。真机和续聊待验 |

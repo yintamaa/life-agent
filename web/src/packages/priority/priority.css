@@ -47,6 +47,11 @@
   .priority-home footer { grid-column: 1 / -1; grid-row: auto; max-width: none; }
 }
 @media (max-width: 760px) {
+  .priority-home { margin: 10px auto; padding: 9px 12px; }
+  .priority-home .priority-setting { margin: 0; }
+  .priority-home .priority-setting summary { line-height: 44px; cursor: pointer; }
+  .priority-home:has(.priority-setting:not([open])) { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .priority-home:has(.priority-setting:not([open])) > :not(header, .priority-setting) { grid-column: 1/-1; }
   .priority-home > article { grid-template-columns: 22px minmax(0, 1fr); }
   .priority-home footer { grid-column: 1 / -1; grid-row: auto; max-width: none; }
 }

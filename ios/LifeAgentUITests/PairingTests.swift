@@ -38,12 +38,19 @@ final class PairingTests: XCTestCase {
         }
         field.typeText("ZZZZZ0000000")
         app.buttons["请求配对"].tap()
-        XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 40), app.debugDescription)
         let web = app.webViews.firstMatch
-        XCTAssertTrue(web.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(web.waitForExistence(timeout: 40), app.debugDescription)
         let notice = app.staticTexts["模拟器收到了新消息"]
         XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["关闭"].firstMatch.tap()
+        let more = web.buttons["更多页面"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)
+        more.tap()
+        XCTAssertTrue(web.links["待我审批"].waitForExistence(timeout: 10))
+        web.links["手机设置"].tap()
+        XCTAssertTrue(app.navigationBars["手机设置"].waitForExistence(timeout: 10))
+        app.buttons["完成"].firstMatch.tap()
+        web.buttons["关闭"].firstMatch.tap()
         let create = web.buttons["新建会话"].firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 20))
         create.tap()
@@ -51,6 +58,10 @@ final class PairingTests: XCTestCase {
             web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
         }
         XCTAssertTrue(control("思考等级，默认（高）").waitForExistence(timeout: 20))
+        let firstMessage = web.textViews["第一条消息"].firstMatch
+        XCTAssertTrue(firstMessage.waitForExistence(timeout: 10))
+        firstMessage.tap()
+        firstMessage.typeText("draft137")
         control("模型，跟随默认").tap()
         let search = control("搜索模型名称或 ID")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
@@ -64,6 +75,12 @@ final class PairingTests: XCTestCase {
         changed.tap()
         web.buttons["关闭思考等级"].tap()
         XCTAssertTrue(changed.waitForExistence(timeout: 10))
+        web.buttons["返回"].firstMatch.tap()
+        let resume = web.buttons["继续草稿"].firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
+        XCTAssertTrue(changed.waitForExistence(timeout: 10))
+        XCTAssertEqual(firstMessage.value as? String, "draft137")
         web.buttons["返回"].firstMatch.tap()
         // Read a real task through the paired HTTPS transport and bridge.
         let messages = web.buttons["消息"]
@@ -93,8 +110,14 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["待我审批"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.webViews.buttons["消息"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(resume.waitForExistence(timeout: 15), web.debugDescription)
+        resume.tap()
+        XCTAssertTrue(changed.waitForExistence(timeout: 15))
+        XCTAssertEqual(firstMessage.value as? String, "draft137")
+        web.buttons["清空草稿"].tap()
+        web.buttons["取消"].firstMatch.tap()
+        XCTAssertEqual(firstMessage.value as? String, "draft137")
     }
     #endif
 }

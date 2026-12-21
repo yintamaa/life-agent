@@ -44,7 +44,7 @@ class WelcomeActivity : Activity() {
         actionBar?.hide()
         window.statusBarColor = color("#FFE1B3", "#2A273F")
         window.navigationBarColor = paper
-        if (!dark) window.decorView.systemUiVisibility =
+        window.decorView.systemUiVisibility = if (dark) 0 else
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         prefs = Prefs(this)
         previous = prefs.hub

@@ -220,6 +220,13 @@ import { VoiceDraft } from "./packages/voice-draft";
 - iOS 的 `LifeCore` 通过 `HubClient.events` 分别订阅工作台变更和前台提醒。WKWebView 的主框架请求由同一 phone 包转给原生端，变更由 `lifeagent:changed` 通知页面重新读取，资源通过隔离的 `lifehub` 来源加载。Apple 的 `AsyncBytes.lines` 会跳过空行，不能直接用来区分 SSE 事件。需要保留空行、跨包的 CRLF 和多字节字符。用过期事件编号重连时要验证实际收到 `changed`，收到 `hello` 后再验前台提醒。
 - 模拟器与桌面验证步骤见 [TASK-108](../../tasks/context/TASK-108.md)。二维码的公开下载入口与本机配对入口分开。旧版已保存的直接连接仍由原授权机制处理。
 
+### 手机标题、键盘与本机草稿（TASK-137）
+
+- `web/src/packages/composer/drafts.ts` 只依赖 TypeScript 标准环境。用 `const book = createDrafts({ storage, namespace })`，以 `const old = book.read(key)` 读快照，用 `book.replace(key, old, { text, fields })` 写新版本，成功回执调用 `book.clear(key, submitted)`。旧回执不能删除重新输入的同一句话。未传存储时只保存在内存，提供存储时仅恢复最近 24 小时的文字和经宿主挑选的字段。读写受限时仍可编辑，宿主订阅 `book.limited` 提醒刷新风险。
+- 宿主按会话、入口和工作区隔离草稿，重新核对目标和可用工具。新建首次发送沿用已有幂等接口。恢复未知回执只供人核对和手动重试。不要持久化自动发送、审批、外部消息回复、文件或临时控制权。运行时无专用缓存分支。
+- `web/src/packages/phone` 只依赖浏览器 API。宿主调用 `draftStorage(namespace, revision)`。浏览器使用 sessionStorage，已配对新版手机按 Hub 来源和配对代次使用 localStorage。代次由原生宿主提供，不能用设备令牌。工作台挂载后用 `useEffect(syncPhoneAppearance, [])` 和 `useEffect(fitKeyboard, [])` 同步系统栏与键盘高度，卸载即停止。原生宿主只响应受信主框架里用户点击的固定本机链接。未收到菜单就绪信号时保留原生入口。
+- 在 web 目录运行 `node --experimental-strip-types --test tests/drafts.test.mjs tests/phone.test.mjs`。手机再实测返回、页面重建、断线和切换配对。
+
 ### 设备管理页与设置目录
 
 2026-12-21 按 [TASK-110](../../tasks/context/TASK-110.md) 核对。独立管理页 `pkg/pairpanel` 只依赖 Go 标准库，包含 HTML、局部样式和脚本。用 `pairpanel.Page(pairpanel.Routes{API: "/api/pairing"})` 生成独立节点页面。工作台另传 `NodeAPI`、`Desk`、`Settings`、`Download`。宿主 `internal/pairlink/state.go` 提供 View 与 Action 接口、禁止缓存和内容安全策略，路由由 `api.LocalPanel` 限制本机来源。页面不会在打开时生成邀请。独立验证与本页开头相同。

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MoreHorizontal, Search, X } from "lucide-react";
 import "./controls.css";
 
@@ -23,6 +23,30 @@ export function ActionMenu({ label, children }: { label: string; children: React
     <summary aria-label={label} aria-controls={id} title={label}><MoreHorizontal size={18}/></summary>
     <div id={id} onClick={e => { if ((e.target as Element).closest("button")) close(true); }}>{children}</div>
   </details>;
+}
+
+// Give Back the same scope as Cancel. Push on the actual tap, never on remount.
+export function useConfirmation() {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const back = () => setOpen(false);
+    window.addEventListener("popstate", back);
+    return () => {
+      window.removeEventListener("popstate", back);
+      if (history.state?.confirmation === id) history.back();
+    };
+  }, [open, id]);
+  return {
+    open,
+    show() {
+      if (matchMedia("(pointer: coarse)").matches && !history.state?.confirmation)
+        history.pushState({ ...history.state, confirmation: id }, "");
+      setOpen(true);
+    },
+    close() { setOpen(false); },
+  };
 }
 
 export function ActionDialog({ title, busy, onDismiss, children, className = "" }: {
