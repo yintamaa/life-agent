@@ -63,13 +63,21 @@ export function CalendarCard({ text, fallback, links, cards }: Props) {
 export function richPreview(text: string): string | undefined {
   const start = text.slice(0, 512).trimStart();
   try {
-    if (start.startsWith("![")) {
-      // A large embedded image is usually clipped before its closing ')'.
-      const label = /^!\[([^\]\r\n]*)\]\(/.exec(start);
-      if (label) return [tr("[图片]"), label[1]].filter(Boolean).join(" ");
-    }
     const heading = tableHeading(start);
     if (heading) return tr("[表格]") + " " + heading;
+    // A short introduction often precedes the first image or table. A clipped
+    // preview still has the image label, but may lack the closing parenthesis.
+    const media = /!\[([^\]\r\n]*)\]\(|\n[ \t]*(?=\|)/.exec(start);
+    if (media) {
+      const lead = start.slice(0, media.index);
+      // Leave code examples, escaped syntax and structured messages alone.
+      if (!/[\x60\\{\[]|~~~/.test(lead)) {
+        const intro = lead.trim().replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ");
+        if (media[1] !== undefined) return [intro, tr("[图片]"), media[1]].filter(Boolean).join(" ");
+        const columns = tableHeading(start.slice(media.index + media[0].length));
+        if (columns) return [intro, tr("[表格]"), columns].filter(Boolean).join(" ");
+      }
+    }
     const body = start.replace(/^`{3}(?:json|calendar|text)[ \t]*\r?\n/i, "").replace(/\r?\n`{3}\s*$/, "");
     const entries = appointments(body);
     if (entries) {

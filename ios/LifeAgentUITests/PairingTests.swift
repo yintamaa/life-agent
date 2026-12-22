@@ -88,6 +88,7 @@ final class PairingTests: XCTestCase {
         let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch
         XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(control("示例任务已停止").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("图标对比 [图片] 小刺头像").waitForExistence(timeout: 10), web.debugDescription)
         func exact(_ label: String) -> XCUIElement {
             web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
         }

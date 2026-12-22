@@ -85,6 +85,15 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, db.UpdateTask(ctx, "live", store.TaskPatch{Workdir: &preview}))
 	_, err = db.AppendTaskEvent(ctx, "live", "text", map[string]string{"text": "已打开运行任务\n![配图](sample.png)"}, time.Now())
 	must(t, err)
+	// The session list shows the heading and image name together.
+	must(t, db.CreateTask(ctx, store.Task{
+		ID: "illustrated", Title: "带图回复", Node: "simulator", Workspace: "sample", Runtime: "codex",
+		Status: store.TaskIdle,
+	}))
+	reply := "### 图标对比\n![小刺头像](sample.png)"
+	must(t, db.UpdateTask(ctx, "illustrated", store.TaskPatch{Workdir: &preview, Result: &reply}))
+	_, err = db.AppendTaskEvent(ctx, "illustrated", "result", map[string]string{"text": reply}, time.Now())
+	must(t, err)
 	// Capture and undo use the real store against the disposable database.
 	change, ok := memory.Capture("以后周报写两段", memory.NewWorkspace("simulator", "sample", "/sample"), false)
 	if !ok {

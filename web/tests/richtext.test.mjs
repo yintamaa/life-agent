@@ -336,3 +336,26 @@ test("a long data image never exposes its base64 payload in a clipped conversati
   assert.equal(messagePreview("![外部图片](https://example.invalid/test.png)", false, "text"), "[图片] 外部图片");
   assert.equal(messagePreview("[图片] image_key=sample", true, "image"), "[图片]");
 });
+
+test("search, quotes and activity keep the introduction before an image or comparison table", async () => {
+  const image = "### 设计方向\n![方案 A](docs/a.png)\n\n### 其他\n![方案 B](docs/b.png)";
+  const comparison = "对比两种风格。\r\n\r\n| 方案 | 风格 |\r\n|---|---|\r\n| [A](docs/a.png) | 像素 |";
+  const clipped = "请看 ![插图](data:image/png;base64," + "A".repeat(60);
+  assert.equal(messagePreview(image, false), "设计方向 [图片] 方案 A");
+  assert.equal(messagePreview("[富文本] " + clipped, true), "请看 [图片] 插图");
+  assert.equal(messagePreview("更新了\n\n![](https://example.org/a.png)", false), "更新了 [图片]");
+  assert.equal(messagePreview(comparison, false), "对比两种风格。 [表格] 方案 · 风格");
+  assert.equal(messagePreview("请看\n" + table, false), "请看 [表格] 酒店 · 每晚含税 · 两晚总价 · 特色");
+  for (const raw of ["演示 \\![示例](a.png)", "语法 \x60![示例](a.png)\x60", fence("md", image),
+    fence("md", comparison), '{"action":"![示例](a.png)"}', "说明\n| 第一列 | 第二列 |"]) {
+    assert.equal(richPreview(raw), undefined, raw);
+  }
+  const { workMessages } = await server.ssrLoadModule("/src/lib/workMessages.ts");
+  const { ActivityInbox, filterActivity } = await server.ssrLoadModule("/src/packages/inbox/activity.tsx");
+  const task = { id: "a", status: "idle", result: image, updated_at: "2026-12-19T01:02:03Z", runtime: "codex" };
+  const items = workMessages([task], []);
+  assert.equal(filterActivity(items, "all", "方案 B", new Set()).length, 1);
+  const rendered = html(ActivityInbox, { items, state: "ok", onOpen() {}, onRefresh() {}, onCreate() {} });
+  assert.match(rendered, /设计方向 \[图片\] 方案 A/);
+  assert.doesNotMatch(rendered, /docs\/|!\[|###/);
+});
