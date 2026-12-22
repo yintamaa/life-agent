@@ -11,12 +11,11 @@ export type NavKey = string;
 
 interface Item { key: NavKey; label: string; icon: LucideIcon; badge?: number; alert?: boolean }
 
-export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, approvalAlert = false, mood,
+export function Sidebar({ active, onNavigate, onSearch, devBadge = 0, homeBadge = 0, workflowBadge = 0, xiaociBadge = 0, messageBadge, approvalAlert = false, mood,
   sessions, onSessions, onNewSession, peek, onPeek }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   onSearch: () => void;
-  memoryBadge?: number;
   devBadge?: number;
   homeBadge?: number;
   workflowBadge?: number;
@@ -63,7 +62,7 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
           {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
 
           {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
-          {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
+          {row({ key: "memory", label: "记忆", icon: BookOpen, badge: 0 })}
           {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
           {row({ key: "settings", label: "设置", icon: Settings })}
         </div>

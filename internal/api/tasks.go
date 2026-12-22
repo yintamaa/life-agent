@@ -283,6 +283,10 @@ func (s *Server) taskEvents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if err := s.Store.LabelMemoryEvents(r.Context(), evs); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
 	for index, event := range evs {
 		if event.Type != agent.EvResult {
 			continue

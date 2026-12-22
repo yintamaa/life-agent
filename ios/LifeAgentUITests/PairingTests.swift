@@ -81,6 +81,28 @@ final class PairingTests: XCTestCase {
         let more = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "更多页面")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)
         more.tap()
+        let memory = web.buttons["记忆"].firstMatch
+        XCTAssertTrue(memory.waitForExistence(timeout: 10))
+        memory.tap()
+        XCTAssertTrue(control("以后周报写两段").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("项目 sample").exists)
+        let undo = web.buttons["撤销记忆"].firstMatch
+        undo.tap()
+        XCTAssertTrue(control("模拟记忆服务中断").waitForExistence(timeout: 10))
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        undo.tap()
+        XCTAssertTrue(control("已撤销，可从归档恢复").waitForExistence(timeout: 10))
+        web.buttons["已归档"].firstMatch.tap()
+        let restore = web.buttons["恢复"].firstMatch
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        restore.tap()
+        XCTAssertTrue(control("当前连接无权修改记忆").waitForExistence(timeout: 10))
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        restore.tap()
+        XCTAssertTrue(control("已恢复记忆").waitForExistence(timeout: 10))
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertTrue(control("以后周报写两段").exists)
+        more.tap()
         XCTAssertTrue(web.links["待我审批"].waitForExistence(timeout: 10))
         web.links["手机设置"].tap()
         XCTAssertTrue(app.navigationBars["手机设置"].waitForExistence(timeout: 10))

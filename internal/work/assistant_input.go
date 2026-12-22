@@ -64,7 +64,7 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 			return main, err
 		}
 		c := main.Team.Selection
-		_, _ = m.store.AppendTaskEvent(context.WithoutCancel(ctx), main.ID, "user", map[string]any{"text": text, "runtime": main.Runtime, "model": c.Model, "effort": c.EffectiveEffort(), "mode": "steer"}, time.Now())
+		_ = m.recordInput(context.WithoutCancel(ctx), main, map[string]any{"text": text, "runtime": main.Runtime, "model": c.Model, "effort": c.EffectiveEffort(), "mode": "steer"})
 		return main, nil
 	case "background":
 		pref := m.assistantPreference(ctx, main.Runtime, in.Choice)
@@ -92,7 +92,7 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 		if err != nil {
 			return main, err
 		}
-		_, _ = m.store.AppendTaskEvent(ctx, main.ID, "user", map[string]any{"text": text, "runtime": cur.Runtime, "model": choice.Model, "effort": choice.EffectiveEffort(), "mode": "background"}, time.Now())
+		_ = m.recordInput(ctx, main, map[string]any{"text": text, "runtime": cur.Runtime, "model": choice.Model, "effort": choice.EffectiveEffort(), "mode": "background"})
 		_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvActions, map[string]any{"applied": []string{msg}, "notes": []string{id}}, time.Now())
 		return cur, nil
 	default:

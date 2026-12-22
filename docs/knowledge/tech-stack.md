@@ -46,7 +46,7 @@
 
 前端从 `web/src/packages/todo` 导入 `Checklist` 和 `Entry`，依赖 React、lucide-react 与包内 CSS。最小用法为 `<Checklist items={items} today="2026-12-18" newID={newID} save={save} delegate={delegate} openChat={openChat} openTask={openTask} />`。宿主提供本地日期、唯一 ID、按截止日期排序的列表、任务状态文案、保存与刷新、委托弹窗及导航。独立验收在 web 下执行 `pnpm exec tsc --strict --noEmit --target ES2020 --module ESNext --moduleResolution bundler --jsx react-jsx --skipLibCheck src/packages/todo/index.tsx`。
 
-**记忆与知识检索**用 `plan := memory.Plan(text)` 从当前用户消息提取项目范围和二、三字检索词。宿主负责权限、索引查询和排序，将按相关性排列的 `[]memory.Hit` 交给 `plan.Format(hits)`，再次过滤项目和状态，去重、限制长度并标注外部出处。`entry.ReviewCandidate()` 筛选候选，`entry.Fingerprint()` 提供去重键。宿主决定可参与回顾的数据来源并保存待确认记录。
+**自动记忆和检索**用标准库包 `pkg/memory`。宿主先验证输入来源，`ws := memory.NewWorkspace(node, name, configuredRoot)`，用 `memory.Capture(text, ws, assistant)` 识别直接用户陈述，或在完成验收和独立复核后用 `memory.ReviewedLesson(text, ws)`。`memory.ResponseStyle(text)` 仅识别少量完整的答复要求，宿主对个人话题去重并执行 7 天 3 个话题的策略。宿主负责持久化、版本校验和事务撤销。使用 `q := memory.PlanFor(text, ws, worker)` 取查询范围，宿主按范围和相关度检索，`q.Context(hits, budget)` 返回提示及所附版本。旧的 `memory.Plan`、`Format` 仍支持只供小刺的检索。前端 `web/src/packages/memory` 的 `MemoryReceipt`、`MemoryContext`、`LearningSwitch` 接收宿主数据与操作回调，依赖 React 和局部样式。`web/src/packages/team-dispatch` 的 `dispatchChoice` 只依赖 TypeScript，宿主负责草稿、幂等提交与角色资格，服务端 `pkg/workflow.RosterTarget.Matches` 比较成员快照。
 
 **工具审批**用 `policy := approval.Policy{}.WithDefaults()` 初始化，通过 `policy.Decide(tool, input, workdir)` 取得决定和原因。显式空名单保留为空。只读任务单独调用 `approval.DecideReadOnly(tool, input)`。节点处理人工审批、超时和执行，路径判断仅做词法检查。
 

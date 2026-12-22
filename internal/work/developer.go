@@ -23,7 +23,8 @@ func (m *Manager) Nightly(ctx context.Context, now time.Time) error {
 	if _, err = m.store.ReviewMemory(ctx, now); err != nil {
 		return err
 	}
-	if enabled, _ := m.store.Cursor(ctx, "knowledge", "digest"); enabled == "yes" {
+	learning, _ := m.store.Learning(ctx)
+	if enabled, _ := m.store.Cursor(ctx, "knowledge", "digest"); learning && enabled == "yes" {
 		if _, e := m.startDigest(ctx, now, true); e != nil {
 			slog.Warn("memory digest", "err", e)
 		}

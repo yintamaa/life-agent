@@ -41,7 +41,7 @@ function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
     { key: "personal", label: "待办", icon: ListTodo, badge: 0 },
     { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
     { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
-    { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
+    { key: "memory", label: "记忆", icon: BookOpen, badge: 0 },
     { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
     { key: "settings", label: "设置", icon: Settings, badge: 0 },
   ];
@@ -354,7 +354,7 @@ export default function App() {
       {draftWarning && <div className="draft-warning" role="status">本机存储不可用，刷新前请复制草稿。</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
-        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
+        devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {route === "settings" && <main className="main">
         <SettingsPage pages={pages} value={preferences} onChange={setPreferences}
           params={hash.params} settings={settings} open={openSettings}/>

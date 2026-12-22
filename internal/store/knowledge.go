@@ -12,7 +12,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
-const knowledgeSchema = `
+const knowledgeSchema = learningSchema + `
 CREATE TABLE IF NOT EXISTS knowledge(
  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL,
  project TEXT NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL);
@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS memory_seen(fingerprint TEXT PRIMARY KEY);
 type Knowledge = memory.Knowledge
 
 func (s *Store) SaveKnowledge(ctx context.Context, k Knowledge) (Knowledge, error) {
+	// Scope and provenance are server-owned even if supplied on a POST.
+	k.Automatic, k.Shared, k.Replaces, k.Task = false, false, false, ""
 	if err := k.Normalize(); err != nil {
 		return k, err
 	}
@@ -55,16 +57,25 @@ func (s *Store) SaveKnowledge(ctx context.Context, k Knowledge) (Knowledge, erro
 		_, err := s.db.ExecContext(ctx, "INSERT INTO knowledge VALUES(?,?,?,?,?,?,?,?)", k.ID, k.Title, k.Body, k.Kind, k.Project, k.Source, k.State, k.Updated)
 		return k, err
 	}
-	res, err := s.db.ExecContext(ctx, "UPDATE knowledge SET title=?,body=?,kind=?,project=?,source=?,state=?,updated=? WHERE id=? AND updated=? AND state<>'linked'", k.Title, k.Body, k.Kind, k.Project, k.Source, k.State, k.Updated, k.ID, old)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n != 1 {
-			err = errors.New("记录已变化，请刷新后重试")
-		}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return k, err
 	}
-	return k, err
+	defer tx.Rollback()
+	if err = saveEditedMemory(ctx, tx, k, old); err != nil {
+		return k, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT automatic,binding<>'',previous<>'',task FROM memory_rules WHERE item=?`, k.ID).
+		Scan(&k.Automatic, &k.Shared, &k.Replaces, &k.Task)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return k, err
+	}
+	return k, tx.Commit()
 }
 
 func (s *Store) DeleteKnowledge(ctx context.Context, id string, rev int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	res, err := s.db.ExecContext(ctx, "DELETE FROM knowledge WHERE id=? AND updated=? AND state<>'linked'", id, rev)
 	if err == nil {
 		if n, _ := res.RowsAffected(); n != 1 {
@@ -75,11 +86,12 @@ func (s *Store) DeleteKnowledge(ctx context.Context, id string, rev int64) error
 }
 
 func (s *Store) Knowledge(ctx context.Context, state, q string) ([]Knowledge, error) {
-	query := "SELECT * FROM knowledge WHERE state=?"
+	query := `SELECT k.*,coalesce(r.automatic,0),coalesce(r.binding,'')<>'',coalesce(r.previous,'')<>'',coalesce(r.task,'')
+ FROM knowledge k LEFT JOIN memory_rules r ON r.item=k.id WHERE k.state=?`
 	args := []any{state}
 	q = strings.TrimSpace(q)
 	if utf8.RuneCountInString(q) >= 3 {
-		query += " AND rowid IN (SELECT rowid FROM knowledge_fts WHERE knowledge_fts MATCH ?)"
+		query += " AND k.rowid IN (SELECT rowid FROM knowledge_fts WHERE knowledge_fts MATCH ?)"
 		args = append(args, `"`+strings.ReplaceAll(q, `"`, `""`)+`"`)
 	} else if q != "" {
 		query += " AND instr(lower(title||body||project),lower(?))>0"
@@ -93,7 +105,7 @@ func (s *Store) Knowledge(ctx context.Context, state, q string) ([]Knowledge, er
 	out := []Knowledge{}
 	for rows.Next() {
 		var k Knowledge
-		if err = rows.Scan(&k.ID, &k.Title, &k.Body, &k.Kind, &k.Project, &k.Source, &k.State, &k.Updated); err != nil {
+		if err = rows.Scan(&k.ID, &k.Title, &k.Body, &k.Kind, &k.Project, &k.Source, &k.State, &k.Updated, &k.Automatic, &k.Shared, &k.Replaces, &k.Task); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -101,10 +113,19 @@ func (s *Store) Knowledge(ctx context.Context, state, q string) ([]Knowledge, er
 	return out, rows.Err()
 }
 
-// Recall is called only for the private assistant. A scoped record requires
-// an explicit #project token in this turn, never a match in tool output.
+// Recall is for private, tag-based lookups without a trusted workspace.
 func (s *Store) Recall(ctx context.Context, text string) string {
-	plan := memory.Plan(text)
+	result, _ := s.MemoryContext(ctx, text, memory.Plan(text), 9600)
+	return result.Text
+}
+
+// Filter by audience before ranking, including inside the FTS candidate limit.
+// An unrelated preference must never displace the only matching evidence.
+func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Query, budget int) (memory.Context, error) {
+	var empty memory.Context
+	if len(plan.Projects) == 0 || (plan.Worker && plan.Binding == "") {
+		return empty, nil
+	}
 	scopes := make([]any, len(plan.Projects))
 	for index, project := range plan.Projects {
 		scopes[index] = project
@@ -119,7 +140,7 @@ func (s *Store) Recall(ctx context.Context, text string) string {
 		terms = []string{`"___no_term___"`}
 	}
 	for _, pair := range plan.Pairs {
-		if pair.IncludeBody {
+		if pair.IncludeBody || plan.Worker {
 			short = append(short, "instr(lower(k.title||' '||k.body),lower(?))>0")
 		} else {
 			short = append(short, "instr(lower(k.title),lower(?))>0")
@@ -127,35 +148,54 @@ func (s *Store) Recall(ctx context.Context, text string) string {
 		extras = append(extras, pair.Text)
 	}
 	short = append(short, "0")
+	filter := `k.project IN (` + marks + `) AND k.state IN ('active','linked') AND (coalesce(r.binding,'')='' OR r.binding=?)`
+	if plan.ImplicitWorkspace {
+		filter = `k.project IN (` + marks + `) AND ((k.project='' AND k.state IN ('active','linked') AND coalesce(r.binding,'')='') OR (k.state='active' AND r.binding=?))`
+	}
+	if plan.Worker {
+		filter = `k.project IN (` + marks + `) AND k.state='active' AND r.binding=?`
+	}
+	scopes = append(scopes, plan.Binding)
 	query := `WITH hits AS MATERIALIZED (
-	SELECT rowid AS rid,rank AS relevance,snippet(knowledge_fts,1,'','','…',60) AS passage
-	FROM knowledge_fts WHERE knowledge_fts MATCH ? AND project IN (` + marks + `) ORDER BY rank LIMIT 100)
-	SELECT k.title,k.body,k.kind,k.project,coalesce(h.passage,''),k.state,
- COALESCE((SELECT s.link||' '||r.file FROM library_refs r JOIN library_sources s ON s.id=r.origin WHERE r.item=k.id ORDER BY r.origin LIMIT 1),'')
-	FROM knowledge k LEFT JOIN hits h ON h.rid=k.rowid
-	WHERE (k.state='active' OR (k.state='linked' AND (h.rid IS NOT NULL OR ` + strings.Join(short, " OR ") + `))) AND k.project IN (` + marks + `)
-	ORDER BY instr(lower(?),lower(k.title))>0 DESC, k.state='active' AND k.kind IN ('偏好','目标') DESC, h.rid IS NOT NULL DESC, k.project<>'' DESC,
-	h.relevance,k.state='active' DESC,k.kind IN ('偏好','目标') DESC,k.updated DESC LIMIT 24`
+	SELECT knowledge_fts.rowid AS rid,rank AS relevance,snippet(knowledge_fts,1,'','','…',60) AS passage
+	FROM knowledge_fts JOIN knowledge k ON k.rowid=knowledge_fts.rowid LEFT JOIN memory_rules r ON r.item=k.id
+	WHERE knowledge_fts MATCH ? AND ` + filter + ` ORDER BY rank LIMIT 100),
+	candidates AS (
+	SELECT k.*,coalesce(h.passage,'') AS passage, h.relevance AS rank,
+	coalesce(r.binding,'') AS binding,coalesce(r.slot,'') AS slot,coalesce(r.automatic,0) AS automatic,
+	instr(lower(?),lower(k.title))>0 AS exact,
+	(h.rid IS NOT NULL OR ` + strings.Join(short, " OR ") + `) AS matched
+	FROM knowledge k LEFT JOIN hits h ON h.rid=k.rowid LEFT JOIN memory_rules r ON r.item=k.id
+	WHERE ` + filter + `)
+	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact OR matched,
+	CASE WHEN state='linked' THEN coalesce((SELECT s.link||' '||l.file FROM library_refs l JOIN library_sources s ON s.id=l.origin WHERE l.item=c.id ORDER BY l.origin LIMIT 1),'') ELSE source END
+	FROM candidates c WHERE exact OR matched OR (state='active' AND (kind IN ('偏好','目标') OR project<>''))
+	ORDER BY exact DESC,matched DESC,rank IS NOT NULL DESC,project<>'' DESC,rank,state='active' DESC,
+	kind IN ('偏好','目标') DESC,updated DESC,id LIMIT 24`
 	args := append([]any{"{title body} : (" + strings.Join(terms, " OR ") + ")"}, scopes...)
+	args = append(args, text)
 	args = append(args, extras...)
 	args = append(args, scopes...)
-	rows, err := s.db.QueryContext(ctx, query, append(args, text)...)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return ""
+		return empty, err
 	}
 	defer rows.Close()
 	var hits []memory.Hit
 	for rows.Next() {
-		var hit memory.Hit
-		if rows.Scan(&hit.Title, &hit.Body, &hit.Kind, &hit.Project, &hit.Passage, &hit.State, &hit.Source) != nil {
-			return ""
+		var h memory.Hit
+		if err = rows.Scan(&h.ID, &h.Updated, &h.Title, &h.Body, &h.Kind, &h.Project, &h.Passage, &h.State, &h.Binding, &h.Slot, &h.Automatic, &h.Relevant, &h.Source); err != nil {
+			return empty, err
 		}
-		hits = append(hits, hit)
+		if h.Automatic && h.Body == strings.TrimSpace(text) {
+			continue
+		}
+		hits = append(hits, h)
 	}
-	if rows.Err() != nil {
-		return ""
+	if err = rows.Err(); err != nil {
+		return empty, err
 	}
-	return plan.Format(hits)
+	return plan.Context(hits, budget), nil
 }
 
 type Review struct {
@@ -173,8 +213,9 @@ func (s *Store) LastReview(ctx context.Context) (r Review, err error) {
 	return
 }
 
-// Only explicit preference cues in private main-session user turns and
-// accepted notes qualify. IM archives and raw tool transcripts stay out.
+// Direct turns and verified lessons are handled when they happen. Never mine
+// old user events, tool output or entire task results as pending memories.
+// A repeated pattern may still merit an optional skill suggestion.
 func (s *Store) ReviewMemory(ctx context.Context, now time.Time) (Review, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
@@ -188,13 +229,13 @@ func (s *Store) ReviewMemory(ctx context.Context, now time.Time) (Review, error)
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(at),?) FROM memory_reviews", now.AddDate(0, 0, -7).UnixMilli()).Scan(&since); err != nil {
 		return r, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT '偏好','用户偏好',json_extract(e.payload,'$.text'),'小刺 · '||t.id
- FROM task_events e JOIN tasks t ON t.id=e.task_id
- WHERE e.type='user' AND e.at>=? AND e.at<=? AND json_extract(NULLIF(t.team,''),'$.role')='main'
- UNION ALL SELECT '经验',n.title,t.result,'已验收 · '||t.id FROM notes n JOIN tasks t ON n.task_id=t.id
- WHERE n.outcome='accepted' AND n.closed_at>=? AND n.closed_at<=?
- UNION ALL SELECT '技能',title,'「'||title||'」过去 7 天已验收 '||count(*)||' 次同名任务。建议提炼可复用步骤、输入与验收标准。','重复便签 · '||max(task_id) FROM notes
- WHERE outcome='accepted' AND closed_at>=? GROUP BY title HAVING count(*)>=3 AND max(closed_at)>=?`, since, r.At, since, r.At, now.AddDate(0, 0, -7).UnixMilli(), since)
+	on, resumed, err := learningWindow(ctx, tx)
+	if err != nil {
+		return r, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT '技能',title,'「'||title||'」过去 7 天已验收 '||count(*)||' 次同名任务。建议提炼可复用步骤、输入与验收标准。','重复便签 · '||max(task_id)
+ FROM notes WHERE ? AND outcome='accepted' AND closed_at>? AND closed_at<=? AND instr(title,'#')=0
+ GROUP BY title HAVING count(*)>=3 AND max(closed_at)>?`, on, max(resumed, now.AddDate(0, 0, -7).UnixMilli()), r.At, since)
 	if err != nil {
 		return r, err
 	}
@@ -241,7 +282,7 @@ func queueKnowledge(ctx context.Context, tx *sql.Tx, ideas []Knowledge, at int64
 		if n, _ := res.RowsAffected(); n == 0 {
 			continue
 		}
-		res, e = tx.ExecContext(ctx, `INSERT INTO knowledge SELECT ?,?,?,?,'',?,'pending',? WHERE NOT EXISTS(SELECT 1 FROM knowledge WHERE body=?)`, rand.Text(), k.Title, k.Body, k.Kind, k.Source, at, k.Body)
+		res, e = tx.ExecContext(ctx, `INSERT INTO knowledge SELECT ?,?,?,?,?,?,'pending',? WHERE NOT EXISTS(SELECT 1 FROM knowledge WHERE body=? AND project=?)`, rand.Text(), k.Title, k.Body, k.Kind, k.Project, k.Source, at, k.Body, k.Project)
 		if e != nil {
 			return 0, e
 		}

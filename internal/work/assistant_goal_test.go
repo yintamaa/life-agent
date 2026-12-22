@@ -132,7 +132,7 @@ func TestAssistantGoalCompare(t *testing.T) {
 				}
 			}
 			if review.ID == "" {
-				actions = append(actions, action{Op: "start", RoleID: reviewer.ID, ReviewOf: note.ID, Lesson: "同一测试集", Title: "核实" + note.Title, Instruction: "验证", DoneWhen: []string{"核实结果"}})
+				actions = append(actions, action{Op: "start", RoleID: reviewer.ID, ReviewOf: note.ID, Lesson: "比较时使用同一测试集", Title: "核实" + note.Title, Instruction: "验证", DoneWhen: []string{"核实结果"}})
 			} else if review.State == store.NoteReview {
 				for _, item := range []store.Note{review, note} {
 					actions = append(actions, action{Op: "review", Note: item.ID, Verdict: "accepted", Checks: []store.Check{{Criterion: item.DoneWhen[0], Met: true, Evidence: "测试日志"}}})
@@ -142,7 +142,7 @@ func TestAssistantGoalCompare(t *testing.T) {
 		if len(actions) > 0 {
 			return goalActions(actions...)
 		}
-		return goalActions(action{Op: "finish", Winner: winner, Feedback: "乙成本低", Lesson: "同一测试集", Evidence: "甲乙均跑通"})
+		return goalActions(action{Op: "finish", Winner: winner, Feedback: "乙成本低", Lesson: "比较时使用同一测试集", Evidence: "甲乙均跑通"})
 	})
 	database = db
 	manager.Presets[1].GoalModels = goal.Policy{Routine: "small", Complex: "large"}
@@ -179,6 +179,10 @@ func TestAssistantGoalCompare(t *testing.T) {
 	if goal.State != "done" || len(goal.Notes) != 4 || !strings.Contains(goal.Evidence, "乙成本低") {
 		t.Fatalf("goal %+v", goal)
 	}
+	waitFor(t, "independently reviewed project lesson", func() bool {
+		rows, err := database.Knowledge(ctx, "active", "同一测试集")
+		return err == nil && len(rows) == 1 && rows[0].Automatic && rows[0].Kind == "经验" && rows[0].Shared && rows[0].Project == "repo"
+	})
 	winner, _ := database.GetNote(ctx, goal.Winner)
 	task, _ := database.GetTask(ctx, winner.TaskID)
 	for _, usage := range []string{`{"input_tokens":7,"cached_input_tokens":3,"output_tokens":2}`, `truncated`, `{"output_tokens":20}`} {
