@@ -50,7 +50,7 @@
 | TASK-098 | UX RSI 任务选题与结构对照验证 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-098.md) | 独立包 2 项、前端 48 项、第 106 轮只读预演 |
 | TASK-097 | 小刺对话主区、来源命名与新版巡检覆盖 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-097.md) | 真实四宽度、独立包、46 项前端、Go 测试与新版巡检通过 |
 | TASK-096 | 小刺新话题与已办历史分离 | completed | P1 | agent | 2026-12-20 | [context](context/TASK-096.md) | 独立上下文与过期请求测试、46 项前端、三宽度真实只读检查通过 |
-| TASK-095 | 工作台敏感样例与演示入口清理 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-095.md) | 清理公开文件及截图，验证真实工作台和隔离测试 |
+| TASK-095 | 工作台敏感样例与演示入口清理 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-095.md) | 主线与本机已清理，真实工作台断线恢复及隔离回归通过。旧分支、标签、历史与真机仍有缺口 |
 | TASK-094 | 通用 UX Skill 与 RSI 设计评审重构 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-094.md) | 双 Skill 校验、两场景推演、42 项测试、隔离回归 |
 | TASK-093 | 工作台原型对照与 RSI 交付复盘 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-093.md) | 共享记录、原型静态资源、双尺寸示例与 12 轮决策核对 |
 | TASK-092 | 空白会话与 Gemini 每小时主持 UX 巡检 | completed | P1 | agent | 2026-12-19 | [context](context/TASK-092.md) | 109 状态、28 组流程、38 项前端测试、Go 工作包和三尺寸预览通过 |
