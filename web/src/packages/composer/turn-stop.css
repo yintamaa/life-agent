@@ -1,0 +1,10 @@
+.btn.turn-stop { min-height: 40px; }
+.composer-stop {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  background: var(--surface-2); color: var(--text);
+}
+.composer-stop:hover { background: var(--accent-soft); }
+.composer-stop:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 760px), (pointer: coarse) {
+  .btn.turn-stop, .composer-stop { min-width: 44px; height: 44px; }
+}

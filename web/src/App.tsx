@@ -371,7 +371,7 @@ export default function App() {
             setHash(parseHash());
           }} />
         ) : route === "today" ? (
-          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+          <HomePage emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
@@ -403,7 +403,8 @@ export default function App() {
       {[session, peek].map(id => id && (
         <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
           focusSeq={id === session && Number.isSafeInteger(matchedEvent) && matchedEvent > 0 ? matchedEvent : undefined}
-          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
+          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles}
+          outside={taskFeed.state === "loading" || !outside ? null : windows} />
       ))}
       <nav className="tabbar" aria-label="主导航">
         {tabs.filter(tab => primary.includes(tab.key)).map(({ key, label, icon: Icon, badge, alert }) => (

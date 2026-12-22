@@ -22,11 +22,6 @@
 .key-guide { font-size: 12px; color: var(--text-2); }
 .composer-send { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .composer-send .btn.turn-action { width: auto; border-radius: 12px; padding-inline: 12px; white-space: nowrap; }
-.composer-stop {
-  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
-  background: var(--surface-2); color: var(--text);
-}
-.composer-stop:hover { background: var(--accent-soft); }
 .assistant-composer .composer-err { flex-basis: 100%; }
 .task-detail .composer-toolbar .btn-primary, .task-detail .native-composer .btn-primary {
   min-height: 38px; padding: 0 16px; border-radius: 12px; margin-left: auto;
@@ -53,6 +48,6 @@
 }
 @media (max-width: 640px) {
   .assistant-dispatch .key-guide { display: none; }
-  .composer-send .btn.turn-action, .composer-stop, .task-detail .native-send .btn { min-width: 44px; min-height: 44px; }
+  .composer-send .btn.turn-action, .task-detail .native-send .btn { min-width: 44px; min-height: 44px; }
   .composer-send .btn.turn-action { padding-inline: 8px; }
 }

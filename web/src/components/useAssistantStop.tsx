@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { Square } from "lucide-react";
+import { TurnStop } from "../packages/composer/TurnStop";
 import { api } from "../api";
-import { isLive, stopLabel } from "../lib/task";
+import { isLive, taskStopKind } from "../lib/task";
 import type { Task } from "../types";
 
 export function useAssistantStop(task: Task | null | undefined, busy: boolean, refresh: () => void, report: (message: string) => void) {
   const [stopping, setStopping] = useState(false);
   if (!task || !isLive(task.status)) return {};
-  const label = stopLabel(task);
   const stop = async () => {
     if (busy || stopping) return;
     setStopping(true);
@@ -21,7 +20,6 @@ export function useAssistantStop(task: Task | null | undefined, busy: boolean, r
       refresh();
     }
   };
-  const button = <button className="composer-stop" type="button" onClick={stop} disabled={busy || stopping}
-    aria-label={label} title={`${label}（Esc）`}><Square size={14}/></button>;
+  const button = <TurnStop compact kind={taskStopKind(task)} onStop={stop} disabled={busy || stopping}/>;
   return { stop, button, stopping };
 }
