@@ -27,6 +27,12 @@ func TestMain(m *testing.M) {
 				return w.Ready()
 			}
 			if w.Role == Hub {
+				w.BeforeUpgrade = func() error {
+					if os.Remove(w.Config+".busy") == nil {
+						return errors.New("busy")
+					}
+					return nil
+				}
 				if os.Remove(w.Config+".fail") == nil {
 					return errors.New("failed after preflight")
 				}
@@ -112,6 +118,14 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 	}
 	check(failed)
 	os.Remove(cfg + ".invalid")
+	if err := os.WriteFile(cfg+".busy", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := Command(ctx, dir, "upgrade")
+	if err == nil || busy.Hub == nil || *busy.Hub != *first.Hub {
+		t.Fatal(busy, err)
+	}
+	check(busy)
 	if err := os.WriteFile(cfg+".fail", nil, 0600); err != nil {
 		t.Fatal(err)
 	}

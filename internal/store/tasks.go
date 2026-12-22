@@ -590,7 +590,7 @@ WHERE id = ? AND status = 'pending' AND expires_at > ?`, status, by, now, id, no
 		return Approval{}, err
 	}
 	n, _ := res.RowsAffected()
-	a, err := s.getApproval(ctx, id)
+	a, err := s.GetApproval(ctx, id)
 	if err != nil {
 		return a, err
 	}
@@ -609,7 +609,7 @@ func (s *Store) ExpireApproval(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *Store) getApproval(ctx context.Context, id string) (Approval, error) {
+func (s *Store) GetApproval(ctx context.Context, id string) (Approval, error) {
 	var a Approval
 	var created, expires int64
 	err := s.db.QueryRowContext(ctx, `SELECT a.id, a.task_id, IFNULL(t.title, ''), a.tool, a.input, a.reason, a.status, a.decided_by, a.created_at, a.expires_at
@@ -647,7 +647,7 @@ func (s *Store) ListApprovals(ctx context.Context, taskID string, pendingOnly bo
 	rows.Close()
 	out := []Approval{}
 	for _, id := range ids {
-		a, err := s.getApproval(ctx, id)
+		a, err := s.GetApproval(ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("approval %s: %w", id, err)
 		}

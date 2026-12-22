@@ -37,6 +37,7 @@ type relayDialer func(context.Context, string, string, string, string) (*websock
 type Hub struct {
 	dialRelay relayDialer
 	lan       localNetwork
+	updating  bool
 	embedded  bool
 	localName string
 	*state
@@ -107,9 +108,28 @@ func (h *Hub) view() View {
 	}
 	return v
 }
+
+// New pairing requests and short-lived codes are intentionally not
+// persisted. Keep serving the current Hub while someone is confirming one.
+func (h *Hub) PrepareUpgrade() error {
+	h.Lock()
+	defer h.Unlock()
+	h.prune()
+	if len(h.pending) != 0 || h.validInvite(h.lan.code) {
+		return errors.New("设备正在配对，请先完成或取消配对再试")
+	}
+	h.updating = true
+	return nil
+}
+
+var errUpdating = errors.New("工作台正在更新，请稍后重试")
+
 func (h *Hub) act(a Action) error {
 	h.Lock()
 	defer h.Unlock()
+	if h.updating {
+		return errUpdating
+	}
 	h.prune()
 	next := h.data
 	next.Peers = maps.Clone(next.Peers)
@@ -456,6 +476,9 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 		return errors.New("中继已停用")
 	}
 	if v.Op == "pair" || v.Op == "nearby" {
+		if h.updating {
+			return errUpdating
+		}
 		h.prune()
 		if time.Since(h.last) < time.Second || len(h.pending) >= 10 {
 			return errors.New("请求频繁，请稍后重试")

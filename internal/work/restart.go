@@ -93,7 +93,12 @@ func (m *Manager) resumeInterrupted(ctx context.Context, t store.Task, data []by
 		return fmt.Errorf("%s 不支持只读恢复", t.Runtime)
 	}
 	if r.Pending != nil {
+		// Legacy Hubs stored the next input only in the single-use
+		// restart ticket. Migrate it before dispatching the resumed turn.
 		r.Pending.inherited = r.Inherited
+		if err := m.saveInput(ctx, t.ID, r.Pending); err != nil {
+			return err
+		}
 		m.pendingInputs.Store(t.ID, r.Pending)
 	}
 	if _, err = m.store.AppendTaskEvent(ctx, t.ID, "log", map[string]string{"text": "工作台重启，正在原会话继续上一轮"}, time.Now()); err != nil {

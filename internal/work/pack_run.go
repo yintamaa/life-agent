@@ -190,7 +190,7 @@ func (m *Manager) queuePack(parent context.Context, snapshot store.WorkflowRun) 
 	if m.packs.active == nil {
 		m.packs.active = map[string]func(){}
 	}
-	if len(m.packs.active) >= 4 || m.packs.active[snapshot.ID] != nil {
+	if m.updating || len(m.packs.active) >= 4 || m.packs.active[snapshot.ID] != nil {
 		return
 	}
 	run, err := m.store.WorkflowRun(parent, snapshot.ID)

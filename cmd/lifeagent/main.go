@@ -328,7 +328,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 			ps.Notify(pn)        // browsers / PWA (Web Push)
 		}
 	}
-	var panel http.HandlerFunc
+	var panelTransport *http.Transport
 	var localName string
 	if cfg.Node.Enabled {
 		status, tr, err := queryLocal(ctx, worker)
@@ -340,8 +340,8 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, status.Info, cfg.Deliveries); err != nil {
 			return err
 		}
-		panel, err = connectLocal(ctx, worker, status, tr, srv.Work)
-		if err != nil {
+		panelTransport = tr
+		if err := connectLocal(ctx, worker, status, srv.Work); err != nil {
 			return fmt.Errorf("本机执行器连接: %w", err)
 		}
 		if cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
@@ -394,12 +394,13 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 
 	srv.ConnectionChecks = hub.ConnectionChecks
 	hub.ConfigureNetwork(srv.PhoneHandler())
+	worker.BeforeUpgrade = func() error { return srv.Work.PrepareHubUpgrade(hub.PrepareUpgrade) }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/direct", hub.Direct)
 	mux.HandleFunc("/pairing", api.LocalPanel(hub.Panel()))
 	mux.HandleFunc("/api/pairing", api.LocalPanel(hub.Panel()))
-	if panel != nil {
-		mux.HandleFunc("/api/this-node", api.LocalPanel(panel))
+	if panelTransport != nil {
+		mux.HandleFunc("/api/this-node", api.LocalPanel(localPanel(panelTransport, hub)))
 	}
 	mux.Handle("/", srv.Handler())
 	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}

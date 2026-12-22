@@ -71,10 +71,10 @@ func (s *supervisor) snapshot() (string, error) {
 func (s *supervisor) status() Status {
 	st := Status{Supervisor: os.Getpid(), Address: s.addr, Rollback: s.previous != ""}
 	if s.hub != nil {
-		st.Hub = &s.hub.identity
+		st.Hub = &s.hub.Identity
 	}
 	if s.node != nil {
-		st.Node = &s.node.identity
+		st.Node = &s.node.Identity
 	}
 	return st
 }
@@ -120,6 +120,9 @@ func (s *supervisor) command(op string) error {
 	}
 	old := s.hub
 	if old != nil {
+		if err := old.prepare(); err != nil {
+			return fmt.Errorf("尚未切换 Hub: %w", err)
+		}
 		if err := old.stop(); err != nil {
 			return err
 		}

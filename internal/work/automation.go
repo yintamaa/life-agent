@@ -474,3 +474,18 @@ func (m *Manager) RecoverLocalAutomation(ctx context.Context, local string) erro
 	}
 	return nil
 }
+
+// PrepareHubUpgrade guards only operations running in the Hub itself.
+// The independent Node can be busy, including waiting for an approval.
+func (m *Manager) PrepareHubUpgrade(ready func() error) error {
+	m.automationMu.Lock()
+	defer m.automationMu.Unlock()
+	if len(m.delivery.active) != 0 || len(m.packs.active) != 0 {
+		return errors.New("工作台正在执行交付或插件步骤，请在本步骤结束后重试")
+	}
+	if err := ready(); err != nil {
+		return err
+	}
+	m.updating = true
+	return nil
+}

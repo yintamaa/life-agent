@@ -505,6 +505,10 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Lock()
 	defer h.Unlock()
+	if h.updating {
+		http.Error(w, errUpdating.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	h.prune()
 	state := phoneReply{State: "denied"}
 	switch a.Op {

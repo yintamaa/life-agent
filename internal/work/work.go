@@ -95,6 +95,7 @@ type Manager struct {
 	remoteMu sync.Mutex
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
 	automationMu sync.Mutex
+	updating     bool // guarded by automationMu
 	packs        packRegistry
 	devMu        sync.Mutex
 	delivery     deliveryRunner
@@ -936,22 +937,33 @@ func (m *Manager) Close(ctx context.Context, taskID string) error {
 // Decide answers an approval. First decision across devices wins; a later
 // one gets store.ErrAlreadyDecided with the effective decision.
 func (m *Manager) Decide(ctx context.Context, approvalID string, allow bool, by string) (store.Approval, error) {
-	a, err := m.store.DecideApproval(ctx, approvalID, allow, by)
+	// A device may answer while a remote executor is still reconnecting.
+	// Do not consume a decision when there is no link to deliver it on.
+	a, err := m.store.GetApproval(ctx, approvalID)
 	if err != nil {
 		return a, err
+	}
+	if a.Status != "pending" {
+		return a, store.ErrAlreadyDecided
 	}
 	t, err := m.store.GetTask(ctx, a.TaskID)
 	if err != nil {
 		return a, err
 	}
-	l, lerr := m.link(t.Node)
-	if lerr == nil {
-		lerr = l.Decide(ctx, approvalID, allow, "")
+	l, err := m.link(t.Node)
+	if err != nil {
+		return a, fmt.Errorf("节点暂未连接，审批已保留，请稍后重试：%w", err)
 	}
-	if lerr != nil {
-		_ = m.store.ExpireApproval(ctx, approvalID)
-		a.Status = "expired"
-		return a, fmt.Errorf("节点已不再等待这个审批：%w", lerr)
+	a, err = m.store.DecideApproval(ctx, approvalID, allow, by)
+	if err != nil {
+		return a, err
+	}
+	if err := l.Decide(ctx, approvalID, allow, ""); err != nil {
+		return a, fmt.Errorf("决定已记录，节点未确认，请核对任务进度：%w", err)
+	}
+	t, err = m.store.GetTask(ctx, a.TaskID)
+	if err != nil {
+		return a, err
 	}
 	verdict := map[bool]string{true: "allowed", false: "denied"}[allow]
 	_, _ = m.store.AppendTaskEvent(ctx, a.TaskID, "approval_decided", map[string]string{"id": approvalID, "status": verdict, "by": by}, time.Now())

@@ -15,8 +15,8 @@ import (
 type Status struct {
 	Supervisor int       `json:"supervisor"`
 	Address    string    `json:"address"`
-	Hub        *identity `json:"hub,omitempty"`
-	Node       *identity `json:"node,omitempty"`
+	Hub        *Identity `json:"hub,omitempty"`
+	Node       *Identity `json:"node,omitempty"`
 	Rollback   bool      `json:"rollback_available"`
 	Error      string    `json:"error,omitempty"`
 }

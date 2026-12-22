@@ -178,6 +178,10 @@ func TestLocalLinkUpgrade(t *testing.T) {
 	if err != nil || len(pending) != 1 {
 		t.Fatal(pending, err)
 	}
+	offline := New(r.m.store)
+	if a, err := offline.Decide(ctx, pending[0].ID, true, "offline"); err == nil || a.Status != "pending" {
+		t.Fatalf("consumed disconnected approval: %v %v", a, err)
+	}
 	r.close()
 	r.open()
 	a, err := r.m.Decide(ctx, pending[0].ID, false, "test")
@@ -262,4 +266,62 @@ func TestLocalFullStopAfterUpgrade(t *testing.T) {
 	if s := <-rt.started; s.SessionID != "native-id" || s.Prompt != resumeInstruction {
 		t.Fatal("replayed initial request")
 	}
+}
+
+// An exit after claiming a queued input, but before recording the response,
+// must not send a second prompt. It remains available for explicit withdrawal.
+func TestLocalClaimedInputAfterUpgrade(t *testing.T) {
+	rt := &pauseRuntime{started: make(chan agent.Spec, 4), name: "claude-code"}
+	r := newLocalRig(t, rt)
+	ctx := t.Context()
+	task, err := r.m.Create(ctx, CreateReq{Node: "desktop", Runtime: rt.Name(), Workspace: "repo", Instruction: "original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "native thread", func() bool { task, _ = r.m.store.GetTask(ctx, task.ID); return task.SessionID != "" })
+	p := &PendingInput{ID: "pending-1", Text: "check before retry", inherited: "high"}
+	if err := r.m.claimInput(ctx, task.ID, p); err != nil {
+		t.Fatal(err)
+	}
+	r.close()
+	r.open()
+	got := r.m.TaskControls(ctx, task).Pending
+	if got == nil || got.ID != p.ID || got.inherited != p.inherited || got.Error == "" || got.Text != p.Text {
+		t.Fatal(got)
+	}
+	if err := r.m.TaskAction(ctx, task.ID, TaskAction{Mode: "withdraw", Ticket: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.n.Cancel(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, r.m.store, task.ID, store.TaskCanceled)
+	r.close()
+	r.open()
+	if got := r.m.TaskControls(ctx, task).Pending; got != nil || len(rt.started) != 1 {
+		t.Fatal("duplicated stale input")
+	}
+}
+
+func TestHubOnlyStepsBlockPlannedSwap(t *testing.T) {
+	m := New(nil)
+	m.delivery.active = map[string]context.CancelFunc{"verify": func() {}}
+	ok := func() error { return nil }
+	if m.PrepareHubUpgrade(ok) == nil || m.updating {
+		t.Fatal("interrupted delivery")
+	}
+	delete(m.delivery.active, "verify")
+	m.packs.active = map[string]func(){"external": func() {}}
+	if m.PrepareHubUpgrade(ok) == nil || m.updating {
+		t.Fatal("interrupted plugin")
+	}
+	delete(m.packs.active, "external")
+	if m.PrepareHubUpgrade(func() error { return errors.New("busy pairing") }) == nil || m.updating {
+		t.Fatal("failed swap paused work")
+	}
+	if err := m.PrepareHubUpgrade(ok); err != nil || !m.updating {
+		t.Fatal("idle swap rejected", err)
+	}
+	m.queueDelivery(t.Context(), store.WorkflowRun{ID: "late"})
+	m.queuePack(t.Context(), store.WorkflowRun{ID: "late"})
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -135,6 +136,18 @@ type controller interface {
 	act(Action) error
 }
 
+// Sent on the private panel socket only. The marker expires with the
+// current invitation. The node still checks the authenticated peer ID.
+const ownBeaconHeader = "X-Lifeagent-Own-Beacon"
+
+func (h *Hub) SetLocalBeacon(r *http.Request) {
+	h.Lock()
+	defer h.Unlock()
+	if d := h.lan.beacon; d != nil {
+		r.Header.Set(ownBeaconHeader, d.id)
+	}
+}
+
 func management(c controller, workbench bool) http.HandlerFunc {
 	routes := pairpanel.Routes{API: "/api/pairing"}
 	if workbench {
@@ -177,6 +190,10 @@ func management(c controller, workbench bool) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(c.view())
+		v := c.view()
+		if id := r.Header.Get(ownBeaconHeader); !workbench && id != "" {
+			v.Nearby = slices.DeleteFunc(v.Nearby, func(n pairing.Nearby) bool { return n.ID == id })
+		}
+		json.NewEncoder(w).Encode(v)
 	}
 }

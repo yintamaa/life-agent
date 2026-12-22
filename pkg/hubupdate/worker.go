@@ -33,10 +33,14 @@ type Worker struct {
 	NodeEnabled, Open, Debug bool
 	Protocol                 int
 	HTTP, Link               net.Listener `json:"-"`
-	ready                    *os.File
+	// BeforeUpgrade runs only for a planned handover, never for a full
+	// shutdown. A refusal keeps the old Hub and its listeners intact.
+	BeforeUpgrade func() error `json:"-"`
+	ready         *os.File
+	initialized   chan struct{}
 }
 
-type identity struct {
+type Identity struct {
 	Role     string `json:"role"`
 	PID      int    `json:"pid"`
 	Version  string `json:"version"`
@@ -45,7 +49,7 @@ type identity struct {
 
 // Ready must be called after the host has initialized its resources.
 func (w *Worker) Ready() error {
-	id := identity{Role: w.Role, PID: os.Getpid(), Version: "dev", Protocol: protocol}
+	id := Identity{Role: w.Role, PID: os.Getpid(), Version: "dev", Protocol: protocol}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
 			switch s.Key {
@@ -58,7 +62,7 @@ func (w *Worker) Ready() error {
 			}
 		}
 	}
-	defer w.ready.Close()
+	close(w.initialized)
 	return json.NewEncoder(w.ready).Encode(id)
 }
 
@@ -74,8 +78,9 @@ func inherit(fd uintptr) (net.Listener, error) {
 // RunWorker ties the child to the launcher's lifetime. EOF on the control
 // pipe also handles an unexpectedly lost parent without polling its PID.
 func RunWorker(run func(context.Context, *Worker) error) error {
-	var w Worker
-	if err := json.NewDecoder(os.Stdin).Decode(&w); err != nil || w.Protocol != protocol ||
+	w := Worker{initialized: make(chan struct{})}
+	in := json.NewDecoder(os.Stdin)
+	if err := in.Decode(&w); err != nil || w.Protocol != protocol ||
 		(w.Role != Hub && w.Role != Node && w.Role != Check) || w.SocketDir == "" {
 		return errors.New("无效的工作进程启动参数")
 	}
@@ -102,17 +107,59 @@ func RunWorker(run func(context.Context, *Worker) error) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
+	go func() {
+		defer cancel()
+		var op string
+		for in.Decode(&op) == nil {
+			if op != "prepare" || w.Role != Hub {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-w.initialized:
+			}
+			var reason string
+			if w.BeforeUpgrade != nil {
+				if err := w.BeforeUpgrade(); err != nil {
+					reason = err.Error()
+				}
+			}
+			if json.NewEncoder(w.ready).Encode(reason) != nil {
+				return
+			}
+		}
+	}()
 	return run(ctx, &w)
 }
 
 type child struct {
-	identity
+	Identity
 	image  string
 	cmd    *exec.Cmd
 	in     io.WriteCloser
+	out    *os.File
 	exited chan struct{}
 	err    error // published by close(exited)
+}
+
+// The preflight process has already exited. Ask the serving Hub to
+// atomically check and suspend work which cannot leave that process.
+func (c *child) prepare() error {
+	if err := c.out.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		return err
+	}
+	if err := json.NewEncoder(c.in).Encode("prepare"); err != nil {
+		return err
+	}
+	var reason string
+	if err := json.NewDecoder(c.out).Decode(&reason); err != nil {
+		return err
+	}
+	if reason != "" {
+		return errors.New(reason)
+	}
+	return nil
 }
 
 func (c *child) stop() error {
@@ -134,8 +181,13 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer r.Close()
 	defer ready.Close()
+	keep := false
+	defer func() {
+		if !keep {
+			r.Close()
+		}
+	}()
 	c := &child{image: image, cmd: exec.Command(image, WorkerArg), exited: make(chan struct{})}
 	cmd := c.cmd
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -177,11 +229,15 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 	if err = r.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
 		return abort(err)
 	}
-	if err = json.NewDecoder(r).Decode(&c.identity); err != nil {
+	if err = json.NewDecoder(r).Decode(&c.Identity); err != nil {
 		return abort(err)
 	}
 	if c.Protocol != protocol || c.Role != role || c.PID != cmd.Process.Pid {
 		return abort(errors.New("进程协议不兼容"))
+	}
+	if role == Hub {
+		c.out, keep = r, true
+		go func() { <-c.exited; r.Close() }()
 	}
 	return c, nil
 }

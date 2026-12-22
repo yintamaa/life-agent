@@ -168,3 +168,46 @@ func TestDiscoverAndJoinOnLAN(t *testing.T) {
 		t.Fatal("saved pairing should not switch the node")
 	}
 }
+
+func TestUpgradeKeepsPendingPairingAndHidesOwnHub(t *testing.T) {
+	h, err := NewHub(t.Context(), t.TempDir(), "desktop", nil)
+	must(t, err)
+	h.lan.code, h.lan.until = "temporary", time.Now().Add(time.Minute)
+	if err := h.PrepareUpgrade(); err == nil {
+		t.Fatal("dropped live invite")
+	}
+	first, second := pairing.NewBeacon(), pairing.NewBeacon()
+	h.lan.beacon = &publication{id: first, cancel: func() {}}
+	n, err := NewNode(t.Context(), node.Config{DataDir: t.TempDir(), Name: "remote"}, "/bin/true", "", "")
+	must(t, err)
+	defer n.Close()
+	n.browser = &browser{list: pairing.NearbyList{}, cancel: func() {}}
+	for _, id := range []string{first, second} {
+		v, ok := pairing.Candidate(id, netip.MustParseAddrPort("192.168.1.6:32163"), pairing.LAN)
+		if !ok {
+			t.Fatal("invalid test fixture")
+		}
+		n.observe(n.browser, v, false)
+	}
+	r := httptest.NewRequest("GET", "/api/this-node", nil)
+	r.Header.Set("X-Lifeagent-Admin", "1")
+	h.SetLocalBeacon(r)
+	w := httptest.NewRecorder()
+	n.Panel()(w, r)
+	var v View
+	must(t, json.NewDecoder(w.Body).Decode(&v))
+	if len(v.Nearby) != 1 || v.Nearby[0].ID != second {
+		t.Fatal("own beacon or missing other Hub", v.Nearby)
+	}
+	h.hide()
+	h.lan.code = ""
+	q := h.request(Peer{Name: "test"}, "123456789012")
+	if err := h.PrepareUpgrade(); err == nil {
+		t.Fatal("dropped pending confirmation")
+	}
+	delete(h.pending, q.Key)
+	must(t, h.PrepareUpgrade())
+	if err := h.act(Action{Op: "invite"}); err != errUpdating {
+		t.Fatal("accepted invite during drain")
+	}
+}

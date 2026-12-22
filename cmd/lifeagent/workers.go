@@ -221,9 +221,7 @@ func queryLocal(ctx context.Context, w *hubupdate.Worker) (localStatus, *http.Tr
 	return status, tr, nil
 }
 
-// Only expose the panel, behind the Hub's LocalPanel check. The private
-// status route and any authorization headers stay on their original side.
-func connectLocal(ctx context.Context, w *hubupdate.Worker, status localStatus, tr *http.Transport, m *work.Manager) (http.HandlerFunc, error) {
+func connectLocal(ctx context.Context, w *hubupdate.Worker, status localStatus, m *work.Manager) error {
 	ready := m.ReserveLocal(status.Info.Name)
 	srv := &http.Server{Handler: http.HandlerFunc(m.ServeLocalNode), ReadHeaderTimeout: 5 * time.Second}
 	context.AfterFunc(ctx, func() { _ = srv.Close() })
@@ -233,13 +231,19 @@ func connectLocal(ctx context.Context, w *hubupdate.Worker, status localStatus, 
 		select {
 		case <-ready:
 		case err := <-done:
-			return nil, err
+			return err
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		case <-time.After(30 * time.Second):
-			return nil, fmt.Errorf("等待本机节点对账超时")
+			return fmt.Errorf("等待本机节点对账超时")
 		}
 	}
+	return nil
+}
+
+// Only expose the panel, behind the Hub's LocalPanel check. The private
+// status route and any authorization headers stay on their original side.
+func localPanel(tr *http.Transport, hub *pairlink.Hub) http.HandlerFunc {
 	proxy := &httputil.ReverseProxy{Transport: tr, Rewrite: func(r *httputil.ProxyRequest) {
 		r.Out.URL.Scheme = "http"
 		r.Out.URL.Host = "node"
@@ -247,9 +251,10 @@ func connectLocal(ctx context.Context, w *hubupdate.Worker, status localStatus, 
 		r.Out.URL.RawPath, r.Out.URL.RawQuery = "", ""
 		r.Out.Host = "node"
 		r.Out.Header = http.Header{}
+		hub.SetLocalBeacon(r.Out)
 		for _, k := range []string{"X-Lifeagent-Admin", "Content-Type"} {
 			r.Out.Header.Set(k, r.In.Header.Get(k))
 		}
 	}}
-	return proxy.ServeHTTP, nil
+	return proxy.ServeHTTP
 }

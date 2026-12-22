@@ -278,7 +278,7 @@ func (m *Manager) queueDelivery(parent context.Context, r store.WorkflowRun) {
 	if m.delivery.active == nil {
 		m.delivery.active = make(map[string]context.CancelFunc)
 	}
-	if len(m.delivery.active) >= 3 || m.delivery.active[r.ID] != nil || r.Delivery.Next > time.Now().Unix() {
+	if m.updating || len(m.delivery.active) >= 3 || m.delivery.active[r.ID] != nil || r.Delivery.Next > time.Now().Unix() {
 		return
 	}
 	latest, err := m.store.WorkflowRun(parent, r.ID)
