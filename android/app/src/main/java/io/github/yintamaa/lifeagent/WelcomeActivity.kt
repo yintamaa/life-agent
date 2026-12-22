@@ -1,6 +1,13 @@
 package io.github.yintamaa.lifeagent
 
+import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 import io.github.yintamaa.lifeagent.mobile.Invite
+import io.github.yintamaa.lifeagent.mobile.Routes
+import android.content.ClipboardManager
+import android.view.inputmethod.EditorInfo
+import android.text.Editable
+import android.text.TextWatcher
+import android.text.InputFilter
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -38,6 +45,11 @@ class WelcomeActivity : Activity() {
     private var manual = false
     private var entry = ""
     private var relay = ""
+    private val defaultRelay = Routes.relayRoot(BuildConfig.DEFAULT_RELAY)
+    private var custom = false
+    private var waiting: TextView? = null
+    private var countdown: TextView? = null
+    private var retryInvite: Invite? = null
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
     override fun onCreate(state: Bundle?) {
@@ -52,6 +64,7 @@ class WelcomeActivity : Activity() {
         manual = state?.getBoolean("manual") ?: false
         entry = state?.getString("entry") ?: ""
         relay = state?.getString("relay") ?: ""
+        custom = state?.getBoolean("custom") ?: false
         render()
     }
 
@@ -83,73 +96,137 @@ class WelcomeActivity : Activity() {
     private fun render(error: String = "") {
         layout(!manual)
         if (manual) {
-            label("输入 Hub 配对码", 25, true)
-            label("输入电脑生成的 12 位码。使用 9 位匹配码时，请同时填写中继地址。")
-            space(16)
-            val input = EditText(this).apply {
-                id = android.R.id.edit
-                hint = "XXXX  XXXX  XXXX"
-                setText(entry)
-                setSelection(text.length)
-                typeface = Typeface.MONOSPACE
-                gravity = Gravity.CENTER
-                setTextColor(ink)
-                setHintTextColor(muted)
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                isSingleLine = true
-                minHeight = dp(60)
-                setOnEditorActionListener { _, _, _ -> submit(text.toString(), false); true }
-            }
-            column.addView(input, MATCH_PARENT, WRAP_CONTENT)
-            val server = EditText(this).apply {
-                hint = "中继地址 https://…"
-                contentDescription = "公网中继地址"
-                setText(relay)
-                setTextColor(ink)
-                setHintTextColor(muted)
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                isSingleLine = true
-                minHeight = dp(52)
-                setOnEditorActionListener { _, _, _ -> submit(input.text.toString(), false); true }
-            }
-            fun updateRelay() {
-                server.visibility = if (input.text.toString().replace(" ", "").matches(Regex("[0-9]{9}"))) View.VISIBLE else View.GONE
-            }
-            column.addView(server, MATCH_PARENT, WRAP_CONTENT)
-            input.addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { updateRelay() }
-                override fun afterTextChanged(s: android.text.Editable?) {}
-            })
-            server.addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { relay = s.toString() }
-                override fun afterTextChanged(s: android.text.Editable?) {}
-            })
-            updateRelay()
-            if (error.isNotEmpty()) label(error, 15)
-            space(16)
-            action("请求配对", true) { submit(input.text.toString(), false) }
-            action("返回", plain = true) { manual = false; render() }
+            manualEntry(error)
             return
         }
         label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
-        label("在电脑打开「设备配对」生成配对码。\n自动尝试局域网、Tailscale 和已配置的公网中继。", 15)
+        label("在电脑工作台右上角打开「设备配对」。\n用手机扫码，再回电脑确认。", 15)
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
-        if (error.isNotEmpty()) label(error, 15)
+        if (error.isNotEmpty()) feedback(error)
         space(16)
-        action("扫码连接", true) {
+        retryInvite?.let { saved -> action("重试连接", true) { start(saved) } }
+        action("扫码连接", retryInvite == null) {
+            retryInvite = null
             when {
                 !packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) -> useCode()
                 checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> scanHub()
                 else -> requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
             }
         }
-        action("输入 Hub 配对码") { manual = true; render() }
+        action("输入 Hub 配对码") { retryInvite = null; manual = true; render() }
+        label("不在同一网络？在电脑选「跨网连接」，也可复制邀请后到输码页粘贴。", 14)
         if (previous.configured) {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
             action(cancel, plain = true) { finish() }
         }
+    }
+
+    private fun EditText.afterChange(block: (String) -> Unit) {
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = block(s.toString())
+        })
+    }
+
+    private fun manualEntry(error: String) {
+        label("输入 Hub 配对码", 24, true)
+        label("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。", 15)
+        space(8)
+        val input = EditText(this).apply {
+            id = android.R.id.edit
+            hint = "配对码或跨网邀请"
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+            setHintTextColor(muted)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+            minHeight = dp(56)
+            // The envelope is case sensitive. Never let the IME capitalize it.
+            filters = arrayOf(InputFilter.LengthFilter(2049))
+            setText(entry)
+            setSelection(text.length)
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setOnEditorActionListener { _, _, _ -> submit(text.toString(), false); true }
+        }
+        column.addView(input, MATCH_PARENT, WRAP_CONTENT)
+        val guidance = label("", 14)
+        val toggle = CheckBox(this).apply {
+            text = "使用自建中继"
+            setTextColor(ink)
+            minHeight = dp(48)
+            isChecked = custom
+        }
+        column.addView(toggle)
+        val server = EditText(this).apply {
+            hint = "中继 HTTPS 地址"
+            contentDescription = "公网中继地址"
+            setTextColor(ink)
+            setHintTextColor(muted)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+            minHeight = dp(52)
+            filters = arrayOf(InputFilter.LengthFilter(513))
+            setText(relay)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setOnEditorActionListener { _, _, _ -> submit(entry, false); true }
+        }
+        column.addView(server, MATCH_PARENT, WRAP_CONTENT)
+        val issue = feedback(error)
+        server.afterChange { relay = it; issue.visibility = View.GONE }
+        if (error == cameraHint) issue.setTextColor(muted)
+        fun updateRelay() {
+            val short = Invite.matchCode(entry) != null
+            val address = short && (defaultRelay == null || custom)
+            toggle.visibility = if (short && defaultRelay != null) View.VISIBLE else View.GONE
+            server.visibility = if (address) View.VISIBLE else View.GONE
+            guidance.text = when {
+                entry.trim().startsWith(Invite.RELAY_PREFIX) -> Invite.parse(entry)?.let {
+                    "跨网邀请 · " + it.origin.removePrefix("https://")
+                } ?: "邀请不完整，请重新复制。"
+                address && defaultRelay == null -> "此版本没有默认中继。可粘贴电脑复制的完整邀请，或在下方填写自建中继地址。"
+                address -> "填写电脑上的中继地址。无需注册密钥。"
+                short -> "默认中继 · " + defaultRelay?.removePrefix("https://")
+                else -> ""
+            }
+            guidance.visibility = if (guidance.text.isEmpty()) View.GONE else View.VISIBLE
+        }
+        input.afterChange {
+            entry = it
+            issue.visibility = View.GONE
+            updateRelay()
+        }
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            custom = enabled
+            issue.visibility = View.GONE
+            updateRelay()
+        }
+        updateRelay()
+        action("请求配对", true) { submit(entry, false) }
+        action("粘贴邀请") {
+            // Reading the clipboard is always a deliberate action.
+            val clip = runCatching { getSystemService(ClipboardManager::class.java).primaryClip }.getOrNull()
+            val value = if (clip != null && clip.itemCount == 1) clip.getItemAt(0).text?.toString()?.trim() else null
+            if (value != null && (Invite.parse(value) != null || Invite.matchCode(value) != null)) {
+                input.setText(value)
+                input.setSelection(value.length)
+            } else {
+                issue.setTextColor(color("#A1392C", "#FFB0A3"))
+                issue.text = "没有找到配对邀请。请在电脑上点「复制邀请」。"
+                issue.visibility = View.VISIBLE
+            }
+        }
+        action("返回", plain = true) { manual = false; render() }
+    }
+
+    private fun feedback(error: String) = label(error, 14).apply {
+        setTextColor(color("#A1392C", "#FFB0A3"))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        if (error.isEmpty()) visibility = View.GONE
     }
 
     // Get permission before handing off to ZXing: otherwise a denial is
@@ -162,12 +239,13 @@ class WelcomeActivity : Activity() {
 
     private fun useCode() {
         manual = true
-        render("无需相机权限，直接输入电脑显示的配对码即可。")
+        render(cameraHint)
     }
 
     companion object {
         const val EXTRA_REVOKED = "previous_authorization_revoked"
         private const val CAMERA_REQUEST = 381
+        private const val cameraHint = "无需相机权限，直接输入电脑显示的配对码即可。"
     }
 
     @Deprecated("Activity result callback")
@@ -180,23 +258,49 @@ class WelcomeActivity : Activity() {
     private fun submit(value: String, qr: Boolean) {
         if (enrollment != null) return
         if (!qr) entry = value
-        val invite = Invite.parse(value, qr, relay)
+        val target = if (custom || defaultRelay == null) relay else defaultRelay
+        val invite = Invite.parse(value, qr, target)
         if (invite == null) {
-            render(if (qr) "请扫描电脑工作台显示的配对码，下载页二维码只能用来安装。" else if (value.replace(" ", "").length == 9) "请核对 9 位匹配码，填写中继的 HTTPS 根地址。" else "请核对 12 位配对码。")
+            render(when {
+                qr -> "请扫描电脑工作台显示的配对码，下载页二维码只能用来安装。"
+                Invite.matchCode(value) != null -> "请粘贴完整跨网邀请，或核对中继的 HTTPS 根地址。"
+                value.filterNot { it.isWhitespace() }.matches(Regex("[0-9]{8}")) -> "8 位确认数字要在电脑上输入。请在这里填写电脑生成的配对码。"
+                else -> "请核对 12 位配对码、9 位匹配码或完整跨网邀请。"
+            })
             return
         }
+        start(invite)
+    }
+
+    private fun start(invite: Invite) {
+        if (enrollment != null) return
+        retryInvite = null
         val attempt = Enrollment(invite, prefs.deviceName)
         enrollment = attempt
         progress("正在连接电脑…")
         Thread {
             try {
                 val digits = attempt.begin()
-                post(attempt) { progress("在电脑上确认", digits) }
-                val end = SystemClock.elapsedRealtime() + 120000
+                val end = SystemClock.elapsedRealtime() + attempt.remaining * 1000L
+                post(attempt) {
+                    progress("在电脑上确认", digits)
+                    tick(attempt, end)
+                }
                 while (SystemClock.elapsedRealtime() < end && enrollment === attempt) {
-                    Thread.sleep(1200)
+                    Thread.sleep((end - SystemClock.elapsedRealtime()).coerceIn(1L, 1200L))
                     if (enrollment !== attempt) break
-                    val hub = attempt.poll() ?: continue
+                    val hub = try {
+                        attempt.poll()
+                    } catch (e: java.io.IOException) {
+                        if (e is PhonePaths.Revoked) throw PairError("这台手机的授权已失效，请重新配对。")
+                        if (ConnectionIssue.identityFailure(e)) throw e
+                        post(attempt) { waiting?.text = "连接暂时中断，正在重连。无需重新扫码。" }
+                        continue
+                    }
+                    if (hub == null) {
+                        post(attempt) { waiting?.text = "等待电脑允许配对" }
+                        continue
+                    }
                     post(attempt) { enter(hub) }
                     return@Thread
                 }
@@ -205,25 +309,41 @@ class WelcomeActivity : Activity() {
             } catch (e: Exception) {
                 attempt.cancel()
                 post(attempt) {
-                    fail(when (e) {
-                        is PairError -> e.message.orEmpty()
-                        is javax.net.ssl.SSLException -> "无法核实工作台身份，请在电脑重新生成配对码。"
-                        else -> "连不上电脑。请核对配对码和电脑端的连接状态，保持工作台开启后重试。"
+                    val identity = ConnectionIssue.identityFailure(e)
+                    if (!manual && e is java.io.IOException && !identity) retryInvite = invite
+                    fail(when {
+                        e is PairError -> e.message.orEmpty()
+                        identity -> "无法核实工作台身份，请在电脑重新生成配对码。"
+                        else -> if (invite.code.length == 9) "未连上电脑。请确认电脑的中继在线、邀请未过期，再试一次。"
+                            else "未连上电脑。请连接同一网络，或在电脑选「跨网连接」重新扫码。"
                     })
                 }
             }
         }.start()
     }
 
+    private fun tick(attempt: Enrollment, end: Long) {
+        if (enrollment !== attempt || isFinishing || isDestroyed) return
+        val seconds = ((end - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0)
+        countdown?.text = if (seconds > 0) "剩余 ${seconds / 60} 分 ${seconds % 60} 秒" else "正在核对结果…"
+        if (seconds > 0) countdown?.postDelayed({ tick(attempt, end) }, 1000)
+    }
+
     private fun progress(title: String, digits: String = "") {
         layout(false)
         label(title, 25, true)
         if (digits.isNotEmpty()) {
-            label("在电脑的配对请求里输入下方数字。只在自己的电脑上确认。")
-            enrollment?.name?.takeIf { it.isNotBlank() }?.let { label(it, 14) }
-            space(18)
-            label(digits.chunked(4).joinToString("  "), 32, true)
-            label("确认后自动进入工作台", 14)
+            enrollment?.let { label(listOfNotNull(it.name.takeIf(String::isNotBlank), it.selected?.title).joinToString(" · "), 14) }
+            label("在自己的电脑上输入下方数字，点「允许配对」。", 16)
+            space(12)
+            label(digits.chunked(4).joinToString("  "), 30, true).apply {
+                contentDescription = digits.toList().joinToString(" ")
+                typeface = Typeface.MONOSPACE
+                setSingleLine()
+                setAutoSizeTextTypeUniformWithConfiguration(16, 30, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }
+            countdown = label("", 14)
+            waiting = label("等待电脑允许配对", 14).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         } else {
             column.addView(ProgressBar(this))
         }
@@ -285,8 +405,9 @@ class WelcomeActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) {
         out.putBoolean("manual", manual)
-        out.putString("relay", relay)
-        out.putString("entry", findViewById<EditText>(android.R.id.edit)?.text?.toString() ?: entry)
+        out.putString("relay", relay.take(512))
+        out.putBoolean("custom", custom)
+        if (entry.length <= 2048) out.putString("entry", entry)
         super.onSaveInstanceState(out)
     }
 
@@ -296,8 +417,8 @@ class WelcomeActivity : Activity() {
         cornerRadius = dp(16).toFloat()
     }
 
-    private fun label(value: String, size: Int = 16, bold: Boolean = false) {
-        column.addView(TextView(this).apply {
+    private fun label(value: String, size: Int = 16, bold: Boolean = false): TextView {
+        val view = TextView(this).apply {
             text = value
             textSize = size.toFloat()
             setTextColor(if (bold) ink else muted)
@@ -306,7 +427,9 @@ class WelcomeActivity : Activity() {
             val pad = dp(6)
             setPadding(pad, pad, pad, pad)
             setLineSpacing(dp(3).toFloat(), 1f)
-        }, MATCH_PARENT, WRAP_CONTENT)
+        }
+        column.addView(view, MATCH_PARENT, WRAP_CONTENT)
+        return view
     }
 
     private fun action(title: String, primary: Boolean = false, plain: Boolean = false, run: () -> Unit) {

@@ -65,13 +65,24 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "relay" {
 		fs := flag.NewFlagSet("relay", flag.ExitOnError)
 		listen := fs.String("listen", "127.0.0.1:7790", "relay behind HTTPS reverse proxy")
+		managed := fs.Bool("managed", false, "serve a dedicated public relay for verified device identities (loopback behind HTTPS only)")
 		fs.Parse(os.Args[2:])
 		secret := os.Getenv("LIFEAGENT_RELAY_SECRET")
-		if len(secret) < 24 {
+		var handler http.Handler
+		if *managed {
+			host, _, err := net.SplitHostPort(*listen)
+			if err != nil || !net.ParseIP(host).IsLoopback() || secret != "" {
+				slog.Error("默认中继需独立部署在本机回环地址后方，不能与密钥中继混用")
+				os.Exit(1)
+			}
+			handler = pairlink.ManagedRelay()
+		} else if len(secret) < 24 {
 			slog.Error("请设置至少 24 字符的 LIFEAGENT_RELAY_SECRET")
 			os.Exit(1)
+		} else {
+			handler = pairlink.Relay(secret)
 		}
-		srv := &http.Server{Addr: *listen, Handler: pairlink.Relay(secret), ReadHeaderTimeout: 8 * time.Second}
+		srv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 8 * time.Second, MaxHeaderBytes: 16384}
 		slog.Info("relay listening", "address", *listen)
 		if err := srv.ListenAndServe(); err != nil {
 			slog.Error("relay", "err", err)

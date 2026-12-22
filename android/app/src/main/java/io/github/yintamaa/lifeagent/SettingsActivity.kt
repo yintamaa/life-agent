@@ -98,7 +98,6 @@ class SettingsActivity : Activity() {
         section("连接状态")
         if (hub.pin.isNotEmpty()) {
             paths = text("").apply { setLineSpacing(0f, 1.4f) }
-            hint("按上方顺序自动连接。在电脑「设备配对」中配置线路。")
             pathCheck = button("立即检测") {
                 requestedAt = System.currentTimeMillis()
                 pathCheck?.apply { text = "检测中…"; isEnabled = false }
@@ -327,11 +326,7 @@ class SettingsActivity : Activity() {
             pathCheck?.isEnabled = !report.revoked && !checking
             pathCheck?.text = if (checking) "检测中…" else "立即检测"
             val checked = if (report.at > 0) "\n上次检测 " + SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(report.at)) else ""
-            view.text = report.describe() + checked + when {
-                report.revoked -> "\n授权已失效，请重新配对。"
-                report.active == null && report.at > 0 -> "\n请检查电脑工作台和网络，恢复后会自动重试。"
-                else -> ""
-            }
+            view.text = report.describe() + checked + "\n\n" + report.guidance()
         }
         val pending = try { Outbox.get(this).count() } catch (e: Exception) { -1 }
         status.text = buildString {

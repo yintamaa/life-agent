@@ -51,7 +51,7 @@ android:              ## Android App → android/app/build/outputs/apk/release/a
 ios-source:            ## committed Xcode sources and the shared welcome images
 	mkdir -p bin
 	git archive --format=zip --prefix=life-agent-ios/ -o bin/life-agent-ios-source.zip HEAD \
-		ios scripts/ios-test.sh docs/ios.md docs/pairing.md docs/guide.md AGENTS.md \
+		ios pkg/pairing/default-relay.txt scripts/ios-test.sh docs/ios.md docs/pairing.md docs/guide.md AGENTS.md \
 		android/app/src/main/res/drawable-nodpi/sunset.png \
 		android/app/src/main/res/drawable-nodpi/sunset_night.png
 

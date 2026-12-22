@@ -1,5 +1,6 @@
 // Run after make build. Only use a fresh local Hub, with no projects, grants or invitations.
 import assert from "node:assert/strict";
+import { checkPairingStates } from "./pairing-states.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -228,8 +229,9 @@ try {
     await other.locator(".setup-check").first().waitFor();
     assert.equal(await other.locator("a[href^='/pairing']").count(), 0);
   }
+  await checkPairingStates(context, origin, state);
   assert.deepEqual(failures, []);
-  console.log("Pairing entry, keyboard return, unsent draft and client restrictions passed.");
+  console.log("Pairing entry, relay choices, clipboard fallback, keyboard return, unsent draft and client restrictions passed.");
 } finally {
   await browser?.close();
   if (hub?.pid && hub.exitCode === null && hub.signalCode === null) {

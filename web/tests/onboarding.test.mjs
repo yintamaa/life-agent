@@ -48,7 +48,8 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     const first = screen("phone").split("<details")[0];
     assert.match(first, /扫码或输入 12 位配对码/);
     assert.match(first, /局域网、Tailscale 和已配置的公网中继/);
-    assert.match(first, /9 位匹配码和中继地址/);
+    assert.match(first, /跨网连接.*扫码或粘贴完整邀请.*同一默认中继.*9 位匹配码/);
+    assert.match(first, /8 位数字.*允许配对/);
     assert.match(first, /手机设置 → 连接状态/);
     assert.match(first, /打开设备配对/);
     assert.match(first, /href="\/pairing\?from=desk" target="_blank" rel="noopener noreferrer"/);

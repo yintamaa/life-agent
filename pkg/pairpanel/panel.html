@@ -56,14 +56,41 @@
   <div id="loading" role="status">正在读取设备…</div>
   <div id="content" hidden>
     <div id="requests" aria-label="待确认的设备" aria-live="polite"></div>
+    <section id="node" hidden>
+      <h2>添加其他 Hub</h2>
+      <p>在另一台电脑打开「设备配对」，生成配对码或复制跨网邀请。</p>
+      <form id="nearby">
+        <label>Hub 配对码<input id="digits" required placeholder="12 位直连码、9 位匹配码或跨网邀请" autocapitalize="off" autocomplete="off" maxlength="2049" spellcheck="false"></label>
+        <button class="go">请求配对</button>
+      </form>
+      <small id="nodeHint"></small>
+      <small>一次只能连接一个 Hub。切换后，新 Hub 可以访问这台电脑已共享的工作区和会话。</small>
+    </section>
     <section id="networkPanel" hidden>
       <div id="before">
-        <div>
+        <div class="choice">
           <h2>连接手机或另一台电脑</h2>
-          <p>扫码或输入配对码，再回到这里确认。跨网可用 Tailscale 或已配置的公网中继。</p>
-          <label class="grant"><input type="checkbox" id="auto" checked>同时在局域网和 Tailscale 上接收连接</label>
+          <div class="mode" role="group" aria-label="设备所在网络">
+            <button id="same" aria-pressed="true"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#wifi"/></svg>同一网络</button>
+            <button id="across" aria-pressed="false"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>跨网连接</button>
+          </div>
+          <div id="localIntro">
+            <p>连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。</p>
+            <label class="grant" id="autoLabel"><input type="checkbox" id="auto" checked>同时在局域网和 Tailscale 上接收连接</label>
+          </div>
+          <div id="crossIntro" hidden>
+            <div class="meta"><b id="crossState" role="status"></b><span id="origin"></span></div>
+            <p id="crossHint"></p>
+          </div>
           <div class="actions">
             <button class="go" id="generate"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#qricon"/></svg>生成配对码</button>
+            <button class="go" id="useDefault" hidden>启用默认中继</button>
+            <button class="go" id="checkRelay" hidden>重新检测</button>
+            <button id="configure" hidden>使用自建中继</button>
+            <button id="stopRelay" hidden>停用中继</button>
+            <button id="backLocal" hidden>改用同一网络</button>
+          </div>
+          <div class="actions" id="downloads">
             {{if .Download}}<a class="download" href="{{.Download}}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#download"/></svg>下载 Android App</a>{{end}}
             {{if .IOSGuide}}<a class="download" href="{{.IOSGuide}}" target="_blank" rel="noopener noreferrer">iOS 安装指南（Xcode）</a>{{end}}
           </div>
@@ -96,11 +123,12 @@
       </div>
       <div id="invite" hidden>
         <img id="qr" alt="Hub 配对二维码">
-        <div><h2>扫码或输入配对码</h2>
-          <p>用 Android 或 iOS App 扫码，自动尝试可用线路。也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。</p>
+        <div><h2 id="inviteTitle">扫码或输入配对码</h2>
+          <p id="inviteHint">用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。</p>
           <div class="phrase"><strong id="phrase"></strong><button id="copyCode" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
           <small id="expires"></small>
-          <div class="actions"><button id="legacyQr" hidden>旧版二维码</button><button id="refreshCode">换一个码</button><button id="cancelCode">取消配对</button></div>
+          <textarea id="rawInvite" hidden readonly aria-label="完整跨网邀请" rows="3" spellcheck="false" autocomplete="off"></textarea>
+          <div class="actions"><button class="go" id="copyInvite" hidden>复制邀请</button><button id="legacyQr" hidden>旧版二维码</button><button id="refreshCode">换一个码</button><button id="cancelCode">取消配对</button></div>
         </div>
       </div>
       <p id="problem" class="warn" role="status"></p>
@@ -114,21 +142,12 @@
       <small id="pathHint"></small>
       <div class="actions" id="pathActions">
         <button id="enablePaths" hidden>启用两种直连</button>
-        <button id="showRelay" hidden>配置公网中继</button>
+        <button id="showRelay" hidden>查看跨网连接</button>
       </div>
     </section>
     <section id="peers">
       <div class="row"><h2 id="heading"></h2><small id="count"></small></div>
       <div id="list"></div>
-    </section>
-    <section id="node" hidden>
-      <h2>添加其他 Hub</h2>
-      <p>在另一台电脑的工作台点「设备配对 → 生成配对码」。配对后由你决定何时切换。</p>
-      <form id="nearby">
-        <label>Hub 配对码<input id="digits" required placeholder="输入 12 位配对码" autocapitalize="characters" autocomplete="off" maxlength="20" spellcheck="false"></label>
-        <button class="go">请求配对</button>
-      </form>
-      <small>一次只能连接一个 Hub。切换后，新 Hub 可以访问这台电脑已共享的工作区和会话。</small>
     </section>
     <div class="options" id="hub" hidden>
       <details id="netopts">
@@ -140,10 +159,10 @@
       <details id="advanced">
         <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>其他连接方式<span id="relayHint">Tailscale 与自建中继</span></summary>
         <div>
-          <div class="row"><h3>直连与中继匹配码</h3><button id="rotate">更换匹配码</button></div>
+          <div class="row"><h3>兼容连接的长期匹配码</h3><button id="rotate">更换匹配码</button></div>
           <strong id="code"></strong>
           <p id="codeHint"></p>
-          <p>手机显示 8 位确认数字，电脑之间互核 6 位。请求两分钟后过期。</p>
+          <p>手机显示 8 位确认数字，电脑之间互核 6 位。请求最多保留两分钟。</p>
           <h3>Tailscale 直连</h3>
           <p>两端接入同一 Tailscale 网络后，生成配对码即可直连。另一台电脑也能填写本机的 Tailscale Serve 地址和上方匹配码。</p>
           <div class="row"><h3>公网中继</h3><button id="disable" hidden>停用中继</button></div>
@@ -151,9 +170,9 @@
           <details id="options"><summary>配置自建中继</summary>
             <p>填写中继的 HTTPS 根地址。注册密钥仅在这台电脑填写。中继转发加密连接，配对管理页仅在本机可用。</p>
             <form id="setup">
-              <label>中继地址<input id="server" type="url" placeholder="https://relay.example.org" required></label>
-              <label>注册密钥<input id="secret" type="password" autocomplete="off" required></label>
-              <label class="grant" id="relayPrivate"><input id="alsoPrivate" type="checkbox" checked>配对后也在局域网和 Tailscale 上接收连接</label>
+              <label>中继地址<input id="server" autocomplete="off" type="url" placeholder="https://relay.example.org" required></label>
+              <label>注册密钥<input id="secret" type="password" autocomplete="new-password" required></label>
+              <label class="grant" id="relayPrivate"><input id="alsoPrivate" type="checkbox">配对后也在局域网和 Tailscale 上接收连接</label>
               <button class="go">保存并连接</button>
             </form>
           </details>

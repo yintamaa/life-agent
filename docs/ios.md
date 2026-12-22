@@ -16,11 +16,11 @@
 
 配对后与 Android 共用工作台。「小刺」显示目标、候选与验收记录，「消息」可查看历史日程。业务流程包在手机查看运行记录，创建、确认和重试请回到运行 Hub 的电脑工作台操作。手机管理授权不扩大这一范围。
 
-可以直接用完整仓库。若单独传给另一台 Mac，在完整仓库根目录运行 `make ios-source`，得到 `bin/life-agent-ios-source.zip`。该命令只取当前提交的源码和说明，不包含未提交改动、签名、个人配置或设备信息。解压后保留目录结构，工程会引用旁边 `android/` 下的两张共用插图。压缩包里没有可直接安装的 IPA。
+可以直接用完整仓库。若单独传给另一台 Mac，在完整仓库根目录运行 `make ios-source`，得到 `bin/life-agent-ios-source.zip`。该命令只取当前提交的源码和说明，不包含未提交改动、签名、个人配置或设备信息。解压后保留目录结构，工程会引用旁边 `android/` 下的两张共用插图和 `pkg/pairing/default-relay.txt` 中的预设地址。压缩包里没有可直接安装的 IPA。
 
 1. 在 Mac 使用已完成首次设置的 Xcode 16 或更高版本，打开 `ios/LifeAgent.xcodeproj`，选择 `LifeAgent` 方案和 iPhone 模拟器。运行到自己的手机时，在 Signing & Capabilities 选择本人的开发团队，按需改为该团队可用的 Bundle ID。
-2. 电脑更新到支持本版移动配对的 Hub。在电脑工作台的「设备配对」生成邀请。在手机点「扫码连接」，或「输入 Hub 配对码」输入 12 位码。拒绝相机权限也能手输。直连局域网时需允许本地网络访问。也可输入 9 位匹配码和中继 HTTPS 地址。
-3. 核对电脑上的请求是自己刚发起的，输入手机显示的 8 位数字并批准。之后从「会话」或「消息」进入[共享工作台](guide.md#会话思考等级与消息)。点击「更多 → 待我审批」检查任务、工具和完整输入，再确认单次决定。参数不明确时只可拒绝，请回电脑核对。
+2. 电脑更新到支持本版移动配对的 Hub。在电脑工作台的「设备配对」生成邀请。在手机点「扫码连接」，或「输入 Hub 配对码」输入 12 位码。拒绝相机权限也能手输。直连局域网时需允许本地网络访问。iOS 0.3.0 起，在电脑「跨网连接」生成邀请后可扫码或在输码页粘贴。[相同默认中继](pairing.md#默认公网中继)也可以只输 9 位。自建服务手输时需填写同一 HTTPS 根地址，无需注册密钥。
+3. 核对电脑名和连接线路，在电脑输入手机显示的 8 位数字并批准。等待期间若短暂断网，手机会在倒计时内继续查询同一请求。之后从「会话」或「消息」进入[共享工作台](guide.md#会话思考等级与消息)。点击「更多 → 待我审批」检查任务、工具和完整输入，再确认单次决定。参数不明确时只可拒绝，请回电脑核对。
 4. 「更多 → 手机设置」可查看管理授权、测试当前连接提醒、重新配对或删除本机连接。网络临时中断时等待重连。所有已知线路都失效时请恢复一条线路，或核实身份后重新生成邀请。更新旧版 Hub 后要重启 Hub，使新证书生效。电脑端撤销设备会立即终止连接。本机删除仅移除本机凭据，撤销授权仍从电脑操作。
 
 iOS 0.2.1 从「更多 → 手机设置 → 连接状态」查看[局域网、Tailscale 和公网中继](pairing.md#查看状态和换网)。前台约每 20 秒并行检测，换网及恢复前台时复查。后台使用 [App 刷新任务](https://developer.apple.com/documentation/swiftui/backgroundtask)，[由系统决定执行时机](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)。锁屏时凭据不可读取，不保证定时在线。
@@ -36,7 +36,7 @@ iOS 0.2.1 从「更多 → 手机设置 → 连接状态」查看[局域网、Ta
 
 ## 实现与验证
 
-`ios/Sources/LifeCore` 使用 Foundation、Network、Security 和 CryptoKit。宿主执行 `try Invite(text, qr: true)` 、`try Invite(code)` 或 `try Invite(code, relay: address)`，创建 `Enrollment(invite:deviceName:)`，调用 `begin()` 显示确认数字，定时调用 `poll()`。只有电脑批准且凭据验证通过后才能保存 Hub。取消时调用 `cancel()`。通过 `try HubClient(hub)` 发起工作台请求，通过 `await client.refresh()` 获取各条线路的状态。配对前只做身份探测和邀请交换。
+`ios/Sources/LifeCore` 使用 Foundation、Network、Security 和 CryptoKit。宿主执行 `try Invite(text, qr: true)` 、`try Invite(code)`、`try Invite(pastedText)` 或 `try Invite(code, relay: address)`，创建 `Enrollment(invite:deviceName:)`，调用 `begin()` 显示确认数字，定时调用 `poll()`。只有电脑批准且凭据验证通过后才能保存 Hub。取消时调用 `cancel()`。通过 `try HubClient(hub)` 发起工作台请求，通过 `await client.refresh()` 获取各条线路的状态。配对前只做身份探测和邀请交换。
 
 原生宿主负责钥匙串、扫码、应用生命周期、网络失败与授权恢复。TLS 公钥指纹、私网地址和服务端身份一起核验，重定向不跟随。公钥摘要、设备凭据和配对数字不注入网页。每个 Hub 在 App 内使用独立的虚拟来源。网页只能使用受限的资源加载和主框架请求通道。设备凭据仅保存在本机解锁时可用的钥匙串项。不要在日志、截图或仓库保存真实邀请或设备数据。
 

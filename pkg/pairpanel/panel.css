@@ -106,7 +106,7 @@ input,select { display:block; width:100%; min-width:0; max-width:100%; padding:1
 input[type=checkbox] { margin:0; width:20px; height:20px; flex:none; accent-color:var(--accent); }
 label.grant { display:flex; gap:9px; align-items:center; min-height:44px; cursor:pointer; margin-bottom:8px; }
 input[inputmode=numeric],#digits { font-family:ui-monospace,monospace; letter-spacing:.08em; font-size:16px; }
-#digits { text-transform:uppercase; }
+#digits { letter-spacing:normal; }
 #digits::placeholder { letter-spacing:0; font:14px system-ui; }
 #nearby { display:flex; align-items:flex-end; gap:12px; margin:0 0 14px; }
 #nearby label { margin:0; flex:auto; min-width:0; }
@@ -190,7 +190,30 @@ details > div { padding:8px 0 20px 31px; }
 #checks .away { color:var(--sub); }
 #pathActions,#singlePath { margin-top:10px; }
 #before .grant { color:var(--text); font-size:14px; }
-#before p { margin-bottom:4px; }
+#before p { margin-bottom:8px; max-width:31em; }
+.choice,#invite > div { min-width:0; }
+.choice .mode { margin:14px 0; background:color-mix(in srgb,var(--text) 7%,transparent); }
+.choice .mode button { min-height:44px; }
+#downloads { margin-top:6px; }
+#downloads:empty,#nodeHint:empty { display:none; }
+#crossIntro { margin-bottom:14px; }
+#crossState { font-size:14px; }
+#origin { overflow-wrap:anywhere; }
+#networkPanel[data-cross] #qr { width:min(264px,100%); }
+#rawInvite { display:block; margin-top:10px; width:100%; resize:vertical; font:14px/1.5 ui-monospace,monospace; border:1px solid var(--field); background:var(--surface); color:var(--text); border-radius:8px; padding:8px; }
+#nodeHint { color:var(--accent); margin-bottom:8px; }
+#requests .remaining { margin-top:6px; font-variant-numeric:tabular-nums; }
+#expires { font-variant-numeric:tabular-nums; }
+#requests input[inputmode] { max-width:20em; }
+@media (max-width:520px) {
+  .choice { width:100%; }
+  .choice .mode { display:grid; grid-template-columns:1fr 1fr; width:100%; }
+  .choice .mode button { padding-inline:4px; }
+  .choice .mode .icon { width:17px; }
+  #invite .actions { gap:8px; }
+  #networkPanel button,#networkPanel a { min-height:44px; }
+  #networkPanel[data-cross] #qr { width:min(238px,100%); }
+}
 @media (max-width:560px) {
   #checks { display:block; padding:0 16px; }
   #checks > div { display:flex; align-items:center; justify-content:space-between; margin:0; padding:10px 0; }

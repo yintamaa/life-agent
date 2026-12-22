@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -9,6 +11,17 @@ plugins {
 // Without them the release build is signed with the debug key.
 val releaseStore = providers.gradleProperty("LIFEAGENT_STORE_FILE").orNull
 
+// The same public origin is bundled in the desktop and iOS distributions.
+// Never ship a relay registration password, query string or userinfo.
+val relayOrigin = rootProject.file("../pkg/pairing/default-relay.txt")
+    .readText().trim().takeUnless { it.startsWith("#") }.orEmpty()
+if (relayOrigin.isNotEmpty()) {
+    val u = URI(relayOrigin)
+    require(u.scheme == "https" && !u.host.isNullOrEmpty() && u.rawUserInfo == null &&
+        u.rawQuery == null && u.rawFragment == null && u.rawPath in listOf("", "/") &&
+        !u.rawAuthority.endsWith(":") && (u.port == -1 || u.port in 1..65535) && relayOrigin.length <= 512)
+}
+
 android {
     namespace = "io.github.yintamaa.lifeagent"
     compileSdk = 35
@@ -17,8 +30,9 @@ android {
         applicationId = "io.github.yintamaa.lifeagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.4.1"
+        versionCode = 13
+        versionName = "0.5.0"
+        buildConfigField("String", "DEFAULT_RELAY", "\"$relayOrigin\"")
     }
 
     signingConfigs {

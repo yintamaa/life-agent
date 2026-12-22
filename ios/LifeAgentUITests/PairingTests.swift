@@ -17,7 +17,9 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("123456789")
+        if app.switches["使用自建中继"].exists { app.switches["使用自建中继"].tap() }
         XCTAssertTrue(app.textFields["中继 HTTPS 地址"].waitForExistence(timeout: 5))
+        field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 9))
         field.typeText("ZZZZZZZZZZZZ")
         app.buttons["请求配对"].tap()

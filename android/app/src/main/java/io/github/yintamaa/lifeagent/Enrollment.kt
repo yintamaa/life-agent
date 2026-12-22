@@ -24,7 +24,8 @@ internal class HubTrust(private val expected: String) : X509TrustManager {
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
         val leaf = chain.singleOrNull() ?: throw CertificateException()
         leaf.checkValidity()
-        leaf.verify(leaf.publicKey)
+        try { leaf.verify(leaf.publicKey) }
+        catch (e: java.security.GeneralSecurityException) { throw CertificateException("无法核实工作台证书", e) }
         val actual = Invite.digest(leaf.publicKey.encoded)
         if (pin.isNotEmpty() && pin != actual) throw CertificateException("工作台身份已改变")
         pin = actual
@@ -50,14 +51,26 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
     var name = ""
         private set
 
+    var remaining = 120
+        private set
+    var selected: Link? = null
+        private set
+    private var approved = false
     private var tunnel: RelayBridge? = null
     private var base = ""
     private fun choose(): String {
         val routes = invite.routes
-        if (routes.relay.isNotEmpty()) tunnel = RelayBridge(routes.relay, invite.relayKey)
+        if (routes.relay.isNotEmpty()) {
+            // Acceptance consumes the temporary code immediately. Poll on
+            // the pinned identity, which survives approval and code changes.
+            tunnel = RelayBridge(routes.relay, if (key.isEmpty()) invite.relayKey else trust.pin)
+        }
         fun address(path: Link): String = if (path == Link.RELAY) tunnel!!.origin else routes[path]
         val only = Link.entries.singleOrNull { routes[it].isNotEmpty() }
-        if (only != null) return address(only)
+        if (only != null) {
+            selected = only
+            return address(only)
+        }
         // QR v2 pins the expected key before probing. Send exactly one request to pair.
         val report = LinkReport.probe(routes) { path, _ ->
             val c = trust.open(URL(address(path) + "/link/health"))
@@ -67,7 +80,9 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
                 PathCheck(path, if (c.responseCode == 204) Reach.ONLINE else Reach.OFFLINE)
             } finally { c.disconnect() }
         }
-        return address(report.active ?: throw PairError("三条连接路径都不可达，请检查电脑配对页的连接状态。"))
+        val active = report.requireActive()
+        selected = active
+        return address(active)
     }
     private fun request(op: String): JSONObject {
         if (base.isEmpty()) base = choose()
@@ -99,35 +114,49 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
         val r = request("pair")
         key = r.getString("Key")
         name = r.getString("Name").take(80)
-        check(trust.pin.isNotEmpty() && key.isNotEmpty())
+        check(trust.pin.isNotEmpty() && key.isNotEmpty() && r.getString("State") == "pending")
+        remaining = r.optInt("Remaining", 120).coerceIn(1, 120)
+        if (invite.code.length == 9 && invite.pin.isEmpty()) resetRoute()
         return Invite.digits(trust.pin, id, key)
     }
 
+    private fun resetRoute() {
+        tunnel?.close()
+        tunnel = null
+        base = ""
+    }
+
+    /** Only check/verify can be retried. Never issue a second pair request. */
     fun poll(): Hub? {
-        when (request("check").getString("State")) {
-            "pending" -> return null
-            "approved" -> {
-                val h = Hub(invite.origin, secret, 0, trust.pin, name, invite.routes)
-                tunnel?.close()
-                PhonePaths(h).use { paths ->
-                    val c = paths.open("/api/device/info")
-                    try {
-                        c.connectTimeout = 6000
-                        c.readTimeout = 6000
-                        c.setRequestProperty("Authorization", "Bearer $secret")
-                        c.setRequestProperty("User-Agent", HubClient.userAgent)
-                        if (c.responseCode == 200 && JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                            .optString("user") == "android") return h.copy(routes = paths.routes)
-                        throw PairError("授权已失效，请重新配对。")
-                    } finally { c.disconnect() }
-                }
+        if (!approved) {
+            val reply = try { request("check") } catch (e: java.io.IOException) {
+                resetRoute()
+                throw e
             }
-            else -> throw PairError("电脑已取消或配对已过期，请重新生成配对码。")
+            when (reply.getString("State")) {
+                "pending" -> return null
+                "approved" -> { approved = true; resetRoute() }
+                else -> throw PairError("电脑已取消或配对已过期，请重新生成配对码。")
+            }
+        }
+        val h = Hub(invite.origin, secret, 0, trust.pin, name, invite.routes)
+        PhonePaths(h).use { paths ->
+            val c = paths.open("/api/device/info")
+            try {
+                c.connectTimeout = 6000
+                c.readTimeout = 6000
+                c.setRequestProperty("Authorization", "Bearer $secret")
+                c.setRequestProperty("User-Agent", HubClient.userAgent)
+                if (c.responseCode == 200 && JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    .optString("user") == "android") return h.copy(routes = paths.routes)
+                if (c.responseCode >= 500) throw java.io.IOException("等待电脑恢复")
+                throw PairError("授权已失效，请重新配对。")
+            } finally { c.disconnect() }
         }
     }
 
     fun cancel() {
-        if (key.isNotEmpty()) runCatching { request("cancel") }
+        if (!approved && key.isNotEmpty()) runCatching { request("cancel") }
         tunnel?.close()
     }
 }

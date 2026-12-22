@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"strings"
@@ -31,7 +32,10 @@ func nodePath(addr string) pairing.Path {
 }
 
 type NodeHandler func(string, http.ResponseWriter, *http.Request)
+type relayDialer func(context.Context, string, string, string, string) (*websocket.Conn, error)
+
 type Hub struct {
+	dialRelay relayDialer
 	lan       localNetwork
 	embedded  bool
 	localName string
@@ -48,11 +52,15 @@ type Hub struct {
 }
 
 func NewHub(ctx context.Context, dir, name string, serve NodeHandler) (*Hub, error) {
+	return newHub(ctx, dir, name, serve, dial)
+}
+
+func newHub(ctx context.Context, dir, name string, serve NodeHandler, dialRelay relayDialer) (*Hub, error) {
 	s, err := open(dir, "hub")
 	if err != nil {
 		return nil, err
 	}
-	h := &Hub{state: s, ctx: ctx, name: name, serve: serve, sessions: map[*stream]Peer{}, slots: make(chan struct{}, 64)}
+	h := &Hub{state: s, ctx: ctx, dialRelay: dialRelay, name: name, serve: serve, sessions: map[*stream]Peer{}, slots: make(chan struct{}, 64)}
 	h.Lock()
 	h.restart()
 	h.Unlock()
@@ -65,7 +73,7 @@ func (h *Hub) view() View {
 	h.prune()
 	v := View{Role: "hub", Network: h.networkView(), Embedded: h.embedded, Name: h.name,
 		ShortID: h.id.ID[:10], Code: h.data.Code, Address: h.data.Address, Status: h.relayStatus()}
-	v.Auto = h.data.Auto
+	v.Auto, v.DefaultRelay, v.Managed = h.data.Auto, h.defaultAddress, h.data.Managed
 	v.Checks = h.hubChecks(v.Status)
 	for _, p := range h.data.Peers {
 		p.Path = "" // the pairing transport may no longer be in use
@@ -102,6 +110,9 @@ func (h *Hub) act(a Action) error {
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
 	case "invite":
+		if a.Relay || a.Address == "" && len(privateIPs()) == 0 && h.data.Address != "" {
+			return h.relayInvite()
+		}
 		return h.invite(a.Address, !a.Single)
 	case "paths":
 		if len(h.data.Peers) == 0 && h.lan.code == "" {
@@ -118,7 +129,11 @@ func (h *Hub) act(a Action) error {
 		h.endInvite()
 		return nil
 	case "relay":
-		if a.Address != "" {
+		if a.UseDefault {
+			if h.defaultAddress == "" || a.Address != h.defaultAddress || a.Secret != "" {
+				return errors.New("默认中继不可用或地址已变化，请刷新后重试")
+			}
+		} else if a.Address != "" {
 			if _, err := pairing.Endpoint(a.Address); err != nil {
 				return err
 			}
@@ -131,14 +146,19 @@ func (h *Hub) act(a Action) error {
 		}
 		if a.Address != "" && h.lan.app != nil {
 			if a.EnablePaths {
-				next.Auto = true
+				next.Auto, next.Private = true, true
 			}
 			if err := h.ensureKey(); err != nil {
 				return err
 			}
 			next.LANKey = h.data.LANKey
 		}
-		next.Address, next.Secret = a.Address, a.Secret
+		if !a.EnablePaths && !h.hasLANPeer() && (h.lan.code == "" || h.relayOnly()) {
+			// A cancelled direct invitation is not permission to open a
+			// private listener the next time a relay-only device arrives.
+			next.Auto, next.Private = false, false
+		}
+		next.Address, next.Secret, next.Managed = a.Address, a.Secret, a.UseDefault
 	case "rotate":
 		next.Code = pairing.Code()
 	case "deny":
@@ -149,7 +169,7 @@ func (h *Hub) act(a Action) error {
 		if !ok {
 			return errors.New("请求已过期")
 		}
-		if q.LAN && !time.Now().Before(h.lan.until) {
+		if q.Limited && !time.Now().Before(h.lan.until) {
 			delete(h.pending, a.ID)
 			return errors.New("配对码已过期，请重新生成")
 		}
@@ -166,6 +186,9 @@ func (h *Hub) act(a Action) error {
 				return errors.New("已存在同名节点，请先核实并撤销旧授权")
 			}
 		}
+		if !q.LAN && !h.hasLANPeer() && !next.Private && (h.lan.code == "" || h.relayOnly()) {
+			next.Auto = false
+		}
 		q.Manage = q.Mobile && a.Manage
 		next.Peers[q.ID] = q.Peer
 	case "manage":
@@ -177,6 +200,9 @@ func (h *Hub) act(a Action) error {
 		next.Peers[a.ID] = p
 	case "revoke":
 		delete(next.Peers, a.ID)
+		if len(next.Peers) == 0 && (h.lan.code == "" || h.relayOnly()) {
+			next.Auto, next.Private = false, false
+		}
 	default:
 		return errors.New("无效操作")
 	}
@@ -185,6 +211,9 @@ func (h *Hub) act(a Action) error {
 	}
 	switch a.Op {
 	case "relay", "rotate":
+		if h.relayOnly() {
+			h.endInvite()
+		}
 		if a.Op == "relay" {
 			for c := range h.lan.relayed {
 				delete(h.lan.relayed, c)
@@ -202,7 +231,7 @@ func (h *Hub) act(a Action) error {
 		h.restart()
 		h.checkSoon()
 	case "approve":
-		if h.pending[a.ID].LAN {
+		if h.pending[a.ID].Limited {
 			h.endInvite()
 		}
 		delete(h.pending, a.ID)
@@ -212,7 +241,7 @@ func (h *Hub) act(a Action) error {
 	case "revoke":
 		h.disconnectPhone(a.ID)
 		delete(h.lan.lastUse, a.ID)
-		if !h.hasLANPeer() && h.lan.code == "" {
+		if !h.hasLANPeer() && (h.lan.code == "" || h.relayOnly()) {
 			h.closeNetwork()
 		}
 		for k, q := range h.pending {
@@ -236,31 +265,73 @@ func (h *Hub) restart() {
 	h.reset = cancel
 	h.ready = map[string]bool{}
 	h.problems = map[string]string{}
-	if h.data.Address != "" {
-		for _, route := range []string{h.data.Code, h.id.ID} {
-			go h.wait(ctx, h.data.Address, h.data.Secret, route, false)
-		}
-		if h.lan.app != nil && h.lan.pin != "" {
-			for _, route := range []string{h.lan.pin, pairing.PhoneRoute(h.data.Code)} {
-				go h.wait(ctx, h.data.Address, h.data.Secret, route, true)
-			}
+	if h.data.Address == "" {
+		return
+	}
+	h.waitFor(ctx, h.id.ID, "", false)
+	if !h.data.Managed {
+		h.waitFor(ctx, h.data.Code, "", false)
+	}
+	if h.lan.app != nil && h.lan.pin != "" {
+		h.waitFor(ctx, h.lan.pin, "", true)
+		if !h.data.Managed {
+			h.waitFor(ctx, pairing.PhoneRoute(h.data.Code), "", true)
 		}
 	}
 }
-func (h *Hub) wait(ctx context.Context, addr, secret, key string, phone bool) {
+
+func (h *Hub) waitFor(ctx context.Context, key, alias string, phone bool) {
+	addr, secret, managed := h.data.Address, h.data.Secret, h.data.Managed
+	if managed {
+		secret = ""
+	}
+	go h.wait(ctx, addr, secret, key, alias, phone, managed)
+}
+
+func (h *Hub) register(c *websocket.Conn, key, alias string) error {
+	deadline := time.Now().Add(8 * time.Second)
+	c.SetReadDeadline(deadline)
+	c.SetWriteDeadline(deadline)
+	typ, b, err := c.ReadMessage()
+	if err != nil || typ != websocket.TextMessage || !strings.HasPrefix(string(b), challengePrefix) {
+		return errors.New("此服务不支持默认中继登记，请核对版本或选择自建中继")
+	}
+	h.Lock()
+	phoneKey := h.lan.key
+	h.Unlock()
+	proof, err := h.id.Register(strings.TrimPrefix(string(b), challengePrefix), key, alias, phoneKey)
+	if err != nil || c.WriteJSON(proof) != nil {
+		return errors.New("默认中继登记失败，请重试")
+	}
+	return nil
+}
+
+func (h *Hub) wait(ctx context.Context, addr, secret, key, alias string, phone, managed bool) {
 	first := true
+	delay := time.Second
 	for ctx.Err() == nil {
-		c, err := dial(ctx, addr, "/link/wait", key, secret)
+		c, err := h.dialRelay(ctx, addr, "/link/wait", key, secret)
 		if err == nil {
 			stop := context.AfterFunc(ctx, func() { c.Close() })
+			if managed {
+				err = h.register(c, key, alias)
+			}
 			c.SetReadDeadline(time.Now().Add(50 * time.Second))
 			ping := c.PingHandler()
 			c.SetPingHandler(func(s string) error {
 				c.SetReadDeadline(time.Now().Add(50 * time.Second))
 				return ping(s)
 			})
-			_, b, e := c.ReadMessage()
+			var b []byte
+			e := err
+			if e == nil {
+				_, b, e = c.ReadMessage()
+			}
+			if e == nil && string(b) == "conflict" {
+				err = errors.New("匹配码冲突，请换一个码")
+			}
 			if e == nil && string(b) == "ready" {
+				delay = time.Second
 				h.Lock()
 				if ctx.Err() == nil {
 					h.ready[key] = true
@@ -272,11 +343,6 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string, phone bool) {
 				}
 				h.Unlock()
 				_, b, e = c.ReadMessage()
-				h.Lock()
-				if ctx.Err() == nil {
-					h.ready[key] = false
-				}
-				h.Unlock()
 				if stop() && e == nil && string(b) == "start" {
 					// Rotating the discovery code does not disconnect paired nodes.
 					c.SetPingHandler(nil)
@@ -293,6 +359,15 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string, phone bool) {
 		}
 		h.Lock()
 		if ctx.Err() == nil {
+			if key == h.lan.pin {
+				// A previous probe does not prove that a new tunnel works.
+				for i := range h.lan.checks {
+					if h.lan.checks[i].Kind == pairing.Relay {
+						h.lan.checks[i].CheckedAt = 0
+					}
+				}
+			}
+			h.ready[key] = false
 			h.problems[key] = "中继连接已断开，正在重试"
 			if err != nil {
 				h.problems[key] = err.Error()
@@ -302,7 +377,10 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key string, phone bool) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-time.After(delay + rand.N(delay/4)):
+			if managed {
+				delay = min(delay*2, 15*time.Second)
+			}
 		}
 	}
 }
@@ -368,10 +446,15 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 		if v.Name == h.localName && h.localName != "" {
 			return errors.New("节点与本机同名，请在另一台电脑设置不同的节点名")
 		}
-		if (lan && !h.validInvite(v.Code)) || (!lan && v.Code != h.data.Code) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
+		limited := h.validInvite(v.Code) && (lan && !h.relayOnly() || path == pairing.Relay && h.relayOnly())
+		legacy := !lan && (path != pairing.Relay || !h.data.Managed) && v.Code == h.data.Code
+		if (!limited && !legacy) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
 			return errors.New("匹配码或节点名无效")
 		}
-		h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: path == pairing.Relay, LAN: lan, Path: path}, ch.Verify)
+		q := h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: path == pairing.Relay, LAN: lan, Path: path}, ch.Verify)
+		if limited {
+			h.limitRequest(q)
+		}
 		return nil
 	}
 	p, ok := h.data.Peers[ch.Peer]

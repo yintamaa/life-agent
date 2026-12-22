@@ -25,6 +25,10 @@ const frameLimit = 65536
 // Relay matches a waiting Hub socket with one dialing node. Only a relay
 // operator can register routes. No HTTP or TCP destination is supplied by peers.
 func Relay(secret string) http.Handler {
+	return newRelay(secret, nil)
+}
+
+func newRelay(secret string, managed *managedLimits) http.Handler {
 	var mu sync.Mutex
 	type slot struct {
 		socket  *websocket.Conn
@@ -41,9 +45,21 @@ func Relay(secret string) http.Handler {
 			http.Error(w, "invalid route", 400)
 			return
 		}
-		if role == "wait" && (secret == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+secret)) != 1) {
+		if role == "wait" && managed == nil && (secret == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+secret)) != 1) {
 			http.Error(w, "denied", 403)
 			return
+		}
+		if managed != nil {
+			if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.URL.RawQuery != "" {
+				http.Error(w, "unexpected credentials", http.StatusForbidden)
+				return
+			}
+			release := managed.acquire(r, time.Now())
+			if release == nil {
+				http.Error(w, "busy", http.StatusTooManyRequests)
+				return
+			}
+			defer release()
 		}
 		select {
 		case slots <- struct{}{}:
@@ -59,6 +75,9 @@ func Relay(secret string) http.Handler {
 		defer c.Close()
 		c.SetReadLimit(frameLimit)
 		if role == "wait" {
+			if managed != nil && !managed.register(c, key) {
+				return
+			}
 			entry := &slot{c, make(chan *websocket.Conn, 1), make(chan struct{}, 1)}
 			defer close(entry.started)
 			mu.Lock()
@@ -276,6 +295,10 @@ func dialTransport(ctx context.Context, address, path, key, secret string, lan b
 		var certErr *tls.CertificateVerificationError
 		var dnsErr *net.DNSError
 		switch {
+		case resp != nil && resp.StatusCode == http.StatusTooManyRequests:
+			return nil, errors.New("中继当前连接较多，请稍后重试")
+		case register && secret == "" && resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden):
+			return nil, errors.New("默认中继暂不接受登记，请稍后重试或改用直连")
 		case resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden):
 			if !register {
 				return nil, errors.New("中继拒绝连接，请检查中继地址和代理访问权限")

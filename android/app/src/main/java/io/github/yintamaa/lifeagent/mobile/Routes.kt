@@ -38,11 +38,17 @@ data class Routes(val lan: String = "", val tailscale: String = "", val relay: S
         }
 
         fun relayRoot(raw: String): String? {
-            if (raw.length !in 1..512 || raw.removeSuffix("/").endsWith(":")) return null
+            if (raw.length !in 1..512 || raw.removeSuffix("/").endsWith(":") ||
+                raw.any { it.code !in 33..126 || it == '%' || it == '\\' }) return null
             val v = runCatching { URI(raw) }.getOrNull() ?: return null
             if (v.scheme != "https" || v.host.isNullOrEmpty() || v.rawUserInfo != null ||
                 v.rawQuery != null || v.rawFragment != null || v.rawPath !in listOf("", "/") ||
                 (v.port != -1 && v.port !in 1..65535)) return null
+            val host = v.host.removeSuffix(".")
+            if (host.length > 253 || (':' !in host && host.split('.').any {
+                it.length !in 1..63 || it.startsWith("-") || it.endsWith("-") ||
+                    it.any { c -> !c.isLetterOrDigit() && c != '-' }
+            })) return null
             return raw.removeSuffix("/")
         }
 
@@ -72,11 +78,32 @@ data class LinkReport(val checks: List<PathCheck>, val at: Long = 0) {
         checks.any { it.path == path && it.state == Reach.ONLINE }
     }
 
+    // Keep certificate errors distinct from a transient outage even when
+    // the error came from one of the parallel connection probes.
+    fun requireActive(): Link = active ?: if (checks.any { it.state == Reach.IDENTITY }) {
+        throw javax.net.ssl.SSLPeerUnverifiedException("无法核实工作台身份")
+    } else throw java.io.IOException("所有路径均不可达")
+
     // Revocation applies to the paired identity, including any other route
     // whose probe happened to finish before the 401.
     fun authorizationLost() = copy(checks = checks.map {
         if (it.state == Reach.MISSING) it else PathCheck(it.path, Reach.REVOKED)
     })
+
+    fun guidance(): String = when {
+        revoked -> "授权已失效，请重新配对。"
+        checks.any { it.state == Reach.IDENTITY } -> "有线路的电脑身份不符，已停止使用该线路。请在原电脑核对后再配对。"
+        checks.any { it.state == Reach.CHECKING } -> "正在检测手机到电脑的连接。"
+        active == null && checks.none { it.path == Link.LAN && it.state != Reach.MISSING } ->
+            "请在电脑「设备配对」检查已启用的线路。恢复后点「立即检测」，或用新邀请重新配对。"
+        active == null -> "请确认电脑工作台保持开启。可回到同一 Wi-Fi 后点「立即检测」。"
+        active == Link.RELAY && checks.none { it.path != Link.RELAY && it.state != Reach.MISSING } ->
+            "正在使用公网中继。要在家里优先直连，请在电脑「设备配对」启用直连，再点「立即检测」。"
+        active == Link.RELAY -> "正在使用公网中继。直连恢复后会优先尝试直连。"
+        checks.any { it.path == Link.RELAY && it.state == Reach.ONLINE } -> "公网中继可用。直连中断时会自动尝试中继。"
+        active == Link.TAILSCALE -> "跨网使用时请保持两端的 Tailscale 在线。"
+        else -> "离开 Wi-Fi 前，在电脑「设备配对」查看跨网连接，再用手机流量检测一次。"
+    }
 
     fun describe(): String = checks.joinToString("\n") {
         it.path.title + "   " + (if (it.path == active) "使用中" else it.state.label) +
@@ -96,7 +123,9 @@ data class LinkReport(val checks: List<PathCheck>, val at: Long = 0) {
                 val checks = pool.invokeAll(paths.map { path ->
                     Callable {
                         if (r[path].isEmpty()) PathCheck(path, Reach.MISSING)
-                        else check(path, r[path])
+                        else try { check(path, r[path]) } catch (error: Exception) {
+                            PathCheck(path, if (ConnectionIssue.identityFailure(error)) Reach.IDENTITY else Reach.OFFLINE)
+                        }
                     }
                 }, 7, TimeUnit.SECONDS)
                 val result = LinkReport(checks.mapIndexed { i, f ->

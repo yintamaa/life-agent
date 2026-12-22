@@ -14,10 +14,18 @@ struct WelcomeView: View {
     @State private var manual = false
     @State private var entry = ""
     @State private var relay = ""
-    private var needsRelay: Bool {
-        let value = entry.replacingOccurrences(of: " ", with: "")
-        return value.count == 9 && value.utf8.allSatisfy { (48...57).contains($0) }
-    }
+    @State private var custom = false
+    @State private var retry: Invite?
+    @State private var link: Link?
+    @State private var deadline = Date()
+    @State private var reconnecting = false
+    @State private var manualHint = false
+    private static let defaultRelay: String? = {
+        guard let url = Bundle.main.url(forResource: "default-relay", withExtension: "txt"),
+              let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return Routes.relayRoot(raw.trimmingCharacters(in: .whitespacesAndNewlines))?.absoluteString
+    }()
+    private var address: String { custom ? relay : Self.defaultRelay ?? relay }
     @State private var scanning = false
     @State private var error = ""
     @State private var attempt: Enrollment?
@@ -46,33 +54,16 @@ struct WelcomeView: View {
                         if attempt != nil {
                             confirmation
                         } else if manual {
-                            title("输入 Hub 配对码", size: 25)
-                            Text("输入电脑「设备配对」的 12 位配对码，或 9 位匹配码和中继地址。")
-                            TextField("12 位配对码或 9 位匹配码", text: $entry)
-                                .font(.system(size: 22, design: .monospaced))
-                                .keyboardType(.asciiCapable).textInputAutocapitalization(.characters)
-                                .autocorrectionDisabled().focused($editing).foregroundStyle(ink)
-                                .submitLabel(.go).onSubmit { submit(entry) }
-                                .frame(minHeight: 60).background(soft, in: RoundedRectangle(cornerRadius: 14))
-                                .accessibilityLabel("12 位配对码或 9 位匹配码").onAppear { editing = true }
-                            if needsRelay {
-                                TextField("中继 HTTPS 地址", text: $relay)
-                                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                                    .foregroundStyle(ink).padding(.horizontal, 10).frame(minHeight: 54)
-                                    .background(soft, in: RoundedRectangle(cornerRadius: 14))
-                                    .submitLabel(.go).onSubmit { submit(entry) }
-                                Text("地址见电脑「设备配对」。无需填写注册密钥。").font(.footnote)
-                            }
-                            feedback
-                            action("请求配对", primary: true) { submit(entry) }
-                            action("返回", plain: true) { manual = false; error = "" }
+                            manualEntry
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
-                            Text("在电脑打开「设备配对」生成配对码。\n自动尝试局域网、Tailscale 和已配置的公网中继。").lineSpacing(3)
+                            Text("在电脑工作台右上角打开「设备配对」。\n用手机扫码，再回电脑确认。").lineSpacing(3)
                             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
                             feedback
-                            action("扫码连接", primary: true) { error = ""; scanning = true }
-                            action("输入 Hub 配对码") { error = ""; manual = true }
+                            if let retry { action("重试连接", primary: true) { start(retry) } }
+                            action("扫码连接", primary: retry == nil) { retry = nil; error = ""; scanning = true }
+                            action("输入 Hub 配对码") { retry = nil; error = ""; manualHint = false; manual = true }
+                            Text("不在同一网络？在电脑选「跨网连接」，也可复制邀请后到输码页粘贴。").font(.footnote)
                             if let cancel { action("保留当前连接", plain: true, perform: cancel) }
                         }
                     }
@@ -88,10 +79,58 @@ struct WelcomeView: View {
             CodeScanner { value in
                 scanning = false
                 if let value { submit(value, qr: true) }
-                else { manual = true; error = "无需相机权限，直接输入电脑显示的配对码即可。" }
+                else { manualHint = true; manual = true }
             }
         }
         .onDisappear { if !scanning { stop() } }
+    }
+
+    @ViewBuilder private var manualEntry: some View {
+        title("输入 Hub 配对码", size: 25)
+        Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")
+        if manualHint { Text("无需相机权限，直接输入电脑显示的配对码即可。").font(.footnote) }
+        TextField("配对码或跨网邀请", text: $entry)
+            .font(.system(size: 19, design: .monospaced))
+            .keyboardType(.asciiCapable).textInputAutocapitalization(.never)
+            .autocorrectionDisabled().focused($editing).foregroundStyle(ink).privacySensitive()
+            .submitLabel(.go).onSubmit { submit(entry) }
+            .padding(.horizontal, 10).frame(minHeight: 56).background(soft, in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityLabel("12 位配对码或 9 位匹配码").onAppear { editing = true }
+            .onChange(of: entry) { value in
+                error = ""
+                if value.count > 2049 { entry = String(value.prefix(2049)) }
+            }
+        if Invite.matchCode(entry) != nil {
+            if let root = Self.defaultRelay {
+                if !custom { Text("默认中继 · " + String(root.dropFirst(8))).font(.footnote) }
+                Toggle("使用自建中继", isOn: $custom).frame(minHeight: 44).onChange(of: custom) { _ in error = "" }
+            }
+            if custom || Self.defaultRelay == nil {
+                Text(custom ? "填写电脑上的中继地址。无需注册密钥。" :
+                    "此版本没有默认中继。可粘贴电脑复制的完整邀请，或在下方填写自建中继地址。").font(.footnote)
+                TextField("中继 HTTPS 地址", text: $relay)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .foregroundStyle(ink).padding(.horizontal, 10).frame(minHeight: 54)
+                    .background(soft, in: RoundedRectangle(cornerRadius: 14))
+                    .submitLabel(.go).onSubmit { submit(entry) }.onChange(of: relay) { _ in error = "" }
+            }
+        } else if entry.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Invite.relayPrefix) {
+            if let invite = try? Invite(entry) {
+                Text("跨网邀请 · " + String(invite.origin.absoluteString.dropFirst(8))).font(.footnote)
+            } else { Text("邀请不完整，请重新复制。").font(.footnote) }
+        }
+        feedback
+        action("请求配对", primary: true) { submit(entry) }
+        PasteButton(payloadType: String.self) { values in
+            guard values.count == 1, let value = values.first,
+                  (try? Invite(value)) != nil || Invite.matchCode(value) != nil else {
+                error = "没有找到配对邀请。请在电脑上点「复制邀请」。"
+                return
+            }
+            entry = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            error = ""
+        }.tint(ink).frame(minHeight: 48).accessibilityLabel("粘贴邀请")
+        action("返回", plain: true) { manual = false; error = "" }
     }
 
     @ViewBuilder private var feedback: some View {
@@ -103,12 +142,17 @@ struct WelcomeView: View {
         title(digits.isEmpty ? "正在连接电脑…" : "在电脑上确认", size: 25)
         if digits.isEmpty { ProgressView() }
         else {
-            Text("在电脑的配对请求里输入下方数字。只在自己的电脑上确认。")
-            if !name.isEmpty { Text(name).font(.footnote) }
+            Text([name, link?.rawValue ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote)
+            Text("在自己的电脑上输入下方数字，点「允许配对」。")
             Text(String(digits.prefix(4)) + "  " + String(digits.suffix(4)))
                 .font(.system(size: 32, weight: .bold, design: .monospaced)).foregroundStyle(ink)
                 .accessibilityLabel(digits.map(String.init).joined(separator: " ")).privacySensitive()
-            Text("确认后自动进入工作台").font(.footnote)
+            HStack {
+                Text("剩余")
+                Text(timerInterval: deadline.addingTimeInterval(-120)...deadline, countsDown: true, showsHours: false)
+                    .monospacedDigit().fixedSize()
+            }.font(.footnote)
+            Text(reconnecting ? "连接暂时中断，正在重连。无需重新扫码。" : "等待电脑允许配对").font(.footnote)
         }
         action("取消配对", plain: true) { stop() }
     }
@@ -133,27 +177,56 @@ struct WelcomeView: View {
         attempt = nil
         digits = ""
         name = ""
+        link = nil
+        reconnecting = false
     }
 
     private func submit(_ text: String, qr: Bool = false) {
         guard attempt == nil else { return }
         editing = false
         error = ""
+        do { start(try Invite(text, qr: qr, relay: address)) }
+        catch {
+            let raw = text.filter { !$0.isWhitespace }
+            if qr { self.error = "请扫描电脑工作台显示的配对码，下载页二维码只能用来安装。" }
+            else if Invite.matchCode(text) != nil { self.error = "请粘贴完整跨网邀请，或核对中继的 HTTPS 根地址。" }
+            else if raw.count == 8 && raw.allSatisfy(\.isNumber) {
+                self.error = "8 位确认数字要在电脑上输入。请在这里填写电脑生成的配对码。"
+            } else { self.error = error.localizedDescription }
+        }
+    }
+
+    private func start(_ invite: Invite) {
+        guard attempt == nil else { return }
+        error = ""
+        retry = nil
         do {
-            let request = try Enrollment(invite: Invite(text, qr: qr, relay: relay), deviceName: UIDevice.current.model)
+            let request = try Enrollment(invite: invite, deviceName: UIDevice.current.model)
             attempt = request
             job = Task { @MainActor in
                 do {
                     let code = try await request.begin()
+                    let seconds = await request.remaining
+                    let route = await request.selected
                     guard !Task.isCancelled, attempt === request else { return }
                     digits = code.digits
                     name = code.name
+                    link = route
+                    deadline = Date().addingTimeInterval(TimeInterval(seconds))
                     let clock = ContinuousClock()
-                    let deadline = clock.now + .seconds(120)
-                    while clock.now < deadline {
-                        try await Task.sleep(for: .milliseconds(1200))
-                        if let hub = try await request.poll() {
+                    let until = clock.now + .seconds(seconds)
+                    while clock.now < until {
+                        try await clock.sleep(until: min(until, clock.now + .milliseconds(1200)))
+                        let result: Hub?
+                        do { result = try await request.poll() }
+                        catch PhoneError.network {
                             guard !Task.isCancelled, attempt === request else { return }
+                            reconnecting = true
+                            continue
+                        }
+                        guard !Task.isCancelled, attempt === request else { return }
+                        reconnecting = false
+                        if let hub = result {
                             try save(hub)
                             attempt = nil
                             return
@@ -162,7 +235,13 @@ struct WelcomeView: View {
                     throw PhoneError.cancelled
                 } catch {
                     guard !Task.isCancelled, attempt === request else { return }
-                    self.error = (error as? PhoneError ?? .network).localizedDescription
+                    let failure = error as? PhoneError ?? .network
+                    if failure == .network {
+                        if !manual { retry = invite }
+                        self.error = invite.code.count == 9 ?
+                            "未连上电脑。请确认电脑的中继在线、邀请未过期，再试一次。" :
+                            "未连上电脑。请连接同一网络，或在电脑选「跨网连接」重新扫码。"
+                    } else { self.error = failure.localizedDescription }
                     stop()
                 }
             }

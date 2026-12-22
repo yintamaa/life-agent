@@ -30,17 +30,60 @@ class RoutesTest {
         assertEquals(Invite.digest("life-agent:phone:123456789".toByteArray()), manual.relayKey)
     }
 
+    @Test fun relayEnvelopeNeedsNoPresetAndPinsChecksAfterTypedApproval() {
+        val doc = org.json.JSONObject().put("Code", "123456789").put("Relay", paths.relay + "/")
+            .put("Pin", pin).put("Node", "b".repeat(64))
+        fun qr() = Invite.RELAY_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(doc.toString().toByteArray())
+        val fresh = requireNotNull(Invite.parse(qr()))
+        assertEquals(fresh, Invite.parse(qr(), qr = true))
+        assertEquals(paths.relay, fresh.origin)
+        assertEquals(pin, fresh.relayKey)
+        assertEquals(Routes(relay = paths.relay), fresh.routes)
+        val typed = requireNotNull(Invite.parse("123-456 789", relay = paths.relay))
+        assertNotEquals(pin, typed.relayKey)
+        assertEquals(fresh, typed.copy(pin = pin))
+        assertNull(Invite.parse(qr() + "="))
+        for ((key, value) in listOf("Code" to "12345678", "Pin" to "bad", "Node" to "", "Relay" to "https://x@relay.example.org")) {
+            val old = doc.getString(key)
+            doc.put(key, value)
+            assertNull(key, Invite.parse(qr()))
+            doc.put(key, old)
+        }
+        assertNull(Invite.parse(Invite.RELAY_PREFIX + "x".repeat(2049)))
+    }
+
     @Test fun neverUsePublicUrlsAsPrivateAddressesOrAllowRelayCredentials() {
         for (bad in listOf("https://example.org:32160", "https://10.0.1.2:3000", "http://10.0.1.2:32160",
             "https://10.0.1.2:32160/", "https://100.128.0.1:32160", "https://172.32.0.1:32160", "https://127.0.0.1:32160")) {
             assertNull(bad, Routes.direct(bad))
         }
         for (bad in listOf("https://user@example.org", "https://example.org/a", "https://example.org?x",
+            "https://中继.example", "https://a_b.example", "https://-bad.example", "https://example..org",
+            "https://host/%2f", "https://[::1%25lo0]",
             "http://example.org", "https://example.org:0", "https://example.org:", "https://example.org:65536")) {
             assertNull(bad, Invite.parse("123456789", relay = bad))
         }
+        for (valid in listOf("https://[::1]:443", "https://127.0.0.1:8443", "https://r-2.example.org")) {
+            assertEquals(valid, Routes.relayRoot(valid))
+        }
         assertNull(Routes.fromJson(paths.json().put("LAN", paths.tailscale)))
         assertNull(Routes.fromJson(paths.json().put("Relay", "http://wrong")))
+    }
+
+    @Test fun interruptedTunnelIsOfflineAndOnlyAnIdentityFailureBlocksRetry() {
+        val interrupted = javax.net.ssl.SSLHandshakeException("socket closed")
+        assertFalse(ConnectionIssue.identityFailure(interrupted))
+        assertTrue(ConnectionIssue.identityFailure(interrupted.initCause(java.security.cert.CertificateException())))
+        assertTrue(ConnectionIssue.identityFailure(javax.net.ssl.SSLPeerUnverifiedException("different host")))
+        val only = Routes(relay = paths.relay)
+        val failed = LinkReport.probe(only) { _, _ ->
+            throw javax.net.ssl.SSLHandshakeException("TLS").apply {
+                initCause(java.security.cert.CertificateException("changed"))
+            }
+        }
+        assertTrue(ConnectionIssue.identityFailure(requireNotNull(runCatching { failed.requireActive() }.exceptionOrNull())))
+        assertTrue(LinkReport.probe(only) { link, _ -> PathCheck(link, Reach.ONLINE) }.guidance().contains("启用直连"))
+        assertFalse(LinkReport.probe(only) { link, _ -> PathCheck(link, Reach.OFFLINE) }.guidance().contains("Wi-Fi"))
     }
 
     @Test fun allConfiguredChecksRunTogetherAndOnlyOnePathIsSelected() {
@@ -73,6 +116,11 @@ class RoutesTest {
         assertEquals(listOf(Reach.REVOKED, Reach.MISSING, Reach.MISSING), legacy.authorizationLost().checks.map { it.state })
         assertEquals(2, legacy.checks.count { it.state == Reach.MISSING })
         assertEquals(Link.LAN, legacy.active)
+        assertTrue(legacy.guidance().contains("手机流量"))
+        assertTrue(closed.guidance().contains("重新配对"))
+        assertTrue(second.guidance().contains("身份不符"))
+        assertTrue(report.guidance().contains("中继可用"))
+        assertTrue(fallback.guidance().contains("正在使用公网中继"))
     }
 
     @Test fun roamingKeepsTheOutboxGenerationUntilTheHubIdentityChanges() {

@@ -23,6 +23,7 @@ private actor Router {
         }
     }
 
+    var active: Link? { report.active }
     var pin: String? { if let path = report.active { return endpoints[path]?.pin }; return nil }
     var currentHub: Hub? {
         guard let hub, let first = [routes.lan, routes.tailscale, routes.relay].first(where: { !$0.isEmpty }),
@@ -147,6 +148,7 @@ public final class HubClient: Sendable {
     private let router: Router
     private let direct: EndpointClient?
     public let initialReport: LinkReport
+    var active: Link? { get async { await router.active } }
     var pin: String? { get async { await router.pin } }
     public var currentHub: Hub? { get async { await router.currentHub } }
 

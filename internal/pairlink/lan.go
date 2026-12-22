@@ -39,6 +39,8 @@ type localNetwork struct {
 	checks                 []pairing.Check
 	wake                   chan struct{}
 	legacyQR               string
+	share                  string
+	cancelAliases          context.CancelFunc
 	qrRoutes               pairing.Routes
 	lastUse                map[string]usage
 	relayed                map[*stream]bool
@@ -48,6 +50,9 @@ type localNetwork struct {
 }
 
 type Network struct {
+	RelayOnly, Ready                  bool
+	Share                             string `json:",omitempty"`
+	InviteProblem                     string `json:",omitempty"`
 	Host, Code, QR, LegacyQR, Problem string
 	Tailscale                         string
 	Until                             time.Time
@@ -161,10 +166,23 @@ func (h *Hub) networkView() *Network {
 	n := &Network{Interfaces: privateIPs(), Tailscale: h.lan.tail, Problem: h.lan.problem}
 	if h.lan.listener != nil {
 		n.Host = listenerHost(h.lan.listener)
-		if time.Now().Before(h.lan.until) {
-			n.Code = h.lan.code
-			n.QR, n.LegacyQR = h.lan.qr, h.lan.legacyQR
-			n.Until = h.lan.until
+	}
+	if time.Now().Before(h.lan.until) && (h.lan.listener != nil || h.relayOnly()) {
+		n.Code, n.QR, n.LegacyQR = h.lan.code, h.lan.qr, h.lan.legacyQR
+		n.Until, n.Share, n.RelayOnly, n.Ready = h.lan.until, h.lan.share, h.relayOnly(), true
+		if n.RelayOnly {
+			n.Ready = h.relayUsable()
+			for _, key := range []string{n.Code, pairing.PhoneRoute(n.Code)} {
+				if !h.ready[key] {
+					n.Ready = false
+					if h.problems[key] != "" {
+						n.InviteProblem = h.problems[key]
+					}
+				}
+			}
+			if !n.Ready {
+				n.QR, n.Share = "", ""
+			}
 		}
 	}
 	return n
@@ -325,11 +343,20 @@ func (h *Hub) listen(host string, auto bool) error {
 }
 
 func (h *Hub) clearInvite() {
+	if h.lan.cancelAliases != nil {
+		h.lan.cancelAliases()
+		h.lan.cancelAliases = nil
+		for _, key := range []string{h.lan.code, pairing.PhoneRoute(h.lan.code)} {
+			delete(h.ready, key)
+			delete(h.problems, key)
+		}
+	}
+	h.lan.share = ""
 	h.lan.until = time.Time{}
 	h.lan.qrRoutes = pairing.Routes{}
 	h.lan.code, h.lan.qr, h.lan.legacyQR = "", "", ""
 	for key, q := range h.pending {
-		if q.LAN {
+		if q.Limited {
 			delete(h.pending, key)
 		}
 	}
@@ -357,6 +384,11 @@ func (h *Hub) invite(host string, auto bool) error {
 	h.lan.code, h.lan.qr, h.lan.legacyQR = code, base64.StdEncoding.EncodeToString(png), ""
 	h.lan.qrRoutes = pairing.Routes{}
 	h.updateQR()
+	h.expireInvite(code)
+	return nil
+}
+
+func (h *Hub) expireInvite(code string) {
 	h.lan.until = time.Now().Add(3 * time.Minute)
 	time.AfterFunc(3*time.Minute, func() {
 		h.Lock()
@@ -365,13 +397,55 @@ func (h *Hub) invite(host string, auto bool) error {
 			h.endInvite()
 		}
 	})
+}
+
+// A relay invitation uses the same one-device gate as private invitations,
+// but must never enable a private listener or expose a permanent code.
+func (h *Hub) relayOnly() bool { return pairing.IsMatchCode(h.lan.code) }
+
+func (h *Hub) relayInvite() error {
+	addr := pairing.RelayRoot(h.data.Address)
+	if addr == "" || h.lan.app == nil || h.lan.pin == "" {
+		return errors.New("请先启用可用的 HTTPS 公网中继")
+	}
+	if !h.relayUsable() {
+		return errors.New("中继尚未连上，请检查接入状态后重试")
+	}
+	code := pairing.Code()
+	for code == h.data.Code || code == h.lan.code {
+		code = pairing.Code()
+	}
+	share, err := (pairing.RelayInvite{Code: code, Pin: h.lan.pin, Node: h.id.ID, Relay: addr}).QR()
+	if err != nil {
+		return err
+	}
+	png, err := qrcode.Encode(share, qrcode.Medium, 512)
+	if err != nil {
+		return err
+	}
+	h.endInvite()
+	h.lan.code, h.lan.qr, h.lan.share = code, base64.StdEncoding.EncodeToString(png), share
+	h.expireInvite(code)
+	ctx, cancel := context.WithDeadline(h.ctx, h.lan.until)
+	h.lan.cancelAliases = cancel
+	h.waitFor(ctx, code, code, false)
+	h.waitFor(ctx, pairing.PhoneRoute(code), code, true)
 	return nil
+}
+
+func (h *Hub) limitRequest(q Request) Request {
+	q.Limited = true
+	if h.lan.until.Before(q.Until) {
+		q.Until = h.lan.until
+	}
+	h.pending[q.Key] = q
+	return q
 }
 
 // Alternate paths can become available while the user is scanning. The
 // typed code belongs to its original address and cannot silently change.
 func (h *Hub) updateQR() {
-	if h.lan.code == "" {
+	if h.lan.code == "" || h.relayOnly() {
 		return
 	}
 	r := h.routes()
@@ -399,7 +473,10 @@ func (h *Hub) validInvite(code string) bool {
 }
 
 type phoneRequest struct{ Op, Code, Name, ID, Key string }
-type phoneReply struct{ State, Key, Name string }
+type phoneReply struct {
+	State, Key, Name string
+	Remaining        int `json:",omitempty"`
+}
 
 // Enroll receives only a digest of a new client-generated credential. The
 // credential is first sent after the desktop operator confirms the binding.
@@ -430,8 +507,9 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 		}
 		h.last = time.Now()
 		viaRelay := pathOf(r) == pairing.Relay
-		match := viaRelay && h.data.Address != "" && a.Code == h.data.Code
-		if (!match && !h.validInvite(a.Code)) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
+		match := viaRelay && !h.data.Managed && h.data.Address != "" && a.Code == h.data.Code
+		limited := h.validInvite(a.Code) && (!h.relayOnly() || viaRelay)
+		if (!match && !limited) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
 			http.Error(w, "配对码错误或已过期", 403)
 			return
 		}
@@ -443,10 +521,14 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
 			platform = "iOS"
 		}
-		q := h.request(Peer{ID: a.ID, Name: a.Name, LAN: !match, Mobile: true, Relay: viaRelay, Platform: platform, Path: pathOf(r)}, "")
+		q := h.request(Peer{ID: a.ID, Name: a.Name, LAN: limited && !h.relayOnly(), Mobile: true, Relay: viaRelay, Platform: platform, Path: pathOf(r)}, "")
 		q.Verify = pairing.PhoneDigits(h.lan.pin, a.ID, q.Key)
 		h.pending[q.Key] = q
-		state = phoneReply{"pending", q.Key, h.name}
+		if limited {
+			q = h.limitRequest(q)
+		}
+		remaining := (time.Until(q.Until) + time.Second - 1) / time.Second
+		state = phoneReply{State: "pending", Key: q.Key, Name: h.name, Remaining: max(1, int(remaining))}
 	case "check", "cancel":
 		if q, ok := h.pending[a.Key]; ok && q.Mobile && q.ID == a.ID {
 			if a.Op == "cancel" {

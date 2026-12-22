@@ -115,7 +115,7 @@ function connectionStatus(v, hub) {
     }))
   }
   const warning = checks.find(c => c.Note)?.Note
-  const hint = hub ? '这里显示本机自测结果。已配对设备优先使用局域网，其次是 Tailscale 和公网中继。'
+  const hint = hub ? '这里显示电脑自测结果。要确认离开 Wi-Fi 后能否使用，请用手机流量在「手机设置 → 连接状态」点「立即检测」。'
     : local ? '正在使用本机 Hub，无需网络。切换到其他已配对的 Hub 后会自动检测三条线路。'
     : v.Active === 'legacy' ? '当前使用原配置地址。通过配对码添加 Hub 后可自动切换线路。'
     : !checks.length ? '连接已配对的 Hub 后，会自动检测三条线路。'
@@ -137,14 +137,74 @@ function drawQR() {
 el('legacyQr').onclick = () => { showLegacy = !showLegacy; drawQR() }
 el('auto').onchange = () => { autoChanged = true }
 el('probe').onclick = () => update({Op:'check'})
+// Polls may change reachability. Keep the user's network choice and any
+// half-entered confirmation intact while a route is being checked.
+let latest, across, share = '', ready = false, conflict = false
+function chooseNetwork(value) {
+  across = value
+  if (latest?.Network) network(latest)
+}
+el('same').onclick = () => chooseNetwork(false)
+el('across').onclick = () => chooseNetwork(true)
+el('backLocal').onclick = () => { chooseNetwork(false); el('same').focus() }
 el('showRelay').onclick = () => {
+  chooseNetwork(true)
+  el('across').focus()
+}
+el('configure').onclick = () => {
   el('advanced').open = el('options').open = true
   el('server').focus()
 }
+el('useDefault').onclick = () => {
+  if (!latest?.DefaultRelay || latest.Address) return
+  update({Op:'relay', Address:latest.DefaultRelay, UseDefault:true})
+}
+el('checkRelay').onclick = () => update({Op:'check'})
 el('enablePaths').onclick = () => update({Op:'paths', Address:el('network').value})
 el('singlePath').onclick = () => confirm('停止其他直连，正在使用这些线路的设备会断开。继续吗？') &&
   update({Op:'paths', Address:el('network').value, Single:true})
-function network(n) {
+
+function choice(v, direct, online, check) {
+  const enabled = !!v.Address
+  const offered = !!v.DefaultRelay
+  const offline = enabled && !online && (check?.State === 'offline' || !['中继在线','中继连接中'].includes(v.Status))
+  el('same').setAttribute('aria-pressed', !across)
+  el('across').setAttribute('aria-pressed', across)
+  el('localIntro').hidden = across
+  el('crossIntro').hidden = !across
+  el('autoLabel').hidden = !direct
+  el('showRelay').hidden = across || !!v.Network.Code
+  el('pathActions').hidden = el('enablePaths').hidden && el('showRelay').hidden
+  el('generate').hidden = across && !online
+  el('generate').disabled = across ? !online : !direct
+  const title = across ? '生成跨网邀请' : '生成配对码'
+  if (el('generate').lastChild.textContent !== title) el('generate').lastChild.textContent = title
+  el('useDefault').hidden = !across || enabled || !offered
+  el('configure').hidden = !across || enabled
+  el('configure').textContent = offered ? '改用自建中继' : '使用自建中继'
+  el('stopRelay').hidden = !across || !enabled
+  el('backLocal').hidden = !across || !direct || enabled || offered
+  el('backLocal').classList.toggle('go', !offered)
+  el('checkRelay').hidden = !across || !offline
+  el('checkRelay').disabled = !!requestedAt
+  el('checkRelay').textContent = requestedAt ? '检测中…' : '重新检测'
+  if (!across) return
+  const origin = v.Address || v.DefaultRelay
+  el('origin').textContent = origin?.replace(/^https:\/\//, '') || ''
+  const state = !enabled ? (offered ? '默认中继 · 未启用' : '此版本暂未提供默认中继')
+    : (v.Managed ? '默认中继' : '自建中继') + (online ? ' · 可用' : offline ? ' · 连接异常' : ' · 连接检测中')
+  if (el('crossState').textContent !== state) el('crossState').textContent = state
+  el('crossState').className = online ? 'online' : offline ? 'warn' : ''
+  el('crossHint').textContent = !enabled ? (offered
+    ? '启用后，出门也能连这台电脑。中继转发加密数据，可看到连接时间、IP 和流量。可随时停用。'
+    : '可先连到同一 Wi-Fi 或 Tailscale。已有自建中继的用户只需在电脑配置一次，手机直接扫码。')
+    : online ? '手机可用流量连接。扫码或粘贴邀请后，在这台电脑确认。'
+    : offline ? (check?.Note || v.Status) + '。请检查网络和服务状态，连接恢复后会自动重试。'
+    : '正在检查这台电脑能否通过中继接收连接。检测通过后可以生成邀请。'
+}
+
+function network(v) {
+  const n = v.Network
   el('networkPanel').hidden = el('netopts').hidden = !n
   if (!n) return
   const choices = n.Interfaces || []
@@ -159,18 +219,44 @@ function network(n) {
   }
   boundHost = n.Host
   el('networkHint').textContent = choices.length > 1 ? choices.length + ' 个可用网络' : choices.length ? label(choices[0]) : '未连接'
-  el('problem').textContent = n.Problem || (!choices.length ? '生成 12 位码需连接局域网或 Tailscale。跨网也可在「其他连接方式」使用中继地址和 9 位码。' : '')
-  el('generate').disabled = el('refreshCode').disabled = !choices.length
+  const check = v.Checks?.find(c => c.Kind === 'relay')
+  const online = !!v.Address && v.Status === '中继在线' && check?.State === 'online'
+  if (n.Code) across = !!n.RelayOnly
+  else if (across === undefined) across = !choices.length && !!(v.Address || v.DefaultRelay)
+  choice(v, !!choices.length, online, check)
+  el('problem').textContent = across ? n.InviteProblem || '' : n.Problem ||
+    (!choices.length ? '未找到直连网络。请连上 Wi-Fi 或 Tailscale，或选择「跨网连接」。' : '')
+  el('refreshCode').disabled = across ? !online : !choices.length
+  el('networkPanel').toggleAttribute('data-cross', across)
   el('before').hidden = !!n.Code
   el('invite').hidden = !n.Code
   if (n.Code !== invitation) {
     if (invitation && !n.Code && expires <= Date.now()) notice('配对码已过期，可以重新生成。')
-    invitation = n.Code
     showLegacy = false
-    el('phrase').textContent = n.Code.match(/.{1,4}/g)?.join(' ') || ''
+    el('rawInvite').hidden = true
+    el('rawInvite').value = ''
+    invitation = n.Code || ''
   }
-  if (currentQR !== n.QR || legacyQR !== n.LegacyQR) {
-    currentQR = n.QR
+  ready = !across || (online && n.Ready && !!n.Share)
+  const interrupted = across && !!n.Code && !online
+  conflict = !interrupted && !!n.InviteProblem
+  share = ready ? n.Share || '' : ''
+  const phrase = ready ? invitation.match(across ? /.{1,3}/g : /.{1,4}/g)?.join(' ') || '' : ''
+  if (el('phrase').textContent !== phrase) el('phrase').textContent = phrase
+  if (!ready) {
+    el('rawInvite').hidden = true
+    el('rawInvite').value = ''
+  }
+  el('inviteTitle').textContent = !across ? '扫码或输入配对码' : ready ? '扫码或粘贴跨网邀请'
+    : interrupted ? '中继暂不可用，正在重连' : conflict ? '暂时无法生成邀请' : '正在准备跨网邀请…'
+  el('inviteHint').textContent = !across ? '用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。'
+    : interrupted ? '先别扫码。连接恢复后会重新显示有效邀请，也可以取消后改用同一网络。'
+    : !ready ? (conflict ? '可以换一个码，或取消后检查中继。' : '请保持工作台开启，等待中继就绪。')
+    : '用小刺扫码，或把邀请粘贴到手机输码页或另一台电脑的「切换 Hub」。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。' +
+      (v.Managed ? '两端使用相同默认中继时，只需输入下方 9 位码。' : '手输 9 位码时，还需填写 ' + v.Address + '。')
+  const qr = ready ? n.QR || '' : ''
+  if (currentQR !== qr || legacyQR !== n.LegacyQR) {
+    currentQR = qr
     legacyQR = n.LegacyQR
     if (!legacyQR) showLegacy = false
     drawQR()
@@ -178,25 +264,55 @@ function network(n) {
   expires = Date.parse(n.Until)
   countdown()
 }
+
+function remaining(until) {
+  const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000))
+  return seconds ? Math.floor(seconds / 60) + ' 分 ' + String(seconds % 60).padStart(2, '0') + ' 秒' : ''
+}
 function countdown() {
+  for (const section of pending.values()) {
+    const item = section.querySelector('.remaining')
+    if (!item) continue
+    const left = remaining(Date.parse(item.dataset.until))
+    item.textContent = left ? '请在 ' + left + ' 内确认' : '请求已过期，请重新发起'
+    section.querySelector('.go').disabled = !left
+  }
   if (!invitation) return
-  const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000))
-  el('qr').hidden = el('phrase').parentElement.hidden = !seconds
-  el('expires').textContent = seconds
-    ? '仅限一台设备 · ' + Math.floor(seconds / 60) + ' 分 ' + String(seconds % 60).padStart(2, '0') + ' 秒后失效'
-    : '配对码已失效，请重新生成'
+  const left = remaining(expires)
+  el('qr').hidden = el('phrase').parentElement.hidden = !left || !ready
+  el('copyInvite').hidden = !share || !left
+  if (!left) { el('rawInvite').hidden = true; el('rawInvite').value = '' }
+  el('expires').textContent = left ? '仅限一台设备 · ' + left + '后失效' : '配对码已失效，请重新生成'
 }
 setInterval(countdown, 1000)
 el('generate').onclick = el('refreshCode').onclick = () => {
+  if (across) return update({ Op:'invite', Relay:true })
   const Address = el('network').value
   if (boundHost && boundHost !== Address && !confirm('更换网络会断开已连接的设备，继续吗？')) return
   update({ Op:'invite', Address, Single:!el('auto').checked })
 }
 el('cancelCode').onclick = () => update({ Op:'cancel-invite' })
+el('copyInvite').onclick = async () => {
+  if (!share || expires <= Date.now()) return
+  const raw = share
+  try {
+    await navigator.clipboard.writeText(raw)
+    if (share === raw) notice('邀请已复制。请只粘贴到自己的设备，回到这里核对数字。')
+  } catch {
+    if (share !== raw || expires <= Date.now()) return
+    const field = el('rawInvite')
+    field.value = raw
+    field.hidden = false
+    field.focus()
+    field.select()
+    notice('浏览器没有允许复制。请手动复制选中的完整邀请。')
+  }
+}
 el('copyCode').onclick = async () => {
+  if (!invitation || !ready || expires <= Date.now()) return
   try {
     await navigator.clipboard.writeText(invitation)
-    notice('配对码已复制，只分享给你要连接的设备。')
+    notice(across ? '已复制 9 位码。需要连同地址一起复制时，请点「复制邀请」。' : '配对码已复制，只分享给你要连接的设备。')
   } catch {
     const range = document.createRange()
     range.selectNodeContents(el('phrase'))
@@ -206,9 +322,25 @@ el('copyCode').onclick = async () => {
     notice('请手动复制选中的配对码。')
   }
 }
+function nodeHint() {
+  const value = el('digits').value.trim()
+  const short = /^\d{9}$/.test(value.replace(/[- ]/g, ''))
+  el('nodeHint').textContent = short ? (latest?.DefaultRelay ? '默认中继 · ' + latest.DefaultRelay : '请粘贴完整跨网邀请，或展开下方选项填写中继地址。') :
+    value.startsWith('life-agent:pair:3:') ? '跨网邀请包含中继地址。请只使用自己的电脑生成的邀请。' : ''
+}
+el('digits').oninput = nodeHint
 el('nearby').onsubmit = e => {
   e.preventDefault()
-  update({ Op:'pair', Code:el('digits').value })
+  const code = el('digits').value.trim()
+  const short = code.replace(/[- ]/g, '')
+  if (/^\d{9}$/.test(short) && !latest?.DefaultRelay) {
+    el('advancedNode').open = true
+    mode(true)
+    el('legacydigits').value = short
+    el('address').focus()
+    return
+  }
+  update({ Op:'pair', Code:code })
 }
 let relay
 const addresses = { relay:stored('relay'), direct:stored('direct') }
@@ -224,7 +356,7 @@ function mode(value) {
 el('direct').onclick = () => mode(false)
 el('relay').onclick = () => mode(true)
 el('rotate').onclick = () => confirm('更换后旧码和未确认的请求失效，已配对设备保留。') && update({ Op:'rotate' })
-el('disable').onclick = () => confirm('断开所有中继连接并清除中继配置？') && update({ Op:'relay' })
+el('stopRelay').onclick = el('disable').onclick = () => confirm('停用会断开所有中继连接并清除中继配置。只通过中继连接的设备将离线。仍要停用吗？') && update({ Op:'relay' })
 el('setup').onsubmit = e => {
   e.preventDefault()
   if (!el('disable').hidden && !confirm('保存会重连中继，请确认当前没有任务执行。')) return
@@ -240,10 +372,16 @@ function requestForm(q, hub) {
   section.dataset.request = q.Key
   const form = make('form', '')
   section.append(make('h2', '与 ' + q.Name + ' 配对'))
+  if (q.Until) {
+    const time = make('small', '', 'remaining')
+    time.dataset.until = q.Until
+    time.setAttribute('aria-live', 'off')
+    section.append(time)
+  }
   const manage = make('input', '')
   manage.type = 'checkbox'
   if (q.Mobile) {
-    section.append(make('p', '只确认你手中的手机。配对后，它可以查看消息和会话、派发任务并审批。'))
+    section.append(make('p', (q.Platform ? q.Platform + ' · ' : '') + (names[q.Path] ? names[q.Path] + '。' : '') + '只确认你手中的手机。配对后，它可以查看消息和会话、派发任务并审批。'))
     const grant = make('label', '', 'grant')
     grant.append(manage, document.createTextNode('额外允许管理工作台设置、消息渠道、文件发送和交付配置'))
     form.append(grant)
@@ -254,6 +392,7 @@ function requestForm(q, hub) {
   const input = make('input', '')
   input.required = true
   input.inputMode = 'numeric'
+  input.maxLength = q.Mobile ? 10 : 8
   input.pattern = q.Mobile ? '[0-9]{8}' : '[0-9]{6}'
   input.oninput = () => { input.value = input.value.replace(/\s+/g, '') }
   input.autocomplete = 'off'
@@ -334,6 +473,7 @@ function peerRow(p, v, hub) {
 
 let previous = '', initialized = false
 function paint(v) {
+  latest = v
   const hub = v.Role === 'hub'
   el('loading').hidden = true
   el('content').hidden = el('computer').hidden = false
@@ -349,7 +489,7 @@ function paint(v) {
   el('hub').hidden = !hub
   connectionStatus(v, hub)
   if (hub && !autoChanged) el('auto').checked = v.Auto || !v.Network?.Host
-  network(v.Network)
+  network(v)
   if (hub) {
     const status = el('relay-status')
     if (status.textContent !== v.Status) status.textContent = v.Status
@@ -359,20 +499,21 @@ function paint(v) {
     el('relayHint').textContent = v.Address ? (error ? '中继连接异常' : v.Status) : 'Tailscale 与自建中继'
     el('relayHint').classList.toggle('warn', !!error)
     el('code').textContent = v.Code.replace(/(\d{3})(?=\d)/g, '$1 ')
-    el('codeHint').textContent = !v.Address
-      ? '手机用这 9 位数字配对，需先在下方配置公网中继。已有局域网或 Tailscale 时，可直接扫码或输入 12 位码。'
-      : online ? '手机 App 或另一台电脑可输入这 9 位数字和下方中继地址。'
+    el('codeHint').textContent = !v.Address || v.Managed
+      ? '此码仅用于另一台电脑通过 Tailscale Serve 连接。手机请使用上方的限时邀请。'
+      : online ? '兼容已有自建中继。手机 App 或另一台电脑可输入这 9 位数字和下方中继地址。新设备建议使用上方的限时邀请。'
       : '请等中继在线后再用这 9 位数字。已有局域网或 Tailscale 时，可直接扫码或输入 12 位码。'
-    el('current').textContent = v.Address || '跨网时可配置自建中继，电脑和手机使用同一地址。'
+    el('current').textContent = v.Address || (v.DefaultRelay ? '可以在上方「跨网连接」启用默认中继。' : '已有服务时，可在此设置自建中继。')
     el('disable').hidden = !v.Address
     el('relayPrivate').hidden = !v.Network || v.Auto || !!v.Network.Host
   }
   if (!initialized) {
-    el('server').value = v.Address
+    el('server').value = v.Managed ? '' : v.Address
     if (!hub) mode(stored('last') === 'relay')
     initialized = true
   }
   requests(v.Requests || [], hub)
+  countdown()
   const peers = (v.Peers || []).sort((a, b) => a.ID.localeCompare(b.ID))
   const key = JSON.stringify([peers, v.Active])
   if (key === previous) return
@@ -385,7 +526,7 @@ function paint(v) {
   list.replaceChildren()
   if (!peers.length) {
     const empty = make('div', '', 'empty')
-    empty.append(icon('devices'), make('span', hub ? '还没有配对的设备。完成配对后，可以在这里管理权限。' : '还没有保存的 Hub。请在下方发起配对。'))
+    empty.append(icon('devices'), make('span', hub ? '还没有配对的设备。完成配对后，可以在这里管理权限。' : '还没有保存的 Hub。请在上方发起配对。'))
     list.append(empty)
   }
   for (const p of peers) {
@@ -423,14 +564,18 @@ function completed(a, v, reminder) {
       el('legacydigits').value = ''
     }
     el('digits').value = ''
+    nodeHint()
+    el('advancedNode').open = false
   }
   if (a.Op === 'relay') {
     el('secret').value = ''
     el('options').open = false
-    el('server').value = v.Address
+    if (v.Network) { chooseNetwork(true); el('across').focus() }
+    el('server').value = v.Managed ? '' : v.Address
   }
   notice({
-    approve:reminder ? '已允许，请在对方电脑输入 ' + reminder + ' 确认保存。' : '配对成功，请在手机上继续。',
+    approve:reminder ? '已允许，请在对方电脑输入 ' + reminder + ' 确认保存。' : '已允许这台手机连接。请在手机上查看工作台。',
+    relay:v.Address ? '中继已启用。检测通过后可生成跨网邀请。' : '已停用中继，保留已配对设备。',
     paths:v.Auto ? '已启用局域网和 Tailscale，后台会自动检测。' : '已保留所选直连。',
     confirm:'已保存。请在「我的 Hub」中选择要连接的电脑。',
     pair:'请求已发出，请在两台电脑上核对数字。',
@@ -438,8 +583,8 @@ function completed(a, v, reminder) {
     manage:a.Manage ? '已允许这台手机管理工作台。' : '已关闭这台手机的管理权限。',
   }[a.Op] || '')
   if (a.Op === 'pair') el('requests').querySelector('input[inputmode]')?.focus()
-  if (a.Op === 'invite') el('copyCode').focus({preventScroll:true})
-  if (a.Op === 'cancel-invite') el('generate').focus({preventScroll:true})
+  if (a.Op === 'invite') el(ready ? (share ? 'copyInvite' : 'copyCode') : 'cancelCode').focus({preventScroll:true})
+  if (a.Op === 'cancel-invite') el(across ? 'across' : 'generate').focus({preventScroll:true})
 }
 
 let busy = false, reading = false, version = 0
