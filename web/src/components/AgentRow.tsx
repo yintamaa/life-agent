@@ -60,13 +60,23 @@ export function outsideItem(o: OutsideSession): AgentItem {
  * One agent: status mark, title, what it is doing right now, and how long
  * this turn has been running (ticking) — or when it last changed.
  */
-export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
+export function AgentRow({ a, onOpen, selected, compact, subtitle, project, returnId, highlighted }: {
+  project?: string;
+  subtitle?: string;
+  a: AgentItem;
+  onOpen: (id: string) => void;
+  selected?: boolean;
+  compact?: boolean;
+  returnId?: string;
+  highlighted?: boolean;
+}) {
   const timing = !!(a.inTurn && a.turnAt);
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
   return (
-    <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`}
+    <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}${highlighted ? " is-returned" : ""}`}
+      data-return-id={returnId}
       title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">

@@ -146,9 +146,52 @@
 .app .session-page .thread-actions .btn { min-height: 40px; }
 .studio-dialog select { min-height: 40px; }
 .hub-error {
-  position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 50;
+  position: fixed; bottom: calc(68px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 50;
   width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; pointer-events: none;
   border-radius: 10px; color: var(--text); background: var(--err-soft); box-shadow: 0 3px 16px #0002;
+}
+/* Pending-item identity & destination cues (shared across default / and ?ui=2) */
+.ask-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ask-obj { color: var(--text); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.ask-context { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ask-cue { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 550; color: var(--accent); margin-left: auto; white-space: nowrap; }
+.ask-icon.tone-run { color: var(--run); }
+.is-returned { box-shadow: 0 0 0 2px var(--accent); border-radius: 12px; }
+/* Mobile-only first-screen live session strip for default root entry (Android WebView /) */
+.home-live-strip { display: none; }
+.agent-panel-back { display: none; }
+.assistant-back-today { min-height: 36px; }
+@media (max-width: 760px) {
+  .home-live-strip { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
+  .home-live-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .home-live-head > span { display: inline-flex; align-items: center; gap: 6px; }
+  .home-live-head button { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding-inline: 8px; color: var(--accent); font-size: 13px; border-radius: 8px; }
+  .home-live-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .home-live-chip {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    min-height: 48px; padding: 9px 11px; border-radius: 12px; text-align: left;
+    background: var(--surface); border: 1px solid var(--border); min-width: 0;
+  }
+  .home-live-chip.is-needs { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); background: color-mix(in srgb, var(--badge-bg) 38%, var(--surface)); }
+  .home-live-title { width: 100%; font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-live-sub { width: 100%; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-live-chip.is-needs .home-live-sub { color: var(--badge-fg); }
+  .app .ask-actions .btn { min-height: 44px; }
+  .app .home .ask-link { min-height: 44px; }
+  .ask-more { min-height: 44px; }
+  .assistant-head .page-title-row { flex-wrap: wrap; row-gap: 8px; }
+  .assistant-head .page-title-actions { flex-wrap: wrap; }
+  .assistant-back-today { min-height: 44px; padding-inline: 10px; }
+  .agent-panel-bar { height: auto; min-height: 52px; padding: 4px 8px; gap: 6px; }
+  .agent-panel-back { display: grid; width: 44px; height: 44px; color: var(--text); }
+  .agent-panel-expand { min-height: 44px; padding-inline: 10px; }
+  .agent-panel-close { width: 44px; height: 44px; }
+}
+/* Collapse bottom tabbar only when a mobile soft keyboard actively compresses the viewport. */
+.app.keyboard-open .tabbar { display: none; }
+@media (max-width: 760px) and (max-height: 500px) {
+  .app:has(textarea:focus, input:focus) .tabbar { display: none; }
 }
 .topic-toolbar { display:flex; gap:6px; align-items:center; padding:6px clamp(10px,2vw,28px); color:var(--text-2); font-size:13px; }
 .topic-toolbar strong:first-child { margin-right:auto; }

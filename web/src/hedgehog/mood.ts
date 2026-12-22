@@ -3,7 +3,9 @@ import type { HedgehogMood } from "./sprites";
 /** What the hub knows right now, reduced to what decides the hedgehog's mood. */
 export interface HubPulse {
   approvals: number;      // agent operations waiting for you
+  external?: number;      // outside sessions waiting for your confirmation
   plans?: number;         // team plans waiting for your go
+  summaries?: number;     // team rounds waiting to start summary
   notes?: number;         // 小刺's notes waiting for you
   failed: number;         // tasks that failed and were not looked at
   running: number;        // tasks working right now
@@ -28,11 +30,20 @@ export interface MoodRead {
 export function readMood(p: HubPulse): MoodRead {
   const hour = p.hour ?? new Date().getHours();
   const asks = p.approvals + p.needs;
+  const external = p.external ?? 0;
   const plans = p.plans ?? 0;
+  const summaries = p.summaries ?? 0;
   const notes = p.notes ?? 0;
-  if (p.approvals > 0 || plans > 0 || notes > 0) {
-    const what = [p.approvals ? `${p.approvals} 个操作` : "", plans ? `${plans} 个团队计划` : "", notes ? `${notes} 张便签` : ""].filter(Boolean).join("、");
-    return { mood: "waiting", label: "小刺在等你拍板", headline: `${what}等你拍板` + (p.needs ? `，还有 ${p.needs} 条消息要看` : "") };
+  if (p.approvals > 0 || external > 0 || plans > 0 || summaries > 0 || notes > 0) {
+    const what = [
+      p.approvals ? `${p.approvals} 个操作` : "",
+      external ? `${external} 个外部会话` : "",
+      plans ? `${plans} 个团队计划` : "",
+      summaries ? `${summaries} 项待汇总` : "",
+      notes ? `${notes} 张便签` : "",
+    ].filter(Boolean).join("、");
+    const verb = external > 0 || summaries > 0 ? "等你处理" : "等你拍板";
+    return { mood: "waiting", label: "小刺在等你拍板", headline: `${what}${verb}` + (p.needs ? `，还有 ${p.needs} 条消息要看` : "") };
   }
   if (p.failed > 0 || p.sourceErrors.length > 0) {
     const parts = [p.failed ? `${p.failed} 个任务失败了` : "", p.sourceErrors.length ? `${p.sourceErrors.join("、")}连不上` : ""].filter(Boolean);

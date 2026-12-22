@@ -20,8 +20,11 @@ import { Sidebar } from "./components/Sidebar";
 import { isLead } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
-import type { SessionFilter } from "./lib/sessionList";
+import { filters, type SessionFilter } from "./lib/sessionList";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
+
+const validSessionFilter = (value: unknown): SessionFilter =>
+  filters.includes(value as SessionFilter) ? (value as SessionFilter) : "最近";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
@@ -57,24 +60,49 @@ export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
-    history.state?.sessionPicker ? "最近" : null);
+    history.state?.sessionPicker ? validSessionFilter(history.state.sessionFilter) : null);
   // Android WebView delegates system Back to browser history. Give the
   // full-screen picker its own entry without replacing the underlying route.
   // Keep only the latest return position in memory. Don't persist search terms in URLs or history.
   const [returnTo, setReturnTo] = useState<{ key: number; position: PickerPosition }>();
-  const browseSessions = () => {
-    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker)
-      history.pushState({ ...history.state, sessionPicker: Date.now() }, "");
-    setSearch("最近");
+  const pickerSeq = useRef(0);
+  const browseSessions = (filter: SessionFilter = "最近") => {
+    const next = validSessionFilter(filter);
+    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker) {
+      const key = Date.now() * 1000 + (++pickerSeq.current % 1000);
+      history.pushState({ ...history.state, sessionPicker: key, sessionFilter: next }, "");
+    }
+    setSearch(next);
   };
   const closeSearch = () => {
     if (history.state?.sessionPicker) history.back();
     else setSearch(null);
   };
   useEffect(() => {
-    const restore = () => setSearch(history.state?.sessionPicker ? "最近" : null);
+    const restore = () => {
+      setHash(parseHash());
+      setSearch(history.state?.sessionPicker ? validSessionFilter(history.state.sessionFilter) : null);
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
+  }, []);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => {
+      const focused = document.activeElement?.matches("input, textarea, [contenteditable='true']") ?? false;
+      const shrunk = window.innerWidth <= 760 && vv.height < window.innerHeight - 150;
+      setKeyboardOpen(focused && shrunk);
+    };
+    vv.addEventListener("resize", sync);
+    document.addEventListener("focusin", sync);
+    document.addEventListener("focusout", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      document.removeEventListener("focusin", sync);
+      document.removeEventListener("focusout", sync);
+    };
   }, []);
   const [hubError, setHubError] = useState("");
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -94,20 +122,37 @@ export default function App() {
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
+  const [outsideState, setOutsideState] = useState<"loading" | "ok" | "off" | "error">("loading");
   // An older periodic request must not overwrite a newly confirmed connection.
   const outsideSeq = useRef(0);
   const refreshOutside = useCallback(async () => {
     const seq = ++outsideSeq.current;
     try {
       const list = await api.outside();
-      if (seq === outsideSeq.current) setOutside(list);
-    } catch { /* retain the last snapshot until the next refresh */ }
+      if (seq === outsideSeq.current) {
+        setOutside(list);
+        setOutsideState("ok");
+      }
+    } catch (e) {
+      if (seq !== outsideSeq.current) return;
+      if (e instanceof ApiError && e.status === 503) {
+        setOutside([]);
+        setOutsideState("off");
+      } else {
+        /* retain the last snapshot until the next refresh, but surface the failure */
+        setOutsideState("error");
+      }
+    }
   }, []);
   const loadWork = useCallback(() => {
     void refreshOutside();
     return Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")])
       .then(([manual, automatic]) => setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" }))
-      .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
+      .catch((e) => setTaskFeed((f) =>
+        e instanceof ApiError && e.status === 503
+          ? { tasks: [], state: "off" }
+          : { tasks: f.tasks, state: "error" },
+      ));
   }, [refreshOutside]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
@@ -167,6 +212,20 @@ export default function App() {
     setHash(parseHash());
   };
   const openFull = (id: string) => visit(`#/session?id=${encodeURIComponent(id)}`);
+  const openNote = (noteId: string) => {
+    const target = `#/xiaoci?topic=current&note=${encodeURIComponent(noteId)}&from=today`;
+    if (target === location.hash) return;
+    history.pushState({ fromToday: true, sessionFrom: location.hash }, "", target);
+    setHash(parseHash());
+  };
+  const backFromNote = useCallback(() => {
+    if (history.state?.fromToday) {
+      history.back();
+      return;
+    }
+    history.replaceState(null, "", "#/today");
+    setHash(parseHash());
+  }, []);
   const closeDetail = useCallback(() => {
     const from = history.state?.sessionFrom;
     const { route, params } = parseHash();
@@ -197,21 +256,27 @@ export default function App() {
     else openFull(id);
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
-  const approvals = counts?.approvals ?? 0;
-  const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (deskPreview
-    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
-    : counts?.needs ?? 0);
+  const ts = taskFeed.state === "off" ? [] : taskFeed.tasks;
+  const liveOutside = outsideState === "off" ? [] : (outside ?? []);
+  const approvals = taskFeed.state === "off" ? 0 : (counts?.approvals ?? 0);
+  const notesNeeds = taskFeed.state === "off" ? 0 : (counts?.notes_needs ?? 0);
+  const outsideNeeds = liveOutside.filter((o) => o.state === "needs").length;
+  const failedCount = ts.filter((t) => t.status === "failed").length;
+  const planReadyCount = ts.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed").length;
+  const summaryPendingCount = ts.filter((t) => isLead(t) && t.team?.phase === "summary_pending" && t.status !== "failed").length;
+  const pendingDecisions = approvals + notesNeeds + outsideNeeds + failedCount + planReadyCount + summaryPendingCount;
+  const homeBadge = deskPreview ? pendingDecisions : pendingDecisions + (counts?.needs ?? 0);
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
-  const ts = taskFeed.tasks;
-  const sessions = useSessions(ts, outside, agentTitles, nodes);
+  const sessions = useSessions(ts, outsideState === "off" ? [] : outside, agentTitles, nodes);
   const mood = readMood({
     approvals,
+    external: outsideNeeds,
     notes: notesNeeds,
-    plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
-    failed: ts.filter((t) => t.status === "failed").length,
+    plans: planReadyCount,
+    summaries: summaryPendingCount,
+    failed: failedCount,
     running: ts.filter((t) => !t.automatic && (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
-      + (outside ?? []).filter((o) => o.state === "working").length,
+      + liveOutside.filter((o) => o.state === "working").length,
     needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
   }).mood;
@@ -228,7 +293,7 @@ export default function App() {
   const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
-    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
+    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}${keyboardOpen ? " keyboard-open" : ""}`}>
       {hubError && <div role="alert" className="hub-error">{hubError}，数据可能不完整，正在重试</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
@@ -245,15 +310,18 @@ export default function App() {
         ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
-          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
-            onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
+          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} peek={peek} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            tasks={ts} tasksState={taskFeed.state} outside={outsideState === "off" ? [] : outside} outsideState={outsideState}
+            onRefreshTasks={loadWork} sessions={sessions} onSessions={browseSessions}
+            onOpenTask={openFull} onOpenNote={openNote} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
           <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"} focusNote={hash.params.get("note")}
+            onBackToday={hash.params.get("from") === "today" ? backFromNote : undefined}
+            onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
@@ -283,7 +351,7 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={browseSessions}>
+        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => browseSessions()}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
