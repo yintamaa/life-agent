@@ -55,7 +55,7 @@ const parseHash = () => {
 export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
-  const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
+  const [search, setSearch] = useState<{ mode: "消息" | SessionFilter; autoFocus: boolean } | null>(null);
   const [hubError, setHubError] = useState("");
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
@@ -73,14 +73,21 @@ export default function App() {
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
+  const [outsideState, setOutsideState] = useState<"loading" | "ok" | "error">("loading");
   // An older periodic request must not overwrite a newly confirmed connection.
   const outsideSeq = useRef(0);
   const refreshOutside = useCallback(async () => {
     const seq = ++outsideSeq.current;
     try {
       const list = await api.outside();
-      if (seq === outsideSeq.current) setOutside(list);
-    } catch { /* retain the last snapshot until the next refresh */ }
+      if (seq === outsideSeq.current) {
+        setOutside(list);
+        setOutsideState("ok");
+      }
+    } catch {
+      /* retain the last snapshot until the next refresh, but surface the failure */
+      if (seq === outsideSeq.current) setOutsideState("error");
+    }
   }, []);
   const loadWork = useCallback(() => {
     void refreshOutside();
@@ -125,7 +132,7 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
-        setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
+        setSearch(o => o ? null : { mode: (parseHash().route || preferences.start) === "messages" ? "消息" : "最近", autoFocus: true });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -175,16 +182,18 @@ export default function App() {
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (deskPreview
-    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
-    : counts?.needs ?? 0);
+  const outsideNeeds = (outside ?? []).filter((o) => o.state === "needs").length;
+  const leadWaiting = taskFeed.tasks.filter(t => isLead(t) && (t.team?.phase === "plan_ready" || t.team?.phase === "summary_pending") && t.status !== "failed").length;
+  const homeBadge = approvals + notesNeeds + outsideNeeds + (deskPreview
+    ? taskFeed.tasks.filter(t => t.status === "failed").length + leadWaiting
+    : (counts?.needs ?? 0) + leadWaiting);
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
   const sessions = useSessions(ts, outside, agentTitles, nodes);
   const mood = readMood({
-    approvals,
+    approvals: approvals + outsideNeeds,
     notes: notesNeeds,
-    plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
+    plans: leadWaiting,
     failed: ts.filter((t) => t.status === "failed").length,
     running: ts.filter((t) => !t.automatic && (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
       + (outside ?? []).filter((o) => o.state === "working").length,
@@ -202,13 +211,14 @@ export default function App() {
   const currentExtra = extra.find(tab => tab.key === route);
   const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
   const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
-  const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
+  const openSessionsSearch = (mode: SessionFilter, autoFocus = true) => setSearch({ mode, autoFocus });
+  const showSearch = () => setSearch({ mode: route === "messages" ? "消息" : "最近", autoFocus: true });
   return (
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
       {hubError && <div role="alert" className="hub-error">{hubError}，数据可能不完整，正在重试</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
-        sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
-        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
+        sessions={sessions} onSessions={f => openSessionsSearch(f, true)} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
+        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals + outsideNeeds > 0} />
       {!session && <main className="main">
         {route === "new" ? (
           <HandoffModal newSession onClose={closeDetail} onRun={() => {}} onCreated={t => {
@@ -221,15 +231,18 @@ export default function App() {
         ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
-          <HomePage onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
+          <HomePage onPreview={openPreview} peek={peek} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} outside={outside} outsideState={outsideState}
+            onRefreshTasks={loadWork} sessions={sessions} onSessions={f => openSessionsSearch(f, window.innerWidth > 760)}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
           <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"} focusNote={hash.params.get("note")}
+            onBackToday={hash.params.get("from") === "today" ? () => navigate("today") : undefined}
+            onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
@@ -259,7 +272,7 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => setSearch("最近")}>
+        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => openSessionsSearch("最近", false)}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
@@ -274,11 +287,12 @@ export default function App() {
           <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => { setMore(false); navigate(key); }}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
           </button>)}
-          <button onClick={() => { setMore(false); setSearch("消息"); }}><Search size={19}/>搜索消息</button>
+          <button onClick={() => { setMore(false); setSearch({ mode: "消息", autoFocus: true }); }}><Search size={19}/>搜索消息</button>
         </nav>
         <button className="rail-create" onClick={newSession}><Plus size={18}/>新建会话</button>
       </ActionDialog>}
-      {search && <SearchModal onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+      {search && <SearchModal onNew={newSession} mode={search.mode} autoFocusInput={search.autoFocus}
+        setMode={m => setSearch(s => s ? { ...s, mode: m } : { mode: m, autoFocus: true })} sessions={sessions} selected={peek ?? session}
         onOpen={id => { setSearch(null); openRow(id); }}
         onClose={() => setSearch(null)}
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}

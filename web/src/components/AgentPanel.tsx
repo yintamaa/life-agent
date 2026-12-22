@@ -50,11 +50,12 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
         ) : (
           <div className="agent-panel-bar">
             <PanelResize />
+            <button className="agent-panel-back icon-btn" onClick={onClose} title="返回" aria-label="返回"><ArrowLeft size={18} /></button>
             <span className="agent-panel-label">{ext ? "会话预览" : "Agent 实时过程"}</span>
-            <button className="btn btn-quiet btn-sm" onClick={() => onOpenFull(taskId)} title="在主区打开">
+            <button className="btn btn-quiet btn-sm agent-panel-expand" onClick={() => onOpenFull(taskId)} title="在主区打开">
               <Maximize2 size={14}/>展开
             </button>
-            <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
+            <button className="icon-btn agent-panel-close" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
           </div>
         )}
         {ext ? (

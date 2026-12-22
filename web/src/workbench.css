@@ -113,10 +113,10 @@
 
 /* Standalone conversation. Keep the full-width header and a readable transcript. */
 .session-page { position: relative; container-type: inline-size; }
-.session-page .session-back { position: absolute; top: 18px; left: 16px; color: var(--text-2); }
-.session-page .task-head { padding: 12px 24px 12px 56px; min-height: 64px; }
+.session-page .session-back { position: absolute; top: 14px; left: 12px; width: 36px; height: 36px; color: var(--text-2); }
+.session-page .task-head { padding: 12px 24px 12px 60px; min-height: 64px; }
 .session-page .thread-name { font-size: 16px; font-weight: 650; }
-.session-page .task-workdir { padding-left: 56px; }
+.session-page .task-workdir { padding-left: 60px; }
 .session-page .task-detail { --gutter: max(24px, (100cqw - 920px) / 2); min-width: 0; }
 .session-page .task-body { padding: 24px var(--gutter); gap: 12px; }
 .session-page :is(.tl-text, .tl-steps, .tl-tool, .tl-thinking) { max-width: 100%; }
@@ -135,9 +135,11 @@
 .session-page .outside-actions { color: var(--muted); }
 @container (max-width: 600px) {
   .session-page .task-detail { --gutter: 14px; }
-  .session-page .session-back { left: 8px; }
-  .session-page .task-head { padding-inline: 42px 12px; }
+  .session-page .session-back { top: 10px; left: 6px; width: 44px; height: 44px; }
+  .session-page .task-head { padding-inline: 54px 12px; min-height: 64px; }
   .session-page .task-workdir { padding-left: 14px; }
+  .session-page .composer { margin-bottom: 14px; }
+  .session-page .outside-controls { padding-bottom: 8px; }
   .session-page .composer textarea { font-size: 16px; }
 }
 

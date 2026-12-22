@@ -58,7 +58,7 @@
 .session-tabs button:last-child { margin-left: auto; padding: 6px; }
 .session-search .modal-input input { min-width: 0; }
 .session-filters { padding: 8px 12px 3px; flex-wrap: wrap; }
-.session-results { overscroll-behavior: contain; max-height: 54dvh; }
+.session-results { overscroll-behavior: contain; max-height: 54dvh; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 .session-result-group {
   margin: 0; padding: 7px 10px 3px; font-size: 12px; font-weight: 600;
   color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -80,6 +80,7 @@
   .session-filters { padding-inline: 8px; }
   .session-filters button { padding: 8px 6px; }
   .session-results .session-controls { padding-left: 12px; }
+  .session-target.is-touch-idle { display: none; }
 }
 .rail-agents > .origin-switch { display: flex; margin: 2px 4px 7px; }
 .session-filters .origin-switch { flex-basis: 100%; }

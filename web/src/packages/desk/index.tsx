@@ -2,6 +2,41 @@ import { useRef, type ReactNode } from "react";
 import { Activity, X } from "lucide-react";
 import "./desk.css";
 
+export { createDeskContinuity, resolveReturnTarget, type DeskAnchor, type DeskSection } from "./continuity";
+export {
+  countWaitingSessions, dedupePendingItems, firstLine,
+  type ActiveWorkItem, type PendingDestination, type PendingItem, type PendingKind,
+} from "./queue";
+
+export interface DeskTabOption<T extends string> {
+  key: T;
+  label: string;
+  count: number;
+  alert?: boolean;
+}
+
+export function DeskTabs<T extends string>({
+  items, value, onChange,
+}: {
+  items: readonly DeskTabOption<T>[];
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <div className="desk-switch" role="group" aria-label="今天视图切换">
+      {items.map(item => (
+        <button key={item.key} type="button" data-desk-tab={item.key}
+          aria-pressed={value === item.key} onClick={() => onChange(item.key)}>
+          <span className="desk-switch-label">{item.label}</span>
+          <span className={`desk-switch-count${item.alert ? " is-alert" : ""}`}>
+            {item.count > 99 ? "99+" : item.count}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   return <>

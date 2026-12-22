@@ -11,7 +11,7 @@ import { SessionPicker } from "./SessionList";
 
 type Mode = "消息" | SessionFilter;
 
-export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, autoFocusInput = true }: {
   onNew: () => void;
   mode: Mode;
   setMode: (mode: Mode) => void;
@@ -20,15 +20,17 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
   sessions: Sessions;
   selected: string | null;
   onOpen: (id: string) => void;
+  autoFocusInput?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    el.querySelector("input")?.focus();
+    if (autoFocusInput) el.querySelector("input")?.focus();
+    else el.focus();
     return () => el.close();
-  }, []);
-  return <dialog className="modal session-search" ref={dialog} aria-label="搜索会话与消息"
+  }, [autoFocusInput]);
+  return <dialog tabIndex={-1} className="modal session-search" ref={dialog} aria-label="搜索会话与消息"
     onKeyDown={e => {
       if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); }
     }}
@@ -40,7 +42,7 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>
     {mode === "消息" ? <MessageSearch onPick={onPick}/> :
-      <SessionPicker initial={mode} sessions={sessions} selected={selected} open={onOpen}/>}
+      <SessionPicker initial={mode} autoFocusInput={autoFocusInput} sessions={sessions} selected={selected} open={onOpen}/>}
   </dialog>;
 }
 

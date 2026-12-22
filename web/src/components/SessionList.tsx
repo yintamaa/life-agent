@@ -139,9 +139,10 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
   </section>;
 }
 
-export function SessionPicker({ initial, ...props }: ListProps & { initial: SessionFilter }) {
+export function SessionPicker({ initial, autoFocusInput = true, ...props }: ListProps & { initial: SessionFilter; autoFocusInput?: boolean }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(initial);
+  const [inputFocused, setInputFocused] = useState(autoFocusInput);
   const targetLabel = useId();
   const scrollRequested = useRef(false);
   const [limit, setLimit] = useState(30);
@@ -192,8 +193,9 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         {scope && !selectedGroup && <option value={scope.key}>{scope.name}</option>}
         {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
       </select> : <Search size={16} className="muted"/>}
-      <input autoFocus ref={input} type="search" aria-label="查找会话" aria-describedby={targetLabel} placeholder="搜索标题、项目、路径或 Agent"
-        value={query} onChange={e => { setQuery(e.target.value); reset(); }}
+      <input autoFocus={autoFocusInput} ref={input} type="search" aria-label="查找会话" aria-describedby={targetLabel} placeholder="搜索标题、项目、路径或 Agent"
+        value={query} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)}
+        onChange={e => { setQuery(e.target.value); reset(); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (e.key === "Enter") {
@@ -225,7 +227,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         setFilter(f); reset(); input.current?.focus();
       }}>{f}</button>)}
     </div>
-    <div className="session-target" id={targetLabel}>
+    <div className={`session-target${!inputFocused && !cursor.lost && !!target && current < limit ? " is-touch-idle" : ""}`} id={targetLabel}>
       {target && <>
         {current < limit && <span>回车打开</span>}
         <strong title={target.title}>{target.title}</strong>
