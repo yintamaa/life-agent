@@ -21,17 +21,28 @@ type SpeechSession = {
   onend: () => void;
 };
 
-export function VoiceDraft({ append, error }: { append: (text: string) => void; error: (message: string) => void }) {
+export function VoiceDraft({ append, error, onRecordingChange }: {
+  append: (text: string) => void;
+  error: (message: string) => void;
+  onRecordingChange?: (recording: boolean) => void;
+}) {
   const browser = window as Window & { SpeechRecognition?: new () => SpeechSession; webkitSpeechRecognition?: new () => SpeechSession };
   const Engine = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
   const current = useRef<SpeechSession>();
   const latest = useRef(append);
   latest.current = append;
+  const notifyRecording = useRef(onRecordingChange);
+  notifyRecording.current = onRecordingChange;
   const [recording, setRecording] = useState(false);
+  const updateRecording = (next: boolean) => {
+    setRecording(next);
+    notifyRecording.current?.(next);
+  };
   useEffect(() => () => {
     const session = current.current;
     current.current = undefined;
     session?.abort();
+    notifyRecording.current?.(false);
   }, []);
   if (!Engine) return null;
   const toggle = () => {
@@ -45,13 +56,13 @@ export function VoiceDraft({ append, error }: { append: (text: string) => void; 
       if (current.current === session && phrase) latest.current(phrase);
     };
     session.onend = () => {
-      if (current.current === session) { current.current = undefined; setRecording(false); }
+      if (current.current === session) { current.current = undefined; updateRecording(false); }
     };
     session.onerror = () => {
       if (current.current === session) error("听写失败，请检查麦克风权限或使用系统听写。");
       session.onend();
     };
-    try { setRecording(true); session.start(); } catch { session.onerror(); }
+    try { updateRecording(true); session.start(); } catch { session.onerror(); }
   };
   return <button className="btn btn-quiet btn-sm" type="button" onClick={toggle} aria-pressed={recording}>
     {recording ? <Square size={14}/> : <Mic size={14}/>}{recording ? "结束听写" : "听写"}

@@ -147,6 +147,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (document.querySelector('dialog.topic-history[open], dialog.topic-handoff-dialog[open]')) return;
         if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
         if (history.state?.sessionPicker) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
