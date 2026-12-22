@@ -29,6 +29,7 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
           <li key={c.id}>
             <button
               role="option"
+              data-cid={c.id}
               aria-selected={selected === c.id}
               className={`conv-row${selected === c.id ? " is-selected" : ""}${c.unread > 0 ? " is-unread" : ""}`}
               onClick={() => onSelect(c)}

@@ -55,7 +55,7 @@ export default function App() {
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
-  const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
+  const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation; messageId?: string }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
@@ -263,7 +263,7 @@ export default function App() {
       {search && <SearchModal onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
         onOpen={id => { setSearch(null); openRow(id); }}
         onClose={() => setSearch(null)}
-        onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
+        onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, messageId: h.id, nonce: Date.now() }); }}
       />}
       {handoff && (
         <HandoffModal personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}

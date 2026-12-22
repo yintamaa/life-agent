@@ -1,4 +1,5 @@
 import { InboxTriage } from "./InboxTriage";
+import { pickReturnFocusId } from "../packages/composer/threadTarget";
 import { Info, BellOff, AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -45,8 +46,8 @@ const initialConv = params.get("c");
 export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
   openChannels?: boolean;
   onCounts: (c: Counts) => void;
-  /** From search (id only) or from the home page (the conversation itself). */
-  jumpTo?: { id: string; nonce: number; conv?: Conversation };
+  /** From search (id + optional messageId) or from the home page (the conversation itself). */
+  jumpTo?: { id: string; nonce: number; conv?: Conversation; messageId?: string };
   /** The jump is one-shot: clear it so a later visit to 消息 doesn't reopen it. */
   onJumped?: () => void;
   agentReady?: boolean;
@@ -68,6 +69,14 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const [targetMessage, setTargetMessage] = useState<{ convId: string; messageId: string; nonce: number }>();
+  const [markingDone, setMarkingDone] = useState<string | null>(null);
+  const markingDoneRef = useRef<string | null>(null);
+  const lastSelectedId = useRef<string>();
+  const returnFocusPending = useRef(false);
+  const listPaneRef = useRef<HTMLDivElement>(null);
+  const pageHeadRef = useRef<HTMLElement>(null);
+  const backBtnRef = useRef<HTMLButtonElement>(null);
   const { receipts } = useFeishuDisplay();
   const [receipt, setReceipt] = useState<{ at: number }>();
   const [version, setVersion] = useState(0);
@@ -186,6 +195,8 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const linked = useRef(false);
   useEffect(() => {
     const id = jumpTo?.id ?? (!linked.current ? initialConv : null);
+    const msgId = jumpTo?.messageId;
+    const jumpNonce = jumpTo?.nonce ?? Date.now();
     linked.current = true;
     if (!id) return;
     if (jumpTo) onJumped?.();
@@ -194,12 +205,31 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       if (seq !== jumpSeq.current) return;
       setFilters([]);
       setView(c.is_alert ? "alert" : jumpTo ? (c.needs_attention ? "needs" : "all") : initialView);
-      open(c);
+      setTargetMessage(msgId ? { convId: c.id, messageId: msgId, nonce: jumpNonce } : undefined);
+      open(c, false, !!msgId);
     }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
   }, [jumpTo?.nonce]);
 
-  const open = (c: Conversation, manual = false) => {
+  useEffect(() => {
+    if (selected || !returnFocusPending.current) return;
+    returnFocusPending.current = false;
+    const nextId = pickReturnFocusId(convs.map((c) => c.id), lastSelectedId.current);
+    requestAnimationFrame(() => {
+      const rows = listPaneRef.current?.querySelectorAll<HTMLButtonElement>(".conv-row");
+      const match = nextId && rows ? Array.from(rows).find((el) => el.dataset.cid === nextId) : undefined;
+      if (match) {
+        match.focus();
+        return;
+      }
+      const fallback = pageHeadRef.current?.querySelector<HTMLElement>(".tab.is-active, .inbox-sources button[aria-pressed='true']");
+      fallback?.focus();
+    });
+  }, [selected, convs]);
+
+  const open = (c: Conversation, manual = false, keepTarget = false) => {
     jumpSeq.current++;
+    lastSelectedId.current = c.id;
+    if (!keepTarget) setTargetMessage(undefined);
     setReceipt(manual && receipts && !isMock() && c.source === "extension:larkx:larkx"
       ? { at: Date.parse(c.last_message_at) } : undefined);
     setSelected(c);
@@ -211,11 +241,15 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
     }
   };
 
-  const done = (c: Conversation, seenAt?: string) => {
-    api.done(c.id, seenAt).then(() => {
+  const done = (c: Conversation, seenAt?: string): Promise<boolean> => {
+    if (markingDoneRef.current === c.id) return Promise.resolve(false);
+    markingDoneRef.current = c.id;
+    setMarkingDone(c.id);
+    return api.done(c.id, seenAt).then(() => {
       setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false, tier: undefined, triage_mode: undefined, triage_reason: undefined } : cur));
       if (["needs", "fyi", "noise"].includes(view)) setConvs((list) => list.filter((x) => x.id !== c.id));
       loadCounts(); loadSources();
+      return true;
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 409) {
         setNotice("处理期间有新消息，已保留会话");
@@ -223,12 +257,16 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       } else {
         setNotice(`操作失败：${(e as Error).message}`);
       }
+      return false;
+    }).finally(() => {
+      if (markingDoneRef.current === c.id) markingDoneRef.current = null;
+      setMarkingDone((cur) => (cur === c.id ? null : cur));
     });
   };
 
   return (
     <div className={`page${selected ? " has-detail" : ""}`}>
-      <header className={`page-head${loginSource || connectionNotice ? " connection-head" : ""}`}>
+      <header ref={pageHeadRef} className={`page-head${loginSource || connectionNotice ? " connection-head" : ""}`}>
         <div className="page-title-row">
           <h1>消息</h1>
           {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
@@ -290,7 +328,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
         </div>
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
-          <div className="pane-list">
+          <div className="pane-list" ref={listPaneRef}>
             {(view === "needs" || view === "all") &&
               <InboxPriorities sources={sources} filters={filters} compact={view === "all"} version={version}
                 onExpand={() => setView("needs")} onChat={id => {
@@ -300,7 +338,8 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
                 }} />}
             <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
               emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
-            {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
+            {(more || listError) && <button type="button" className="btn btn-ghost inbox-more" aria-disabled={loading || undefined} onClick={() => {
+              if (loading) return;
               if (!listError) pages.current++;
               setLoading(true); loadList();
             }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
@@ -308,9 +347,17 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
           <div className="pane-thread">
             {selected ? (
               <>
-                <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
+                <button ref={backBtnRef} type="button" className="back-mobile" onClick={() => {
+                  returnFocusPending.current = true;
+                  setSelected(null);
+                }}>← 返回</button>
                 <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
                   receipt={receipt} onNotice={setNotice}
+                  backRef={backBtnRef}
+                  markingDone={markingDone === selected.id}
+                  targetMessageId={targetMessage?.convId === selected.id ? targetMessage.messageId : undefined}
+                  targetNonce={targetMessage?.convId === selected.id ? targetMessage.nonce : undefined}
+                  onClearTarget={() => setTargetMessage(undefined)}
                   source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
                   agentReady={agentReady} onHandoff={onHandoff} />
               </>
