@@ -239,3 +239,44 @@ test("两端写入默认等级时保留版本、管理标记和清空请求", as
     assert.equal(calls[0].body,body);
   }
 });
+
+test("手机会话首屏直接浏览，按当前状态展示动态摘要，不展开搜索和筛选", async t => {
+  const v = await server(t);
+  const { SearchModal } = await v.ssrLoadModule("/src/components/SearchModal.tsx");
+  const { useSessions } = await v.ssrLoadModule("/src/components/useSessions.ts");
+  const { RUNTIME_LABEL } = await v.ssrLoadModule("/src/lib/task.ts");
+  const updated_at = new Date().toISOString();
+  const tasks = Object.keys(RUNTIME_LABEL).map((runtime, i) => ({
+    runtime, updated_at, node: "dev", workspace: "site", id: runtime, session_id: runtime, title: "任务-" + i,
+    status: ["running", "waiting_approval", "failed", "idle", "idle"][i], activity: "当前进度-" + i,
+    result: i === 3 ? "最新回复" : i === 4 ? "" : "上一轮回复", error: i === 2 ? "本轮出错" : "",
+  }));
+  function Picker({ position, compactSessions }) {
+    const sessions = useSessions(tasks, [], {}, [], { value: { groupSize: 8, compactSessions } });
+    return createElement(SearchModal, { sessions, inline: true, mode: "最近", position });
+  }
+  const render = props => renderToStaticMarkup(createElement(Picker, props));
+  const page = render({});
+  assert.match(page, /aria-label="会话动态"/);
+  assert.match(page, /aria-label="新建会话"/);
+  assert.match(page, /aria-label="搜索会话" aria-expanded="false"/);
+  assert.match(page, /aria-label="筛选会话" aria-haspopup="dialog" aria-expanded="false"/);
+  assert.doesNotMatch(page, /type="search"|session-display-panel|session-filters|session-target|上一轮回复/);
+  assert.equal(page.match(/class="activity-kind"/g)?.length, tasks.length);
+  assert.equal(page.match(/class="activity-summary"/g)?.length, 4);
+  for (const text of ["当前进度-0", "当前进度-1", "本轮出错", "最新回复", ...Object.values(RUNTIME_LABEL)]) {
+    assert.ok(page.includes(text), text);
+  }
+  const dense = render({ compactSessions: true });
+  assert.doesNotMatch(dense, /activity-summary|最新回复/);
+  assert.equal(dense.match(/session-row dense/g)?.length, tasks.length);
+  const restored = render({ position: { query: "任务-3", filter: "最近" } });
+  assert.match(restored, /type="search".*value="任务-3"/);
+  assert.match(restored, /搜正文.*搜索消息/);
+  assert.match(restored, /最新回复/);
+  assert.doesNotMatch(restored, /autoFocus|autofocus|本轮出错/);
+  const empty = render({ position: { filter: "已隐藏", searching: true } });
+  assert.match(empty, /已隐藏 · 清除筛选条件/);
+  assert.match(empty, /没有匹配的会话/);
+  assert.doesNotMatch(empty, /没有可选会话/);
+});

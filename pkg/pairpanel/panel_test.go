@@ -10,7 +10,7 @@ func TestPanelNavigation(t *testing.T) {
 	for _, token := range []string{
 		"data-api=\"/devices\"", "data-node-api=\"/node\"",
 		"id=\"back\" href=\"/home\"", "href=\"#arrow\"", "返回工作台",
-		"id=\"brand\" href=\"/home\"", "id=\"settings\" href=\"/preferences\"",
+		"id=\"brand\" href=\"/home\"", "小刺 Moki 首页", ">小刺 Moki</span>", "id=\"settings\" href=\"/preferences\"",
 		"id=\"host-tab\"", "id=\"node-tab\"", "切换 Hub", "生成配对码",
 		"href=\"https://example.org/download\"", "href=\"https://example.org/ios\"", "Android 或 iOS App", "position:sticky", "fetch(endpoint,",
 	} {

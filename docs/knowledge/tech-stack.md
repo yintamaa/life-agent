@@ -38,7 +38,9 @@
 
 自动提交任务时传 `automatic: true`。详情、父任务的子项和无来源参数的列表保留原始触发标记。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。`origin=manual|automatic|approvals` 返回面向会话列表的 `automatic`，由触发标记、非空父任务编号或 `sub`、`note` 角色共同判断。分类在限量前完成，审批查询跨来源。旧 Hub 若按原始标记分流，客户端合并两路再归类，超出旧限量的记录仍需升级 Hub。列表标记不用于调度或授权。见[会话查找](session-finding.md)。
 
-**会话列表**用 `sessionBranches(rows, catalog)` 从当前可见行和项目范围内的完整列表计算主项、子项与归属。宿主从 `GET /api/tasks?children=1` 取直接子任务摘要，补齐未进入活动列表的子项。旧 Hub 忽略参数时仍可整理已加载的任务。原窗口的可选 `subagents` 仅承载展示摘要。`web/src/packages/preferences` 的 `<SessionDisplay value={preferences} onChange={setPreferences}/>` 依赖 React、lucide-react、局部 CSS 和本机存储。宿主用 `readPreferences(pages)` 读取 `life-agent.preferences.v1`，在查找器传 `picker`，应用 `groupSize` 与 `compactSessions`。
+**会话列表**用 `sessionBranches(rows, catalog)` 从当前可见行和项目范围内的完整列表计算主项、子项与归属。宿主从 `GET /api/tasks?children=1` 取直接子任务摘要，补齐未进入活动列表的子项。旧 Hub 忽略参数时仍可整理已加载的任务。原窗口的可选 `subagents` 仅承载展示摘要。`web/src/packages/preferences` 的 `<SessionDisplay value={preferences} onChange={setPreferences}/>` 依赖 React、lucide-react、局部 CSS 和本机存储。宿主用 `readPreferences(pages)` 读取 `life-agent.preferences.v1`，在查找器传 `picker`，应用 `groupSize` 与 `compactSessions`。手机面板复用 `<SessionDisplayOptions picker value={preferences} onChange={setPreferences}/>`，宿主管理开关、返回和筛选。
+
+**会话摘要**从 `web/src/packages/inbox/activity` 导入 `ActivityContent`。在 `className="activity-item"` 的按钮中传 `<ActivityContent status={badge} title={title} summary={preview} source={source} time={time}/>`。可省略摘要或增加 `trailing` 图标。沿用 React、语言包、lucide-react 和包内样式。宿主提供当前状态和内容，负责打开、整理与本机已读标记，列表和动态互不改写已读状态。
 
 **正文检索**用 Go 标准库包 `pkg/dialog`。调用 `matcher, err := (dialog.Search{Query: term}).Compile()`，验证通过后由 `matcher.Find(text, &hit)` 匹配单条可见消息并截取片段。宿主提供消息类型、角色、权限、分页和导航。`POST /api/tasks/search` 查 Hub 事件，`POST /api/outside/{node}/search` 经可选 `outside_search` 请求在线节点读取已列出的文件。请求体为 `query` 与可选 `before`，下一页传上页 `next`，响应禁止缓存。只新增事件排序索引，不另存正文。旧服务无接口时可回到标题查找，旧节点或离线返回明确失败。
 

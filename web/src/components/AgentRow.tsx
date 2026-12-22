@@ -1,7 +1,8 @@
 import { tr } from "@life-agent/language/locale";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Pin } from "lucide-react";
+import { ActivityContent } from "../packages/inbox/activity";
 import { richPreview } from "../packages/richtext";
-import { activityLine, branchDraftKey, dirName, elapsed, outsideDraftKey, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
+import { activityLine, AGENT_STATE, branchDraftKey, dirName, elapsed, outsideDraftKey, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
@@ -66,18 +67,39 @@ export function outsideItem(o: OutsideSession): AgentItem {
  * One agent: status mark, title, what it is doing right now, and how long
  * this turn has been running (ticking) — or when it last changed.
  */
-export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
+export function AgentRow({ a, onOpen, selected, compact, subtitle, project, feed }: {
+  project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean;
+  feed?: { source: string; pinned: boolean; reply?: string };
+}) {
   const timing = !!(a.inTurn && a.turnAt);
   const hasDraft = useHasDraft(...(a.draftKeys ?? ["task:" + a.id]));
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
+  const title = <span className="agent-row-title">{hasDraft && <span className="draft-tag">{tr("草稿")}</span>}{a.title}</span>;
+  const button = {
+    className: `agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`,
+    title: a.title + (a.meta ? "\n" + a.meta : ""), onClick: () => onOpen(a.id), "aria-current": selected || undefined,
+  };
+  if (feed) {
+    const reply = feed.reply?.trim();
+    const summary = reply ? richPreview(reply) ?? reply : line === AGENT_STATE[a.state].label ? undefined : line;
+    const label = a.state === "working" ? tr("进行中") : a.state === "done" ? tr("已完成") : AGENT_STATE[a.state].label;
+    return <button {...button} className={button.className + " activity-item"}>
+      <ActivityContent
+        status={<span className="activity-kind" data-kind={a.state}>
+          <span aria-hidden><StatusMark state={a.state}/></span>{label}
+        </span>}
+        title={<>{feed.pinned && <Pin size={13} aria-label={tr("已置顶")}/>}{title}</>}
+        summary={summary?.slice(0, 160)} source={feed.source}
+        time={<span className="agent-row-time">{time}</span>}/>
+    </button>;
+  }
   return (
-    <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`}
-      title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
+    <button {...button}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
-        <span className="agent-row-title">{hasDraft && <span className="draft-tag">{tr("草稿")}</span>}{a.title}</span>
+        {title}
         <span className="agent-row-sub">{subtitle || line}</span>
         {project && <span className="agent-row-meta">{project}</span>}
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}

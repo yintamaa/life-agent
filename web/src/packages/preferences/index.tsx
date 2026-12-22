@@ -37,8 +37,21 @@ function usePreferenceEditor(onChange: PreferenceEditor["onChange"]) {
   return { update, feedback };
 }
 
-export function SessionDisplay({ value, onChange, picker = false }: PreferenceEditor & { picker?: boolean }) {
+type DisplayProps = PreferenceEditor & { picker?: boolean };
+
+export function SessionDisplayOptions({ value, onChange, picker = false }: DisplayProps) {
   const { update, feedback } = usePreferenceEditor(onChange);
+  return <>
+    <span>{picker ? tr("每次显示") : tr("每组显示")}</span>
+    <div>{sizes.map(size => <button type="button" key={size} aria-pressed={value.groupSize === size}
+      onClick={() => update({ ...value, groupSize: size })}>{tr("{0} 条", size)}</button>)}</div>
+    <label>{tr("紧凑模式")}<input type="checkbox" checked={value.compactSessions}
+      onChange={event => update({ ...value, compactSessions: event.target.checked })}/></label>
+    {feedback === "failed" && <span role="alert">{tr("未保存，请允许本机存储后重试")}</span>}
+  </>;
+}
+
+export function SessionDisplay(props: DisplayProps) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -68,12 +81,7 @@ export function SessionDisplay({ value, onChange, picker = false }: PreferenceEd
       <SlidersHorizontal size={15} aria-hidden/>
     </button>
     {open && <div className="session-display-panel" id={id} role="group" aria-label={tr("会话显示选项")}>
-      <span>{picker ? tr("每次显示") : tr("每组显示")}</span>
-      <div>{sizes.map(size => <button type="button" key={size} aria-pressed={value.groupSize === size}
-        onClick={() => update({ ...value, groupSize: size })}>{tr("{0} 条", size)}</button>)}</div>
-      <label>{tr("紧凑模式")}<input type="checkbox" checked={value.compactSessions}
-        onChange={event => update({ ...value, compactSessions: event.target.checked })}/></label>
-      {feedback === "failed" && <span role="alert">{tr("未保存，请允许本机存储后重试")}</span>}
+      <SessionDisplayOptions {...props}/>
     </div>}
   </div>;
 }

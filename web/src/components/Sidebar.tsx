@@ -47,9 +47,9 @@ export function Sidebar({ active, onNavigate, onSearch, devBadge = 0, homeBadge 
   return (
     <aside className="sidebar">
       <div className="rail-top">
-        <button className="brand" onClick={() => onNavigate("today")} aria-label={tr("小刺工作台首页")}>
+        <button className="brand" onClick={() => onNavigate("today")} aria-label={tr("小刺 Moki 首页")} title={tr("小刺 Moki 首页")}>
           <Hedgehog mood={mood} size={32} animate={false} />
-          <span className="brand-name">{tr("小刺工作台")}</span>
+          <span className="brand-name">{tr("小刺 Moki")}</span>
         </button>
         <AppearancePicker />
         <UsageShortcut />

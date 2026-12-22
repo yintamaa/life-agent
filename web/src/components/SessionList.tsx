@@ -1,14 +1,15 @@
 import { locale, tr } from "@life-agent/language/locale";
 import { useNewDrafts } from "../lib/useTaskDraft";
-import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { AGENT_STATE, dirName, isLiveAgent, outsideKey, parseOutsideKey } from "../lib/agents";
 import { relTime } from "../lib/time";
 import { api } from "../api";
 import { useStableCursor } from "../packages/controls/useStableCursor";
-import { QueryFeedback, useQueryRecovery } from "../packages/controls";
+import { ActionDialog, QueryFeedback, useConfirmation, useQueryRecovery } from "../packages/controls";
 import { byOrigin, OriginSwitch, originLabels, sessionBranches } from "../packages/origin";
-import { SessionDisplay } from "../packages/preferences";
+import { SessionDisplay, SessionDisplayOptions } from "../packages/preferences";
 import { ProjectTabs, projectShortcuts, type ProjectChoice } from "../packages/project-tabs";
 import { DialogueSearch, type DialoguePosition, type DialogueRequest } from "../packages/session-search";
 import { canHide, filters, filterSessions, groupSessions, sessionProjects, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
@@ -22,9 +23,10 @@ interface ListProps {
   sessions: Sessions;
   selected: string | null;
   open: (id: string) => void;
+  feed?: boolean;
 }
 
-function SessionRow({ sessions, item, selected, open, compact }: ListProps & { item: SessionEntry; compact?: boolean }) {
+function SessionRow({ sessions, item, selected, open, compact, feed }: ListProps & { item: SessionEntry; compact?: boolean }) {
   const [actions, setActions] = useState<"menu" | "name" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -75,6 +77,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   const location = [project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
   const meta = [...new Set([...(item.meta?.split(" · ") ?? []), item.path].filter(Boolean))].join(" · ");
+  const activity = feed && !sessions.display.value.compactSessions;
   function close() {
     setActions(null);
     trigger.current?.focus({ preventScroll: true });
@@ -85,8 +88,10 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
         e.preventDefault(); e.stopPropagation(); close();
       }
     }}>
-    {!compact && item.pinned && <Pin className="session-pinned" size={13} aria-label={tr("已置顶")}/>}
+    {!compact && !activity && item.pinned && <Pin className="session-pinned" size={13} aria-label={tr("已置顶")}/>}
     <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
+      feed={activity ? { pinned: item.pinned, reply: item.reply,
+        source: [item.automatic && tr("自动发起"), item.meta || location].filter(Boolean).join(" · ") } : undefined}
       project={compact && showActivity ? location || item.meta : undefined}
       subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title={tr("整理会话")} aria-label={tr("整理会话") + " " + item.title}
@@ -318,20 +323,26 @@ interface PickerPage {
 
 export interface PickerPosition extends PickerPage {
   query: string;
+  searching?: boolean;
   filter: SessionFilter;
   scope?: ProjectChoice;
   pages?: Map<string, PickerPage>;
   dialogue?: DialoguePosition;
 }
 
-export function SessionPicker({ initial, browseByTouch, position, remember, openMatch, ...props }: ListProps & {
+export function SessionPicker({ initial, browseByTouch, mobile, position, remember, openMatch, ...props }: ListProps & {
   initial: SessionFilter;
   browseByTouch: boolean;
+  mobile?: { header: (tools: ReactNode, beforeActivity: () => void) => ReactNode; messages: () => void };
   position?: PickerPosition;
   remember: (value: PickerPosition) => void;
   openMatch: (id: string, seq: number) => void;
 }) {
   const [query, setQuery] = useState(position?.query ?? "");
+  const [searching, setSearching] = useState(position?.searching ?? !!position?.query);
+  const options = useConfirmation();
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const searchId = useId();
   const [dialogue, showDialogue] = useState(!!position?.dialogue);
   const [filter, setFilter] = useState(position?.filter ?? initial);
   const targetLabel = useId();
@@ -362,8 +373,11 @@ export function SessionPicker({ initial, browseByTouch, position, remember, open
     const frame = requestAnimationFrame(() => { if (list.current) list.current.scrollTop = position.top; });
     return () => cancelAnimationFrame(frame);
   }, [position]);
+  function rememberList() {
+    remember({ query, searching, filter, scope, limit, expanded, pages: pages.current, top: list.current?.scrollTop ?? 0 });
+  }
   function open(id: string) {
-    remember({ query, filter, scope, limit, expanded, pages: pages.current, top: list.current?.scrollTop ?? 0 });
+    rememberList();
     props.open(id);
   }
   const now = useNow(filter === "最近", 60000);
@@ -415,62 +429,119 @@ export function SessionPicker({ initial, browseByTouch, position, remember, open
     if (current < 0 || current >= limit) return;
     list.current?.children[current]?.scrollIntoView({ block: "nearest" });
   });
-  if (dialogue) return <DialogueSearch term={query} change={value => { setQuery(value); reset(); }}
+  if (dialogue) return <>{mobile?.header(null, rememberList)}<DialogueSearch term={query} change={value => { setQuery(value); reset(); }}
     useResults={useDialogueResults} touch={browseByTouch} position={position?.dialogue}
     nodes={[...new Set(allEntries.filter(item => parseOutsideKey(item.id)).map(item => item.node))]}
     title={(hit, node) => props.sessions.alias(node ? outsideKey({ node, id: hit.id }) : hit.id) || hit.title}
     back={() => { showDialogue(false); reset(); }} open={(hit, dialogue) => {
-      remember({ query, filter, scope, limit, expanded, pages: pages.current, top: 0, dialogue });
+      remember({ query, searching, filter, scope, limit, expanded, pages: pages.current, top: 0, dialogue });
       openMatch(dialogue.node ? outsideKey({ node: dialogue.node, id: hit.id }) : hit.id, hit.seq);
-    }}/>;
-  return <>
-    <div className="modal-input">
-      <Search size={16} className="muted"/>
-      <input autoFocus={!browseByTouch} ref={input} type="search" aria-label={tr("查找会话")} aria-describedby={targetLabel} placeholder={browseByTouch ? tr("搜索会话") : tr("搜索标题、项目、路径或 Agent")}
-        value={query} onChange={e => { setQuery(e.target.value); reset(); }}
-        onKeyDown={e => {
-          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            if (target) open(target.id);
-          }
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            if (!matches.length) return;
-            // Reveal a displaced selection before navigating its new neighbours.
-            if (current >= limit) return locate();
-            const next = current < 0 ? 0
-              : Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
-            if (next >= limit) setLimit(limit + pageSize);
-            if (next === current) {
-              list.current?.children[current]?.scrollIntoView({ block: "nearest" });
-              return;
-            }
-            scrollRequested.current = true;
-            cursor.select(matches[next].id);
-          }
-        }}/>
-      <SessionDisplay {...display} picker onChange={next => {
-        display.onChange(next);
-        if (next.groupSize !== pageSize) {
-          pages.current.clear();
-          setLimit(next.groupSize);
-          if (list.current) list.current.scrollTop = 0;
+    }}/></>;
+  function toggleSearch() {
+    if (searching) {
+      if (query) { setQuery(""); reset(); }
+      setSearching(false);
+      searchButton.current?.focus({ preventScroll: true });
+    } else {
+      // Focus on the tap itself so iOS can open the keyboard. Back only restores the field.
+      flushSync(() => setSearching(true));
+      input.current?.focus({ preventScroll: true });
+    }
+  }
+  const searchLabel = !searching ? tr("搜索会话") : query ? tr("清除并收起搜索") : tr("收起搜索");
+  const activeFilters = [props.sessions.origin !== "manual" && tr(originLabels[props.sessions.origin]),
+    filter !== "最近" && tr(filter)].filter(Boolean).join(" · ");
+  function clearFilters() {
+    setFilter("最近");
+    switchOrigin("manual");
+  }
+  const showTarget = !mobile || (searching && (!!target || cursor.lost));
+  const field = <input autoFocus={!browseByTouch} ref={input} type="search" aria-label={tr("查找会话")}
+    aria-describedby={showTarget ? targetLabel : undefined}
+    placeholder={browseByTouch ? tr("搜索会话") : tr("搜索标题、项目、路径或 Agent")}
+    value={query} onChange={e => { setQuery(e.target.value); reset(); }}
+    onKeyDown={e => {
+      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+      if (mobile && e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation(); toggleSearch();
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (target) open(target.id);
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!matches.length) return;
+        // Reveal a displaced selection before navigating its new neighbours.
+        if (current >= limit) return locate();
+        const next = current < 0 ? 0
+          : Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
+        if (next >= limit) setLimit(limit + pageSize);
+        if (next === current) {
+          list.current?.children[current]?.scrollIntoView({ block: "nearest" });
+          return;
         }
-      }}/>
-    </div>
-    <div className="session-filters">
-      <div className="session-origin-filter">
-        <OriginSwitch label={tr("搜索来源")} value={props.sessions.origin} onChange={switchOrigin} />
-        <button type="button" className="dialogue-trigger" title={tr("按电脑搜索正文，范围独立于项目筛选")} onClick={() => showDialogue(true)}><Search size={14}/>{tr("搜正文")}</button>
+        scrollRequested.current = true;
+        cursor.select(matches[next].id);
+      }
+    }}/>;
+  const displayProps = { value: display.value, picker: true, onChange: (next: typeof display.value) => {
+    display.onChange(next);
+    if (next.groupSize !== pageSize) {
+      pages.current.clear();
+      setLimit(next.groupSize);
+      if (list.current) list.current.scrollTop = 0;
+    }
+  }};
+  const originSwitch = <OriginSwitch label={tr("搜索来源")} value={props.sessions.origin} onChange={switchOrigin}/>;
+  const fullText = <button type="button" className="dialogue-trigger" title={tr("按电脑搜索正文，范围独立于项目筛选")}
+    onClick={() => showDialogue(true)}>{!mobile && <Search size={14}/>}{tr("搜正文")}</button>;
+  const states = filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
+    setFilter(f); reset(); if (!browseByTouch) input.current?.focus();
+  }}>{tr(f)}</button>);
+  return <>
+    {mobile ? <>
+      {mobile.header(<>
+        <button type="button" className="picker-search" ref={searchButton} title={searchLabel} aria-label={searchLabel}
+          aria-expanded={searching} aria-controls={searchId} onClick={toggleSearch}><Search size={20}/></button>
+        <button type="button" className="picker-options" title={tr("筛选会话")} aria-label={tr("筛选会话")}
+          aria-haspopup="dialog" aria-expanded={options.open} data-active={!!activeFilters}
+          onClick={options.show}><SlidersHorizontal size={19}/></button>
+      </>, rememberList)}
+      <div className="modal-input picker-query" id={searchId} hidden={!searching}>
+        {searching && <>{field}{fullText}
+          <button type="button" aria-label={tr("搜索消息")} onClick={() => { rememberList(); mobile.messages(); }}>{tr("搜消息")}</button>
+        </>}
       </div>
-      {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
-        setFilter(f); reset(); if (!browseByTouch) input.current?.focus();
-      }}>{tr(f)}</button>)}
-    </div>
+      {options.open && <ActionDialog title={tr("筛选会话")} className="picker-panel" busy={false} onDismiss={options.close}>
+        <header><strong>{tr("筛选会话")}</strong>
+          <button type="button" aria-label={tr("关闭")} onClick={options.close}><X size={19}/></button></header>
+        <section className="session-filters">
+          <span>{tr("会话来源")}</span>{originSwitch}
+          <span>{tr("会话状态")}</span><div role="group" aria-label={tr("会话状态")}>{states}</div>
+        </section>
+        <div className="session-display">
+          <div className="session-display-panel" role="group" aria-label={tr("会话显示选项")}>
+            <SessionDisplayOptions {...displayProps}/>
+          </div>
+        </div>
+        <footer>
+          <button type="button" disabled={!activeFilters} onClick={clearFilters}>{tr("恢复默认筛选")}</button>
+          <button type="button" className="btn btn-primary" onClick={options.close}>{tr("查看 {0} 条会话", matches.length)}</button>
+        </footer>
+      </ActionDialog>}
+      {activeFilters && <button type="button" className="picker-reset" onClick={clearFilters}
+        aria-label={activeFilters + " · " + tr("清除筛选条件")}>{activeFilters}<X size={15}/></button>}
+    </> : <>
+      <div className="modal-input"><Search size={16} className="muted"/>{field}<SessionDisplay {...displayProps}/></div>
+      <div className="session-filters">
+        <div className="session-origin-filter">{originSwitch}{fullText}</div>
+        {states}
+      </div>
+    </>}
     {!history && <ProjectTabs choices={hiddenProjects ?? projects.choices} value={scope}
       tabs={hiddenProjects ? projectShortcuts(hiddenProjects, [], scope) : projects.tabs} onChange={switchProject}/>}
-    <div className="session-target" data-inline={!!target && current < limit} id={targetLabel}>
+    {showTarget && <div className="session-target" data-inline={!!target && current < limit} id={targetLabel}>
       {target && <>
         {current < limit && <span>{tr("回车打开")}</span>}
         <strong title={target.title}>{target.title}</strong>
@@ -485,12 +556,12 @@ export function SessionPicker({ initial, browseByTouch, position, remember, open
       <span role="status">{!target && (cursor.lost
         ? matches.length ? tr("原会话已移出结果，请按 ↓ 或点选会话") : tr("原会话已移出结果，请调整搜索条件")
         : tr("没有可选会话"))}</span>
-    </div>
+    </div>}
     {props.sessions.temporary && <small>{tr("偏好仅在本标签页生效")}</small>}
     <div className="modal-results session-results" ref={list}>
       {matches.slice(0, limit).map((item, i) => <div key={item.id} className={current === i ? "is-cursor" : ""}>
         {headings.has(item.id) && <h3 className="session-result-group">{headings.get(item.id)}</h3>}
-        <SessionBranch {...props} open={open} item={item} nested={branches.children.get(item.id)}
+        <SessionBranch {...props} feed={!!mobile} open={open} item={item} nested={branches.children.get(item.id)}
           expanded={expanded.includes(item.id)} toggle={() => toggle(item.id)}/>
       </div>)}
       {!matches.length && <SessionEmpty sessions={props.sessions} history={history} filtered={!!query || filter !== "最近"}

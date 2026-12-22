@@ -119,8 +119,10 @@ try {
     if (mobile) await click(page.locator(".tabbar-item").filter({ hasText: "会话" }));
     else await button("查找会话").click();
     const picker = page.locator("dialog.session-search[open]");
+    if (mobile) await click(picker.getByRole("button", { name: "筛选会话", exact: true }));
     await click(picker.getByRole("button", { name: "全部", exact: true }));
     await click(picker.getByRole("button", { name: "进行中", exact: true }));
+    if (mobile) await click(picker.getByRole("button", { name: "查看 1 条会话", exact: true }));
     const matches = picker.locator(".session-row .agent-row");
     await matches.first().waitFor();
     assert.equal(await matches.count(), 1);
