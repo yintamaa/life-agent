@@ -38,3 +38,25 @@ test("零配置首次引导不推介未验收的消息来源", async t => {
   assert.doesNotMatch(render(Setup, "channels"), /选择消息来源|先选一个常用应用/);
   assert.match(render(Setup, "channels"), /渠道管理/);
 });
+
+test("飞书恢复说明不提供隐式登录，渠道状态分开统计已配置、仅历史与未配置", async t => {
+  const vite = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null},
+    optimizeDeps:{noDiscovery:true}, esbuild:{jsx:"automatic"}, appType:"custom"});
+  t.after(() => vite.close());
+  const { channelGroups, FeishuRecovery } = await vite.ssrLoadModule("/src/packages/inbox/channels.tsx");
+  const lark = { id:"extension:larkx:larkx", platform:"feishu", state:"disabled", counts:{all:4} };
+  const mail = { id:"mail:test", platform:"mail", state:"ok" };
+  assert.deepEqual(channelGroups([],[]), {configured:0, history:[], active:[], missingFeishu:true});
+  assert.deepEqual(channelGroups([lark,mail],[lark]), {configured:2, history:[], active:[mail], missingFeishu:false});
+  assert.deepEqual(channelGroups([lark,mail],[]), {configured:1, history:[lark], active:[mail], missingFeishu:false});
+  assert.equal(channelGroups([mail], [lark]).missingFeishu, false);
+  assert.equal(channelGroups([mail], []).missingFeishu, true);
+  assert.equal(channelGroups([{...lark,counts:{all:0,alert:1}}], []).history.length, 1);
+  assert.equal(channelGroups([{...lark,state:"error"}], []).missingFeishu, false);
+  for (const history of [false,true]) {
+    const html = renderToStaticMarkup(createElement(FeishuRecovery,{icon:"",history}));
+    assert.match(html, history ? /仅本地历史/ : /未配置/);
+    assert.match(html, /如何恢复.*config.yaml.*extensions.*LarkAgentX.*data_dir/);
+    assert.doesNotMatch(html, /<button|<form|<img|已连接|可接入渠道|扫码登录/);
+  }
+});

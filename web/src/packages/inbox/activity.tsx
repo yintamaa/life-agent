@@ -74,21 +74,21 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
   const failed = failure || state === "error" || state === "off";
   const filters = [["all", "全部"], ["action", "待处理" + (action ? " " + action : "")],
     ["new", "未读"], ["automatic", "自动任务"]] as const;
-  return <section className="activity-inbox" aria-label="工作台消息">
+  return <section className="activity-inbox" aria-label="会话动态">
     <div className="activity-controls">
       <div className="activity-search"><Search size={16}/>
-        <input type="search" aria-label="搜索工作台消息" placeholder="搜索会话和回复" value={query}
+        <input type="search" aria-label="搜索会话动态" placeholder="搜索会话和回复" value={query}
           onChange={e => { search(e.target.value); setLimit(40); }}/>
       </div>
-      <button type="button" className="icon-btn" disabled={busy} onClick={refresh} aria-label="刷新工作台消息"><RefreshCw size={17}/></button>
+      <button type="button" className="icon-btn" disabled={busy} onClick={refresh} aria-label="刷新会话动态"><RefreshCw size={17}/></button>
       <button type="button" className="icon-btn" disabled={!unread.length} onClick={() => mark(unread)}
         aria-label="将本机筛选结果标为已读" title="将本机筛选结果标为已读"><CheckCheck size={18}/></button>
     </div>
-    <div className="activity-filters" role="group" aria-label="工作台消息筛选">
+    <div className="activity-filters" role="group" aria-label="会话动态筛选">
       {filters.map(([value, title]) => <button type="button" key={value} aria-pressed={filter === value}
         onClick={() => { setFilter(value); setLimit(40); }}>{title}</button>)}
     </div>
-    {failed && <div role="alert" className="notice">部分消息暂时无法更新，已保留上次的结果。
+    {failed && <div role="alert" className="notice">部分会话动态暂时无法更新，已保留上次的结果。
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={refresh}>重试</button></div>}
     <div className="activity-list" role="list" aria-label="会话动态">
       {rows.slice(0, limit).map(row => {
@@ -107,8 +107,8 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
       })}
       {rows.length > limit && <button type="button" className="btn btn-ghost" onClick={() => setLimit(limit + 40)}>显示更多</button>}
       {!rows.length && <div className="activity-empty" role="status">
-        {state === "loading" || busy ? "正在更新工作台消息…" : filter !== "all" || query ? <>
-          {query ? "没有匹配的消息" : filter === "new" ? "本机已全部读完" : "当前筛选下没有消息"}
+        {state === "loading" || busy ? "正在更新会话动态…" : filter !== "all" || query ? <>
+          {query ? "没有匹配的动态" : filter === "new" ? "本机已全部读完" : "当前筛选下没有动态"}
           <button type="button" className="btn btn-ghost" onClick={reset}>查看全部</button>
         </> : !failed && <>还没有会话动态。新回复、待审批和失败提醒会显示在这里。
           <button type="button" className="btn btn-primary" onClick={onCreate}>新建会话</button></>}

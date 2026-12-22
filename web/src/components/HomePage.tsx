@@ -261,12 +261,14 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   return (
     <div className="page home">
       <header className="desk-top">
-        <Sun size={19}/><strong>今天</strong>
-        <div className="desk-tools">
-          <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
-          <button className={hasDraft ? "has-draft" : undefined} aria-label={hasDraft ? "继续草稿" : "新建会话"} onClick={() => onNavigate("new")}><Plus size={20}/></button>
-          <AppearancePicker/>
-          <PairingLink/>
+        <div className="desk-bar">
+          <Sun size={19}/><strong>今天</strong>
+          <div className="desk-tools">
+            <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
+            <button className={hasDraft ? "has-draft" : undefined} aria-label={hasDraft ? "继续草稿" : "新建会话"} onClick={() => onNavigate("new")}><Plus size={20}/></button>
+            <AppearancePicker/>
+            <PairingLink/>
+          </div>
         </div>
       </header>
       <div className="home-scroll">

@@ -33,10 +33,10 @@
 .priority-home .priority-setting summary { font-size: 13px; font-weight: 500; color: var(--accent); }
 .priority-setting label { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; cursor: pointer; }
 .priority-setting input { accent-color: var(--accent); }
-.priority-home .priority-title:not(dialog *) { grid-column: 2; text-align: left; color: var(--text); font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
+.priority-home .priority-title:not(dialog *) { grid-column: 2; padding-inline: 0; text-align: left; color: var(--text); font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
 .priority-home > p { margin: 10px 0 2px; font-size: 14px; color: var(--text); }
 .priority-home > article { margin-top: 8px; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; }
-.priority-order { grid-row: 1 / 3; align-self: start; text-align: center; line-height: 26px; border-radius: 50%; color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.priority-order { grid-row: 1 / 3; align-self: start; width: 100%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .priority-home details, .priority-home article .priority-meta { grid-column: 2; }
 .priority-home summary { font-size: 15px; }
 .priority-origin { overflow-wrap: anywhere; }
@@ -50,8 +50,10 @@
   .priority-home { margin: 10px auto; padding: 9px 12px; }
   .priority-home .priority-setting { margin: 0; }
   .priority-home .priority-setting summary { line-height: 44px; cursor: pointer; }
-  .priority-home:has(.priority-setting:not([open])) { display: grid; grid-template-columns: 1fr auto; align-items: center; }
-  .priority-home:has(.priority-setting:not([open])) > :not(header, .priority-setting) { grid-column: 1/-1; }
+  /* Keep the title, count and optional triage action together when the setting wraps. */
+  .priority-home:has(.priority-setting:not([open])) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+  .priority-home > header { flex: 1 0 auto; max-width: 100%; }
+  .priority-home > :not(header, .priority-setting) { flex-basis: 100%; min-width: 0; }
   .priority-home > article { grid-template-columns: 22px minmax(0, 1fr); }
   .priority-home footer { grid-column: 1 / -1; grid-row: auto; max-width: none; }
 }

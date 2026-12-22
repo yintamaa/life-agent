@@ -3,7 +3,10 @@
   background:linear-gradient(110deg,var(--accent-soft,#f8eddf),#ffefd1);
   color:var(--text,#2b241f); padding:26px 30px; container-type:inline-size;
 }
-.desk-landscape h1 { margin:8px 0; font-size:clamp(23px,4cqw,32px); line-height:1.35; letter-spacing:-.03em; }
+.desk-landscape h1 {
+  margin:8px 0; max-width:68%; font-size:clamp(23px,4cqw,32px); line-height:1.35; letter-spacing:-.03em;
+  text-wrap:balance; word-break:keep-all; overflow-wrap:anywhere;
+}
 .desk-meta { display:flex; align-items:center; gap:12px; font-size:13px; font-weight:550; }
 .desk-art { position:absolute; right:0; bottom:0; width:52%; z-index:-1; mask-image:linear-gradient(90deg,transparent,black 32%); }
 .desk-art > svg:first-child { display:block; width:100%; }
@@ -17,7 +20,7 @@
 .desk-drawer header button { justify-content:center; width:40px; height:40px; border-radius:50%; background:var(--surface-2,#eee); }
 @container (max-width:530px) {
   .desk-art { width:47%; }
-  .desk-landscape h1 { font-size:21px; max-width:72%; }
+  .desk-landscape h1 { font-size:21px; max-width:max(72%,11em); }
 }
 
 .desk-pair {

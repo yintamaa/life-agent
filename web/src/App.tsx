@@ -26,13 +26,12 @@ import { PersonalPage } from "./components/PersonalPage";
 import { HomePage } from "./components/HomePage";
 import { MessagesPage } from "./components/MessagesPage";
 import type { PickerPosition } from "./components/SessionList";
-import { SearchModal } from "./components/SearchModal";
+import { SearchModal, type SearchMode } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { UsageShortcut } from "./components/UsageShortcut";
 import { isLead } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
-import type { SessionFilter } from "./lib/sessionList";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
@@ -104,8 +103,15 @@ export default function App() {
   };
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
-  const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
-    history.state?.sessionPicker ? "最近" : null);
+  const restorePicker = (): SearchMode | null => history.state?.sessionPicker
+    ? history.state.sessionActivity ? "动态" : "最近" : null;
+  const [search, setSearch] = useState(restorePicker);
+  const switchSearch = (mode: SearchMode) => {
+    if (history.state?.sessionPicker) {
+      history.replaceState({ ...history.state, sessionActivity: mode === "动态" }, "");
+    }
+    setSearch(mode);
+  };
   // Android WebView delegates system Back to browser history. Give the
   // full-screen picker its own entry without replacing the underlying route.
   // Keep only the latest return position in memory. Don't persist search terms in URLs or history.
@@ -121,7 +127,7 @@ export default function App() {
   };
   useEffect(() => {
     const restore = () => {
-      setSearch(history.state?.sessionPicker ? "最近" : null);
+      setSearch(restorePicker());
       setMore(!!history.state?.morePages);
       const then = afterDismiss.current;
       afterDismiss.current = undefined;
@@ -379,12 +385,7 @@ export default function App() {
           <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
-          <MessagesPage activity={{ items: workMessages(ts, windows), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
-              onRefresh: loadWork, onOpen: id => {
-                if (ts.some(t => t.id === id && t.team?.role === "main")) visit("#/xiaoci?topic=current");
-                else openPreview(id);
-              }, onCreate: newSession }}
-            openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
+          <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
         ) : route === "memory" ? (
           <MemoryPage />
@@ -447,7 +448,15 @@ export default function App() {
           setSearch(null);
           visit(`#/session?id=${encodeURIComponent(id)}&event=${seq}`);
         }}
-        onNew={openDraft} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
+        onNew={openDraft} mode={search} setMode={switchSearch} sessions={sessions} selected={peek ?? session}
+        activity={{ items: search === "动态" ? workMessages(ts, windows) : [],
+          state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
+          onRefresh: loadWork, onCreate: newSession, onOpen: id => {
+            if (history.state?.sessionPicker && (id === peek || (id === session && !peek))) return closeSearch();
+            setSearch(null);
+            if (ts.some(t => t.id === id && t.team?.role === "main")) visit("#/xiaoci?topic=current");
+            else openPreview(id);
+          } }}
         onOpen={id => {
           if (history.state?.sessionPicker && (id === peek || (id === session && !peek))) return closeSearch();
           setSearch(null); openRow(id);
