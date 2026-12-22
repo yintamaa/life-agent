@@ -16,11 +16,11 @@ test("消息筛选保留旧链接和九个视图，角标只合计所选来源",
     value, selected, counts: { unread: 103, alert: 6 }, onChange() {},
     sources: [{id:"a",counts:{unread:2,alert:2}}, {id:"b",counts:{unread:3}}, {id:"c",counts:{unread:98,alert:4}}],
   }));
-  assert.match(render([]), /103 个会话">99\+/);
+  assert.match(render([]), /103 个聊天">99\+/);
   assert.match(render([]), /6 个线上告警/);
   assert.doesNotMatch(render(["b"]), /inbox-alert/);
   const combined = render(["a","b"],"group");
-  assert.match(combined, /5 个会话/);
+  assert.match(combined, /5 个聊天/);
   assert.match(combined, /2 个线上告警/);
   assert.match(combined, /inbox-toggle is-active[^>]*><span>群聊/);
   assert.equal(combined.match(/aria-pressed/g).length, 9);

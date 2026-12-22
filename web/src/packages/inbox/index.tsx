@@ -37,10 +37,10 @@ export function InboxFilters({ value, onChange, counts, sources, selected }: {
         else setExpanded(false);
       }}>
       {tr(labels[key])}
-      {key !== "all" && n > 0 && <span className="inbox-count" aria-label={n + " " + tr("个会话")}>{n > 99 ? "99+" : n}</span>}
+      {key !== "all" && n > 0 && <span className="inbox-count" aria-label={n + " " + tr("个聊天")}>{n > 99 ? "99+" : n}</span>}
     </button>;
   };
-  return <div className="inbox-filters" role="group" aria-label={tr("会话筛选")}
+  return <div className="inbox-filters" role="group" aria-label={tr("聊天筛选")}
     onKeyDown={e => { if (expanded && e.key === "Escape") { e.stopPropagation(); collapse(); } }}>
     <div className="inbox-primary">
       {primary.map(button)}

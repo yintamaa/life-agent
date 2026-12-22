@@ -21,7 +21,7 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
     );
   }
   return (
-    <ul className="conv-list" role="listbox" aria-label={tr("会话")}>
+    <ul className="conv-list" role="listbox" aria-label={tr("聊天列表")}>
       {items.map((c) => {
         const body = messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx");
         const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${body}` : body;

@@ -70,7 +70,7 @@ export const shell = {
   "插话": "Interrupt",
   "正在检查消息连接…": "Checking connections…",
   "消息连接状态未知，显示已保存事项": "Connection status unknown. Showing saved items.",
-  "无法打开会话，原文仍在事项中": "Can’t open the chat. The original text is still in the item.",
+  "无法打开聊天，原文仍在事项中": "Can’t open the chat. The original text is still in the item.",
   "{0} 个渠道异常": "Channel issues · {0}",
   "运行概览": "Overview",
   "正在更新…": "Updating…",

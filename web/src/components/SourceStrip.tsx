@@ -56,7 +56,7 @@ export function SourceStrip({ sources, active, onPick }: { sources: Source[]; ac
               </li>
             );
           })}
-          <li className="status-foot">{tr("点一个渠道只看它的会话")}</li>
+          <li className="status-foot">{tr("选择渠道，只看该渠道的聊天")}</li>
         </ul>
       ) : <div className="status-empty">{tr("还没有配置任何渠道（config.yaml）")}</div>}
     </StatusPill>
