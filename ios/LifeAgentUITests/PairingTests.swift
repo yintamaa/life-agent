@@ -206,6 +206,21 @@ final class PairingTests: XCTestCase {
         web.buttons["清空草稿"].tap()
         web.buttons["取消"].firstMatch.tap()
         XCTAssertEqual(firstMessage.value as? String, "draft137")
+        web.buttons["Switch to English"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["Clear draft"].waitForExistence(timeout: 10))
+        let englishDraft = web.textViews["First message"].firstMatch
+        XCTAssertEqual(englishDraft.value as? String, "draft137")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.webViews.buttons["Messages"].waitForExistence(timeout: 30))
+        let englishResume = web.buttons["Resume draft"].firstMatch
+        XCTAssertTrue(englishResume.waitForExistence(timeout: 15))
+        englishResume.tap()
+        XCTAssertTrue(englishDraft.waitForExistence(timeout: 15))
+        XCTAssertEqual(englishDraft.value as? String, "draft137")
+        web.buttons["切换到中文"].firstMatch.tap()
+        XCTAssertTrue(firstMessage.waitForExistence(timeout: 10))
+        XCTAssertEqual(firstMessage.value as? String, "draft137")
     }
     #endif
 }

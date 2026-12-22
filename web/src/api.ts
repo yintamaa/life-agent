@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { request, nativeEvents } from "./packages/phone";
 import type { Origin } from "./packages/origin";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
@@ -59,7 +60,7 @@ const searchDialogue = async ({ query, before, node }: DialogueRequest, signal: 
     });
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
-      throw new Error("当前服务不支持正文搜索，请更新工作台或返回会话列表按标题查找");
+      throw new Error(tr("当前服务不支持正文搜索，请更新工作台或返回会话列表按标题查找"));
     }
     throw error;
   }

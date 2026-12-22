@@ -1,10 +1,11 @@
+import { tr } from "@life-agent/language/locale";
+import { DeskActions } from "../packages/desk";
 import { dispatchChoice, type DispatchChoice } from "../packages/team-dispatch";
-import { PairingLink } from "../packages/desk";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
-import { ArrowLeft, ArrowUp, FolderOpen, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Eraser, FolderOpen, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { RuntimeTools, toolTarget } from "./RuntimeTools";
 import { workspaceNotice } from "../packages/onboarding/checks";
 import { inProject } from "../packages/runtime-picker/choices";
@@ -104,7 +105,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   function loadNodes() {
     setLoadErr("");
     setNodes(null);
-    const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "工作台尚未启用 Agent，请在执行电脑检查本机节点。" : (e as Error).message);
+    const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。") : (e as Error).message);
     api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
   }
   useEffect(() => {
@@ -183,8 +184,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const picker = enabled && <EffortPicker settingsHref={newSession ? reasoningSettings : undefined} key={scope} catalog={catalog} model={custom ? model : preset?.model}
     disabled={busy} value={effort} onChange={level => setSetting({ scope, level })} retry={retry}/>;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
-  const nativeNotice = effRuntime === "t3" ? "T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。" :
-    effRuntime === "traecli" ? "沿用执行电脑上 TRAE CLI 的权限。如未登录，先在电脑终端运行 traecli login。" : "";
+  const nativeNotice = effRuntime === "t3" ? tr("T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。") :
+    effRuntime === "traecli" ? tr("沿用执行电脑上 TRAE CLI 的权限。如未登录，先在电脑终端运行 traecli login。") : "";
   const verifying = enabled && effRuntime === "traecli" && (!catalog || !!catalog.verification_required);
   const ready = selected ? !wrongSource : !verifying && (custom ? runnable : !!preset?.available);
 
@@ -232,7 +233,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     } catch (e) {
       // Server answered → that key is spent; network error → keep it for a safe retry.
       if (e instanceof ApiError && e.status !== 409) attempt.current = null;
-      setErr(e instanceof ApiError && e.status === 409 ? "任务正在创建中，请稍候" : (e as Error).message);
+      setErr(e instanceof ApiError && e.status === 409 ? tr("任务正在创建中，请稍候") : (e as Error).message);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -242,19 +243,19 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const noNode = nodes !== null && options.length === 0;
   const notice = workspaceNotice(chosen ? [chosen.node] : nodes ?? []);
   const selectedError = chosen?.node.info?.runtimes.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
-  const title = template ? template.name : conv ? "交给 Agent" : "新建任务";
+  const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
   const showNode = chosen && (chosen.node.name !== "local" || options.some(o => o.node !== chosen.node));
   const recipient = selected?.name || (custom ? [showNode ? chosen.node.name : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   const targetFields = <>
-    <ChoiceMenu label="节点 / 工作区" buttonRef={workspaceSelect} value={missingTarget ? "" : target} icon={<FolderOpen size={15} aria-hidden/>}
-      summary={missingTarget ? "重选工作区" : chosen ? (options.some(item => item.node !== chosen.node) ? `${chosen.ws.name} / ${chosen.node.name}` : chosen.ws.name)
-        : loadErr ? "读取失败" : noNode ? notice.label : "选择工作区"}
+    <ChoiceMenu label={tr("节点 / 工作区")} buttonRef={workspaceSelect} value={missingTarget ? "" : target} icon={<FolderOpen size={15} aria-hidden/>}
+      summary={missingTarget ? tr("重选工作区") : chosen ? (options.some(item => item.node !== chosen.node) ? `${chosen.ws.name} / ${chosen.node.name}` : chosen.ws.name)
+        : loadErr ? tr("读取失败") : noNode ? tr(notice.label) : tr("选择工作区")}
       disabled={busy || !options.length}
-      searchLabel={options.length > 7 ? "搜索节点或工作区" : undefined}
+      searchLabel={options.length > 7 ? tr("搜索节点或工作区") : undefined}
       choices={options.map(option => ({ value: option.key, label: option.ws.name, detail: option.node.name }))}
-      accessibleName={missingTarget ? "重新选择节点 / 工作区" : chosen ? `节点 / 工作区，${chosen.node.name} / ${chosen.ws.name}` : undefined}
+      accessibleName={missingTarget ? tr("重新选择节点 / 工作区") : chosen ? tr("节点 / 工作区，{0} / {1}", chosen.node.name, chosen.ws.name) : undefined}
       onChange={next => { setModel(""); setSetting(undefined); setTarget(next); setPath(options.find(o => o.key === next)?.ws.path ?? ""); }}/>
     <RuntimeTools key={target} target={chosen ? toolTarget(chosen.node, chosen.ws.name) : {node:"", workspace:""}}
       value={runtime} disabled={busy || !!missingTarget} onSelect={next => { setModel(""); setRuntime(next as RuntimeName); }}
@@ -263,44 +264,44 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const modelFields = <>
     {custom && !selected && !nativeNotice && ready &&
       <ModelPicker disabled={busy} key={target + runtime} catalog={catalog} value={model} onChange={setModel}/>}
-    {verifying ? <small role="status">{catalog?.warning || "正在核对 TRAE CLI 登录状态…"}
-      <button type="button" className="btn btn-quiet" onClick={retry}>重新检测</button></small> : picker}
+    {verifying ? <small role="status">{catalog?.warning || tr("正在核对 TRAE CLI 登录状态…")}
+      <button type="button" className="btn btn-quiet" onClick={retry}>{tr("重新检测")}</button></small> : picker}
   </>;
   if (newSession) return (
-    <section className="new-session" aria-label="新建会话" aria-busy={busy}>
-      <header><button className="btn btn-quiet" onClick={onClose} aria-label="返回"><ArrowLeft size={20}/></button>新会话
-        {instruction && <button className="btn btn-quiet clear-draft" disabled={busy} onClick={confirmClear.show}>清空草稿</button>}<PairingLink/></header>
-      {confirmClear.open && <ActionDialog className="draft-confirm" title="清空草稿" busy={busy} onDismiss={confirmClear.close}>
-        <h3>清空这条未发送的消息？</h3>
+    <section className="new-session" aria-label={tr("新建会话")} aria-busy={busy}>
+      <header><button className="btn btn-quiet" onClick={onClose} aria-label={tr("返回")}><ArrowLeft size={20}/></button>{tr("新会话")}
+        {instruction && <button className="btn btn-quiet clear-draft" disabled={busy} onClick={confirmClear.show} title={tr("清空草稿")} aria-label={tr("清空草稿")}><Eraser size={17}/><span>{tr("清空草稿")}</span></button>}<DeskActions/></header>
+      {confirmClear.open && <ActionDialog className="draft-confirm" title={tr("清空草稿")} busy={busy} onDismiss={confirmClear.close}>
+        <h3>{tr("清空这条未发送的消息？")}</h3>
         <footer>
-          <button data-initial-focus className="btn btn-quiet" onClick={confirmClear.close}>取消</button>
+          <button data-initial-focus className="btn btn-quiet" onClick={confirmClear.close}>{tr("取消")}</button>
           <button className="btn btn-danger" onClick={() => {
             first.edit(""); confirmClear.close(); goal.current?.focus();
-          }}>清空</button>
+          }}>{tr("清空")}</button>
         </footer>
       </ActionDialog>}
       <div className="desk-intro">
         <Hedgehog mood="idle" size={64}/>
-        <h1>{instruction ? "继续写草稿" : "想从哪里开始？"}</h1>
-        <p>发送第一条消息后创建会话</p>
+        <h1>{instruction ? tr("继续写草稿") : tr("想从哪里开始？")}</h1>
+        <p>{tr("发送第一条消息后创建会话")}</p>
       </div>
       <div className="first-message">
         {nodes && !ready && !verifying && <div role="status" className="workspace-notice">
-          {loadErr || (missingTarget ? "原工作区离线或位置已更改。请刷新列表或重新选择工作区。"
-            : selectedError || notice.hint)}
+          {loadErr || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
+            : selectedError || tr(notice.hint))}
           {(loadErr || missingTarget || noNode) &&
-            <button type="button" className="btn btn-quiet" onClick={loadNodes}>{loadErr ? "重试" : "刷新列表"}</button>}
-          <a className="btn btn-quiet" href="#/settings?setup=agent">AI 工具与项目</a>
+            <button type="button" className="btn btn-quiet" onClick={loadNodes}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
+          <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>
         </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
-        {requestedTool && nodes && !noNode && !chosen && !missingTarget && <p role="alert">这个工具暂不可用。请在输入框下方选择其他工作区和工具。</p>}
+        {requestedTool && nodes && !noNode && !chosen && !missingTarget && <p role="alert">{tr("这个工具暂不可用。请在输入框下方选择其他工作区和工具。")}</p>}
         {nativeNotice && <p role="status">{nativeNotice}</p>}
-        <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
+        <textarea ref={goal} autoFocus aria-label={tr("第一条消息")} placeholder={tr("输入消息…")} readOnly={busy}
           rows={2} value={instruction} onChange={e => first.edit(e.target.value, fields)}
-          onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
+          onKeyDown={e => sendOnEnter(e, submit)} title={tr("Enter 发送，Shift+Enter 换行")} />
         <div className="first-tools">
           <div className="session-choices">{targetFields}{modelFields}</div>
-          <button ref={submitButton} className="btn btn-primary" aria-label={busy ? "发送中" : "发送"}
+          <button ref={submitButton} className="btn btn-primary" aria-label={busy ? tr("发送中") : tr("发送")}
             disabled={!ready || !instruction.trim()} aria-disabled={busy || undefined} onClick={submit}>
             {busy ? <LoaderCircle size={18}/> : <ArrowUp size={19}/>}
           </button>
@@ -313,48 +314,48 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <div className="handoff-head">
           {selected?.kind === "team" ? <Users size={19} /> : conv ? <Bot size={16} /> : <Plus size={16} />} <span>{title}</span>
           {conv && <span className="muted handoff-src">· {conv.title}</span>}
-          <button className="handoff-x" disabled={busy} onClick={dismiss} aria-label="关闭" title={draftKey ? "关闭并在此页保留草稿" : "关闭"}><X size={16} /></button>
+          <button className="handoff-x" disabled={busy} onClick={dismiss} aria-label={tr("关闭")} title={draftKey ? tr("关闭并在此页保留草稿") : tr("关闭")}><X size={16} /></button>
         </div>
         <div className="handoff-body">
-          {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
-          <textarea ref={goal} data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
-            placeholder={selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
-            title={flow ? undefined : "Enter 提交，Shift+Enter 换行"}
+          {personalID && <small className="muted">{tr("确认后创建关联任务。只发送下方指令，待办由你手动完成。")}</small>}
+          <textarea ref={goal} data-initial-focus aria-label={tr("任务目标")} readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
+            placeholder={selected?.kind === "team" ? tr("希望团队完成什么？写下目标和验收要求…") : flow ? tr("本次运行的目标或补充信息（可选）") : conv ? tr("帮我排查这个告警 / 按群里的需求改代码并起草回复") : tr("要 Agent 做什么？例如：给 README 补一段快速开始")}
+            title={flow ? undefined : tr("Enter 提交，Shift+Enter 换行")}
             onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
 
-          {!template && saved.length > 0 && <label className="template-field">派给
+          {!template && saved.length > 0 && <label className="template-field">{tr("派给")}
             <select disabled={busy} value={selectedID} onChange={(e) => {
               setSelectedID(e.target.value);
             }}>
-              <option value="">临时任务</option>
+              <option value="">{tr("临时任务")}</option>
               {saved.map((s) => <option key={s.id} value={s.id}>{templateLabel[s.kind]} · {s.name}</option>)}
             </select>
           </label>}
           {selected && <div className="saved-target">
             {selected.kind === "team" ? <div className="handoff-team">
-              <span>主持　{display(selected.agent)}</span>
-              <span>执行　{selected.members?.map(display).join("、")}</span>
+              <span>{tr("主持")}　{display(selected.agent)}</span>
+              <span>{tr("执行")}　{selected.members?.map(display).join("、")}</span>
             </div>
-              : selected.kind === "resident" ? <>{`常驻 Agent · ${display(selected.agent)}。`}
-                {wrongSource ? <span className="composer-err">已绑定其他会话，请选择另一个 Agent 或先重置会话。</span>
-                  : selected.single_conversation ? "只允许绑定一个聊天来源，个人派活和定时任务共享此上下文。"
-                  : "各次派活共享上下文，跨渠道派活前请确认信息可以共享。"}</>
+              : selected.kind === "resident" ? <>{tr("常驻 Agent · {0}。", display(selected.agent))}
+                {wrongSource ? <span className="composer-err">{tr("已绑定其他会话，请选择另一个 Agent 或先重置会话。")}</span>
+                  : selected.single_conversation ? tr("只允许绑定一个聊天来源，个人派活和定时任务共享此上下文。")
+                  : tr("各次派活共享上下文，跨渠道派活前请确认信息可以共享。")}</>
               : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}><StepSummary step={s} teams={saved} /></li>)}</ol>}
           </div>}
           {!selected && !presets && (
             <div>
-              <span role="status">{presetQuery.slow ? "读取预设时间较长，可重试或改用自定义" : presetQuery.busy ? "正在读取 Agent 预设…" :
-                presetQuery.data ? (presetQuery.data.length ? "预设已恢复，仍用自定义" : "暂无预设，仍用自定义") :
-                `预设读取失败（第 ${presetQuery.failures} 次）${custom ? "，仍用自定义" : ""}`}</span>
+              <span role="status">{presetQuery.slow ? tr("读取预设时间较长，可重试或改用自定义") : presetQuery.busy ? tr("正在读取 Agent 预设…") :
+                presetQuery.data ? (presetQuery.data.length ? tr("预设已恢复，仍用自定义") : tr("暂无预设，仍用自定义")) :
+                tr("预设读取失败（第 {0} 次）{1}", presetQuery.failures, custom ? tr("，仍用自定义") : "")}</span>
               {(presetQuery.error || presetQuery.slow || collapsed) && <div>
                 {presetQuery.data ? <button type="button" className="btn btn-ghost" disabled={busy || !presetQuery.data.length}
-                  onClick={() => setCollapsed(false)}>展开预设</button> :
+                  onClick={() => setCollapsed(false)}>{tr("展开预设")}</button> :
                 <button type="button" className="btn btn-ghost" disabled={busy}
                   aria-disabled={presetQuery.busy && !presetQuery.slow} onClick={() => void presetQuery.retry()}>
-                  {presetQuery.busy && !presetQuery.slow ? "重试中…" : "重试预设"}
+                  {presetQuery.busy && !presetQuery.slow ? tr("重试中…") : tr("重试预设")}
                 </button>}
                 {!custom && <button type="button" className="btn btn-quiet" disabled={busy || noNode}
-                  onClick={() => { setCollapsed(true); setChoice(CUSTOM); }}>改用自定义</button>}
+                  onClick={() => { setCollapsed(true); setChoice(CUSTOM); }}>{tr("改用自定义")}</button>}
               </div>}
             </div>
           )}
@@ -368,13 +369,13 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
                   if (!e.target.checked) setDispatch({ recipient: "", execute: false });
                   else if (!dispatch && choice && choice !== CUSTOM) setDispatch({ recipient: dispatchKey, execute: autoStart });
                 }} />
-                <Users size={14} /> <span>团队模式</span>
-                <span className="muted">主 Agent 先拆解，再分派给多台机器上的 Agent 并行做</span>
+                <Users size={14} /> <span>{tr("团队模式")}</span>
+                <span className="muted">{tr("主 Agent 先拆解，再分派给多台机器上的 Agent 并行做")}</span>
               </label>
             </div>
           )}
 
-          {!selected && presets && presets.length > 0 && team && <div className="preset-caption">谁来当主 Agent（在它的机器上调研、拆解）</div>}
+          {!selected && presets && presets.length > 0 && team && <div className="preset-caption">{tr("谁来当主 Agent（在它的机器上调研、拆解）")}</div>}
           {!selected && presets && presets.length > 0 && (
             <div ref={presetList} className="preset-list" role="radiogroup" aria-label="Agent">
               {presets.map((p) => (
@@ -389,8 +390,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               ))}
               {!team && (
                 <button role="radio" disabled={busy} aria-checked={custom} className={`preset${custom ? " is-on" : ""}`} onClick={() => setChoice(CUSTOM)}>
-                  <span className="preset-title">自定义</span>
-                  <span className="preset-meta">自选节点、工作区和运行时</span>
+                  <span className="preset-title">{tr("自定义")}</span>
+                  <span className="preset-meta">{tr("自选节点、工作区和运行时")}</span>
                 </button>
               )}
             </div>
@@ -400,7 +401,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
             <label className="team-switch">
               <input type="checkbox" disabled={busy || (!savedTeam && !preset?.available)} checked={!autoStart}
                 onChange={e => setDispatch({ recipient: dispatchKey, execute: !e.target.checked })} />
-              <span>先看计划，等我确认后再分派</span>
+              <span>{tr("先看计划，等我确认后再分派")}</span>
             </label>
           )}
           {!flow && ((!selected && custom) || conv) && (
@@ -412,7 +413,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               )}
               {conv && (
                 <label>
-                  <span>带上最近消息</span>
+                  <span>{tr("带上最近消息")}</span>
                   <input type="number" disabled={busy} min={1} max={200} value={ctxN} onChange={(e) => setCtxN(Math.max(1, Math.min(200, Number(e.target.value) || 0)))} />
                 </label>
               )}
@@ -421,27 +422,27 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           {!selected && <div className="session-choices">{modelFields}</div>}
           <p className="handoff-hint">
             {isTeam && <>
-              <span role="status">{autoStart ? "计划通过检查后，成员将直接执行。" : "生成计划后会等你确认。"}</span>
-              成员沿用各自工具的权限，结束后由主 Agent 汇总。
+              <span role="status">{autoStart ? tr("计划通过检查后，成员将直接执行。") : tr("生成计划后会等你确认。")}</span>
+              {tr("成员沿用各自工具的权限，结束后由主 Agent 汇总。")}
             </>}
-            {isTeam ? "" : selected ? "各工具沿用执行电脑上的权限设置。" : nativeNotice || (team ? "" : effRuntime === "agy"
-              ? "沿用执行电脑上 Antigravity CLI 的权限，普通任务不转发逐步审批。"
-              : "沿用执行电脑上工具的权限设置，可能访问项目外的文件。需要你确认的操作会显示审批卡片。")}
-            {conv ? flow ? " 最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。" : " 会话内容会作为上下文发给模型。" : ""}
+            {isTeam ? "" : selected ? tr("各工具沿用执行电脑上的权限设置。") : nativeNotice || (team ? "" : effRuntime === "agy"
+              ? tr("沿用执行电脑上 Antigravity CLI 的权限，普通任务不转发逐步审批。")
+              : tr("沿用执行电脑上工具的权限设置，可能访问项目外的文件。需要你确认的操作会显示审批卡片。"))}
+            {conv ? flow ? " " + tr("最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。") : " " + tr("会话内容会作为上下文发给模型。") : ""}
           </p>
           {loadErr && <div role="status" className="composer-err handoff-err">{loadErr}</div>}
           {err && <div role="alert" className="composer-err handoff-err">{err}</div>}
         </div>
         <div className="handoff-foot">
-          <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? "放弃草稿" : "取消"}</button>
+          <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? tr("放弃草稿") : tr("取消")}</button>
           {busy && <span className="handoff-progress" role="status">
             <LoaderCircle size={16} aria-hidden="true" />
             <span title={recipient}>{recipient}</span>
           </span>}
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
-            title={!ready ? (custom ? (loadErr || selectedError || notice.hint) : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
-            {busy ? "创建中…" : flow ? "运行工作流" : isTeam ? (autoStart ? "生成计划并执行" : "只生成计划") : selected ? "派活" : conv ? "交给 Agent" : "创建"}
+            title={!ready ? (custom ? (loadErr || selectedError || tr(notice.hint)) : preset?.reason ?? tr("选择一个 Agent")) : flow ? "Ctrl / ⌘ + Enter" : tr("Enter 提交，Shift+Enter 换行")}>
+            {busy ? tr("创建中…") : flow ? tr("运行工作流") : isTeam ? (autoStart ? tr("生成计划并执行") : tr("只生成计划")) : selected ? tr("派活") : conv ? tr("交给 Agent") : tr("创建")}
           </button>
         </div>
     </ActionDialog>

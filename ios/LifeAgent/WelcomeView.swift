@@ -44,7 +44,7 @@ struct WelcomeView: View {
         GeometryReader { bounds in
             ScrollView {
                 VStack(spacing: 0) {
-                    if !manual && attempt == nil {
+                    if !manual && attempt == nil && cancel == nil && error.isEmpty {
                         Image(dark ? "sunset_night" : "sunset").resizable().scaledToFill()
                             .frame(width: bounds.size.width, height: min(bounds.size.width * 5 / 8, bounds.size.height < 600 ? 130 : 280))
                             .clipped().accessibilityHidden(true)
@@ -63,9 +63,9 @@ struct WelcomeView: View {
                             if let retry { action("重试连接", primary: true) { start(retry) } }
                             action("扫码连接", primary: retry == nil) { retry = nil; error = ""; scanning = true }
                             action("输入配对码或粘贴邀请") { retry = nil; error = ""; manualHint = false; manual = true }
-                            Text("不在同一网络时，在电脑上选「跨网连接」。").font(.footnote)
-                            UpdateButton().buttonStyle(.plain).foregroundStyle(ink)
+                            Text("用手机流量时，在电脑选「跨网连接」。").font(.footnote)
                             if let cancel { action("保留当前连接", plain: true, perform: cancel) }
+                            UpdateButton().buttonStyle(.plain).foregroundStyle(ink)
                         }
                     }
                     .multilineTextAlignment(.center).foregroundStyle(muted)

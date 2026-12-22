@@ -1,6 +1,7 @@
 // Run after make build. Only use a fresh local Hub, with no projects, grants or invitations.
 import assert from "node:assert/strict";
 import { checkPairingStates } from "./pairing-states.mjs";
+import { checkLanguage, checkLanguagePosition } from "./ux-language.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -66,10 +67,11 @@ try {
         const box = el.getBoundingClientRect();
         return box.width && !el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
       });
-      return { top: r.top, right: innerWidth - r.right, height: r.height, obstructed,
+      const toggle = a.parentElement.querySelector(".language-toggle").getBoundingClientRect();
+      return { top: r.top, gap: toggle.left - r.right, height: r.height, obstructed,
         clickable: [r.left+4, r.left+r.width/2, r.right-4].every(x => covers(x, r.top+r.height/2)) };
     });
-    assert(result.top >= 0 && result.top < 55 && result.right >= 0 && result.right < 115 &&
+    assert(result.top >= 0 && result.top < 55 && result.gap >= 0 && result.gap <= 10 &&
       result.height >= 36 && result.clickable && !result.obstructed, label + " " + JSON.stringify(result));
   }
   for (const width of [1440, 1024, 761, 390, 320]) {
@@ -84,13 +86,19 @@ try {
           agents: ".agents-page", memory: ".memory-page", dev: ".studio:not(.memory-page)",
           settings: ".settings-page", new: ".new-session" };
         await page.locator(route.includes("example") ? ".task-head" : screen[route.split("?")[0]]).waitFor();
-        await checkLink([width, ui, route].join(" "));
+        const description = [width, ui, route].join(" ");
+        await checkLink(description);
+        await checkLanguagePosition(page, description);
+        await page.getByRole("button", { name: "Switch to English" }).click();
+        await page.getByRole("button", { name: "切换到中文" }).waitFor();
+        await checkLanguagePosition(page, description + " en");
+        await page.getByRole("button", { name: "切换到中文" }).click();
         if (route === "today") {
           const start = await page.locator(".setup-start").boundingBox();
           const hero = await page.locator(".desk-landscape").boundingBox();
-          const pair = await link.boundingBox();
+          const actions = await page.locator(".desk-actions:visible").boundingBox();
           assert(Math.abs(start.x - hero.x) < 1 && Math.abs(start.width - hero.width) < 1, width + " 首次接入卡片错位");
-          assert(Math.abs(pair.x + pair.width - hero.x - hero.width) < 1, width + " 配对入口错位");
+          assert(Math.abs(actions.x + actions.width - hero.x - hero.width) < 1, width + " 配对与语言入口错位");
         }
       }
     }
@@ -171,9 +179,42 @@ try {
       }), id + " navigable at " + width);
     }
     assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await panel.getByRole("button", { name: "Switch to English" }).click();
+    await page.getByLabel("First message").waitFor();
+    assert.equal(await panel.locator("#generate").innerText(), "Generate pairing code");
+    assert.equal(await panel.locator("#qr").getAttribute("src"), null);
+    assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "English panel " + width);
+    await panel.getByRole("button", { name: "切换到中文" }).click();
+    await page.getByLabel("第一条消息").waitFor();
   }
   const label = await panel.locator("#identity").innerText();
   assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
+  // The pending confirmation is a browser fixture. No invitation or grant
+  // exists on the Hub, and the context guard rejects all writes.
+  await panel.route("**/api/pairing", async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const data = await response.json();
+    data.Requests = [{ Key: "mock", Name: "今天", Mobile: true, Path: "relay", Until: new Date(Date.now() + 90000).toISOString() }];
+    return route.fulfill({ response, json: data });
+  });
+  const digits = await panel.getByLabel("输入手机显示的 8 位确认数字").elementHandle();
+  await digits.fill("0123");
+  const grant = panel.locator("#requests input[type=checkbox]");
+  assert.equal(await grant.isChecked(), false);
+  await grant.check();
+  await panel.locator("#language").click();
+  await panel.getByRole("heading", { name: "Pair with 今天" }).waitFor();
+  assert.equal(await panel.getByLabel("Enter the 8 digits on your phone").inputValue(), "0123");
+  assert.match(await panel.locator("#requests .remaining").innerText(), /Confirm within \d+:\d\d/);
+  assert.match(await panel.locator("#requests p").innerText(), /Public relay/);
+  assert(await grant.isChecked());
+  await panel.locator("#language").click();
+  assert(await digits.evaluate(el => el.isConnected));
+  assert.equal(await digits.inputValue(), "0123");
+  assert(await grant.isChecked());
+  await grant.uncheck();
+  await panel.unroute("**/api/pairing");
   // Two saved Hubs may share both a computer name and a relay. Cancel
   // each confirmation without granting or switching any real devices.
   const ids = ["a".repeat(64), "b".repeat(64)];
@@ -186,6 +227,19 @@ try {
   });
   await panel.locator("#node-tab").click();
   await panel.locator("#digits").waitFor();
+  await panel.locator("#digits").fill("CODE");
+  await panel.locator("#language").click();
+  assert.equal(await panel.locator("#digits").inputValue(), "CODE");
+  assert.equal(await panel.locator("#digits").getAttribute("placeholder"), "12-character code, 9 digits or invitation");
+  assert.equal(await panel.locator("#list").getByText("工作电脑", { exact:true }).count(), 2);
+  await panel.locator("#language").click();
+  assert.equal(await panel.locator("#digits").inputValue(), "CODE");
+  await panel.locator("#digits").fill("012 345 678");
+  await panel.locator("#language").click();
+  assert.match(await panel.locator("#nodeHint").innerText(), /relay/);
+  await panel.locator("#language").click();
+  assert.equal(await panel.locator("#digits").inputValue(), "012 345 678");
+  await panel.locator("#digits").clear();
   for (const [i, id] of ids.entries()) {
     await panel.setViewportSize({ width: i ? 1024 : 320, height: 720 });
     const identity = "Hub 标识 " + id.slice(0, 10);
@@ -234,6 +288,7 @@ try {
   const state = await fetch(origin + "/api/pairing", {headers: {"X-Lifeagent-Admin":"1"}}).then(r => r.json());
   assert.equal(label, "Hub 标识 " + state.ShortID);
   assert(!state.Network.Code && !state.Network.Host && !state.Requests?.length && !state.Peers?.length);
+  await checkLanguage(context, origin);
   for (const type of ["android", "forwarded"]) {
     const other = await context.newPage();
     if (type === "android") await other.addInitScript(() => { window.LifeAgentPair = {}; });
@@ -241,6 +296,11 @@ try {
     await other.goto(origin + "/#/settings?setup=phone");
     await other.locator(".setup-check").first().waitFor();
     assert.equal(await other.locator("a[href^='/pairing']").count(), 0);
+    await other.setViewportSize({ width: 320, height: 700 });
+    await other.getByRole("button", { name: "Switch to English" }).click();
+    await checkLanguagePosition(other, type);
+    assert.equal(await other.locator(".desk-pair").count(), 0);
+    await other.getByRole("button", { name: "切换到中文" }).click();
   }
   await checkPairingStates(context, origin, state);
   assert.deepEqual(failures, []);

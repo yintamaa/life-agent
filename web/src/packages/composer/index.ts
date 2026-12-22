@@ -21,10 +21,17 @@ export function sendOnEnter(event: Key, submit: () => void, queue?: () => void) 
 }
 
 export const queueKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘+Enter" : "Ctrl+Enter";
-export const idleKeys = "Enter 发送 · Shift+Enter 换行";
-export const queueKeys = `${queueKey} 排队 · Shift+Enter 换行`;
-export const liveKeys = `Enter 插话 · ${queueKeys}`;
-export const noSteer = `当前无法插话，草稿已保留。按 ${queueKey} 或点「排队」。`;
+export function composerHints(label: (source: string, key?: string) => string = (source, key) =>
+  source.replace("{0}", key ?? "")) {
+  const queueKeys = label("{0} 排队 · Shift+Enter 换行", queueKey);
+  return {
+    idleKeys: label("Enter 发送 · Shift+Enter 换行"),
+    liveKeys: label("Enter 插话 · {0}", queueKeys),
+    queueKeys,
+    noSteer: label("当前无法插话，草稿已保留。按 {0} 或点「排队」。", queueKey),
+  };
+}
+export const { idleKeys, queueKeys, liveKeys, noSteer } = composerHints();
 
 // Pending intent is local to the open composer. Never persist or replay a POST.
 export type Delivery = { target: string; text: string; until: number };
@@ -36,11 +43,11 @@ export function retryDelay(attempt: number) {
   return [500, 1500, 4000][attempt] ?? null;
 }
 
-export function browserAction(input = "") {
-  if (!input.trimStart().startsWith("{")) return input || "操作浏览器或应用";
+export function browserAction(input = "", fallback = "操作浏览器或应用") {
+  if (!input.trimStart().startsWith("{")) return input || fallback;
   try {
     const action = JSON.parse(input);
     if (typeof action.title === "string" && action.title.trim()) return action.title;
   } catch {}
-  return "操作浏览器或应用";
+  return fallback;
 }

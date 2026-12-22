@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useRef, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
 import "./directory.css";
@@ -31,7 +32,7 @@ export function SettingsDirectory({ categories, query, setQuery, open }: {
   return <div className="pref-index">
     <div className="pref-search">
       <Search size={17} aria-hidden/>
-      <input ref={input} aria-label="搜索设置" placeholder="搜索设置" value={query} autoComplete="off"
+      <input ref={input} aria-label={tr("搜索设置")} placeholder={tr("搜索设置")} value={query} autoComplete="off"
         onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;
@@ -41,7 +42,7 @@ export function SettingsDirectory({ categories, query, setQuery, open }: {
             if (!link.external) open(link.href);
           }
         }}/>
-      {query && <button type="button" aria-label="清空搜索" onClick={clear}><X size={17}/></button>}
+      {query && <button type="button" aria-label={tr("清空搜索")} onClick={clear}><X size={17}/></button>}
     </div>
     {results.map(category => <section key={category.title} className={category.compact && !query.trim() ? "pref-compact" : undefined}>
       <h2>{category.title}</h2>
@@ -59,12 +60,12 @@ export function SettingsDirectory({ categories, query, setQuery, open }: {
               <span>{link.title}{link.badge && <em>{link.badge}</em>}</span>
               <small>{link.hint}</small>
             </span>
-            {link.external ? <ArrowUpRight size={17} aria-label="在新标签页打开"/> : <ChevronRight size={17} aria-hidden/>}
+            {link.external ? <ArrowUpRight size={17} aria-label={tr("在新标签页打开")}/> : <ChevronRight size={17} aria-hidden/>}
           </a>)}
       </div>
     </section>)}
-    {!results.length && <div className="pref-empty" role="status">没有找到相关设置
-      <button type="button" onClick={clear}>查看全部设置</button>
+    {!results.length && <div className="pref-empty" role="status">{tr("没有找到相关设置")}
+      <button type="button" onClick={clear}>{tr("查看全部设置")}</button>
     </div>}
   </div>;
 }

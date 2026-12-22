@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import "./preferences.css";
@@ -62,17 +63,17 @@ export function SessionDisplay({ value, onChange, picker = false }: PreferenceEd
       trigger.current?.focus();
     }
   }}>
-    <button type="button" ref={trigger} aria-label="会话显示" title="会话显示 · 条数和紧凑模式"
+    <button type="button" ref={trigger} aria-label={tr("会话显示")} title={tr("会话显示 · 条数和紧凑模式")}
       aria-controls={open ? id : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
       <SlidersHorizontal size={15} aria-hidden/>
     </button>
-    {open && <div className="session-display-panel" id={id} role="group" aria-label="会话显示选项">
-      <span>{picker ? "每次显示" : "每组显示"}</span>
+    {open && <div className="session-display-panel" id={id} role="group" aria-label={tr("会话显示选项")}>
+      <span>{picker ? tr("每次显示") : tr("每组显示")}</span>
       <div>{sizes.map(size => <button type="button" key={size} aria-pressed={value.groupSize === size}
-        onClick={() => update({ ...value, groupSize: size })}>{size} 条</button>)}</div>
-      <label>紧凑模式<input type="checkbox" checked={value.compactSessions}
+        onClick={() => update({ ...value, groupSize: size })}>{tr("{0} 条", size)}</button>)}</div>
+      <label>{tr("紧凑模式")}<input type="checkbox" checked={value.compactSessions}
         onChange={event => update({ ...value, compactSessions: event.target.checked })}/></label>
-      {feedback === "failed" && <span role="alert">未保存，请允许本机存储后重试</span>}
+      {feedback === "failed" && <span role="alert">{tr("未保存，请允许本机存储后重试")}</span>}
     </div>}
   </div>;
 }
@@ -83,18 +84,18 @@ export function PreferenceFields({ pages, value, onChange, mobile = false }: Pre
 }) {
   const { update, feedback } = usePreferenceEditor(onChange);
   return <div className="pref-fields">
-    <label>默认打开
+    <label>{tr("默认打开")}
       <select value={value.start} onChange={e => update({ ...value, start: e.target.value })}>
         {pages.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
       </select>
     </label>
-    <label>状态刷新间隔
+    <label>{tr("状态刷新间隔")}
       <select value={value.refreshSeconds} onChange={e => update({ ...value, refreshSeconds: Number(e.target.value) })}>
-        {intervals.map(n => <option key={n} value={n}>{n} 秒</option>)}
+        {intervals.map(n => <option key={n} value={n}>{n} {tr("秒")}</option>)}
       </select>
     </label>
-    <small role="status">{feedback === "failed" ? "无法保存，已保留原值。请允许浏览器存储后重新选择。" :
-      feedback === "saved" ? "已保存在本机" : mobile ? "更改会自动保存在这台手机上" : "更改会自动保存在当前浏览器"}</small>
+    <small role="status">{feedback === "failed" ? tr("无法保存，已保留原值。请允许浏览器存储后重新选择。") :
+      feedback === "saved" ? tr("已保存在本机") : mobile ? tr("更改会自动保存在这台手机上") : tr("更改会自动保存在当前浏览器")}</small>
   </div>;
 }
 export { ConfigForm, durationLabel, type Group } from "./ConfigForm";

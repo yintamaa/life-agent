@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { ChevronRight } from "lucide-react";
 import { richPreview } from "../packages/richtext";
 import { activityLine, branchDraftKey, dirName, elapsed, outsideDraftKey, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
@@ -53,7 +54,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
     draftKeys: [outsideDraftKey(o), branchDraftKey(o)],
-    activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
+    activity: o.state === "needs" ? tr("等你在{0}里确认{1}", /^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where, o.activity ? `：${o.activity}` : "") : o.activity,
     fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ")
       : o.last_text ? richPreview(o.last_text) ?? o.last_text : undefined,
     meta: [...new Set([RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean))].join(" · "),
@@ -76,7 +77,7 @@ export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { 
       title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
-        <span className="agent-row-title">{hasDraft && <span className="draft-tag">草稿</span>}{a.title}</span>
+        <span className="agent-row-title">{hasDraft && <span className="draft-tag">{tr("草稿")}</span>}{a.title}</span>
         <span className="agent-row-sub">{subtitle || line}</span>
         {project && <span className="agent-row-meta">{project}</span>}
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}

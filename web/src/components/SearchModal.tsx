@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { Plus, Search, X } from "lucide-react";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { useEffect, useRef, useState } from "react";
@@ -38,20 +39,20 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
     if (!browseByTouch) el.querySelector("input")?.focus();
     return () => el.close();
   }, [browseByTouch]);
-  return <dialog className="modal session-search" ref={dialog} aria-label="搜索会话与消息"
+  return <dialog className="modal session-search" ref={dialog} aria-label={tr("搜索会话与消息")}
     onKeyDown={e => {
       if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); }
     }}
     onCancel={onClose} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="session-tabs">
-      <button aria-pressed={browsing} onClick={() => setMode("最近")}>会话</button>
-      <button aria-pressed={mode === "动态"} onClick={() => setMode("动态")}>会话动态</button>
-      <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>消息</button>
-      <button className="picker-create" onClick={() => onNew()}><Plus size={15}/>{drafts.length ? "继续草稿" : "新建会话"}</button>
-      <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
+      <button aria-pressed={browsing} onClick={() => setMode("最近")}>{tr("会话")}</button>
+      <button aria-pressed={mode === "动态"} onClick={() => setMode("动态")}>{tr("会话动态")}</button>
+      <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>{tr("消息")}</button>
+      <button className="picker-create" onClick={() => onNew()}><Plus size={15}/>{drafts.length ? tr("继续草稿") : tr("新建会话")}</button>
+      <button aria-label={tr("关闭搜索")} title={tr("关闭 (Esc)")} onClick={onClose}><X size={16}/></button>
     </div>
-    {browsing && drafts.length > 1 && <nav className="draft-choices" aria-label="未发送的新会话">
-      {drafts.map(item => <button key={item.href} onClick={() => onNew(item.href)}>草稿 · {item.label}</button>)}
+    {browsing && drafts.length > 1 && <nav className="draft-choices" aria-label={tr("未发送的新会话")}>
+      {drafts.map(item => <button key={item.href} onClick={() => onNew(item.href)}>{tr("草稿 ·")} {item.label}</button>)}
     </nav>}
     {mode === "消息" ? <MessageSearch onPick={onPick}/> : mode === "动态" ? <ActivityInbox {...activity}/> :
       <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
@@ -70,9 +71,9 @@ function MessageSearch({ onPick }: { onPick: (h: SearchHit) => void }) {
     <div className="modal-input">
       <Search size={16} className="muted" />
       <input
-        autoFocus ref={query.input} aria-label="搜索消息"
+        autoFocus ref={query.input} aria-label={tr("搜索消息")}
         value={q}
-        placeholder="搜索所有渠道的消息、联系人、群名…"
+        placeholder={tr("搜索所有渠道的消息、联系人、群名…")}
         onChange={(e) => {
           setQ(e.target.value);
           setCursor(0);
@@ -94,11 +95,11 @@ function MessageSearch({ onPick }: { onPick: (h: SearchHit) => void }) {
       <kbd className="nav-kbd">Esc</kbd>
     </div>
     <ul ref={results} className="modal-results message-results">
-      {!term ? <li className="modal-hint">输入关键词，搜索所有渠道的消息</li>
+      {!term ? <li className="modal-hint">{tr("输入关键词，搜索所有渠道的消息")}</li>
         : query.busy || query.error ? <li className="modal-hint">
-          <QueryFeedback query={query} label="消息搜索结果"/>
+          <QueryFeedback query={query} label={tr("消息搜索结果")}/>
         </li>
-        : !hits.length && <li className="modal-hint" role="status">没有找到“{term}”</li>}
+        : !hits.length && <li className="modal-hint" role="status">{tr("没有找到“")}{term}”</li>}
       {hits.map((h, i) => (
         <li key={h.id}>
           <button className={`hit${i === cursor ? " is-cursor" : ""}`} onClick={() => onPick(h)}>

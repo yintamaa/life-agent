@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import "./inbox.css";
@@ -35,19 +36,19 @@ export function InboxFilters({ value, onChange, counts, sources, selected }: {
         if (expanded && more.some(k => k === key)) collapse();
         else setExpanded(false);
       }}>
-      {labels[key]}
-      {key !== "all" && n > 0 && <span className="inbox-count" aria-label={n + " 个会话"}>{n > 99 ? "99+" : n}</span>}
+      {tr(labels[key])}
+      {key !== "all" && n > 0 && <span className="inbox-count" aria-label={n + " " + tr("个会话")}>{n > 99 ? "99+" : n}</span>}
     </button>;
   };
-  return <div className="inbox-filters" role="group" aria-label="会话筛选"
+  return <div className="inbox-filters" role="group" aria-label={tr("会话筛选")}
     onKeyDown={e => { if (expanded && e.key === "Escape") { e.stopPropagation(); collapse(); } }}>
     <div className="inbox-primary">
       {primary.map(button)}
       <button type="button" ref={trigger} aria-controls={region} aria-expanded={expanded}
         className={"inbox-view inbox-toggle" + (secondary ? " is-active" : "")}
         onClick={() => setExpanded(!expanded)}>
-        <span>{secondary ? (secondary === "alert" ? "告警" : labels[secondary]) : "更多"}<ChevronDown size={13} aria-hidden /></span>
-        {alerts > 0 && <span className="inbox-alert" aria-label={alerts + " 个线上告警"}>{secondary !== "alert" && "告警 "}{alerts > 99 ? "99+" : alerts}</span>}
+        <span>{secondary ? (secondary === "alert" ? tr("告警") : tr(labels[secondary])) : tr("更多")}<ChevronDown size={13} aria-hidden /></span>
+        {alerts > 0 && <span className="inbox-alert" aria-label={alerts + " " + tr("个线上告警")}>{secondary !== "alert" && tr("告警") + " "}{alerts > 99 ? "99+" : alerts}</span>}
       </button>
     </div>
     <div className="inbox-extra" hidden={!expanded} id={region}>{more.map(button)}</div>

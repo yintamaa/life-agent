@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useLayoutEffect, useRef, useState } from "react";
 
 const STORAGE_KEY = "lifeagent.panelWidth";
@@ -41,9 +42,9 @@ export function PanelResize() {
       try { localStorage.setItem(STORAGE_KEY, String(next)); } catch { /* tab only */ }
     }
   };
-  return <div ref={handle} role="separator" aria-orientation="vertical" aria-label="调整预览宽度"
+  return <div ref={handle} role="separator" aria-orientation="vertical" aria-label={tr("调整预览宽度")}
     aria-valuenow={width} aria-valuemin={MIN} aria-valuemax={max} tabIndex={0}
-    title="拖动调整宽度，双击恢复默认"
+    title={tr("拖动调整宽度，双击恢复默认")}
     className="panel-resize"
     onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary) return;

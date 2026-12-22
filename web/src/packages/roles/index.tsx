@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import "./roles.css";
@@ -42,8 +43,8 @@ export function RoleBoard({ title, roles, assignments = [], manage, empty, child
         <details>
           <summary>
             <b aria-hidden>{Array.from(role.name)[0]}</b>
-            <span>{role.name}<small>{role.kind === "reviewer" ? "只读复核" : "执行"}</small></span>
-            <small>{!role.available ? "不可用" : assigned.length ? `${assigned.length} 项` : "待命"}</small>
+            <span>{role.name}<small>{role.kind === "reviewer" ? tr("只读复核") : tr("执行")}</small></span>
+            <small>{!role.available ? tr("不可用") : assigned.length ? tr("{0} 项", assigned.length) : tr("待命")}</small>
             <ChevronDown size={14} aria-hidden/>
           </summary>
           <p>{role.agent} · {role.brief}</p>

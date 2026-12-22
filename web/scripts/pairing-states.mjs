@@ -60,6 +60,11 @@ export async function checkPairingStates(context, origin, original) {
     state.DefaultRelay = preset;
     await page.reload();
     await wait("默认中继 · 未启用");
+    await click("language");
+    await wait("Default relay · Off");
+    assert.equal(await page.locator("#origin").innerText(), "relay.example.org");
+    assert.match(await page.locator("#crossHint").innerText(), /encrypted/);
+    await click("language");
     assert.deepEqual(posts, []);
     await click("useDefault");
     await wait("默认中继 · 连接异常");
@@ -81,6 +86,15 @@ export async function checkPairingStates(context, origin, original) {
     await click("copyInvite");
     await page.locator("#rawInvite").waitFor();
     assert.equal(await page.locator("#rawInvite").inputValue(), share);
+    await page.setViewportSize({width:320, height:640});
+    await click("language");
+    await wait("Scan or paste the remote invitation");
+    assert.equal(await page.locator("#phrase").innerText(), "012 345 678");
+    assert.equal(await page.locator("#rawInvite").inputValue(), share);
+    assert.match(await page.locator("#expires").innerText(), /Expires in \d+:\d\d/);
+    assert.match(await page.locator("#notice").innerText(), /Clipboard access denied/);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await click("language");
     connection(false);
     await wait("中继暂不可用，正在重连");
     assert(await page.locator("#phrase").isHidden());

@@ -98,7 +98,7 @@ class WelcomeActivity : Activity() {
     }
 
     private fun render(error: String = "") {
-        layout(!manual)
+        layout(!manual && !previous.configured && error.isEmpty())
         if (manual) {
             manualEntry(error)
             return
@@ -118,12 +118,12 @@ class WelcomeActivity : Activity() {
             }
         }
         action("输入配对码或粘贴邀请") { retryInvite = null; manual = true; render() }
-        label("不在同一网络时，在电脑上选「跨网连接」。", 14)
-        action(updateLabel, plain = true) { checkUpdates(dark) }
+        label("用手机流量时，在电脑选「跨网连接」。", 14)
         if (previous.configured) {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
             action(cancel, plain = true) { finish() }
         }
+        action(updateLabel, plain = true) { checkUpdates(dark) }
     }
 
     private fun EditText.afterChange(block: (String) -> Unit) {

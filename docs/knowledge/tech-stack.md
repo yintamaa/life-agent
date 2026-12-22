@@ -2,6 +2,8 @@
 
 ## 能力包的移植与验收
 
+**界面语言**由 [@life-agent/language](../../web/src/packages/language/index.tsx) 提供。React 18 及以上和 lucide-react 沿用宿主依赖。宿主启动前调用 `initLanguage({ "今天": "Today" })`，根组件订阅 `useLanguage()` 并设置文档语言和标题，标题栏放 `<LanguageButton/>`，全局放一次 `<LanguageNotice/>`。文案通过 `tr("今天")` 或 `tr("剩余 {0}", value)` 在渲染时取值。无 React 的入口为 `@life-agent/language/locale`。宿主注入 [英文文案](../../web/src/i18n/en.ts)，传入的消息、设备名等值不作翻译。无脚本框架的 `pkg/pairpanel` 用显式标记维护自己的界面文字。两者共享同源本地存储键 `life-agent.language.v1`，取值 `zh-CN` 或 `en`。无需外部翻译服务。在 `web/` 运行 `node --experimental-strip-types --test tests/language.test.mjs tests/capabilities.test.mjs` 检查本地存储、文案参数和独立打包。
+
 **用量统计**沿用标准库包 `pkg/agent`。调用 `report := agent.NewUsageReport(now)`，在 `[report.Since(), now]` 内对每条已去重的 `result` 或 `usage` 调用 `report.Add(at, node, workspace, agent.ReadUsage(payload, runtime))`。宿主负责鉴权、回执持久化、远端重放去重和选择时区。只读 `GET /api/usage` 按 Hub 自然日、小时、工具、模型、工作区和节点合并，不返回正文、路径或会话 ID。旧小刺可切换运行时，无法确认的归属留空。新节点记录本轮运行时及可获知的模型，缺少工具回传时采用本轮配置。
 
 `usage.input_tokens` 包含缓存读写，`output_tokens` 包含推理。Codex 交互通知仅在当前回合累计值增长时加 `last`，不用跨轮 `total` 求和。轻量升级和中断前已观测的消耗单独记 `usage`，不产生回复。顶层 `input_tokens` 保留首请求语义。完整的旧 `result.input` 按原格式读取。费用覆盖数与用量覆盖数分开统计。

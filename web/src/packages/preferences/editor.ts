@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 
 export type Field = {
@@ -27,7 +28,7 @@ export function changes(snapshot: Snapshot, draft: Draft, group?: string): Chang
 }
 
 function reason(e: unknown) {
-  return e instanceof Error && !(e instanceof TypeError) ? e.message : "暂时连不上工作台，请检查连接后重试。";
+  return e instanceof Error && !(e instanceof TypeError) ? e.message : tr("暂时连不上工作台，请检查连接后重试。");
 }
 
 // Keep this hook in the shell so in-app navigation doesn't destroy drafts.
@@ -119,7 +120,7 @@ export function useConfigEditor({ load, save, active = true, authorized = true }
       if (current !== session.current) return;
       setSnapshot(next);
       clearGroup(group);
-      setFeedback({ group, message: "已保存" });
+      setFeedback({ group, message: tr("已保存") });
     } catch (e) {
       if (current === session.current) setFeedback({ group, error: reason(e) });
     } finally {
@@ -143,7 +144,7 @@ export function useConfigEditor({ load, save, active = true, authorized = true }
       setSnapshot(next);
       setDraft(keep);
       setFeedback({ group, message: Object.keys(changes(next, keep, group).values).length
-        ? "已读取最新设置，保留了你的修改。请核对后再保存。" : "已与最新设置一致" });
+        ? tr("已读取最新设置，保留了你的修改。请核对后再保存。") : tr("已与最新设置一致") });
     } catch (e) {
       if (current === session.current) setFeedback({ group, error: reason(e) });
     } finally { if (current === session.current) setLoading(false); }

@@ -1,3 +1,4 @@
+import { isEnglish, locale, tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 
 export type QuotaTarget = { node: string; runtime?: string; status: string };
@@ -32,7 +33,7 @@ export function useQuota(source: QuotaSource | undefined) {
     update({ ...target, status: "loading" });
     try {
       const result = await source.read(target.node, target.runtime, signal);
-      if (result.runtime !== target.runtime) throw Error("工具已变化");
+      if (result.runtime !== target.runtime) throw Error("Unexpected quota runtime");
       update({ ...target, status: result.status, result, at: Date.now() });
     } catch {
       update({ ...target, status: "failed", result: undefined });
@@ -71,15 +72,16 @@ export function useQuota(source: QuotaSource | undefined) {
 }
 
 function period(minutes: number) {
-  if (!minutes) return "当前周期";
-  return minutes % 1440 === 0 ? (minutes / 1440) + " 天"
-    : minutes % 60 === 0 ? (minutes / 60) + " 小时" : minutes + " 分钟";
+  if (!minutes) return tr("当前周期");
+  return minutes % 1440 === 0 ? tr("{0} 天", minutes / 1440)
+    : minutes % 60 === 0 ? tr("{0} 小时", minutes / 60) : tr("{0} 分钟", minutes);
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
 function stamp(date: Date) { return pad(date.getHours()) + ":" + pad(date.getMinutes()); }
 function resetDate(seconds: number) {
   const d = new Date(seconds * 1000);
+  if (isEnglish()) return d.toLocaleDateString(locale(), { month: "short", day: "numeric" }) + " " + stamp(d);
   return (d.getMonth() + 1) + " 月 " + d.getDate() + " 日 " + stamp(d);
 }
 function percent(p: number) {
@@ -93,38 +95,38 @@ function WindowRow({ window: w, now }: { window: Window; now: number }) {
   const expired = !!w.resets_at && w.resets_at * 1000 <= now;
   const valid = p != null && Number.isFinite(p) && p >= 0 && p <= 100;
   const count = w.remaining_count;
-  const text = valid ? percent(p) : count != null && Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString("zh-CN") + " 次" : "";
+  const text = valid ? percent(p) : count != null && Number.isSafeInteger(count) && count >= 0 ? tr("{0} 次", count.toLocaleString(locale())) : "";
   return <div className="quota-window">
     <span>{period(w.minutes)}</span>
-    <strong>{expired ? "请刷新" : text ? "剩余 " + text : "未上报"}</strong>
+    <strong>{expired ? tr("请刷新") : text ? tr("剩余 {0}", text) : tr("未上报")}</strong>
     {valid && !expired && <span className="quota-meter" aria-hidden><i style={{ width: p + "%" }}/></span>}
-    <span className="quota-reset">{expired ? "已到重置时间" : w.resets_at ? resetDate(w.resets_at) + " 重置" : "未提供重置时间"}</span>
+    <span className="quota-reset">{expired ? tr("已到重置时间") : w.resets_at ? tr("{0} 重置", resetDate(w.resets_at)) : tr("未提供重置时间")}</span>
   </div>;
 }
 
 function statusText({ runtime, status }: Row) {
   switch (status) {
-    case "ready": case "loading": return "正在查询套餐额度…";
-    case "offline": return "电脑已离线。重新连接后刷新。";
-    case "missing": return "未安装。安装后请在设置中重新检查工具。";
-    case "wrong_cli": return "请检查执行电脑上的工具版本和命令路径。";
-    case "disabled": return "已在执行电脑上停用。";
-    case "detected": return "尚未启用。请在执行电脑上确认工具授权。";
-    case "unavailable": return "未发现可用工具。请在执行电脑重新检查。";
-    case "unverified": return "工具或登录检查未通过。请在执行电脑确认登录，再到「AI 工具与项目」重新检查。";
-    case "upgrade": return "请更新执行电脑的节点后刷新。";
-    case "unsupported": return runtime === "t3" ? "暂不能查询，请到所用模型的服务商查看。"
-      : runtime === "traecli" ? "暂不能查询，请在 TRAE 中查看账号权益。" : "当前工具版本不支持查询，请在原工具中查看。";
-    case "unreported": return runtime === "claude-code" ? "当前登录未提供额度，可在 Claude Code 输入 /usage 核对。"
-      : runtime === "codex" ? "当前登录未提供额度，可在 Codex 输入 /status 核对。" : "工具未提供可用的套餐额度，请在原工具中核对。";
-    case "timeout": return "工具响应超时。请检查网络后重试。";
-    default: return "查询失败。请检查执行电脑的登录和网络后重试。";
+    case "ready": case "loading": return tr("正在查询套餐额度…");
+    case "offline": return tr("电脑已离线。重新连接后刷新。");
+    case "missing": return tr("未安装。安装后请在设置中重新检查工具。");
+    case "wrong_cli": return tr("请检查执行电脑上的工具版本和命令路径。");
+    case "disabled": return tr("已在执行电脑上停用。");
+    case "detected": return tr("尚未启用。请在执行电脑上确认工具授权。");
+    case "unavailable": return tr("未发现可用工具。请在执行电脑重新检查。");
+    case "unverified": return tr("工具或登录检查未通过。请在执行电脑确认登录，再到「AI 工具与项目」重新检查。");
+    case "upgrade": return tr("请更新执行电脑的节点后刷新。");
+    case "unsupported": return runtime === "t3" ? tr("暂不能查询，请到所用模型的服务商查看。")
+      : runtime === "traecli" ? tr("暂不能查询，请在 TRAE 中查看账号权益。") : tr("当前工具版本不支持查询，请在原工具中查看。");
+    case "unreported": return runtime === "claude-code" ? tr("当前登录未提供额度，可在 Claude Code 输入 /usage 核对。")
+      : runtime === "codex" ? tr("当前登录未提供额度，可在 Codex 输入 /status 核对。") : tr("工具未提供可用的套餐额度，请在原工具中核对。");
+    case "timeout": return tr("工具响应超时。请检查网络后重试。");
+    default: return tr("查询失败。请检查执行电脑的登录和网络后重试。");
   }
 }
 
 function groupTitle(group: string) {
-  return group === "Gemini Models" ? "Gemini" : group === "Claude and GPT models" ? "Claude 与 GPT"
-    : group.startsWith("#") ? "模型组 " + group : group;
+  return group === "Gemini Models" ? "Gemini" : group === "Claude and GPT models" ? tr("Claude 与 GPT")
+    : group.startsWith("#") ? tr("模型组") + " " + group : group;
 }
 
 export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<string,string>; retry: (row: Row) => void }) {
@@ -149,23 +151,23 @@ export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<s
       <div className="usage-line">
         <h3>{name}{result?.plan && <span className="quota-plan">{result.plan}</span>}</h3>
         {row.runtime && <span className="quota-node">{row.node}</span>}
-        {row.at && row.status === "ok" && <span>{stamp(new Date(row.at))} 读取</span>}
-        {retryable && <button type="button" aria-label={"重试查询 " + name + " · " + row.node} onClick={() => retry(row)}>重试</button>}
+        {row.at && row.status === "ok" && <span>{tr("{0} 读取", stamp(new Date(row.at)))}</span>}
+        {retryable && <button type="button" aria-label={tr("重试查询") + " " + name + " · " + row.node} onClick={() => retry(row)}>{tr("重试")}</button>}
       </div>
       {row.status !== "ok" && <p className="usage-note">{statusText(row)}</p>}
-      {result?.blocked && <p role="alert">服务商提示当前无法使用套餐内额度。</p>}
+      {result?.blocked && <p role="alert">{tr("服务商提示当前无法使用套餐内额度。")}</p>}
       {windows.map((w,i) => <div key={i}>
         {w.group && w.group !== windows[i-1]?.group && <h4>{groupTitle(w.group)}</h4>}
         <WindowRow window={w} now={now}/>
       </div>)}
     </section>;
   };
-  if (!rows.length) return <p className="usage-note">还没有连接执行电脑。连接后刷新即可查看套餐额度。</p>;
+  if (!rows.length) return <p className="usage-note">{tr("还没有连接执行电脑。连接后刷新即可查看套餐额度。")}</p>;
   return <div className="quota-view">
-    <p className="usage-note">额度包含小刺以外的使用。同一账号在多台电脑上共享额度。重置时间按本机时区显示。</p>
+    <p className="usage-note">{tr("额度包含小刺以外的使用。同一账号在多台电脑上共享额度。重置时间按本机时区显示。")}</p>
     {rows.filter(row => !other(row)).map(render)}
     {inactive.length > 0 && <details className="quota-other" open={inactive.length === rows.length}>
-      <summary>未启用的工具（{inactive.length}）</summary>{inactive.map(render)}
+      <summary>{tr("未启用的工具（{0}）", inactive.length)}</summary>{inactive.map(render)}
     </details>}
   </div>;
 }
