@@ -12,16 +12,20 @@ async function load(t, name) {
 }
 
 test("memory has scope and undo, no speculative confirmation or stale title", async t => {
-  const { MemoryReceipt, MemoryContext, LearningSwitch, audience } = await load(t, "memory");
+  const { MemoryReceipt, MemoryContext, LearningSwitch, audience, memoryError } = await load(t, "memory");
   assert.equal(audience({ project: "repo" }), "仅小刺 · #repo");
   assert.equal(audience({ shared: true, project: "repo" }), "项目 repo");
   const receipt = { action: "saved", id: "a", updated: 10, project: "repo", shared: true };
   const render = props => renderToStaticMarkup(createElement(MemoryReceipt, { receipt, href: "#/memory", ...props }));
   assert.match(render(), /已记住.*项目 repo.*撤销/);
   assert.doesNotMatch(render(), /确认/);
+  assert.match(render({ receipt: { id: "b", updated: 17, action: "inferred" } }), /3 个话题.*仅小刺.*撤销/);
   assert.doesNotMatch(render({ changed: true }), /撤销/);
   assert.doesNotMatch(render({ receipt: { action: "paused" } }), /已记住/);
   assert.match(render({ receipt: { action: "failed" } }), /未能保存/);
+  assert.match(render({ receipt: { action: "forgotten", id: "x", updated: 11 } }), /已移入归档.*撤销/);
+  assert.match(memoryError(new Error("403")), /当前连接无权修改记忆/);
+  assert.match(memoryError(new Error("已有新版")), /已有新版/);
   assert.equal(render({ receipt: undefined }), "");
   const references = renderToStaticMarkup(createElement(MemoryContext, { items: [
     { id: "old", updated: 1 }, { id: "active", title: "核对<版本>", project: "repo", updated: 2 }
@@ -63,4 +67,7 @@ test("a live correction retires the earlier undo button and stale context label"
   assert.equal(events[1].payload.included[1].title, "其他");
   assert.equal(events[2].payload.memory_changed, undefined);
   assert.equal(initial[1].payload.included[0].title, "旧版");
+  const forgotten = appendMemoryEvents(initial, [{payload:{memory:{id:"old", action:"forgotten", replaced_id:"old"}}}]);
+  assert.equal(forgotten[0].payload.memory_changed, true);
+  assert.equal(forgotten[2].payload.memory_changed, undefined);
 });

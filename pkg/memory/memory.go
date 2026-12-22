@@ -70,11 +70,12 @@ func (entry Knowledge) Fingerprint() string {
 }
 
 type Query struct {
-	Binding  string
-	Worker   bool
-	Projects []string
-	Trigrams []string
-	Pairs    []Pair
+	Binding           string
+	Worker            bool
+	ImplicitWorkspace bool
+	Projects          []string
+	Trigrams          []string
+	Pairs             []Pair
 }
 
 type Pair struct {
@@ -126,10 +127,15 @@ func Plan(text string) Query {
 }
 
 // PlanFor trusts the configured workspace, never a tag in a delegated prompt.
-// Private turns still require an explicit tag to select a named project.
+// "This project" may select only the configured workspace's bound records.
+// Legacy project tags and links still need their explicit #name.
 func PlanFor(text string, ws Workspace, worker bool) Query {
 	query := Plan(text)
 	query.Binding, query.Worker = ws.Key, worker
+	if !worker && ws.Key != "" && len(query.Projects) == 1 && projectCue.MatchString(strings.TrimSpace(text)) {
+		query.ImplicitWorkspace = true
+		query.Projects = append(query.Projects, ws.Name)
+	}
 	if worker {
 		tags := query.Projects[1:]
 		query.Projects = nil
@@ -159,6 +165,9 @@ type Context struct {
 
 func (query Query) permits(hit Hit) bool {
 	if !slices.Contains(query.Projects, hit.Project) || (hit.Binding != "" && query.Binding != hit.Binding) {
+		return false
+	}
+	if query.ImplicitWorkspace && hit.Project != "" && (hit.Binding == "" || hit.State != "active") {
 		return false
 	}
 	if query.Worker {
@@ -205,8 +214,13 @@ func (query Query) Context(hits []Hit, budget int) Context {
 			kind = "自动记忆 · " + kind
 		}
 		source := hit.Source
-		if hit.Binding != "" || hit.Automatic {
+		if hit.Binding != "" && !hit.Automatic {
+			source = "用户编辑"
+		} else if hit.Automatic {
 			source = "用户直接说明"
+			if strings.HasPrefix(hit.Source, "三个话题的相同偏好 · ") {
+				source = "三个话题的相同偏好"
+			}
 			if hit.Kind == "经验" {
 				source = "独立复核经验"
 			}

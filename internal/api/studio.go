@@ -72,6 +72,8 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		switch r.PathValue("action") {
 		case "save":
 			out, err = s.Store.SaveKnowledge(ctx, k)
+		case "restore":
+			err = s.Store.RestoreMemory(ctx, k.ID, k.Updated)
 		case "undo":
 			err = s.Store.UndoMemory(ctx, k.ID, k.Updated)
 		case "delete":

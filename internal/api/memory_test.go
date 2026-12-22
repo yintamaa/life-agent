@@ -45,6 +45,21 @@ func TestAutomaticMemoryHTTP(t *testing.T) {
 	post("undo", string(raw), 403, nil)
 	post("undo", string(raw), 200, header)
 	post("undo", string(raw), 400, header)
+	archived, err := db.Knowledge(t.Context(), "archive", "")
+	if err != nil || len(archived) != 1 {
+		t.Fatal(archived, err)
+	}
+	restore, _ := json.Marshal(archived[0])
+	post("restore", string(restore), 403, nil)
+	post("restore", string(restore), 200, header)
+	post("restore", string(restore), 400, header)
+	active, err := db.Knowledge(t.Context(), "active", "")
+	if err != nil || len(active) != 1 || active[0].ID != receipt.ID {
+		t.Fatal(active, err)
+	}
+	if err := db.UndoMemory(t.Context(), active[0].ID, active[0].Updated); err != nil {
+		t.Fatal(err)
+	}
 	// These fields are derived by the host, they cannot be granted by the client.
 	post("save", `{"kind":"偏好","state":"active","title":"排版","body":"横向","automatic":true,"shared":true,"task":"not-a-task","project":"repo"}`, 200, header)
 	w := do(h, "GET", "/api/knowledge", "", nil)

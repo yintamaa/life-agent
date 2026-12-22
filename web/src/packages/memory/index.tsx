@@ -2,7 +2,7 @@ import { useState } from "react";
 import "./memory.css";
 
 export type Receipt = {
-  action: "saved" | "replaced" | "unchanged" | "forgotten" | "ambiguous" | "missing" | "paused" | "failed";
+  action: "inferred" | "saved" | "replaced" | "unchanged" | "forgotten" | "ambiguous" | "missing" | "paused" | "failed";
   id?: string; updated?: number; project?: string; shared?: boolean; replaced_id?: string;
 };
 export type Reference = { id: string; updated: number; title?: string; project?: string };
@@ -18,9 +18,20 @@ export function appendMemoryEvents<T extends { payload: {
   return all.map(event => {
     const { memory, included } = event.payload;
     if (!retired.has(memory?.id) && !included?.some(item => retired.has(item.id))) return event;
+    if (memory?.action === "forgotten" && memory.replaced_id === memory.id) return event;
     return { ...event, payload: { ...event.payload, memory_changed: true,
       included: included?.map(item => retired.has(item.id) ? { ...item, title: undefined } : item) } };
   });
+}
+
+export function memoryError(e: unknown) {
+  const message = e instanceof Error ? e.message : "";
+  switch (message) {
+    case "403": return "当前连接无权修改记忆，原内容未变。请在有权限的工作台重试。";
+    case "404": return "当前工作台不支持此操作，请更新后重试。";
+    case "503": return "记忆服务暂不可用，请稍后重试。";
+    default: return message || "记忆更新失败，请刷新后重试。";
+  }
 }
 
 export function audience(item: Pick<Receipt, "project" | "shared">) {
@@ -28,25 +39,25 @@ export function audience(item: Pick<Receipt, "project" | "shared">) {
 }
 
 export function MemoryReceipt({ receipt, changed, undo, href }: {
-  receipt?: Receipt; changed?: boolean; undo: (id: string, updated: number) => Promise<void>; href: string;
+  receipt?: Receipt; changed?: boolean; undo: (id: string, updated: number, restore: boolean) => Promise<void>; href: string;
 }) {
   const [state, set] = useState<"ready" | "working" | "done">("ready");
   const [error, fail] = useState("");
   if (!receipt || receipt.action === "unchanged") return null;
   const { action, id, updated } = receipt;
-  const active = action === "saved" || action === "replaced";
+  const active = action === "inferred" || action === "saved" || action === "replaced";
   const labels = {
-    saved: "已记住", replaced: "已更新记忆", forgotten: "已移入归档", ambiguous: "匹配到多条记忆，未改动",
+    inferred: "已从 3 个话题记住偏好", saved: "已记住", replaced: "已更新记忆", forgotten: "已移入归档", ambiguous: "匹配到多条记忆，未改动",
     missing: "没找到匹配的自动记忆", paused: "自动记忆已暂停", failed: "未能保存记忆",
   };
-  const label = state === "done" ? "已撤销" : active && changed ? "这条记忆已变更" : labels[action];
+  const label = state === "done" ? (action === "forgotten" ? "已恢复" : "已撤销") : (active || action === "forgotten") && changed ? "这条记忆已变更" : labels[action];
   return <div className="memory-receipt">
     <a href={href}>{label}{(active || action === "forgotten") && " · " + audience(receipt)}</a>
-    {active && id && updated && !changed && state !== "done" &&
+    {(active || action === "forgotten") && id && updated && !changed && state !== "done" &&
       <button type="button" disabled={state === "working"} onClick={async () => {
         set("working"); fail("");
-        try { await undo(id, updated); set("done"); }
-        catch (e) { fail((e as Error).message); set("ready"); }
+        try { await undo(id, updated, action === "forgotten"); set("done"); }
+        catch (e) { fail(memoryError(e)); set("ready"); }
       }}>{state === "working" ? "撤销中…" : "撤销"}</button>}
     {error && <span role="alert">{error}</span>}
   </div>;
@@ -66,7 +77,7 @@ export function MemoryContext({ items }: { items?: Reference[] }) {
 export function LearningSwitch({ enabled, busy, change }: {enabled: boolean; busy: boolean; change: (on: boolean) => void}) {
   return <div className="memory-mode">
     <div><strong>自动记忆</strong>
-      <p>{enabled ? "小刺记住你的长期偏好。普通会话里的约定只在同一工作区使用，随时可撤销。" :
+      <p>{enabled ? "明确的偏好立即记住。7 天内在 3 个小刺话题重复的语言或答复格式也会生效。普通会话的约定仅在同一工作区使用。" :
         "已暂停学习和复盘。原有记忆仍可引用，恢复后跳过暂停期间的消息。"}</p>
     </div>
     <button className="btn btn-ghost btn-sm" type="button" role="switch" aria-label="自动记忆"

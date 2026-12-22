@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS memory_seen(fingerprint TEXT PRIMARY KEY);
 type Knowledge = memory.Knowledge
 
 func (s *Store) SaveKnowledge(ctx context.Context, k Knowledge) (Knowledge, error) {
+	// Scope and provenance are server-owned even if supplied on a POST.
+	k.Automatic, k.Shared, k.Replaces, k.Task = false, false, false, ""
 	if err := k.Normalize(); err != nil {
 		return k, err
 	}
@@ -61,6 +63,11 @@ func (s *Store) SaveKnowledge(ctx context.Context, k Knowledge) (Knowledge, erro
 	}
 	defer tx.Rollback()
 	if err = saveEditedMemory(ctx, tx, k, old); err != nil {
+		return k, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT automatic,binding<>'',previous<>'',task FROM memory_rules WHERE item=?`, k.ID).
+		Scan(&k.Automatic, &k.Shared, &k.Replaces, &k.Task)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return k, err
 	}
 	return k, tx.Commit()
@@ -142,6 +149,9 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	}
 	short = append(short, "0")
 	filter := `k.project IN (` + marks + `) AND k.state IN ('active','linked') AND (coalesce(r.binding,'')='' OR r.binding=?)`
+	if plan.ImplicitWorkspace {
+		filter = `k.project IN (` + marks + `) AND ((k.project='' AND k.state IN ('active','linked') AND coalesce(r.binding,'')='') OR (k.state='active' AND r.binding=?))`
+	}
 	if plan.Worker {
 		filter = `k.project IN (` + marks + `) AND k.state='active' AND r.binding=?`
 	}

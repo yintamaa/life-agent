@@ -33,6 +33,10 @@ func TestAutomaticProjectMemory(t *testing.T) {
 		waitFor(t, "assistant idle", func() bool { cur, _ := m.Main(ctx); return !mainBusy(cur) })
 		return task
 	}
+	edit := create("把标题改成红色")
+	if rows, err := db.Knowledge(ctx, "active", ""); err != nil || len(rows) != 0 || strings.Contains(promptsOf(t, rt, edit.ID, 1)[0], memoryNotice) {
+		t.Fatal("ordinary edit consumed as a preference")
+	}
 	ask("我喜欢香草冰淇淋")
 	first := create("以后周报写两段")
 	if !strings.Contains(promptsOf(t, rt, first.ID, 1)[0], memoryNotice) {
@@ -294,5 +298,40 @@ func TestMemoryRuntimeMatrix(t *testing.T) {
 				t.Fatal("review not readonly")
 			}
 		})
+	}
+}
+
+func TestAutomaticStyleOnlyIndependentPrivateTopics(t *testing.T) {
+	ctx := t.Context()
+	m, db, rt := assistantRig(t, func(agent.Spec) string { return "好" })
+	for range 3 {
+		task, err := m.Create(ctx, CreateReq{Agent: "dev", Instruction: "先给结论"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "idle", func() bool { a, _ := db.GetTask(ctx, task.ID); return a.Status == store.TaskIdle })
+	}
+	var previous string
+	for i := range 4 {
+		input := AssistantInput{Text: "请先说结论"}
+		if previous != "" {
+			input.MainID, input.Mode = previous, "new_topic"
+		}
+		if i == 3 {
+			input.Text = "请介绍你的工作方式"
+		}
+		task, err := m.AssistantMessage(ctx, input)
+		if err != nil || task.ID == previous {
+			t.Fatal(task.ID, err)
+		}
+		previous = task.ID
+		waitFor(t, "idle", func() bool { a, ok := m.Main(ctx); return ok && !mainBusy(a) })
+		rows, err := db.Knowledge(ctx, "active", "")
+		if err != nil || i < 2 && len(rows) != 0 || i >= 2 && (len(rows) != 1 || rows[0].Shared || rows[0].Project != "") {
+			t.Fatal(i, rows, err)
+		}
+		if i == 3 && !strings.Contains(promptsOf(t, rt, task.ID, 1)[0], "回复先给结论") {
+			t.Fatal("inferred preference missing")
+		}
 	}
 }

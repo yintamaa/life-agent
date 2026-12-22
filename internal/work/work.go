@@ -539,7 +539,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	m.prepareAssistant(ctx, t, &turn)
 	if direct || isMain(t) || req.parent != nil && req.parent.ConversationID == "" {
-		m.prepareMemory(ctx, t, &turn, req.Instruction)
+		m.prepareMemory(ctx, t, &turn, req.Instruction, event["memory"] != nil)
 	}
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.ResumeOriginal {
@@ -854,7 +854,7 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	if direct || t.ParentID != "" {
-		m.prepareMemory(ctx, t, &turn, text)
+		m.prepareMemory(ctx, t, &turn, text, event["memory"] != nil)
 	}
 	if automatic != nil {
 		queued.Automatic = automatic

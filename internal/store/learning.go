@@ -14,7 +14,7 @@ import (
 
 // Keep knowledge's eight-column layout for in-place upgrades and rollbacks.
 // User edits keep the original workspace boundary, never change it implicitly.
-const learningSchema = `
+const learningSchema = styleSchema + `
 CREATE TABLE IF NOT EXISTS memory_rules(
  item TEXT PRIMARY KEY REFERENCES knowledge(id) ON DELETE CASCADE,
  binding TEXT NOT NULL, slot TEXT NOT NULL, task TEXT NOT NULL,
@@ -46,9 +46,20 @@ func (s *Store) SetLearning(ctx context.Context, on bool) error {
 	if on {
 		value = "yes"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO cursors(source,key,value) VALUES ('knowledge','learning',?),('knowledge','learning_since',?)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM memory_styles"); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO cursors(source,key,value) VALUES ('knowledge','learning',?),('knowledge','learning_since',?)
  ON CONFLICT(source,key) DO UPDATE SET value=excluded.value`, value, time.Now().UnixMilli())
-	if err == nil {
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
 		s.changed("knowledge")
 	}
 	return err
@@ -109,6 +120,10 @@ func setMemoryState(ctx context.Context, tx *sql.Tx, id string, rev int64, from,
 // Learn writes the replacement and archives its predecessor in one transaction.
 // Retries of the same statement do not create a new record or change its date.
 func (s *Store) Learn(ctx context.Context, task string, c memory.Change) (MemoryReceipt, error) {
+	return s.learn(ctx, task, c, nil)
+}
+
+func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *memory.Style) (MemoryReceipt, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	var out MemoryReceipt
@@ -122,7 +137,19 @@ func (s *Store) Learn(ctx context.Context, task string, c memory.Change) (Memory
 		return out, err
 	}
 	if !on && !c.Forget {
+		if style != nil || c.ExistingOnly {
+			return out, nil
+		}
 		return MemoryReceipt{Action: "paused"}, nil
+	}
+	if style != nil {
+		enough, err := observeStyle(ctx, tx, task, *style, time.Now())
+		if err != nil {
+			return out, err
+		}
+		if !enough {
+			return out, tx.Commit()
+		}
 	}
 	k := c.Item
 	out.Project, out.Shared = k.Project, c.Binding != ""
@@ -133,6 +160,9 @@ func (s *Store) Learn(ctx context.Context, task string, c memory.Change) (Memory
 			return out, nil
 		}
 		return out, err
+	}
+	if style != nil && old.id != "" {
+		return out, nil
 	}
 	if c.ExistingOnly && old.id == "" {
 		return MemoryReceipt{}, nil
@@ -170,6 +200,17 @@ func (s *Store) Learn(ctx context.Context, task string, c memory.Change) (Memory
 	} else {
 		k.ID, k.Updated = rand.Text(), max(time.Now().UnixMilli(), old.rev+1)
 		k.Source = "自动记忆 · " + task
+		if style != nil {
+			k.Source = "三个话题的相同偏好 · " + task
+		}
+		if k.Project == "" && k.Kind == "偏好" && (c.Slot == "language" || c.Slot == "回复/order" || c.Slot == "回复/length") {
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO memory_seen VALUES(?)", "style/"+c.Slot); err != nil {
+				return MemoryReceipt{}, err
+			}
+			if _, err = tx.ExecContext(ctx, "DELETE FROM memory_styles WHERE slot=?", c.Slot); err != nil {
+				return MemoryReceipt{}, err
+			}
+		}
 		if k.Kind == "经验" {
 			k.Source = "独立复核通过 · " + task
 		}
@@ -186,6 +227,9 @@ func (s *Store) Learn(ctx context.Context, task string, c memory.Change) (Memory
 			return MemoryReceipt{}, err
 		}
 		out.Action, out.ID, out.Updated = "saved", k.ID, k.Updated
+		if style != nil {
+			out.Action = "inferred"
+		}
 		if old.id != "" {
 			out.Action = "replaced"
 		}
@@ -303,7 +347,7 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,title,updated FROM knowledge WHERE state IN ('active','linked') AND id IN (SELECT key FROM json_each(?))`, string(keys))
+	rows, err := s.db.QueryContext(ctx, `SELECT id,title,updated,state FROM knowledge WHERE id IN (SELECT key FROM json_each(?))`, string(keys))
 	if err != nil {
 		return err
 	}
@@ -311,7 +355,7 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 	titles := map[string]Knowledge{}
 	for rows.Next() {
 		var k Knowledge
-		if err = rows.Scan(&k.ID, &k.Title, &k.Updated); err != nil {
+		if err = rows.Scan(&k.ID, &k.Title, &k.Updated, &k.State); err != nil {
 			return err
 		}
 		titles[k.ID] = k
@@ -328,13 +372,17 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 			labels := make([]label, 0, len(p.Included))
 			for _, ref := range p.Included {
 				entry := label{Reference: ref}
-				if k, ok := titles[ref.ID]; ok && k.Updated == ref.Updated {
+				if k, ok := titles[ref.ID]; ok && k.Updated == ref.Updated && (k.State == "active" || k.State == "linked") {
 					entry.Title = k.Title
 				}
 				labels = append(labels, entry)
 			}
 			events[i].Payload, _ = json.Marshal(map[string]any{"included": labels})
-		} else if p.Memory != nil && titles[p.Memory.ID].Updated != p.Memory.Updated {
+		} else if p.Memory != nil {
+			k := titles[p.Memory.ID]
+			if k.Updated == p.Memory.Updated && (k.State == "active" || k.State == "archive" && p.Memory.Action == "forgotten") {
+				continue
+			}
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(events[i].Payload, &fields) != nil {
 				continue
@@ -344,4 +392,42 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 		}
 	}
 	return nil
+}
+
+// RestoreMemory only reactivates the selected automatic version if the slot
+// is vacant. An old tab or old "forget" receipt must never displace a newer rule.
+func (s *Store) RestoreMemory(ctx context.Context, id string, rev int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var busy bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM memory_rules other JOIN knowledge active ON active.id=other.item
+ WHERE other.binding=r.binding AND other.slot=r.slot AND active.project=k.project AND active.state='active')
+ FROM memory_rules r JOIN knowledge k ON r.item=k.id
+ WHERE k.id=? AND k.updated=? AND k.state='archive' AND r.automatic=1`, id, rev).Scan(&busy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return staleMemory
+	}
+	if err != nil {
+		return err
+	}
+	if busy {
+		return errors.New("已有其他版本生效，未覆盖。请先在「生效中」查看并归档当前版本")
+	}
+	if _, err = setMemoryState(ctx, tx, id, rev, "archive", "active"); err != nil {
+		return err
+	}
+	// Undoing a restoration returns to an empty slot.
+	if _, err = tx.ExecContext(ctx, "UPDATE memory_rules SET previous='',previous_rev=0 WHERE item=?", id); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
+		s.changed("knowledge")
+	}
+	return err
 }

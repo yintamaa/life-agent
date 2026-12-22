@@ -1,4 +1,4 @@
-import { audience, LearningSwitch, MemoryReceipt } from "../packages/memory";
+import { audience, LearningSwitch, MemoryReceipt, memoryError } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { PairingLink } from "../packages/desk";
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
@@ -17,7 +17,7 @@ type Library = { learning?: boolean; items: Entry[]; last: Review; handoff: bool
 const kinds = ["知识", "偏好", "经验", "目标", "技能"];
 const states = { active: "生效中", library: "知识库", pending: "建议", archive: "已归档" };
 export const admin = { "X-Lifeagent-Admin": "1" };
-const undo = (id: string, updated: number) => postJSON<void>("/api/knowledge/undo", { id, updated }, admin);
+const undo = (id: string, updated: number, restore: boolean) => postJSON<void>(restore ? "/api/knowledge/restore" : "/api/knowledge/undo", { id, updated }, admin);
 export function TurnMemory({ payload }: { payload: TaskEventPayload }) {
   return <MemoryReceipt receipt={payload.memory} changed={payload.memory_changed} undo={undo} href="#/memory"/>;
 }
@@ -43,7 +43,7 @@ function Editor({ entry, close }: { entry: Entry; close: (changed?: boolean) => 
       e.preventDefault(); if (busy) return;
       lock(true);
       try { await save({ ...k, state: "active" }); close(true); }
-      catch (e) { fail((e as Error).message); lock(false); }
+      catch (e) { fail(memoryError(e)); lock(false); }
     }}>
       <label>标题<input autoFocus required maxLength={100} placeholder="例如，超时重试排查顺序" value={k.title} onChange={e => update({ title: e.target.value })}/></label>
       <div className="studio-fields">
@@ -86,6 +86,7 @@ export function MemoryPage() {
   const query = useQueryRecovery(state === "library" ? null : "/api/knowledge?" + new URLSearchParams({ state, q }),
     readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : 0);
   const { data, refresh } = query;
+  const learning = data?.learning ?? query.last?.learning;
   async function act(action: string, value: Partial<Entry>) {
     if (writing) return;
     lock(true); fail(""); say("");
@@ -95,10 +96,11 @@ export function MemoryPage() {
       if (action === "review") { select("pending"); search(""); say("复盘完成，新增 " + result.added + " 条建议"); }
       else if (action === "distill") { say("已启动独立复盘任务"); select("pending"); search(""); }
       else if (action === "undo") say(value.replaces ? "已撤销，上一版已恢复" : "已撤销，可从归档恢复");
+      else if (action === "restore") { select("active"); search(""); say("已恢复记忆"); }
       else if (action === "learning") say(value.state === "no" ? "已暂停自动记忆" : "已恢复自动记忆");
       else say("已更新");
       refresh();
-    } catch (e) { fail((e as Error).message); refresh(); }
+    } catch (e) { fail(memoryError(e)); refresh(); }
     finally { lock(false); }
   }
   return <div className="page studio memory-page">
@@ -112,8 +114,8 @@ export function MemoryPage() {
     </header>
     {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
-        {state === "active" && data?.learning !== undefined &&
-          <LearningSwitch enabled={data.learning} busy={writing || query.busy} change={on => act("learning", { state: on ? "yes" : "no" })}/>}
+        {state === "active" && learning !== undefined &&
+          <LearningSwitch enabled={learning} busy={writing || query.busy || !data} change={on => act("learning", { state: on ? "yes" : "no" })}/>}
         {state === "pending" && <p className="studio-hint">这些建议不会自动引用，留在这里不影响工作。</p>}
         <QueryField className="studio-find" input={query.input} label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={search}/>
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
@@ -126,10 +128,12 @@ export function MemoryPage() {
           <div className="studio-meta"><span>{k.kind}</span><b>{audience(k)}</b><small>{stamp(k.updated!)}</small></div>
           <h2>{k.title}</h2>
           {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
-          <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? k.kind === "经验" ? "独立复核通过" : "自动记忆" : "已编辑"} · 查看来源</a> : "来源 · " + k.source}</small>
+          <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? k.source.split(" · ")[0] : "已编辑"} · 查看来源</a> : "来源 · " + k.source}</small>
           <footer>
           {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", k)}>{k.replaces ? "撤销并恢复上一版" : "撤销记忆"}</button>}
-          <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => open(k)}>{k.state === "pending" ? "查看并采纳" : k.state === "archive" ? "编辑并恢复" : "编辑"}</button>
+          {k.state === "archive" && k.automatic ?
+            <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("restore", k)}>恢复</button> :
+            <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => open(k)}>{k.state === "pending" ? "查看并采纳" : k.state === "archive" ? "编辑并恢复" : "编辑"}</button>}
           {k.state === "active" && (!k.automatic || k.replaces) && <button disabled={writing} className="btn btn-quiet btn-sm" onClick={() => act("save", { ...k, state: "archive" })}>归档</button>}
           {k.state === "pending" ? <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => act("save", { ...k, state: "archive" })}>忽略</button> :
           <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => confirm("删除「" + k.title + "」？此操作无法撤销。") && act("delete", k)}>删除</button>}</footer>

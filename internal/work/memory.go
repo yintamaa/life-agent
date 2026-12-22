@@ -38,10 +38,13 @@ func (m *Manager) learnInput(ctx context.Context, t store.Task, text string, eve
 		return
 	}
 	change, ok := memory.Capture(text, m.memoryWorkspace(ctx, t), isMain(t))
-	if !ok {
-		return
+	var r store.MemoryReceipt
+	var err error
+	if ok {
+		r, err = m.store.Learn(ctx, t.ID, change)
+	} else if isMain(t) && !t.Team.Goal.Open() {
+		r, err = m.store.ObserveStyle(ctx, t.ID, text)
 	}
-	r, err := m.store.Learn(ctx, t.ID, change)
 	if err != nil {
 		slog.Warn("memory update failed", "err", err)
 		r = store.MemoryReceipt{Action: "failed"}
@@ -60,7 +63,7 @@ func (m *Manager) recordInput(ctx context.Context, t store.Task, event map[strin
 
 // Treat a preference declaration as conversation. A second copy in an
 // agent-managed file would survive the user's undo in the workbench.
-const memoryNotice = "工作台已处理本轮的长期记忆请求，实际状态以界面回执为准。用户仅说明、纠正或撤回偏好时，只需简短回应，勿调用工具、派活、修改项目文件、写入其他记忆或设置定时任务。不要要求再次确认。"
+const memoryNotice = "工作台负责处理记忆，是否保存以界面回执为准。若用户仅在说明、纠正或撤回长期偏好，只需简短回应，勿调用工具、派活、修改项目文件、写入其他记忆或设置定时任务，不要要求再次确认。用户另有实际工作请求时仍须完成。"
 
 func describeMemoryTurn(turn *node.TurnReq) {
 	turn.Prompt += "\n\n## 工作台记忆处理\n" + memoryNotice
@@ -71,19 +74,29 @@ func describeMemoryTurn(turn *node.TurnReq) {
 
 // The same delivery path is used for all runtimes. A delegated instruction
 // cannot introduce a project or select the private assistant's memories.
-func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.TurnReq, text string) {
+func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.TurnReq, text string, handled bool) {
 	if t.Automatic || t.ConversationID != "" {
 		return
+	}
+	if t.ParentID != "" {
+		parent, err := m.store.GetTask(ctx, t.ParentID)
+		if err != nil || parent.ConversationID != "" || parent.Automatic {
+			return
+		}
 	}
 	main := isMain(t)
 	if main {
 		text = strings.Join(t.Team.InFlightInbox, " ")
 	}
 	ws := m.memoryWorkspace(ctx, t)
-	if t.ParentID == "" && (main || t.Team == nil) {
-		if _, ok := memory.Capture(text, ws, main); ok {
-			describeMemoryTurn(turn)
-		}
+	// Later main turns were recorded when queued. A stand-alone edit like
+	// “把标题改成红色” is not a memory request unless a matching rule existed.
+	if main && !handled && len(t.Team.InFlightInbox) == 1 {
+		c, ok := memory.Capture(text, ws, true)
+		handled = ok && !c.ExistingOnly
+	}
+	if handled && (main || t.Team == nil) {
+		describeMemoryTurn(turn)
 	}
 	plan := memory.PlanFor(text, ws, !main)
 	if len(plan.Projects) == 0 {

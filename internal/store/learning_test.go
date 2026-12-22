@@ -256,3 +256,70 @@ func TestScopedOverridesAndSpecificForget(t *testing.T) {
 		t.Fatal("saved one-off edit", r)
 	}
 }
+
+func TestMemoryCurrentWorkspaceAndPostProvenance(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	ws := memory.NewWorkspace("mac", "repo", "/repo")
+	manual, err := s.SaveKnowledge(ctx, Knowledge{Kind: "偏好", State: "active", Project: "repo",
+		Title: "仅标签可见", Body: "手动旧条目", Task: "not-authoritative", Automatic: true, Shared: true, Replaces: true})
+	if err != nil || manual.Task != "" || manual.Shared || manual.Automatic || manual.Replaces {
+		t.Fatal(manual, err)
+	}
+	learn(t, s, "本项目统一用 npm", ws, true)
+	if r := learn(t, s, "这个项目默认用 pnpm", ws, true); r.Action != "replaced" {
+		t.Fatal(r)
+	}
+	recall := func(q string, scope memory.Workspace) string {
+		t.Helper()
+		got, err := s.MemoryContext(ctx, q, memory.PlanFor(q, scope, false), 3600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Text
+	}
+	if got := recall("本项目默认用什么？", ws); !strings.Contains(got, "pnpm") || strings.Contains(got, "手动旧条目") || strings.Contains(got, "用 npm") {
+		t.Fatal(got)
+	}
+	if got := recall("#repo 用什么", ws); !strings.Contains(got, "手动旧条目") || !strings.Contains(got, "pnpm") {
+		t.Fatal(got)
+	}
+	for _, got := range []string{recall("用什么", ws), recall("本项目用什么", memory.NewWorkspace("mac", "repo", "/other")), recall("#another 用什么", ws)} {
+		if got != "" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestMemoryUndoForgetAndConflictingRestore(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	ws := memory.Workspace{}
+	learn(t, s, "以后默认用中文", ws, true)
+	learn(t, s, "改用英语", ws, true)
+	r := learn(t, s, "忘掉语言偏好", ws, true)
+	if r.Action != "forgotten" {
+		t.Fatal(r)
+	}
+	if err := s.RestoreMemory(ctx, r.ID, r.Updated); err != nil {
+		t.Fatal(err)
+	}
+	v := memoryRows(t, s, "active")[0]
+	if v.ID != r.ID || v.Replaces || v.Updated <= r.Updated {
+		t.Fatal(v)
+	}
+	if err := s.RestoreMemory(ctx, r.ID, r.Updated); err == nil {
+		t.Fatal("stale restore")
+	}
+	if err := s.UndoMemory(ctx, v.ID, v.Updated); err != nil || len(memoryRows(t, s, "active")) != 0 {
+		t.Fatal("restoring attached stale predecessor", err)
+	}
+	prior := memoryRows(t, s, "archive")[0]
+	next := learn(t, s, "以后用日语", ws, true)
+	if err := s.RestoreMemory(ctx, prior.ID, prior.Updated); err == nil || !strings.Contains(err.Error(), "未覆盖") {
+		t.Fatal("conflicting restore", err)
+	}
+	if got := memoryRows(t, s, "active"); len(got) != 1 || got[0].ID != next.ID {
+		t.Fatal(got)
+	}
+}

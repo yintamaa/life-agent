@@ -247,7 +247,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             const lines = (p.applied ?? []).filter((a) => ![...carded].some((id) => a.includes(`（${id}）`)));
             return (
               <div key={e.seq} className="chat-dispatch">
-                {p.goal && <AssistantProgress goal={p.goal} notes={notes} peek={onPeek}/>}
+                {p.goal && <AssistantProgress learned={!!p.memory?.id} goal={p.goal} notes={notes} peek={onPeek}/>}
                 <TurnMemory payload={p}/>
                 {cards.length > 0 && (
                   <div className="handoff-list">
