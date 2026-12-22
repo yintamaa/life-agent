@@ -1,13 +1,6 @@
 import Foundation
 import Network
 
-private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
 // The only public request is a WSS join. Use a loopback-only listener to let
 // the native HTTPS stack authenticate the Hub and run TLS *inside* the socket.
 // No headers, cookies, or tokens from the workbench are copied to the relay.

@@ -50,7 +50,11 @@ ul{list-style:none;margin:0;padding:0}li{flex-wrap:wrap;gap:10px}li a:first-chil
 <div class="steps"><div><strong>1　电脑生成配对码</strong><p>在电脑工作台右上角点「设备配对 → 生成配对码」。旧版入口在「设置 → 设备配对」。</p><p><a href="https://github.com/yintamaa/life-agent#快速开始">先在电脑上启动工作台 ↗</a></p></div>
 <div><strong>2　手机扫码或输码</strong><p>打开 App 扫电脑刚生成的二维码，也可以输入 12 位 Hub 配对码。Android 0.4.0 起还可用 9 位匹配码和中继地址。回电脑输入手机显示的 8 位数字，确认后自动进入工作台。</p><p><a href="https://github.com/yintamaa/life-agent/blob/main/docs/android.md#3-安装和首次设置">连接与权限说明 ↗</a></p></div></div>
 </section>
-<details><summary>安装与升级</summary><p>下载后打开 life-agent.apk，按 Android 的提示确认安装。只在信任下载来源时允许安装。短信、联系人和通知权限可按需开启。</p><p>已有正式版可在「手机设置」中检查更新。旧版工作台没有「设备配对」时，请先更新电脑端。旧测试包若签名不同，请先保存连接设置并确认待上传数据已处理，再决定是否卸载。</p></details>
+<details id="update"><summary>已有小刺，如何更新？</summary>
+<p>Android 0.4.2 起，未配对时在欢迎页点「检查更新」。已连接时点「更多 → 手机设置 → 检查更新」。选择「下载并安装」，由小刺下载和校验，最后在 Android 中确认更新。</p>
+<p>如果系统要求允许此来源，核对是小刺后再开启，返回即可继续安装。取消安装会保留原版，更新后可关闭此权限。</p>
+<p>旧版没有入口？先核对上方版本号，下载更高版本的正式包，打开 life-agent.apk 确认更新。若签名不同，请勿卸载，先核对原安装来源和待上传数据。</p>
+<p>iOS 0.2.2 起可在相同入口检查源码版本。请用原签名和应用标识从 Xcode 更新。<a href="https://github.com/yintamaa/life-agent/blob/main/docs/ios.md">查看 iOS 构建指南 ↗</a></p></details>
 <details><summary>校验安装包</summary><p>APK 文件 SHA-256　<a href="{{url}}.sha256">下载校验文件</a></p><code>{{sha}}</code><p>签名证书 SHA-256</p><code>{{cert}}</code></details>
 <details><summary>历史版本</summary><ul>{{history}}</ul><p><a href="https://github.com/yintamaa/life-agent/releases">查看全部发布记录 ↗</a></p></details>
 </main>

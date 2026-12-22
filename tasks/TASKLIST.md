@@ -7,8 +7,9 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-149.md) | 承接 TASK-141，为日常协作减少逐条确认，验证自动学习、隔离和回退 |
-| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 已接入工作台。隔离 Hub、Android 模拟器及 iOS 客户端核心读到 Codex 和 agy，Claude 未上报。待正式切换、手机真机及其余工具实测 |
-| TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 本机 0f88ee1 已复现，按后续要求移除旧版，验证两个书签与三端入口 |
+| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
+| TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-146.md) | 欢迎页、断线页和设置共用入口。Android 模拟器已用测试签名覆盖安装，iOS 可查源码版本。待正式签名、设备和工作台上线复验 |
+| TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
 | TASK-144 | 默认发现终端 agy 等活跃会话并恢复本机显示 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-144.md) | 改项目首次启动配置，核对旧配置、原窗口只读及本机服务平滑接入 |
 | TASK-141 | 小刺记忆成熟度与 Multica、Persona 对照 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-141.md) | Hub 0f88ee1 只读核对，八组隔离对照、21 项回归和上游 14 项独立用例。记录项目范围、交接和检索缺口，未改产品 |
 | TASK-140 | 源码首次启动自动连接本机工作区与逐工具初检 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-140.md) | 本机 0f88ee1。Codex、Claude Code、agy 首发、追问和重启续聊通过，已拦截不支持的复核职责。T3、TRAE 和两端原生手机仍缺实测 |

@@ -338,6 +338,7 @@ class MainActivity : Activity() {
                     .putExtra(WelcomeActivity.EXTRA_REVOKED, problem == ConnectionIssue.REVOKED))
             }
             if (prefs.hub.pin.isEmpty()) action("手机设置", false) { openSettings() }
+            action(updateLabel, false) { checkUpdates(night) }
         }
         web.visibility = View.INVISIBLE
         errorView.visibility = View.VISIBLE

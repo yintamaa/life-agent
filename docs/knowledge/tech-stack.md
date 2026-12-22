@@ -190,6 +190,13 @@ import { VoiceDraft } from "./packages/voice-draft";
   - **Android 15 会对第三方 App 隐藏“像验证码”的通知内容**，含“尾号 1234”的银行通知也会被隐藏（模拟器实测）。银行动账以短信为主，通知只作补充。
 - **iOS**：Swift、WKWebView、Keychain 和系统扫码，与 Android 共用配对协议和工作台。iOS 不向普通 App 开放其他 App 通知和短信收件箱。系统能力、提醒和安装边界见 [ios.md](../ios.md)。
 
+### 手机应用更新
+
+[TASK-146](../../tasks/context/TASK-146.md) 的更新入口由本机绘制。配对、WebView 加载和 Hub 授权均不影响本机版本检查。只在点「检查更新」后访问公开源，使用不带 Hub 凭据和 Cookie 的独立客户端。Web 复用手机设置入口和安装指南，不传入 APK 地址或发起安装。
+
+- Android 的 [mobile 包](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt) 依赖 Kotlin、`org.json` 和已有 OkHttp。用 `val policy = AppUpdates(repository, certificate)` 注入仓库名和证书 SHA-256，`val source = ReleaseDownloads(policy)` 后在工作线程调用 `source.latest()`。用 `policy.status(release, installed)` 判断，只有 `AVAILABLE` 才读 `source.update(release, installed)`。用户确认后 `source.download(update, output, progress)` 边写边核对长度和摘要。宿主提供本机与归档包信息、调用 `update.matches(archive)`、管理私有缓存和取消，在 `PackageInstaller` 写入前再次通过 `update.copyVerified(input, output)` 核验。宿主决定何时请求安装授权和展示系统确认。版本来自正式 Android Release 与 `android.json`，缺字段、签名不同或非递增版本均不能安装。
+- iOS 的 [LifeCore](../../ios/Sources/LifeCore/SourceVersion.swift) 仅依赖 Foundation。通过 `try await SourceVersion.latest(project: url)` 读取公开主线工程中唯一应用目标的 Release 配置，与 `try SourceVersion(version, build: build)` 比较。宿主提供固定 HTTPS 工程地址，读取 Bundle 并说明 Xcode 更新方式。版本字段不表示已经发布可安装包。
+
 ## 3. 轻量约束
 
 新增外部服务、直接依赖或客户端前，对照以下约束；要突破时先写明理由：

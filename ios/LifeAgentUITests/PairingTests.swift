@@ -1,6 +1,15 @@
 import XCTest
 
 final class PairingTests: XCTestCase {
+    private func checkUpdateEntry(_ app: XCUIApplication) {
+        let update = app.buttons["检查更新"]
+        XCTAssertTrue(update.waitForExistence(timeout: 5))
+        update.tap()
+        XCTAssertTrue(app.navigationBars["检查更新"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Xcode")).firstMatch.exists)
+        app.buttons["关闭"].firstMatch.tap()
+    }
+
     func testFirstLaunchAndInvalidInvite() {
         let app = XCUIApplication()
         #if MOBILE_INTEGRATION
@@ -12,6 +21,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(ready, app.alerts.firstMatch.exists ? app.alerts.firstMatch.label : "未进入配对页")
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
+        checkUpdateEntry(app)
         app.buttons["输入 Hub 配对码"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -71,6 +81,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(web.links["待我审批"].waitForExistence(timeout: 10))
         web.links["手机设置"].tap()
         XCTAssertTrue(app.navigationBars["手机设置"].waitForExistence(timeout: 10))
+        checkUpdateEntry(app)
         app.buttons["完成"].firstMatch.tap()
         web.buttons["关闭"].firstMatch.tap()
         let create = web.buttons["新建会话"].firstMatch

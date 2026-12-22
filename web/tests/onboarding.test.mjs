@@ -45,6 +45,10 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.doesNotMatch(screen("agent"), /config.yaml|T3 Code|连接项目.command|在手机上用/);
     assert.match(screen("phone"), /手机浏览器/);
     assert.match(screen("phone"), /手机安装指南/);
+    assert.match(screen("phone"), /未配对时在 App 欢迎页点「检查更新」.*更多 → 手机设置/);
+    assert.match(screen("phone"), /Android 0\.4\.2.*在小刺中下载.*系统确认安装/);
+    assert.match(screen("phone"), /iOS 0\.2\.2.*源码版本.*Xcode/);
+    assert.doesNotMatch(screen("phone"), /life-agent:\/\/phone|\.apk"/);
     const first = screen("phone").split("<details")[0];
     assert.match(first, /扫码或输入 12 位配对码/);
     assert.match(first, /局域网、Tailscale 和已配置的公网中继/);
