@@ -72,6 +72,8 @@ patch, changed := current.AfterTurn("idle", "")
 
 宿主保留任务和便签之间的关联、锁、权限检查、通知与持久化。回合结束先写督办再保存变更，取消运行中的任务先确认节点已接收停止请求。`Decision.User` 只由已验证的用户操作设置，角色验收传入 `RequireEvidence` 和真实的 `Successful`，返工上限通过 `MaxRework` 传入。`internal/store/notes.go` 保留类型别名和原有 JSON、SQLite 字段。
 
+**原窗口默认值**由标准库包 `pkg/firststart` 的 `SourceConfig(root, find)`、`ConfigWithModel` 和 `ProfileWithModel` 共用。宿主加载配置、处理切换 Hub 和扫描。旧项目用 `MatchesProfile` 精确校验，旧纯任务配置通过 `UpgradeProfile(name, current, generated)` 取得保留原可见范围的助手模板。同步核对 `config.example.yaml` 与 `node.example.yaml`，独立节点以已选择的 Hub 为目标。验证见 [TASK-144](../../tasks/context/TASK-144.md)。
+
 **任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。新安装模板、独立节点示例和 `firststart.ConfigWithModel`、`firststart.ProfileWithModel` 默认 20。手写 YAML 省略该字段仍不限。调整模板时要核对 `firststart.CheckBlank` 对原版模板的识别和 `firststart.MatchesProfile` 对旧项目的逐字节校验，保留已有配置。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
 
 ```go

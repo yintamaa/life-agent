@@ -41,9 +41,10 @@ import (
 
 // OutsideConfig: outside-session discovery (on unless disabled).
 type OutsideConfig struct {
-	Control  bool `yaml:"control"`
-	Disabled bool `yaml:"disabled"`
-	LiveOnly bool `yaml:"live_only"`
+	Control   bool `yaml:"control"`
+	Disabled  bool `yaml:"disabled"`
+	LiveOnly  bool `yaml:"live_only"`
+	LocalOnly bool `yaml:"local_only"` // Only the embedded node on its own Hub.
 	// Where the CLIs keep their files; default $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex.
 	ClaudeDir        string   `yaml:"claude_dir"`
 	CodexDir         string   `yaml:"codex_dir"`

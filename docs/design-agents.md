@@ -255,7 +255,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 
 ### 3.7 你自己开的会话（外部会话）
 
-你在终端、VS Code、桌面 App 里自己开的 Claude Code / Codex，也出现在侧栏的 Agent 列表里，点开能看到实时过程（[TASK-006](../tasks/context/TASK-006.md)，对齐 Persona 的做法）。
+新工作台会自动显示终端的 [agy](#38-antigravity-cli) 以及受支持的 Claude Code 和 Codex 活跃窗口，点开能看到实时过程（[TASK-006](../tasks/context/TASK-006.md)，对齐 Persona 的做法）。
 
 - **只读发现，不装 hook**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
   - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 为 `sdk-*` 的无头会话不列出，包括我们 node 自己起的 `claude -p`。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
@@ -268,14 +268,14 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **索引**：节点在自己的 `data_dir/outside-index.json` 缓存路径、会话 ID、目录、来源、标题、时间和大小。临时文件权限 0600，同步后原子替换。索引缺失或损坏时从原生文件重建。只打开节点本地扫描发现的文件，正文仍由 CLI 保存。文件删除后下次扫描移出列表。未落盘的输出、末尾不完整的行、内存中的审批和执行进度无法恢复，不自动重跑。
 - **上报**：快照有变化，或者距上次上报满 1 分钟时，推给 hub（帧类型 `outside`）。快照不进 outbox，hub 只存在内存里；断线重连后先重发最新的一份再接受新快照，保证顺序。hub 只列当前连接报上来的快照：同名节点换了连接、或 node 离线，旧列表随即清掉。远端快照里格式不对的会话 ID 直接丢弃，界面拼 `resume` 命令时也会转义。“正在做什么”由 hub 用 `work.Activity` 从最近一步算出，措辞和任务一致。
 - **看过程**：面板按需请求 `outside_events`，第一次从会话记录末尾读最近约 1 MB、最多 400 条事件，不落库。事件序号是“(行的字节偏移 + 1) × 256 + 行内序号”，之后按序号增量读取，每次返回游标之后的第一页（最多 400 条），中间没有可展示内容的行和超过 8 MB 的行（内嵌图片）会被跳过。工具调用和结果按 `call_id` 配对，并行调用不会串。还没有记录文件的新会话返回空列表。node 只打开扫描时发现的文件，前端传来的 ID 只用来查表。
-- **连接原会话**（[TASK-026](../tasks/context/TASK-026.md)）。内置节点的 `node.outside.control`、独立节点的 `outside.control` 均默认开启。原来省略该字段的配置升级重启后也会开启。只读使用或不信任 hub 及其客户端时，显式设为 `false`，修改后重启对应节点。原会话沿用原进程的目录、工具和权限，不受平台任务的工作区与并发限制。打开有控制通道的在线会话面板会自动连接一次，成功后可在同一会话发送消息或追加指令。只看列表不会连接，明确配置的 agy 历史详情见 3.8。手动断开或首次连接失败时显示「重新连接」。已连接的 Codex、Claude 与 agy ACP 通道意外断开时，节点会在 5 分钟内尝试恢复原连接，可点「停止重连」。不重发输入与审批。关面板保留连接，点「断开连接」或重启节点会释放连接。独立窗口继续运行，由节点启动的 ACP 进程退出。
+- **连接原会话**（[TASK-026](../tasks/context/TASK-026.md)）。新版初始化和示例显式设置 `control: false`。为兼容已有部署，手写配置省略 `node.outside.control` 或独立节点的 `outside.control` 仍按开启处理。只读使用或不信任 hub 及其客户端时，显式设为 `false`，修改后重启对应节点。原会话沿用原进程的目录、工具和权限，不受平台任务的工作区与并发限制。打开有控制通道的在线会话面板会自动连接一次，成功后可在同一会话发送消息或追加指令。只看列表不会连接，明确配置的 agy 历史详情见 3.8。手动断开或首次连接失败时显示「重新连接」。已连接的 Codex、Claude 与 agy ACP 通道意外断开时，节点会在 5 分钟内尝试恢复原连接，可点「停止重连」。不重发输入与审批。关面板保留连接，点「断开连接」或重启节点会释放连接。独立窗口继续运行，由节点启动的 ACP 进程退出。
   - Codex 通过本机 Unix socket 上的 WebSocket 发送 JSON-RPC，只连接共享 app-server 中已加载的线程。Codex 和 Claude 直连均不走 ACP。连接时校验线程 ID，使用 `turn/start`、`turn/steer`、`turn/interrupt` 操作。可粘贴或选择图片（最多 4 张 PNG/JPEG，合计 4 MiB），也可点「技能」选取原目录的技能。执行中「插话」影响当前轮次，「排队」使用原生队列，入队不会自动改为插话。运行进度和生成中文字来自原生通知，完成后从会话记录读取。支持一次性命令与文件变更审批、非敏感提问。仅有记录时请回原窗口操作。不会自动创建分支。
   - Claude Code 通过原进程的消息通道接收指令。「请求停止」会发送优先消息，不能保证立即生效。本人输入插件确认当前主轮次后，本机页面可用「停止本轮」直接停止该轮次。审批与答题另需在启动该会话时加载 PermissionRequest hook，可用 `claude --settings "$(./bin/lifeagent outside-settings)"`。仅转发连接后产生的新请求，最多等 90 秒，超时交回原窗口。不会修改全局设置。
   - Claude 可选本人输入。从仓库根目录执行 `sh integrations/claude-code/install.sh`，将插件副本装到 `$CLAUDE_CONFIG_DIR/skills/life-agent-input`（默认 `~/.claude/skills/life-agent-input`），新会话自动加载，已有目录不覆盖。用 `claude plugin list --json` 查看启用情况。要停用可执行 `claude plugin disable life-agent-input@skills-dir`。如果只想为一个新会话启用，用 `claude --plugin-dir "$PWD/integrations/claude-code"` 从仓库根目录启动一个会话，其他目录请改用插件的绝对路径。仅在本机直接打开网页，原会话已有 Peer 入口且插件握手成功后，主按钮为「本人输入」，「转达」保留跨会话来源。插件不加载审批 Hook，跳过 Life Agent 托管任务。仅使用信任的本机环境。未加载插件的旧会话和远端设备继续使用「转达」。详见[原生会话接入](knowledge/native-harness.md)。
   - 控制请求走 `POST /api/outside/{node}/{id}/control`，要求 `Idempotency-Key`。hub 检查节点与连接编号，node 复查登记或持锁状态。发送时核对状态与轮次，审批按单次请求编号处理。超时后请先核对原窗口。
 - **创建分支**。在未连接的空闲会话上点「创建分支」，输入指令后点「创建分支并发送」。hub 根据 `outside_id` 和节点名查找会话，节点再次检查状态、目录和历史文件。要求节点支持 `fork_turns`，CLI 支持 `claude --resume … --fork-session` 或 `codex exec fork`。新任务沿用原会话历史，后续追问只续接新 ID。分支的消息与审批独立于原窗口。已停会话可在「历史会话」选择「从历史继续」，沿用同样的分支和工作区规则，执行前复查原生文件。要保留原 ID，可复制面板中的命令在原机器上恢复。
 - **分支工作目录**：在节点的 `workspaces` 中为原目录配置 `worktree: false` 的工作区，路径与面板显示的目录一致。可保留已有隔离工作区，另加一个不同名称的工作区。两个会话共享目录，请避免同时改同一批文件。手动恢复命令仅在会话已停后显示，在线直连不需要退出原进程。
-- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）。`live_only: true` 只上报实时列表，停止读写历史索引，已有索引不会自动删除。默认会向 hub 上报历史元数据，查看记录需要节点在线。`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
+- **配置**：node 的 `outside:`。`disabled: true` 关掉（比如不想让公司电脑上的会话内容经过 hub）。`live_only: true` 只上报实时列表，停止读写历史索引，已有索引不会自动删除。[TASK-144](../tasks/context/TASK-144.md) 将首次启动和示例设为只看活跃窗口。新建的内置节点配置另设 `local_only: true`，仅在本机 Hub 上启用发现，切换到其他 Hub 时禁用。回到本机先注册节点再提交首份列表。旧配置省略这两项时仍上报历史元数据并沿用原来的分享范围，查看记录需要节点在线。`claude_dir` / `codex_dir` 指定非默认目录，默认取 `$CLAUDE_CONFIG_DIR` 或 `~/.claude`、`$CODEX_HOME` 或 `~/.codex`。
 - **已验证**（2026-12-11，本机 Claude Code 2.1.330、Codex 0.177.1）：5 个 Claude Code 和 2 个 Codex 会话都列了出来，状态、标题、当前步骤正确，面板能增量刷新。Codex 的“等你批准”靠 `*_approval_request` 事件判断，**未实测**。
 
 ### 3.8 Antigravity CLI

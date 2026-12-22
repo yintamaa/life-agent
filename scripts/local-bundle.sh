@@ -34,6 +34,8 @@ cat > "$dir/README.txt" <<TXT
 在终端进入本目录并运行 ./$launch ，Mac 也可以双击 Start.command。
 未自动打开时，请在浏览器打开 http://127.0.0.1:7788/?ui=2#/today
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
+新工作台只读显示本机活跃的 agy、Claude Code 和 Codex 会话，已配对手机也能查看。
+在「会话」中按标题或工具名查找。若要关闭，设置 node.outside.disabled 为 true 后重启。
 在电脑工作台右上角点「设备配对 → 生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码，再回电脑确认。
 新版客户端自动尝试局域网、Tailscale 和已配置的公网中继。跨网也能输入 9 位匹配码和中继地址。
 电脑「设备配对」和 App「手机设置」可分别查看连接状态。

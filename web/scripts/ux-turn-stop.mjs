@@ -32,6 +32,10 @@ function setup(platform) {
   if (mode === "agy") native.control = { channel: "agy-terminal", lease: "test" };
   if (mode === "acp") native.control = { channel: "agy-acp", lease: "test", turn_id: "turn-1", features: ["resume"] };
   if (mode === "agy" || mode === "acp") native.runtime = "agy";
+  if (mode === "agy-read-only") {
+    native.runtime = "agy";
+    delete native.control;
+  }
   const mirror = mode === "mirror" || mode === "approval";
   if (!mirror) native.session_id = "separate";
   const fallback = window.fetch;
@@ -146,6 +150,11 @@ try {
     await go("approval");
     await button("仅允许这次").waitFor();
     await button("拒绝").waitFor();
+    assert.equal(await stop.count(), 0);
+    assert.deepEqual(await posts(), []);
+    await go("agy-read-only");
+    await page.locator(".outside-foot-text").filter({ hasText: "当前只读" }).waitFor();
+    assert.equal(await page.getByLabel("发给原会话").count(), 0);
     assert.equal(await stop.count(), 0);
     assert.deepEqual(await posts(), []);
     for (const mode of ["native", "peer", "abort", "agy", "acp"]) {

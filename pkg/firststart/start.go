@@ -12,7 +12,13 @@ import (
 
 type Tool struct{ Command, Key, Runtime, Title string }
 
-const defaultLimit = "  max_concurrent: 20\n"
+const (
+	defaultLimit = "  max_concurrent: 20\n"
+	// Discover active windows on this Hub without granting control or
+	// sharing this computer's sessions when the node switches to another Hub.
+	defaultOutside = "  outside: {disabled: false, live_only: true, control: false, local_only: true}\n"
+	localHeader    = "# 本机首次启动。只读显示活跃的原窗口，消息渠道默认关闭。\n"
+)
 
 func Tools() []Tool {
 	return []Tool{
@@ -73,8 +79,7 @@ func build(name, root, executable, dir string, port int, model string) ([]byte, 
 		m, _ := json.Marshal(model)
 		extra = ", provider: codex, model: " + string(m)
 	}
-	data := fmt.Sprintf(`# 本机首次启动。消息、外部会话扫描和控制默认关闭。
-listen: 127.0.0.1:%d
+	data := localHeader + fmt.Sprintf(`listen: 127.0.0.1:%d
 data_dir: %s
 node:
   enabled: true
@@ -82,9 +87,8 @@ node:
   %s: {enabled: true, path: %s%s}
   workspaces:
     - {name: project, path: %s, worktree: true}
-  outside: {disabled: true, control: false}
 `, port, dir, t.Key, command, extra, project)
-	data += defaultLimit
+	data += defaultOutside + defaultLimit
 	data += fmt.Sprintf(`agents:
   - {name: xiaoci, title: 小刺, node: local, workspace: project, runtime: %s}
 assistant: {agent: xiaoci}
@@ -93,18 +97,39 @@ assistant: {agent: xiaoci}
 }
 
 func MatchesProfile(current, generated []byte) bool {
+	return matchesLimit(current, generated) || matchesLimit(current, previousOutside(generated))
+}
+
+func matchesLimit(current, generated []byte) bool {
 	return bytes.Equal(current, generated) || bytes.Equal(current,
 		bytes.Replace(generated, []byte(defaultLimit), []byte("  max_concurrent: 2\n"), 1))
+}
+
+// Older isolated projects were created with discovery disabled. Recognize
+// only the exact template and retain that choice when adding a main session.
+func previousOutside(generated []byte) []byte {
+	old := bytes.Replace(generated, []byte(localHeader), []byte("# 本机首次启动。消息、外部会话扫描和控制默认关闭。\n"), 1)
+	return bytes.Replace(old, []byte(defaultOutside), []byte("  outside: {disabled: true, control: false}\n"), 1)
 }
 
 // PreviousProfile recognizes the exact task-only profile emitted before
 // native main sessions. Never accept edits to paths, options or scope.
 func PreviousProfile(name string, current, generated []byte) bool {
+	_, ok := UpgradeProfile(name, current, generated)
+	return ok
+}
+
+// UpgradeProfile keeps the original visibility of a task-only profile.
+func UpgradeProfile(name string, current, generated []byte) ([]byte, bool) {
 	if name != "t3" && name != "traecli" {
-		return false
+		return nil, false
 	}
-	prefix, _, ok := bytes.Cut(generated, []byte("\nagents:\n"))
-	return ok && MatchesProfile(current, append(bytes.Clone(prefix), '\n'))
+	for _, candidate := range [][]byte{generated, previousOutside(generated)} {
+		if i := bytes.Index(candidate, []byte("\nagents:\n")); i >= 0 && matchesLimit(current, candidate[:i+1]) {
+			return candidate, true
+		}
+	}
+	return nil, false
 }
 
 // CheckBlank requires an exact match with a trusted installation template.
@@ -114,7 +139,8 @@ func CheckBlank(current, template []byte) error {
 			return nil
 		}
 		switch fmt.Sprintf("%x", sha256.Sum256(current)) {
-		case "ddfc6bbcc867f3287e41ecaedbe9f5b9be841711d86f07a45332587632ded4f6",
+		case "637b1be7984a8ee8c0cdf8a8eb28ded2552af765d48218949b52e1c444e4c02f",
+			"ddfc6bbcc867f3287e41ecaedbe9f5b9be841711d86f07a45332587632ded4f6",
 			"d54b8c8a134f699308ab99b13cf0932895d9ed0151a6844c5515368ea247fb52",
 			"b6ed3b5b62b8a523cddd3e03bcd589b9d0f40286688be36758d3ea3f8e380c27",
 			"7c2fd29f64aadb25522ca0b8063fff37939948f59d76031dbb4aaaf66f1a1849":
