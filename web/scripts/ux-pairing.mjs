@@ -92,6 +92,21 @@ try {
         await page.getByRole("button", { name: "Switch to English" }).click();
         await page.getByRole("button", { name: "切换到中文" }).waitFor();
         await checkLanguagePosition(page, description + " en");
+        if (route === "memory" && width <= 760) {
+          const tabs = page.locator(".memory-page .page-head .tabs");
+          await tabs.getByRole("button", { name: "Archived", exact: true }).click();
+          const usable = await tabs.evaluate(row => {
+            const bounds = row.getBoundingClientRect();
+            const buttons = [...row.querySelectorAll("button")];
+            return buttons.length === 4 && buttons.every(button => {
+              const box = button.getBoundingClientRect();
+              return box.height >= 44 && box.left >= bounds.left && box.right <= bounds.right &&
+                button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            });
+          });
+          assert(usable, description + " memory tabs must stay visible after opening the archive");
+          await tabs.getByRole("button", { name: "Active", exact: true }).click();
+        }
         await page.getByRole("button", { name: "切换到中文" }).click();
         if (route === "today") {
           const start = await page.locator(".setup-start").boundingBox();

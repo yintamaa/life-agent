@@ -74,3 +74,11 @@
 
 .memory-list .studio-card small a { color:var(--accent); text-decoration:none; display:inline-block; padding:5px 0; }
 .memory-list .studio-card small a:hover { text-decoration:underline; }
+@media (max-width: 760px) {
+  .app .memory-page .page-head .tab { min-height: 44px; justify-content: center; }
+  .app .memory-page:lang(en) .page-head .tabs { gap: 2px; flex-wrap: wrap; }
+  .app .memory-page:lang(en) .page-head .tab { padding-inline: 6px; }
+}
+@media (max-width: 389px) {
+  .app .memory-page:lang(en) .page-head .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
