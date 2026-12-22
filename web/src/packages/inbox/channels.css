@@ -1,0 +1,26 @@
+.feishu-recovery, .phone-receiver-help {
+  width: min(100%, 26rem);
+  text-align: left;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.6;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.feishu-recovery summary, .phone-receiver-help summary {
+  padding: 12px 14px; min-height: 48px; cursor: pointer; color: var(--text);
+  display: flex; align-items: center; gap: 8px; list-style: none;
+}
+:is(.feishu-recovery,.phone-receiver-help) summary::-webkit-details-marker { display: none; }
+:is(.feishu-recovery,.phone-receiver-help) summary b { font-weight: 600; }
+:is(.feishu-recovery,.phone-receiver-help) summary > span { font-size: 13px; }
+:is(.feishu-recovery,.phone-receiver-help) .channel-icon { display: inline-flex; width: 22px; justify-content: center; }
+:is(.feishu-recovery,.phone-receiver-help) .recovery-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--accent); }
+:is(.feishu-recovery,.phone-receiver-help)[open] .recovery-toggle svg { transform: rotate(180deg); }
+.feishu-recovery > div { padding: 0 14px 14px; }
+.feishu-recovery p { margin: 0; }
+.feishu-recovery ol { margin: 8px 0 0; padding-left: 1.5em; }
+.feishu-recovery li + li { margin-top: 6px; }
+.phone-receiver-help > span, .phone-receiver-help > .btn { display: block; margin: 0 14px 12px; }

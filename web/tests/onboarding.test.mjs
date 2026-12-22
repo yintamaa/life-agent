@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {inspectAgent, inspectChannels, workspaceNotice} from "../src/packages/onboarding/checks.ts";
+import {channelSummary, inspectAgent, inspectChannels, workspaceNotice} from "../src/packages/onboarding/checks.ts";
 
 test("only tools on an online device with its own workspace are usable", () => {
   const here = {online:true, info:{workspaces:[{name:"project"}], runtimes:[{name:"codex", error:"missing"}]}};
@@ -15,7 +15,14 @@ test("only tools on an online device with its own workspace are usable", () => {
 
 test("channels still connecting do not inflate connected count", () => {
   assert.deepEqual(inspectChannels(["ok","disabled","error","connecting"].map(state=>({state}))),
-    {connected:1,failed:1,total:3});
+    {connected:1,failed:1,total:3,login:0,inactive:1});
+  const summary = sources => channelSummary(inspectChannels(sources));
+  assert.match(summary([]), /未配置.*飞书.*恢复/);
+  assert.match(summary([{state:"disabled"}]), /已停用.*历史/);
+  assert.match(summary([{state:"connecting"}]), /等待连接/);
+  assert.match(summary([{state:"error",can_login:true}]), /待登录/);
+  assert.match(summary([{state:"error"}]), /异常/);
+  assert.match(summary([{state:"ok"}]), /已连接 1 个/);
 });
 
 test("只有用户选中的任务出现在指南里，检查中不要求改配置", async () => {

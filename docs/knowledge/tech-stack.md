@@ -228,14 +228,15 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 可选的 [Linux 中继部署](../../deploy/relay/README.md) 使用独立的 systemd 服务和 Caddy。中继只监听回环，代理绑定指定网卡，用 TLS-ALPN-01 在 TCP 443 验证域名。检查端口占用要看具体绑定地址，已有程序监听回环时仍可在另一网卡绑定同一端口。云平台地址转换、DNS 指向和入站规则由宿主负责。隔离网络中的测试 CA 可验证签发流程和证书复用，正式域名仍需从外网验证。
 
-### 三端会话与消息（TASK-111）
+### 三端会话与消息（TASK-111、TASK-150）
 
 - `pkg/reasoning` 仅依赖标准库。`reasoning.Levels(runtime)` 提供各工具允许的档位，`reasoning.Valid(runtime, value)` 校验输入。宿主负责持久化 `reasoning.Defaults`、核对节点与模型能力、提交时记录档位。用 `go test ./pkg/reasoning` 单独验证。
 - 配置表单的 `configedit.Field{Kind: "choice", Options: values}` 对应 `web/src/packages/preferences` 的下拉选择。宿主提供 `optionLabel` 和带权限、版本的读写。思考等级菜单接收 `catalog.workspace_effort` 和可选 `settingsHref`，仅在与模型兼容时标注工作台默认。详见 [TASK-138](../../tasks/context/TASK-138.md)。
 - `web/src/packages/model-picker` 依赖 React、lucide-react 和包内样式。最短调用为 `<ModelPicker catalog={catalog} value={model} onChange={setModel}/>` 和 `<EffortPicker catalog={catalog} model={model} value={effort} onChange={setEffort}/>`。`ChoiceMenu` 处理桌面浮层、手机底部面板、焦点、搜索和取消。受控手填框用 `ModelMenu`，原窗口用 `EffortMenu` 的 `pending` 模式。宿主负责取得目录、按目标隔离草稿、切换模型时复核档位、提交和保存回执。普通会话在 `tasks.effort` 保存覆盖值，续聊省略时沿用、空串时恢复默认。小刺沿用每轮选择。远端节点通过 `model_catalog` 声明并提供目录。
 - `internal/node/persona` 只依赖 Go 标准库。宿主在已连接、授权的原线程上读取 `model/list` 和 `thread/read`，核实模型、等级、租约和轮次后调用 `Call.SetEffort(ctx, id, turn, scope, level)`。后续设置回读校验，本轮设置只接受 applied，拒绝后不走另一路径。
 - 排查会话等待时，先区分普通会话的 `Node.Models` 目录、原窗口读取和「应用」。[TASK-122](../../tasks/context/TASK-122.md) 定位到节点在进程探测期间拿着读请求也需要的锁。[TASK-124](../../tasks/context/TASK-124.md) 将发现串行化放在 `scanMu`，用 `mu` 保护已发布的路径表和连接。不要让扫描目录、调用 `lsof`、更新历史索引或释放旧订阅占用读请求的锁。Codex 原窗口连接和改档只复核本机已发现的目标，持锁进程、记录、租约、模型和轮次须与操作匹配。性能复验分开测扫描期间的历史读取、查连接、目标核验、原生回执和面板回读。
-- `web/src/packages/inbox/activity.tsx` 依赖 React、lucide-react 和局部样式。宿主给 `ActivityInbox` 提供 items、state、onOpen、onRefresh、onCreate，输入由 `lib/workMessages.ts` 从任务及在线会话映射。本机已读只记录标识、类型和时间，不同步为外部已读或关闭审批。
+- `web/src/packages/inbox/channels.tsx` 依赖 React、lucide-react 和包内样式。渠道与插件均读取成功后调用 `channelGroups(sources, connections)`，按来源 ID 去重，分出已配置、仅本地历史和缺少飞书。宿主提供 `/api/sources?counts=1` 的统计、管理权限、重试与显式登录。用 `<FeishuRecovery icon={icon}/>` 展示说明，`history` 标记只剩本地记录。插件继续负责账号、扫码与归档。未配置不会自动启动插件。
+- `web/src/packages/inbox/activity.tsx` 依赖 React、lucide-react 和局部样式。在查找会话中使用，消息页不接收任务数据。宿主给 `ActivityInbox` 提供 items、state、onOpen、onRefresh、onCreate，输入由 `lib/workMessages.ts` 从任务及在线会话映射。本机已读只记录标识、类型和时间，不同步为外部已读或关闭审批。
 - `ios/Sources/LifeCore` 是独立 Swift 包，使用 Foundation、Security、Network 和 CryptoKit。`HubClient.refresh()` 供前台、网络变化和系统后台刷新复用。配对及原生宿主职责见 [iOS](../ios.md)。私网 TLS 叶证书 180 天，在 90 天后首个握手换证，保留原公钥。Apple 系统实际拒绝旧十年期证书。
 
 ### Hub 配对码和移动工作台（TASK-108、111）

@@ -115,6 +115,13 @@
 .session-tabs button { padding: 6px 12px; font-size: 13px; }
 .session-tabs button:last-child { margin-left: auto; padding: 6px; }
 .session-search .modal-input input { min-width: 0; }
+.session-search[open]:has(> .activity-inbox) { display: flex; flex-direction: column; }
+.session-search[open] > .activity-inbox { flex: 1 1 auto; padding-inline: 12px; }
+.session-search[open] > .session-tabs { flex-shrink: 0; }
+@media (max-width: 400px) {
+  .app dialog.session-search .session-tabs { padding-inline: 6px; gap: 2px; }
+  .app dialog.session-search .session-tabs button { padding-inline: 5px; min-width: 44px; }
+}
 .session-filters { padding: 8px 12px 3px; flex-wrap: wrap; }
 .session-results { overscroll-behavior: contain; max-height: 54dvh; }
 .session-result-group {

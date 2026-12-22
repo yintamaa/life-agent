@@ -130,7 +130,7 @@ class SettingsActivity : Activity() {
         section("手机消息接收")
         receiverState = text("").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         recheck = button("检查电脑接收状态") { checkReceiver() }
-        hint("查看工作台消息和接收审批提醒不需要采集权限。")
+        hint("查看会话动态和接收审批提醒不需要采集权限。")
 
         section("短信")
         smsState = text("")
