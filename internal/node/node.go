@@ -58,7 +58,7 @@ type Config struct {
 	// MaxConcurrent caps how many background turns run at once on this machine; the
 	// rest wait here in order (the hub shows them as queued). 0 = no limit.
 	MaxConcurrent int `yaml:"max_concurrent"`
-	// Outside: list the Claude Code / Codex sessions the user started here
+	// Outside: list the Claude Code / Codex / agy sessions the user started here
 	// themselves (see outside.go).
 	Outside OutsideConfig `yaml:"outside"`
 }
