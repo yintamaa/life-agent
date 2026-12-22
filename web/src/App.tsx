@@ -1,6 +1,6 @@
-import { DeskActions, PairingAction } from "./packages/desk";
-import { LanguageButton, LanguageNotice, useLanguage, tr } from "@life-agent/language";
-import { isAndroidApp } from "./lib/push";
+import { DeskActions, PairingURL } from "./packages/desk";
+import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
+import { isAndroidApp, isIOSApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
 import { pairedPhone, syncPhoneAppearance } from "./packages/phone";
 import { fitKeyboard } from "./packages/phone/keyboard";
@@ -66,9 +66,10 @@ const parseHash = () => {
 };
 
 function useLocalPairing() {
-  const [available, setAvailable] = useState(false);
+  const blocked = isAndroidApp() || isIOSApp() || pairedPhone() || window.top !== window;
+  const [available, setAvailable] = useState<boolean | undefined>(blocked ? false : undefined);
   useEffect(() => {
-    if (isAndroidApp() || pairedPhone()) return;
+    if (blocked) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout>;
     const check = () => req<{ pairing?: boolean }>("/api/device/info").then(info => {
@@ -76,18 +77,12 @@ function useLocalPairing() {
     }).catch(() => { if (active) retry = setTimeout(check, 10000); });
     void check();
     return () => { active = false; clearTimeout(retry); };
-  }, []);
-  return available ? "/pairing?from=panel" : undefined;
+  }, [blocked]);
+  return { href: !blocked && available ? "#/settings?section=pairing" : undefined, checking: !blocked && available === undefined };
 }
 
 export default function App() {
-  const pairing = useLocalPairing();
-  const pairDialog = useRef<HTMLDialogElement>(null);
-  const [pairOpen, setPairOpen] = useState(false);
-  const pairAction = useMemo(() => pairing ? { href: pairing, open() {
-    pairDialog.current?.showModal();
-    setPairOpen(true);
-  }} : undefined, [pairing]);
+  const { href: pairing, checking: checkingPairing } = useLocalPairing();
   const { language } = useLanguage();
   useLayoutEffect(() => {
     document.documentElement.lang = language;
@@ -249,7 +244,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (pairDialog.current?.open || handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
+        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
         if (history.state?.sessionPicker || history.state?.workbenchTab) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
@@ -258,11 +253,27 @@ export default function App() {
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("keydown", onKey); };
   }, [preferences.start, handoff]);
 
-  // A detour through Settings should not unmount an unsent editor. Keep
-  // just these two local editors, never a running submission or live session.
+  // A detour through Settings should not discard unsent local editors.
   const suspended = useRef<{ route: string; tool: string | null }>();
-  const openSettings = (target: string) => {
+  // Keep the current thread at its reading position during the detour.
+  // Do not put drafts, scroll positions or pairing data in the URL.
+  const pairingOrigin = useRef<{
+    hash: string; top: number; header: boolean; session: string | null; peek: string | null; matchedEvent: number;
+  }>();
+  const openSettings = (target: string, replace = false) => {
     if (target === location.hash) return;
+    if (replace) {
+      history.replaceState(history.state, "", target);
+      setHash(parseHash());
+      return;
+    }
+    if (target === pairing) {
+      pairingOrigin.current = {
+        hash: location.hash, session, peek, matchedEvent,
+        top: document.querySelector(".settings-page")?.scrollTop ?? 0,
+        header: !!document.activeElement?.closest(".desk-pair"),
+      };
+    }
     if (route === "personal" || (route === "new" && !document.querySelector('.new-session[aria-busy="true"]'))) {
       suspended.current = { route, tool: hash.params.get("tool") };
     }
@@ -346,6 +357,22 @@ export default function App() {
   const tabs = navigationTabs(counts, homeBadge, notesNeeds);
   const route = !hash.route ? preferences.start : session ? "session" : hash.route === "new" ? "new" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
 
+  const pairingDetail = route === "settings" && hash.params.get("section") === "pairing";
+  const held = pairingDetail && !peek ? pairingOrigin.current : undefined;
+  const fullSession = held?.session ?? session;
+  const focusEvent = held?.matchedEvent ?? matchedEvent;
+  useLayoutEffect(() => {
+    const origin = pairingOrigin.current;
+    if (pairingDetail || !origin) return;
+    pairingOrigin.current = undefined;
+    if (origin.hash !== location.hash) return;
+    const pane = document.querySelector<HTMLElement>(".settings-page");
+    if (pane) pane.scrollTop = origin.top;
+    const source = origin.header
+      ? document.querySelector<HTMLElement>(origin.peek ? ".agent-panel .desk-pair" : ".main:not([hidden]) .desk-pair")
+      : pane?.querySelector<HTMLElement>(`a[href="${pairing}"]`);
+    source?.focus({ preventScroll:true });
+  }, [pairingDetail, pairing]);
   const settings = useWorkspaceSettings(route === "settings", !!pairing);
   const editor = route === "settings" ? suspended.current : undefined;
   const contentRoute = editor?.route ?? route;
@@ -365,33 +392,14 @@ export default function App() {
   const activeTab = tabPage || (session || route === "new" ? "sessions" : currentExtra ? "more" : route);
   const fixedTitle = route === "personal" ? currentExtra?.label : undefined;
   return (
-    <PairingAction.Provider value={pairAction}>
-    <dialog className="pair-dialog" ref={pairDialog} aria-label={tr("设备配对")}
-      onClick={event => {
-        if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left)
-          event.currentTarget.close();
-      }}
-      onClose={() => setPairOpen(false)}>
-      <div className="pair-toolbar">
-        {pairOpen && <LanguageButton/>}
-        <button className="pair-close" type="button" aria-label={tr("关闭")} onClick={() => pairDialog.current?.close()}>×</button>
-      </div>
-      {pairOpen && pairing && <iframe title={tr("设备配对")} src={pairing}
-        onLoad={event => {
-          // Escape inside a child document does not reach the modal dialog.
-          event.currentTarget.contentDocument?.addEventListener("keydown", key => {
-            if (key.key === "Escape" && !key.isComposing && !key.defaultPrevented)
-              pairDialog.current?.close();
-          });
-        }}/>}
-    </dialog>
+    <PairingURL.Provider value={pairing}>
     <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
         // Inline setup links need the same return path as the sidebar.
-        if (route === "settings" || event.defaultPrevented || event.button ||
+        if (event.defaultPrevented || event.button ||
             event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="#/settings?"]');
-        if (!link || link.target) return;
+        if (!link || link.target || (route === "settings" && link.hash !== pairing)) return;
         event.preventDefault();
         openSettings(link.hash);
       }}>
@@ -404,7 +412,7 @@ export default function App() {
         devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {route === "settings" && <main className="main">
         <SettingsPage pages={pages} value={preferences} onChange={setPreferences}
-          params={hash.params} settings={settings} open={openSettings}/>
+          params={hash.params} settings={settings} checkingPairing={checkingPairing} open={openSettings}/>
       </main>}
       {!session && contentRoute !== "settings" && <main className="main" hidden={!!editor}>
         {(route === "messages" || route === "xiaoci" || route === "agents" || route === "memory" || route === "dev") &&
@@ -444,9 +452,9 @@ export default function App() {
         ) : null}
       </main>}
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
-      {[session, peek].map(id => id && (
-        <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
-          focusSeq={id === session && Number.isSafeInteger(matchedEvent) && matchedEvent > 0 ? matchedEvent : undefined}
+      {[fullSession, held?.peek ?? peek].map(id => id && (
+        <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === fullSession} hidden={!!held} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
+          focusSeq={id === fullSession && Number.isSafeInteger(focusEvent) && focusEvent > 0 ? focusEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles}
           outside={taskFeed.state === "loading" || !outside ? null : windows} />
       ))}
@@ -532,6 +540,6 @@ export default function App() {
           }} />
       )}
     </div>
-    </PairingAction.Provider>
+    </PairingURL.Provider>
   );
 }

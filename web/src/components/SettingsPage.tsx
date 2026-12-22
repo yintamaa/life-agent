@@ -1,5 +1,7 @@
 import { tr } from "@life-agent/language/locale";
-import { DeskActions, PairingAction, HubConnections, type ConnectionCheck } from "../packages/desk";
+import { LanguageButton } from "@life-agent/language";
+import { PairingSettings } from "./PairingSettings";
+import { DeskActions, PairingURL, HubConnections, type ConnectionCheck } from "../packages/desk";
 import { effortName } from "../packages/model-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
@@ -82,19 +84,20 @@ const preferenceLink = "#/settings?section=general";
 const agentLink = setupLinks.step("agent");
 const sectionLink = (id: string) => "#/settings?section=" + id;
 
-export function SettingsPage({ pages, value, onChange, params, settings, open }: {
+export function SettingsPage({ pages, value, onChange, params, settings, checkingPairing, open }: {
   pages: { key: string; label: string }[];
   value: Preferences;
   onChange: (next: Preferences) => void;
   params: URLSearchParams;
   settings: ReturnType<typeof useWorkspaceSettings>;
-  open: (target: string) => void;
+  checkingPairing: boolean;
+  open: (target: string, replace?: boolean) => void;
 }) {
-  const pairing = useContext(PairingAction);
+  const pairing = useContext(PairingURL);
   const { editor, mobile, paired, manager, allowed, failed } = settings;
   const section = params.get("section");
   const setup = params.get("setup") || (section === "messages" ? "channels" : "");
-  const guide = ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
+  const guide = section !== "pairing" && ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
   const preferences = section === "general" || section === "notifications";
   // The old device link opens local phone settings. Keep it separate from the Hub receiver.
   const restart = tr("重启工作台后生效。请先等运行中的任务结束。");
@@ -114,8 +117,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const group = groups.find(g => (g.id === "device" ? "receiver" : g.id) === section && allowed);
   const phone = mobile && (section === "device" || setup === "phone");
   const paths = !mobile && section === "paths";
+  const pairingDetail = section === "pairing";
   const restrictedReasoning = section === "reasoning" && !allowed;
-  const detail = guide || preferences || !!group || phone || paths || restrictedReasoning;
+  const detail = pairingDetail || guide || preferences || !!group || phone || paths || restrictedReasoning;
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const previous = useRef<{ y: number; href: string }>();
@@ -126,7 +130,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   if (mobile) connection.push({ title:tr("手机连接"), icon:<Smartphone/>, href:sectionLink("device"),
     hint:!paired ? tr("旧版连接") : failed ? tr("暂时无法检查权限") : manager === undefined ? tr("正在检查…") :
       manager ? tr("已连接 · 可管理工作台") : tr("已连接 · 查看管理权限"), keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 检查更新 升级 版本 update upgrade version pairing QR computer device network relay" });
-  else if (pairing) connection.push({ title:tr("设备配对"), icon:<QrCode/>, href:pairing.href,
+  else if (pairing) connection.push({ title:tr("设备配对"), icon:<QrCode/>, href:pairing,
     hint:tr("查看连接状态、配对设备或切换 Hub"), keywords:"扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
   else connection.push({ title:tr("连接状态"), icon:<Wifi/>, href:sectionLink("paths"),
     hint:tr("查看工作台的局域网、Tailscale 和公网中继"), keywords:"网络 线路 心跳" });
@@ -173,10 +177,16 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   ]});
 
   const referrer = document.referrer && new URL(document.referrer);
-  const from = history.state?.settingsFrom;
+  const from: string | undefined = typeof history.state?.settingsFrom === "string" ? history.state.settingsFrom : undefined;
+  // A guide can be waiting on a probe. Keep its inputs and exact return
+  // link mounted while pairing, including any expanded help.
+  const heldGuide = pairingDetail && !mobile && (from === agentLink ? "agent"
+    : from === setupLinks.step("phone") ? "phone" : undefined);
   const fromPairing = !detail && from === undefined && referrer &&
     referrer.origin === location.origin && referrer.pathname === "/pairing";
-  const backLabel = detail && (typeof from !== "string" || from.startsWith("#/settings")) ? tr("返回设置")
+  const backLabel = pairingDetail && from?.startsWith("#/settings?") ? tr("返回上一级")
+    : pairingDetail && from?.startsWith("#/session?") ? tr("返回会话")
+    : detail && (typeof from !== "string" || from.startsWith("#/settings")) ? tr("返回设置")
     : fromPairing ? tr("返回设备配对") : /^#\/new(?:\?|$)/.test(from || "") ? tr("返回新会话") : tr("返回工作台");
   function visit(target: string) {
     previous.current = { y: scroller.current?.scrollTop || 0, href:target };
@@ -211,20 +221,27 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
     <header className="desk-top settings-heading">
       {detail ? <button className="settings-return" type="button" onClick={back}><ArrowLeft size={19}/>{backLabel}</button>
         : <><button type="button" className="settings-up" onClick={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={20}/></button><h1>{tr("设置")}</h1></>}
-      <DeskActions/>
+      {pairingDetail ? <div className="desk-actions"><LanguageButton/></div> : <DeskActions/>}
     </header>
     <div className="settings-page" ref={scroller} role="region" aria-label={detail ? tr("设置详情") : tr("全部设置")}>
       <div>
         {!detail && <>
-          <SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={href => pairing && href === pairing.href ? pairing.open() : visit(href)}/>
+          <SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={visit}/>
           {allowed && !editor.snapshot && <p className="settings-state" role={editor.error ? "alert" : "status"}>
             {editor.error ? <>{editor.error} <button onClick={editor.reload}>{tr("重新读取")}</button></> : tr("正在读取工作台规则…")}
           </p>}
         </>}
-        {guide && <Setup embedded paired={mobile} selected={setup} probes={setupProbes}
-          renderTools={(nodes, replace) => <ProjectTools nodes={nodes} update={info =>
-            replace(nodes.map(node => node.name === info.name ? {...node, info} : node))}/>}
-          onPair={pairing?.open} links={{ ...setupLinks, pair:pairing?.href, phone:pairing?.href }}/>}
+        {pairingDetail && (mobile || !pairing
+          ? <p className="settings-state" role="status">{checkingPairing ? tr("正在检查权限…")
+            : tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>
+          : <PairingSettings href={pairing} node={params.get("node") === "1"} replace={target => open(target, true)}
+              downloads={setupLinks.downloads} ios={setupLinks.ios}/>)}
+        {(guide || heldGuide) && <div hidden={pairingDetail}>
+          <Setup embedded paired={mobile} selected={heldGuide || setup} probes={setupProbes}
+            renderTools={(nodes, replace) => <ProjectTools nodes={nodes} update={info =>
+              replace(nodes.map(node => node.name === info.name ? {...node, info} : node))}/>}
+            links={{ ...setupLinks, pair:pairing, phone:pairing }}/>
+        </div>}
         {paths && !guide && <HubConnections read={readConnections}/>}
         {!guide && preferences && <section className="settings-detail">
           <h1>{localTitle}</h1>

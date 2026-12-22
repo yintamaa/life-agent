@@ -4,15 +4,15 @@ import { LanguageButton, tr, locale } from "@life-agent/language";
 import "./desk.css";
 
 // Only the host knows whether this browser can manage local devices.
-export const PairingAction = createContext<{href:string; open:()=>void} | undefined>(undefined);
+export const PairingURL = createContext<string | undefined>(undefined);
 
 export function DeskActions() {
-  const pairing = useContext(PairingAction);
+  const pairing = useContext(PairingURL);
   return <div className="desk-actions">
-    {pairing && <button type="button" className="desk-pair" aria-haspopup="dialog" onClick={pairing.open}
+    {pairing && <a className="desk-pair" href={pairing}
       title={tr("扫码或输入配对码连接手机、电脑")}>
       <QrCode size={17} aria-hidden/><span>{tr("设备配对")}</span>
-    </button>}
+    </a>}
     <LanguageButton/>
   </div>;
 }

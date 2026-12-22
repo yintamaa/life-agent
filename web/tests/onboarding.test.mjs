@@ -31,7 +31,13 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
   const {renderToStaticMarkup} = await import("react-dom/server");
   const server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},esbuild:{jsx:"automatic"},appType:"custom"});
   try {
-    const {HubPathList} = await server.ssrLoadModule("/src/packages/desk/index.tsx");
+    const {HubPathList, DeskActions, PairingURL} = await server.ssrLoadModule("/src/packages/desk/index.tsx");
+    const pairing = "#/settings?section=pairing";
+    const actions = href => renderToStaticMarkup(
+      createElement(PairingURL.Provider, {value:href}, createElement(DeskActions)));
+    assert.match(actions(pairing), /class="desk-pair" href="#\/settings\?section=pairing"/);
+    assert.doesNotMatch(actions(pairing), /target=|aria-haspopup=|<dialog/);
+    assert.doesNotMatch(actions(undefined), /desk-pair/);
     const paths = renderToStaticMarkup(createElement(HubPathList,{checks:[
       {Kind:"lan",State:"online",LatencyMS:8}, {Kind:"tailscale",State:"offline"}, {Kind:"relay",State:"unconfigured"}
     ]}));
@@ -39,7 +45,7 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.doesNotMatch(paths,/使用中|允许配对/);
     const {Setup,StartHere} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
     const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
-    const screen = (selected, phone = "/pairing?from=panel") =>
+    const screen = (selected, phone = "#/settings?section=pairing") =>
       renderToStaticMarkup(createElement(Setup,{selected,links:{...links,phone,pair:phone},probes:{}}));
     const phoneHome = renderToStaticMarkup(createElement(StartHere,{links:{agent:"#/agent",phone:"",personal:"#/personal"}}));
     assert.doesNotMatch(phoneHome, /在手机上用/);
@@ -63,9 +69,9 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.match(first, /8 位数字.*允许配对/);
     assert.match(first, /手机设置 → 连接状态/);
     assert.match(first, /打开设备配对/);
-    assert.match(first, /href="\/pairing\?from=panel">/);
+    assert.match(first, /href="#\/settings\?section=pairing">/);
     const remote = screen("phone", "");
-    assert.doesNotMatch(remote, /href="\/pairing|打开设备配对/);
+    assert.doesNotMatch(remote, /section=pairing|打开设备配对/);
     assert.match(remote, /运行工作台的电脑/);
     assert.doesNotMatch(first, /HTTPS|访问令牌|离线体验|工作台地址/);
     assert.doesNotMatch(screen("phone"), /T3 Code|连接项目.command|节点/);

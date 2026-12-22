@@ -14,8 +14,11 @@ type Routes struct {
 	API, NodeAPI, Desk, Settings, Download, IOSGuide string
 }
 
-//go:embed panel.html
+//go:embed page.html
 var markup string
+
+//go:embed panel.html
+var content string
 
 //go:embed panel.css
 var styles string
@@ -30,9 +33,10 @@ func Page(routes Routes) []byte {
 	t := template.Must(template.New("panel").Parse(markup))
 	err := t.Execute(&buf, struct {
 		Routes
-		Styles template.CSS
-		Script template.JS
-	}{routes, template.CSS(styles), template.JS(script)})
+		Content template.HTML
+		Styles  template.CSS
+		Script  template.JS
+	}{routes, template.HTML(content), template.CSS(styles), template.JS(script)})
 	if err != nil {
 		panic(err)
 	}

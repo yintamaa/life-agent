@@ -13,9 +13,10 @@ import { UsageShortcut } from "./UsageShortcut";
 import { DialogueContext } from "./DialogueContext";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ summary, full, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside }: {
   summary?: Task;
   full: boolean;
+  hidden?: boolean;
   focusSeq?: number;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -41,19 +42,19 @@ export function AgentPanel({ summary, full, displayTitle, refreshOutside, taskId
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [!!ext, focusSeq]);
   useEffect(() => {
-    if (full) return;
+    if (full || hidden) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented && !e.repeat && !e.isComposing && e.keyCode !== 229 &&
           !document.querySelector("dialog[open], .modal-scrim")) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [full, onClose]);
+  }, [full, hidden, onClose]);
 
   return (
     <>
-      {!full && <div className="agent-panel-scrim" onClick={onClose} aria-hidden />}
-      <div className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
+      {!full && !hidden && <div className="agent-panel-scrim" onClick={onClose} aria-hidden />}
+      <div hidden={hidden} className={hidden ? undefined : full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
         aria-label={full ? tr("会话") : tr("Agent 实时过程")}>
         {full ? (
           <>
