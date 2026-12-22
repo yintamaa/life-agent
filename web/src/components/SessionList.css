@@ -122,6 +122,15 @@
   .app dialog.session-search .session-tabs { padding-inline: 6px; gap: 2px; }
   .app dialog.session-search .session-tabs button { padding-inline: 5px; }
 }
+@media (max-width: 500px) {
+  .session-search:lang(en) .session-tabs {
+    display: grid; grid-template-columns: 1fr 1.45fr 1.1fr 48px;
+  }
+  .session-search:lang(en) .session-tabs button { white-space: normal; }
+  .session-search:lang(en) .session-tabs .picker-create {
+    grid-column: 1 / -1; grid-row: 2; margin-left: 0;
+  }
+}
 .session-filters { padding: 8px 12px 3px; flex-wrap: wrap; }
 .session-results { overscroll-behavior: contain; max-height: 54dvh; }
 .session-result-group {

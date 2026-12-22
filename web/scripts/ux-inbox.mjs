@@ -101,6 +101,16 @@ try {
       assert.doesNotMatch(await main.innerText(), /审批测试|任务记录|查看工作台消息/);
       assert.equal(await main.evaluate(el => el.scrollWidth <= el.clientWidth),true);
     };
+    const checkActivity = async picker => {
+      await picker.locator(".activity-item").getByText("审批测试").waitFor();
+      assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth));
+      const tabs = picker.locator(".session-tabs button");
+      assert.ok(await tabs.evaluateAll(nodes => nodes.every(b => b.scrollWidth <= b.clientWidth + 1)));
+      if (mobile) {
+        const controls = picker.locator(".session-tabs button, .activity-filters button, .activity-controls button");
+        assert.ok(await controls.evaluateAll(nodes => nodes.every(b => b.offsetWidth >= 48 && b.offsetHeight >= 48)));
+      }
+    };
     await go("empty","today");
     await click(page.locator(mobile ? ".tabbar" : ".sidebar").getByRole("button",{name:/^(?:[0-9+]+ *)?消息/}).first());
     await empty.waitFor();
@@ -115,8 +125,7 @@ try {
     await click(mobile ? button(page.locator(".tabbar"),"Sessions") : button(page.locator(".sidebar"),"Find session"));
     const activity = page.locator(".session-search");
     await click(button(activity,"Session activity"));
-    await activity.locator(".activity-item").getByText("审批测试").waitFor();
-    assert.ok(await activity.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await checkActivity(activity);
     await click(button(activity,"Close search"));
     await activity.waitFor({state:"detached"});
     await click(button(main,"切换到中文"));
@@ -134,12 +143,7 @@ try {
     await click(mobile ? button(page.locator(".tabbar"),"会话") : button(page.locator(".sidebar"),"查找会话"));
     const picker = page.locator(".session-search");
     await click(button(picker,"会话动态"));
-    await picker.locator(".activity-item").getByText("审批测试").waitFor();
-    assert.equal(await picker.evaluate(el => el.scrollWidth <= el.clientWidth),true);
-    if (mobile) {
-      const controls = picker.locator(".session-tabs button, .activity-filters button, .activity-controls button");
-      assert(await controls.evaluateAll(nodes => nodes.every(b => b.offsetWidth >= 48 && b.offsetHeight >= 48)));
-    }
+    await checkActivity(picker);
     await click(button(picker,"将本机筛选结果标为已读"));
     await click(button(picker,"未读"));
     await picker.getByText("本机已全部读完").waitFor();
