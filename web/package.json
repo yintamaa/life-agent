@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@life-agent/language": "link:src/packages/language",
     "lucide-react": "0.454.0",
     "marked": "18.4.2",
     "react": "18.3.1",

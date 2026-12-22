@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import "./picker.css";
@@ -155,13 +156,13 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       const bounds = event.currentTarget.getBoundingClientRect();
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dismiss();
     }}>
-    <header>{label}<button type="button" aria-label={"关闭" + label} onClick={dismiss}><X size={16}/></button></header>
+    <header>{label}<button type="button" aria-label={tr("关闭") + label} onClick={dismiss}><X size={16}/></button></header>
     {searchLabel && <div className="model-search">
       <Search size={15} aria-hidden/>
       <input ref={search} type="search" aria-label={searchLabel} placeholder={searchLabel} value={query}
         autoComplete="off" onChange={event => { setQuery(event.target.value); ref.current!.querySelector('[role="listbox"]')!.scrollTop = 0; }}/>
     </div>}
-    {!rows.length && <div role="status">没有匹配项，试试其他关键词</div>}
+    {!rows.length && <div role="status">{tr("没有匹配项，试试其他关键词")}</div>}
     <div role="listbox" aria-label={label}>
       {rows.map((row, index) => <button type="button" role="option" key={row.value} tabIndex={index === start ? 0 : -1}
         aria-label={row.detail ? `${row.label} / ${row.detail}` : row.label}
@@ -173,7 +174,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
     {action && <button type="button" className="model-custom" onClick={() => { dismiss(); action.run(); }}>{action.label}</button>}
     {link && <a className="model-custom" href={link.href} onClick={dismiss}>{link.label}</a>}
     {custom && <button type="button" className="model-custom" onClick={() => { dismiss(); custom(); }}>
-      自定义模型 ID{value === "@custom" && <Check size={16} aria-hidden/>}
+      {tr("自定义模型 ID")}{value === "@custom" && <Check size={16} aria-hidden/>}
     </button>}
   </dialog>;
 }

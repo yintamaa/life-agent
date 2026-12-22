@@ -6,6 +6,8 @@ test("browser activity shows the title and hides truncated scripts", () => {
   assert.equal(browserAction('{"code":"readSource()","title":"读取工作区配置"}'), "读取工作区配置");
   assert.equal(browserAction('{"code":"readSou'), "操作浏览器或应用");
   assert.equal(browserAction("读取工作区配置"), "读取工作区配置");
+  assert.equal(browserAction('{"code":', "Control a browser or app"), "Control a browser or app");
+  assert.equal(browserAction('{"title":"操作浏览器或应用"}', "Control a browser or app"), "操作浏览器或应用");
 });
 
 function press(props, running = true) {

@@ -64,3 +64,13 @@ test("a changed or removed repository cannot silently redirect the draft", () =>
     assert.equal(checkRepo(lost, [a]).repo, "");
   }
 });
+
+test("an open warning follows the interface language and keeps the repository name intact", () => {
+  let english = false;
+  const label = (source, repo) => english ? `Reselect ${repo}` : source.replace("{0}", () => repo);
+  const lost = chooseRepo([], "今天 $&", label);
+  assert.equal(lost.warning, "今天 $& 已暂停或不可用，请重新选择仓库。");
+  english = true;
+  assert.equal(lost.warning, "Reselect 今天 $&");
+  assert.equal(lost.repo, "");
+});

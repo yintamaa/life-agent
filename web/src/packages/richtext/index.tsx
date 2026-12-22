@@ -1,3 +1,4 @@
+import { tr, useLanguage } from "@life-agent/language";
 import { CalendarDays, ChevronDown, Clock3, MapPin, Users } from "lucide-react";
 import { Lexer, type MarkedToken, type Token } from "marked";
 import { Fragment, memo, type ReactNode } from "react";
@@ -23,20 +24,20 @@ export function Agenda({ entries, source, options, heading }: { entries: Appoint
       const href = options.links !== false && entry.href && webLink(entry.href);
       const body = <>
         <CalendarDays size={17} aria-hidden="true" />
-        <span><span className="md-kind">{entry.label}</span><strong>{entry.title}</strong></span>
+        <span><span className="md-kind">{tr(entry.label)}</span><strong>{entry.title}</strong></span>
       </>;
       const inactive = entry.inactive || undefined;
       return !entry.when && !entry.place && !entry.attendees?.length && !href
         ? <div className="md-event" key={i} data-inactive={inactive}><div className="md-title">{body}</div></div>
         : <details open={options.cards !== false} className="md-event" key={i}>
           <summary className="md-title">{body}<ChevronDown size={15} aria-hidden="true"/></summary>
-          {entry.when && <div><Clock3 aria-label="时间" size={14}/><span>{entry.when}</span></div>}
-          {entry.place && <div><MapPin aria-label="地点" size={14}/>{entry.place}</div>}
-          {!!entry.attendees?.length && <div><Users aria-hidden size={14}/><span>参与者 · {entry.attendees.join("、")}</span></div>}
-          {href && <a href={href} rel="noopener noreferrer" target="_blank">查看日程 ↗</a>}
+          {entry.when && <div><Clock3 aria-label={tr("时间")} size={14}/><span>{entry.when}</span></div>}
+          {entry.place && <div><MapPin aria-label={tr("地点")} size={14}/>{entry.place}</div>}
+          {!!entry.attendees?.length && <div><Users aria-hidden size={14}/><span>{tr("参与者 ·")} {entry.attendees.join("、")}</span></div>}
+          {href && <a href={href} rel="noopener noreferrer" target="_blank">{tr("查看日程 ↗")}</a>}
         </details>;
     })}
-    {source && <details className="md-source"><summary>查看原文</summary><pre className="md-pre">{source}</pre></details>}
+    {source && <details className="md-source"><summary>{tr("查看原文")}</summary><pre className="md-pre">{source}</pre></details>}
   </div>;
 }
 
@@ -62,7 +63,7 @@ export function richPreview(text: string): string | undefined {
   const start = text.slice(0, 512).trimStart();
   try {
     const heading = tableHeading(start);
-    if (heading) return "[表格] " + heading;
+    if (heading) return tr("[表格]") + " " + heading;
     const body = start.replace(/^`{3}(?:json|calendar|text)[ \t]*\r?\n/i, "").replace(/\r?\n`{3}\s*$/, "");
     const entries = appointments(body);
     if (entries) {
@@ -71,7 +72,7 @@ export function richPreview(text: string): string | undefined {
     }
     // A truncated Feishu event can be identified, but its times are unreliable.
     const title = /^\{\s*"summary"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"start_time"\s*:\s*\{/.exec(body);
-    if (title) return "[日程] " + JSON.parse(title[1]);
+    if (title) return tr("[日程]") + " " + JSON.parse(title[1]);
   } catch { /* Incomplete or unknown formats use the host's normal text preview. */ }
 }
 
@@ -157,6 +158,7 @@ function content({ text, links, cards, fallback }: Props): ReactNode {
 }
 
 export const Md = memo(function Md(props: Props) {
+  useLanguage();
   try { return <>{content(props)}</>; }
   catch { return <>{props.fallback ?? <pre className="md-pre">{props.text}</pre>}</>; }
 });

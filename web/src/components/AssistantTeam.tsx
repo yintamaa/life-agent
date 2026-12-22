@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { AGENT_STATE, noteAgentState } from "../lib/agents";
 import { RoleBoard, type Assignment, type TeamRole } from "../packages/roles";
 import type { Note } from "../types";
@@ -23,9 +24,9 @@ export function AssistantTeam({ roles, notes, peek, draft, disabled }: {
       open: note.task_id ? () => peek(note.task_id) : undefined,
     });
   }
-  return <RoleBoard title="小刺团队" roles={roles} assignments={assignments}
-    manage={<a href="#/agents?tab=resident">管理角色</a>}
-    empty={<p className="muted">在常驻 Agent 中添加执行和复核角色，小刺会按职责分工。</p>}>
-    {draft && <button type="button" className="btn btn-ghost btn-sm" disabled={disabled} onClick={draft}>起草团队任务</button>}
+  return <RoleBoard title={tr("小刺团队")} roles={roles} assignments={assignments}
+    manage={<a href="#/agents?tab=resident">{tr("管理角色")}</a>}
+    empty={<p className="muted">{tr("在常驻 Agent 中添加执行和复核角色，小刺会按职责分工。")}</p>}>
+    {draft && <button type="button" className="btn btn-ghost btn-sm" disabled={disabled} onClick={draft}>{tr("起草团队任务")}</button>}
   </RoleBoard>;
 }

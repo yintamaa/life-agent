@@ -23,6 +23,7 @@
   .desk-landscape h1 { font-size:21px; max-width:max(72%,11em); }
 }
 
+.desk-actions { display:flex; align-items:center; flex:none; gap:8px; }
 .desk-pair {
   display:inline-flex; flex:none; align-items:center; justify-content:center; gap:7px;
   min-height:36px; padding:0 12px; border:1px solid transparent; border-radius:10px;

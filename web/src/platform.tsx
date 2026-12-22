@@ -1,27 +1,28 @@
+import { tr } from "@life-agent/language/locale";
 import type { Platform, SourceState } from "./types";
 
 export const PLATFORM: Record<Platform, { label: string; color: string; glyph: string }> = {
-  extension: { label: "扩展", color: "#406B78", glyph: "扩" },
-  wechat: { label: "微信", color: "#07C160", glyph: "微" },
-  feishu: { label: "飞书", color: "#3370FF", glyph: "飞" },
+  extension: { get label() { return tr("扩展"); }, color: "#406B78", get glyph() { return tr("扩"); } },
+  wechat: { get label() { return tr("微信"); }, color: "#07C160", get glyph() { return tr("微"); } },
+  feishu: { get label() { return tr("飞书"); }, color: "#3370FF", get glyph() { return tr("飞"); } },
   qq: { label: "QQ", color: "#12B7F5", glyph: "Q" },
   discord: { label: "Discord", color: "#5865F2", glyph: "D" },
-  wecom: { label: "企业微信", color: "#1976d2", glyph: "企" },
-  dingtalk: { label: "钉钉", color: "#1677ff", glyph: "钉" },
+  wecom: { get label() { return tr("企业微信"); }, color: "#1976d2", get glyph() { return tr("企"); } },
+  dingtalk: { get label() { return tr("钉钉"); }, color: "#1677ff", get glyph() { return tr("钉"); } },
   telegram: { label: "Telegram", color: "#168ACD", glyph: "T" },
   slack: { label: "Slack", color: "#611F69", glyph: "S" },
   imessage: { label: "iMessage", color: "#2581EA", glyph: "i" },
-  mail: { label: "邮件", color: "#E8890C", glyph: "@" },
-  sms: { label: "短信", color: "#34A853", glyph: "信" },
-  notification: { label: "手机通知", color: "#6B7280", glyph: "通" },
+  mail: { get label() { return tr("邮件"); }, color: "#E8890C", glyph: "@" },
+  sms: { get label() { return tr("短信"); }, color: "#34A853", get glyph() { return tr("信"); } },
+  notification: { get label() { return tr("手机通知"); }, color: "#6B7280", get glyph() { return tr("通"); } },
 };
 
 export const STATE_LABEL: Record<SourceState, string> = {
-  ok: "正常",
-  syncing: "同步中",
-  connecting: "连接中",
-  error: "异常",
-  disabled: "未启用",
+  get ok() { return tr("正常"); },
+  get syncing() { return tr("同步中"); },
+  get connecting() { return tr("连接中"); },
+  get error() { return tr("异常"); },
+  get disabled() { return tr("未启用"); },
 };
 
 export function PlatformMark({ platform, size = 16 }: { platform: Platform; size?: number }) {

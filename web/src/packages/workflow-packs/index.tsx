@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, Layers, Play } from "lucide-react";
 import { Composer } from "./Composer";
@@ -55,19 +56,19 @@ type Props = {
 };
 
 const names: Record<string, string> = { "issue.read@1": "读取需求", "agent.draft@1": "生成草稿" };
-export const actionName = (step: PackStep) => names[step.action] ?? step.action;
+export const actionName = (step: PackStep) => names[step.action] ? tr(names[step.action]) : step.action;
 const platforms: Record<string, string> = { "mock.meego@1.0": "Meego", "mock.jira@1.0": "Jira", "meego.cli@1": "Meego" };
 
 function optionLabel(option: PackOption) {
   const [space, environment, flow] = (option.example_only ? option.id.slice(5) : option.id).split("/");
   const providers = option.providers?.map(provider => platforms[provider] ?? provider) ?? [];
-  return [option.error ? "不可用" : option.example_only ? "模拟" : "正式", option.name, `${space} / ${environment}`, ...providers, flow].join(" · ");
+  return [option.error ? tr("不可用") : option.example_only ? tr("模拟") : tr("正式"), option.name, `${space} / ${environment}`, ...providers, flow].join(" · ");
 }
 
 export function StepLabel({ step }: { step: PackStep }) {
   return <div className="pack-step">
     <strong>{actionName(step)}</strong>
-    {step.confirm && <span className="pack-check">执行前确认</span>}
+    {step.confirm && <span className="pack-check">{tr("执行前确认")}</span>}
     <span>{[step.provider, step.connection, step.project, step.actor].filter(Boolean).join(" · ")}</span>
   </div>;
 }
@@ -78,13 +79,13 @@ export function ConfirmInputs({ pack, current, steps }: {
   const args = Object.entries(pack.plan.steps[current].args ?? {}).filter(([key]) => key !== "instruction");
   if (!args.length) return null;
   return <div className="pack-evidence">
-    <strong>请核对本步输入</strong>
+    <strong>{tr("请核对本步输入")}</strong>
     {args.map(([key, value]) => {
       const [source, field] = typeof value === "string" ? [] : value.ref.split(".");
       const data = source === "input" ? pack.inputs : steps[pack.plan.steps.findIndex(step => step.id === source)]?.fields;
       return <div key={key}>
-        <span>{label(key)} · {typeof value === "string" ? "固定值" : sourceLabel(pack.plan, value.ref)}</span>
-        <pre>{typeof value === "string" ? value : data?.[field] ?? "来源不可用"}</pre>
+        <span>{label(key, tr)} · {typeof value === "string" ? tr("固定值") : sourceLabel(pack.plan, value.ref, tr)}</span>
+        <pre>{typeof value === "string" ? value : data?.[field] ?? tr("来源不可用")}</pre>
       </div>;
     })}
   </div>;
@@ -122,7 +123,7 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
       savedData.current = data;
       setCopies(saved);
     } catch {
-      setError("无法读取本机副本，请检查浏览器存储。原流程仍可运行。");
+      setError(tr("无法读取本机副本，请检查浏览器存储。原流程仍可运行。"));
     }
   }, [storageKey, storage, id, current]);
   useEffect(() => {
@@ -133,7 +134,7 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
       if (!active) return;
       setOptions(items);
       setId((items.find(item => !item.error) ?? items[0])?.id ?? "");
-      if (!items.length) setError("当前没有可用的流程包");
+      if (!items.length) setError(tr("当前没有可用的流程包"));
     }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
   }, [open, list, options.length]);
@@ -153,7 +154,7 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
     try {
       if (!storage) return;
       if (storage().getItem(storageKey) !== savedData.current) {
-        setError("本机副本已变化，为避免覆盖，请刷新后再编辑。"); return;
+        setError(tr("本机副本已变化，为避免覆盖，请刷新后再编辑。")); return;
       }
       const data = JSON.stringify(next);
       storage().setItem(storageKey, data);
@@ -161,9 +162,9 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
       setCopies(next);
       choose(index);
       setEditing(undefined);
-      setNotice(index < 0 ? "已移除本机副本，已切回原流程。" : "已保存并选中副本，预览后即可运行。");
+      setNotice(index < 0 ? tr("已移除本机副本，已切回原流程。") : tr("已保存并选中副本，预览后即可运行。"));
     } catch {
-      setError("未能保存到当前浏览器，编辑内容已保留，请检查可用存储空间。");
+      setError(tr("未能保存到当前浏览器，编辑内容已保留，请检查可用存储空间。"));
     }
   }
   function edit(asNew: boolean) {
@@ -171,7 +172,7 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
     reset();
     setSavingAsNew(asNew);
     const source = copy ?? { name: current.name, base: current.base, steps: current.blueprint.steps.map(step => copyStep(step)), result: current.blueprint.result };
-    setEditing(asNew ? { ...source, name: `${source.name} 副本` } : source);
+    setEditing(asNew ? { ...source, name: tr("{0} 副本", source.name) } : source);
   }
   async function submit() {
     if (!current || current.error || busy || editing || (copy && copy.base !== current.base)) return;
@@ -192,12 +193,12 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
   }
   return <section className="pack-launcher">
     <button type="button" className="pack-toggle" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
-      <Layers size={17}/><strong>业务流程包</strong><span>按空间和平台选择流程</span><ChevronDown size={16}/>
+      <Layers size={17}/><strong>{tr("业务流程包")}</strong><span>{tr("按空间和平台选择流程")}</span><ChevronDown size={16}/>
     </button>
     <form hidden={!open} onSubmit={event => { event.preventDefault(); if (!review) void submit(); }}>
-      {!current && !error && <span role="status">正在读取流程包…</span>}
+      {!current && !error && <span role="status">{tr("正在读取流程包…")}</span>}
       {current && <>
-        <label>流程与空间<select disabled={busy || !!editing} value={id} onChange={event => {
+        <label>{tr("流程与空间")}<select disabled={busy || !!editing} value={id} onChange={event => {
           const next = options.find(option => option.id === event.target.value);
           if (!next) return;
           setInputs({});
@@ -209,60 +210,60 @@ export function PackLauncher({ list, preview, start, newKey, onRun, storage }: P
             {optionLabel(option)}
           </option>)}
         </select></label>
-        {current.error ? <p role="alert">{current.error}。请联系管理员核对绑定配置。</p>
-          : <p>{current.example_only ? "仅模拟，不访问平台或调用模型。会保存运行记录，请填写示例数据。" : "预览不会执行。正式运行会读取已授权的数据，并保存输入和结果。"}</p>}
+        {current.error ? <p role="alert">{current.error}{tr("。请联系管理员核对绑定配置。")}</p>
+          : <p>{current.example_only ? tr("仅模拟，不访问平台或调用模型。会保存运行记录，请填写示例数据。") : tr("预览不会执行。正式运行会读取已授权的数据，并保存输入和结果。")}</p>}
         {storage && current.blueprint && !review && (editing ?
           <Composer plan={current.blueprint} initial={editing} describe={actionName}
             cancel={() => { setEditing(undefined); reset(); }} save={draft => {
               const index = savingAsNew ? copies.length : selected;
               if (copies.some((item, position) => position !== index && item.name === draft.name)) {
-                setError("已有同名副本，请换一个名称。"); return;
+                setError(tr("已有同名副本，请换一个名称。")); return;
               }
               const next = [...copies];
               next[index] = draft;
               persist(next, index);
             }}/> :
           <div className="pack-tools">
-            {copies.length > 0 && <label>本机版本<select disabled={busy} value={selected} onChange={event => choose(Number(event.target.value))}>
-              <option value={-1}>原流程</option>
+            {copies.length > 0 && <label>{tr("本机版本")}<select disabled={busy} value={selected} onChange={event => choose(Number(event.target.value))}>
+              <option value={-1}>{tr("原流程")}</option>
               {copies.map((item, index) => <option key={index} value={index}>
-                {item.base !== current.base && "已过期 · "}{item.name}
+                {item.base !== current.base && tr("已过期 ·") + " "}{item.name}
               </option>)}
             </select></label>}
-            {copy && copy.base !== current.base ? <p role="alert">原流程已更新，请切回原流程重新编排。</p> : <>
-              <button type="button" disabled={busy} onClick={() => edit(true)}>创建编排副本</button>
-              {copy && <button type="button" disabled={busy} onClick={() => edit(false)}>编辑副本</button>}
+            {copy && copy.base !== current.base ? <p role="alert">{tr("原流程已更新，请切回原流程重新编排。")}</p> : <>
+              <button type="button" disabled={busy} onClick={() => edit(true)}>{tr("创建编排副本")}</button>
+              {copy && <button type="button" disabled={busy} onClick={() => edit(false)}>{tr("编辑副本")}</button>}
             </>}
             {copy && (removing ? <>
-              <button type="button" disabled={busy} onClick={() => setRemoving(false)}>保留</button>
-              <button type="button" disabled={busy} onClick={() => persist(copies.filter(item => item !== copy), -1)}>确认移除「{copy.name}」</button>
-            </> : <button type="button" disabled={busy} onClick={() => setRemoving(true)}>移除副本</button>)}
+              <button type="button" disabled={busy} onClick={() => setRemoving(false)}>{tr("保留")}</button>
+              <button type="button" disabled={busy} onClick={() => persist(copies.filter(item => item !== copy), -1)}>{tr("确认移除「{0}」", copy.name)}</button>
+            </> : <button type="button" disabled={busy} onClick={() => setRemoving(true)}>{tr("移除副本")}</button>)}
           </div>)}
         {notice && <p role="status">{notice}</p>}
-        {!editing && fields.map(field => <label key={field}>{label(field)}
+        {!editing && fields.map(field => <label key={field}>{label(field, tr)}
           <input required disabled={busy} maxLength={8192} value={inputs[field] ?? ""}
-            placeholder={current.example_only && field === "issue" ? "例如 1024" : undefined}
+            placeholder={current.example_only && field === "issue" ? tr("例如 1024") : undefined}
             onChange={event => { setInputs({ ...inputs, [field]: event.target.value }); reset(); }}/>
         </label>)}
         {review && <div className="pack-preview">
-          <h3 ref={summary} tabIndex={-1}>执行预览 · {copy?.name ?? current.name} · {review.plan.space_id} / {review.plan.environment} · 绑定 v{review.plan.revision}</h3>
+          <h3 ref={summary} tabIndex={-1}>{tr("执行预览 ·")} {copy?.name ?? current.name} · {review.plan.space_id} / {review.plan.environment} {tr("· 绑定 v")}{review.plan.revision}</h3>
           <ol>{review.plan.steps.map(step => <li key={step.id}>
             <StepLabel step={step}/>
             {typeof step.args?.instruction === "string" && <p>{step.args.instruction}</p>}
-            {step.args && Object.keys(step.args).length > 0 && <details><summary>查看输入来源</summary>
-              {Object.entries(step.args).map(([key, value]) => <p key={key}>{label(key)} ← {typeof value === "string" ? value : sourceLabel(review.plan, value.ref)}</p>)}
+            {step.args && Object.keys(step.args).length > 0 && <details><summary>{tr("查看输入来源")}</summary>
+              {Object.entries(step.args).map(([key, value]) => <p key={key}>{label(key, tr)} ← {typeof value === "string" ? value : sourceLabel(review.plan, value.ref, tr)}</p>)}
             </details>}
           </li>)}</ol>
-          <p>流程结果取自 {sourceLabel(review.plan, review.plan.result)}</p>
+          <p>{tr("流程结果取自")} {sourceLabel(review.plan, review.plan.result, tr)}</p>
         </div>}
       </>}
       {error && <p role="alert">{error}</p>}
       {current && !current.error && !editing && (!copy || copy.base === current.base) && <div className="pack-actions">
         {review ? <>
-          <button type="button" disabled={busy} onClick={reset}>返回编辑</button>
+          <button type="button" disabled={busy} onClick={reset}>{tr("返回编辑")}</button>
           <button type="button" className="pack-primary" disabled={busy} onClick={() => void submit()}><Play size={14}/>
-            {busy ? "正在启动…" : current.example_only ? "模拟运行" : "确认运行"}</button>
-        </> : <button className="pack-primary" type="submit" disabled={busy}>{busy ? "正在检查…" : "预览步骤"}<ArrowRight size={14}/></button>}
+            {busy ? tr("正在启动…") : current.example_only ? tr("模拟运行") : tr("确认运行")}</button>
+        </> : <button className="pack-primary" type="submit" disabled={busy}>{busy ? tr("正在检查…") : tr("预览步骤")}<ArrowRight size={14}/></button>}
       </div>}
     </form>
   </section>;

@@ -26,7 +26,7 @@ test("侧栏、手机底栏和窄屏预览直接打开同一用量浮层，未�
   assert.match(render("用量"), /<span>用量<\/span>/);
   const source = path => readFileSync(new URL(`../src/${path}.tsx`, import.meta.url), "utf8");
   assert.match(source("components/Sidebar"), /className="rail-top"[^]*?<UsageShortcut\s*\/>[^]*?className="rail-search"/);
-  assert.match(source("App"), /className="tabbar"[^]*?<UsageShortcut tab\s*\/>[^]*?aria-label="更多页面"/);
+  assert.match(source("App"), /className="tabbar"[^]*?<UsageShortcut tab\s*\/>[^]*?aria-label=\{tr\("更多页面"\)\}/);
   assert.match(source("components/AgentPanel"), /className="agent-panel-bar"[^]*?<UsageShortcut\s*\/>/);
 });
 

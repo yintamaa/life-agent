@@ -1,4 +1,5 @@
-import { browserAction, composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys, deliveryState, type Delivery } from "../packages/composer";
+import { tr } from "@life-agent/language/locale";
+import { browserAction, composerKeyDown, composerHints, queueKey, deliveryState, type Delivery } from "../packages/composer";
 import { TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { effortName, EffortPicker } from "../packages/model-picker";
@@ -82,8 +83,8 @@ export function ToolRow({ ev, result }: { ev: TaskEvent; result?: TaskEvent }) {
     <div className={`tl-tool${failed ? " is-error" : ""}`}>
       <button className="tl-tool-head" onClick={() => result?.payload.text && setOpen((o) => !o)} aria-expanded={open}>
         <Icon size={13} className="tl-tool-icon" />
-        <span className="tl-tool-name">{tool === "cua_repl.js" ? "界面操作" : tool}</span>
-        <span className="tl-tool-input">{tool === "cua_repl.js" ? browserAction(ev.payload.input) : ev.payload.input}</span>
+        <span className="tl-tool-name">{tool === "cua_repl.js" ? tr("界面操作") : tool}</span>
+        <span className="tl-tool-input">{tool === "cua_repl.js" ? browserAction(ev.payload.input, tr("操作浏览器或应用")) : ev.payload.input}</span>
         {result?.payload.text ? <ChevronRight size={13} className={`tl-chev${open ? " is-open" : ""}`} /> : null}
       </button>
       {open && result?.payload.text && <pre className="tl-pre tl-tool-out">{result.payload.text}</pre>}
@@ -120,10 +121,10 @@ const STEP_KIND: Array<[RegExp, string]> = [
 function stepsSummary(tools: ToolItem[]): string {
   const n: Record<string, number> = {};
   for (const t of tools) {
-    const k = STEP_KIND.find(([re]) => re.test(t.ev.payload.tool ?? ""))?.[1] ?? "其他";
+    const k = STEP_KIND.find(([re]) => re.test(t.ev.payload.tool ?? ""))?.[1] ?? tr("其他");
     n[k] = (n[k] ?? 0) + 1;
   }
-  return Object.entries(n).map(([k, c]) => `${k} ${c}`).join(" · ");
+  return Object.entries(n).map(([k, c]) => `${tr(k)} ${c}`).join(" · ");
 }
 
 /** A run of steps: folded once done; while live, the newest few stay in view. */
@@ -139,7 +140,7 @@ export function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
     <div className={`tl-steps${open ? " is-open" : ""}`}>
       <button className="tl-steps-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <ChevronRight size={13} className={`tl-chev${open ? " is-open" : ""}`} />
-        <span>{open || !live ? `${tools.length} 步` : `前面还有 ${hidden} 步`}</span>
+        <span>{open || !live ? tr("{0} 步", tools.length) : tr("前面还有 {0} 步", hidden)}</span>
         <span className="tl-steps-sum">{stepsSummary(tools)}</span>
       </button>
       {shown.map((t) => <ToolRow key={t.ev.seq} ev={t.ev} result={t.result} />)}
@@ -155,7 +156,7 @@ function RunningBar({ task }: { task: Task }) {
     <div className={`run-bar is-${st}`} role="status">
       <StatusMark state={st} />
       <span className="run-bar-what">{activityLine(st, task.activity)}</span>
-      {task.turn_at && inTurn(task.status) && <span className="run-bar-time">已运行 {elapsed(task.turn_at, now)}</span>}
+      {task.turn_at && inTurn(task.status) && <span className="run-bar-time">{tr("已运行")} {elapsed(task.turn_at, now)}</span>}
     </div>
   );
 }
@@ -179,11 +180,11 @@ export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; appro
     try {
       const r = await api.decide(p.id, allow);
       setLocal(r.approval);
-      if (r.conflict === "already") setNote(`已在其他设备处理：${r.approval.status === "allowed" ? "允许" : r.approval.status === "denied" ? "拒绝" : "已过期"}`);
-      if (r.conflict === "expired") setNote("Agent 已不再等待（超时自动拒绝）");
+      if (r.conflict === "already") setNote(tr("已在其他设备处理：{0}", tr(r.approval.status === "allowed" ? "允许" : r.approval.status === "denied" ? "拒绝" : "已过期")));
+      if (r.conflict === "expired") setNote(tr("Agent 已不再等待（超时自动拒绝）"));
       onDecided();
     } catch (e) {
-      setNote(`操作失败：${(e as Error).message}`);
+      setNote(tr("操作失败：{0}", (e as Error).message));
     } finally {
       setBusy(false);
     }
@@ -195,18 +196,18 @@ export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; appro
       <div className="tl-approval-head">
         {shown === "allowed" ? <ShieldCheck size={15} /> : shown === "denied" ? <ShieldX size={15} /> : <ShieldAlert size={15} />}
         <span className="tl-approval-title">
-          {shown === "pending" ? "等待审批" : shown === "allowed" ? "已允许" : shown === "denied" ? "已拒绝" : "已过期（自动拒绝）"}
+          {shown === "pending" ? tr("等待审批") : shown === "allowed" ? tr("已允许") : shown === "denied" ? tr("已拒绝") : tr("已过期（自动拒绝）")}
           <span className="tl-approval-tool"> · {p.tool}</span>
         </span>
-        {shown === "pending" && left && <span className="tl-countdown" title="超时后自动拒绝">{left}</span>}
+        {shown === "pending" && left && <span className="tl-countdown" title={tr("超时后自动拒绝")}>{left}</span>}
         {a?.decided_by && shown !== "pending" && <span className="tl-approval-by">{a.decided_by}</span>}
       </div>
       <pre className="tl-pre tl-approval-input">{p.input}</pre>
       {p.reason && <div className="tl-approval-reason">{p.reason}</div>}
       {shown === "pending" && (
         <div className="tl-approval-actions">
-          <button className="btn btn-allow" disabled={busy} onClick={() => decide(true)}><Check size={14} /> 允许</button>
-          <button className="btn btn-ghost" disabled={busy} onClick={() => decide(false)}><X size={14} /> 拒绝</button>
+          <button className="btn btn-allow" disabled={busy} onClick={() => decide(true)}><Check size={14} /> {tr("允许")}</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => decide(false)}><X size={14} /> {tr("拒绝")}</button>
         </div>
       )}
       {note && <div className="tl-approval-note">{note}</div>}
@@ -216,7 +217,7 @@ export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; appro
 
 function StateDivider({ ev }: { ev: TaskEvent }) {
   const s = ev.payload.text;
-  const label = s === "running" ? "开始运行" : s === "idle" ? "本轮结束" : s === "failed" ? "运行失败" : s === "cancelled" ? "已取消" : s;
+  const label = s === "running" ? tr("开始运行") : s === "idle" ? tr("本轮结束") : s === "failed" ? tr("运行失败") : s === "cancelled" ? tr("已取消") : s;
   const detail = s === "running" ? ev.payload.input : s === "failed" ? ev.payload.input : "";
   return (
     <div className={`tl-state is-${s}`}>
@@ -233,13 +234,13 @@ export function EventView({ ev, learned }: { ev: TaskEvent; learned?: boolean })
     case "memory_context":
       return <MemoryContext items={p.included}/>;
     case "user":
-      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">已追加到本轮</small> : p.effort !== undefined && <small className="chat-queued">思考 · {effortName(p.effort)}</small>}<TurnMemory payload={p}/></div></div>;
+      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">{tr("已追加到本轮")}</small> : p.effort !== undefined && <small className="chat-queued">{tr("思考 ·")} {effortName(p.effort)}</small>}<TurnMemory payload={p}/></div></div>;
     case "text":
       return <div className="tl-text"><Md text={p.text ?? ""} /></div>;
     case "thinking":
       return (
         <details className="tl-thinking">
-          <summary><Brain size={13} /> 思考</summary>
+          <summary><Brain size={13} /> {tr("思考")}</summary>
           <div className="tl-thinking-body">{p.text}</div>
         </details>
       );
@@ -253,21 +254,21 @@ export function EventView({ ev, learned }: { ev: TaskEvent; learned?: boolean })
       return (
         <div className="tl-state is-team">
           <span className="tl-state-line" />
-          <span className="tl-state-label"><Users size={12} /> 第 {p.round} 轮：派出 {p.subtasks?.length ?? 0} 个子任务 · {clockTime(ev.at)}</span>
+          <span className="tl-state-label"><Users size={12} /> {tr("第 {0} 轮：派出 {1} 个子任务 ·", p.round, p.subtasks?.length ?? 0)} {clockTime(ev.at)}</span>
           <span className="tl-state-line" />
         </div>
       );
     case "team_results":
       return (
         <details className="tl-thinking tl-team-results">
-          <summary><Users size={13} /> 第 {p.round} 轮结果已交给主 Agent 汇总</summary>
+          <summary><Users size={13} /> {tr("第 {0} 轮结果已交给主 Agent 汇总", p.round)}</summary>
           <div className="tl-thinking-body"><Md text={p.text ?? ""}/></div>
         </details>
       );
     case "result":
       return (
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
-          <div className="tl-result-head">{p.is_error ? "失败" : "结果"}<TurnUsage {...p}/></div>
+          <div className="tl-result-head">{p.is_error ? tr("失败") : tr("结果")}<TurnUsage {...p}/></div>
           <Md text={p.text ?? ""} />
           {!learned && !p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
         </div>
@@ -295,7 +296,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
     if (!target?.can_send || target.id !== task.conversation_id) return;
     const t = text.trim();
     if (!t || state === "sending" || state === "sent") return;
-    if (target.source.startsWith("extension:") && !confirm(`确认以本人身份发送至「${target.title}」？\n\n${t}`)) return;
+    if (target.source.startsWith("extension:") && !confirm(tr("确认以本人身份发送至「{0}」？\n\n{1}", target.title, t))) return;
     if (!key.current || key.current.text !== t) key.current = { key: newOpKey(), text: t };
     setState("sending"); setErr("");
     try {
@@ -304,28 +305,28 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
     } catch (e) {
       if (e instanceof ApiError && e.status === 501) { setState("unsupported"); return; }
       if (e instanceof ApiError && ![409, 504].includes(e.status)) key.current = null;
-      setErr(e instanceof ApiError && e.status === 409 ? "这条回复还在发送中" : e instanceof ApiError && e.status === 504 ? e.message : `发送失败：${(e as Error).message}`);
+      setErr(e instanceof ApiError && e.status === 409 ? tr("这条回复还在发送中") : e instanceof ApiError && e.status === 504 ? e.message : tr("发送失败：{0}", (e as Error).message));
       setState("idle");
     }
   };
 
   return (
     <div className="reply-card">
-      <div className="reply-card-head"><Reply size={14} /> {target ? `发回 ${PLATFORM[target.platform]?.label ?? target.source} · ${target.title}` : "回复草稿"} <span className="muted">· 确认后发送</span></div>
+      <div className="reply-card-head"><Reply size={14} /> {target ? tr("发回 {0} · {1}", PLATFORM[target.platform]?.label ?? target.source, target.title) : tr("回复草稿")} <span className="muted">{tr("· 确认后发送")}</span></div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
       <div className="reply-card-actions">
         {state === "sent" ? (
-          <span className="reply-sent"><Check size={14} /> 已发送</span>
+          <span className="reply-sent"><Check size={14} /> {tr("已发送")}</span>
         ) : state === "unsupported" || (target && !target.can_send) ? (
           <>
-            <span className="muted">该渠道暂不支持发送，请复制后在客户端回复</span>
-            <button className="btn btn-ghost" onClick={() => navigator.clipboard?.writeText(text)}><Copy size={13} /> 复制</button>
+            <span className="muted">{tr("该渠道暂不支持发送，请复制后在客户端回复")}</span>
+            <button className="btn btn-ghost" onClick={() => navigator.clipboard?.writeText(text)}><Copy size={13} /> {tr("复制")}</button>
           </>
         ) : (
           <>
             {err && <span className="composer-err">{err}</span>}
             <button className="btn btn-primary" disabled={!target?.can_send || !text.trim() || state === "sending"} onClick={send}>
-              <SendHorizontal size={14} /> {state === "sending" ? "发送中…" : "发送"}
+              <SendHorizontal size={14} /> {state === "sending" ? tr("发送中…") : tr("发送")}
             </button>
           </>
         )}
@@ -417,7 +418,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
     if (task.status === "running" || task.status === "queued") {
       if (task.controls?.queue) {
         if (!steer && pending) {
-          setActionErr("已有待发消息，请先撤回或等待发送。");
+          setActionErr(tr("已有待发消息，请先撤回或等待发送。"));
           return;
         }
         void act(async () => {
@@ -433,7 +434,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       return;
     }
     if (!canContinue(task.status)) {
-      setActionErr("请先处理当前审批，草稿已保留。");
+      setActionErr(tr("请先处理当前审批，草稿已保留。"));
       return;
     }
     void act(async () => {
@@ -448,26 +449,27 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
     const state = deliveryState(deferred, taskId, input, !busy && task.status === "idle");
     if (state === "cancel" || !["running", "queued", "idle"].includes(task.status)) {
       defer(undefined);
-      setActionErr("等待结束，未发送。请核对会话和草稿。");
+      setActionErr(tr("等待结束，未发送。请核对会话和草稿。"));
     } else if (state === "send") {
       defer(undefined);
       submit();
     } else {
       const timer = setTimeout(() => {
-        defer(undefined); setActionErr("等待超时，未发送。草稿已保留。");
+        defer(undefined); setActionErr(tr("等待超时，未发送。草稿已保留。"));
       }, deferred.until - Date.now());
       return () => clearTimeout(timer);
     }
   }, [deferred, taskId, task?.status, busy, input]);
 
-  if (err && !task) return <div className="thread-empty error">加载失败：{err}</div>;
-  if (!task || task.id !== taskId) return <div className="thread-empty">加载中…</div>;
+  if (err && !task) return <div className="thread-empty error">{tr("加载失败：")}{err}</div>;
+  if (!task || task.id !== taskId) return <div className="thread-empty">{tr("加载中…")}</div>;
   const st = STATUS[task.status];
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
     !task.session_id && canContinue(task.status);
   const live = isLive(task.status);
   const canQueue = task.status === "running" || task.status === "queued";
-  const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? "Shift+Enter 换行" : idleKeys;
+  const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
+  const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const stop = () => {
     if (!busy && live) void act(() => api.taskCancel(task.id));
   };
@@ -490,36 +492,36 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           {live && <TurnStop kind={taskStopKind(task)} onStop={stop} disabled={busy}
             shortcut={!deferred && !task.id.startsWith("delivery-")}/>}
           {canContinue(task.status) && (
-            <button className="btn btn-quiet task-close" aria-label="关闭任务" title="关闭任务" disabled={busy} onClick={confirmClose.show}><Ban size={16} /><span>关闭任务</span></button>
+            <button className="btn btn-quiet task-close" aria-label={tr("关闭任务")} title={tr("关闭任务")} disabled={busy} onClick={confirmClose.show}><Ban size={16} /><span>{tr("关闭任务")}</span></button>
           )}
         </div>
       </header>
-      {confirmClose.open && <ActionDialog className="draft-confirm" title="关闭任务" busy={busy} onDismiss={confirmClose.close}>
-        <h3>关闭「{displayTitle ?? task.title}」？</h3>
-        <p>关闭后无法继续追问。{input && "本机还有未发送的草稿。"}</p>
+      {confirmClose.open && <ActionDialog className="draft-confirm" title={tr("关闭任务")} busy={busy} onDismiss={confirmClose.close}>
+        <h3>{tr("关闭「{0}」？", displayTitle ?? task.title)}</h3>
+        <p>{tr("关闭后无法继续追问。")}{input && tr("本机还有未发送的草稿。")}</p>
         <footer>
-          <button data-initial-focus className="btn btn-quiet" disabled={busy} onClick={confirmClose.close}>取消</button>
+          <button data-initial-focus className="btn btn-quiet" disabled={busy} onClick={confirmClose.close}>{tr("取消")}</button>
           <button className="btn btn-danger" disabled={busy || !canContinue(task.status)}
-            onClick={() => { confirmClose.close(); void act(() => api.taskClose(task.id)); }}>关闭任务</button>
+            onClick={() => { confirmClose.close(); void act(() => api.taskClose(task.id)); }}>{tr("关闭任务")}</button>
         </footer>
       </ActionDialog>}
       {task.parent_id && task.team?.role !== "note" && (
         <button className="task-parent" onClick={() => onParent(task.parent_id!)}>
-          <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
+          <ArrowUpLeft size={12} /> {tr("团队任务的第 {0} 轮子任务 · 返回主 Agent", task.team?.round ?? 1)}
         </button>
       )}
       {isLead(task) && <TeamPanel task={task} version={version} onOpen={onOpen} onChanged={onChanged} agentTitles={agentTitles} />}
       {task.workdir && (
-        <button className="task-workdir" title="复制工作目录路径" onClick={() => {
+        <button className="task-workdir" title={tr("复制工作目录路径")} onClick={() => {
           navigator.clipboard?.writeText(task.workdir).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }).catch(() => {});
         }}>
-          <Copy size={12} /> <span>{task.workdir}</span> {copied && <span className="task-copied">已复制</span>}
+          <Copy size={12} /> <span>{task.workdir}</span> {copied && <span className="task-copied">{tr("已复制")}</span>}
         </button>
       )}
 
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {rows.length === 0 && !task.error && <div className="thread-empty">{live ? "等待 Agent 输出…" : "暂无会话记录"}</div>}
+        {rows.length === 0 && !task.error && <div className="thread-empty">{live ? tr("等待 Agent 输出…") : tr("暂无会话记录")}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && isLive(task.status)} />
         ) : (
@@ -536,29 +538,29 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}
-      {task.id.startsWith("delivery-") ? <div className="composer">交付步骤只供查阅。需要修改时请在 Meego 交付页退回。</div> : <div className="composer task-composer">
+      {task.id.startsWith("delivery-") ? <div className="composer">{tr("交付步骤只供查阅。需要修改时请在 Meego 交付页退回。")}</div> : <div className="composer task-composer">
         {pending && <div className="delivery-wait" role="status">
-          <span className="pending-text">{pending.error || "已排到下一轮，可离开此页"} · {pending.text}</span>
+          <span className="pending-text">{pending.error || tr("已排到下一轮，可离开此页")} · {pending.text}</span>
           <button disabled={busy} onClick={() => act(async () => {
             await api.taskAction(taskId, { mode: "withdraw", ticket: pending.id });
             setInput(input ? input + "\n" + pending.text : pending.text);
             if (!input) {
               setPendingEffort(pending.effort === undefined ? "" : ":" + pending.effort);
             }
-          })}>{pending.error ? "取回草稿" : "撤回编辑"}</button>
+          })}>{pending.error ? tr("取回草稿") : tr("撤回编辑")}</button>
         </div>}
         {missingThread && <div role="status">
-          没有收到原会话编号，无法追问。请先在 {RUNTIME_LABEL[task.runtime]} 核对执行情况，避免重复提交。
-          <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>新建 {RUNTIME_LABEL[task.runtime]} 会话</a>
+          {tr("没有收到原会话编号，无法追问。请先在")} {RUNTIME_LABEL[task.runtime]} {tr("核对执行情况，避免重复提交。")}
+          <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>{tr("新建")} {RUNTIME_LABEL[task.runtime]} {tr("会话")}</a>
         </div>}
-        {(!missingThread || input) && <textarea rows={2} aria-label="继续会话" title={keys} readOnly={missingThread || busy} enterKeyHint="send" value={input} disabled={task.status === "done"}
-          placeholder={task.status === "done" ? "任务已关闭" : task.status === "waiting_approval" ? "等待审批中，可以先写草稿" :
-            ticket ? "补充本轮要求，或排到下一轮…" :
-            live ? "当前无法插话，可以排到下一轮" : isLead(task) ? "和主 Agent 讨论或调整计划…" : "继续追问或补充要求…"}
+        {(!missingThread || input) && <textarea rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy} enterKeyHint="send" value={input} disabled={task.status === "done"}
+          placeholder={task.status === "done" ? tr("任务已关闭") : task.status === "waiting_approval" ? tr("等待审批中，可以先写草稿") :
+            ticket ? tr("补充本轮要求，或排到下一轮…") :
+            live ? tr("当前无法插话，可以排到下一轮") : isLead(task) ? tr("和主 Agent 讨论或调整计划…") : tr("继续追问或补充要求…")}
           onChange={e => { defer(undefined); submission.dismiss(); setActionErr(""); setInput(e.target.value); }}
           onKeyDown={event => !missingThread && composerKeyDown(event, {
             submit: () => {
-              if (canQueue && !ticket) setActionErr(pending ? "已有待发消息，请先撤回或等待发送。" : noSteer);
+              if (canQueue && !ticket) setActionErr(pending ? tr("已有待发消息，请先撤回或等待发送。") : noSteer);
               else submit(!!ticket);
             },
             queue: canQueue ? () => submit() : undefined,
@@ -566,14 +568,14 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           })} />}
         {(actionErr || submission.error) && <span role="alert" className="composer-err">{actionErr || submission.error}</span>}
         {!missingThread && <div className="composer-toolbar">
-          {deferred ? <div role="status" className="delivery-wait">此任务仅支持留在页面等待，离开将取消待发<button onClick={() => defer(undefined)}>取消发送</button></div> :
+          {deferred ? <div role="status" className="delivery-wait">{tr("此任务仅支持留在页面等待，离开将取消待发")}<button onClick={() => defer(undefined)}>{tr("取消发送")}</button></div> :
             <>{enabled && <EffortPicker settingsHref={reasoningSettings} catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
               disabled={busy} retry={retry} onChange={level => { submission.dismiss(); setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
             <span className="key-guide">{keys}</span>
             <div className="composer-send">
-              {ticket && <button className="btn btn-quiet" aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`} disabled={busy || !input.trim() || !!pending} onClick={() => submit()}>排队</button>}
+              {ticket && <button className="btn btn-quiet" aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)} disabled={busy || !input.trim() || !!pending} onClick={() => submit()}>{tr("排队")}</button>}
               <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval" || (!ticket && !!pending && live)} onClick={() => submit(!!ticket)}>
-                {ticket ? "插话" : canQueue ? "排队" : "发送"}{(!canQueue || ticket) && <CornerDownLeft size={15} />}
+                {ticket ? tr("插话") : canQueue ? tr("排队") : tr("发送")}{(!canQueue || ticket) && <CornerDownLeft size={15} />}
               </button>
             </div></>}
         </div>}

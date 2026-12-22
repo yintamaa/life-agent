@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type Snapshot<T> = {
@@ -30,7 +31,7 @@ export function useQueryRecovery<T>(key: string | null, read: (key: string, sign
       // Keep stale results readable, but require a successful retry before library writes.
       controller.abort();
       active.current = undefined;
-      set(old => ({ ...old, busy: false, error: "后台刷新超时", failures: 1 }));
+      set(old => ({ ...old, busy: false, error: tr("后台刷新超时"), failures: 1 }));
     }, poll ? 20000 : 4000);
     const stopTimer = () => clearTimeout(timer);
     signal.addEventListener("abort", stopTimer, { once: true });
@@ -43,7 +44,7 @@ export function useQueryRecovery<T>(key: string | null, read: (key: string, sign
     } catch (e) {
       if (!controller.signal.aborted) set(old => ({ ...old, busy: false, slow: undefined, retrying: false,
         failures: (old.failures ?? 0) + 1,
-        error: (e instanceof Error && e.message) || "请检查连接" }));
+        error: (e instanceof Error && e.message) || tr("请检查连接") }));
     } finally {
       stopTimer();
       signal.removeEventListener("abort", stopTimer);

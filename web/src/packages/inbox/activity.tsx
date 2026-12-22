@@ -1,3 +1,4 @@
+import { tr, locale } from "@life-agent/language/locale";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, CheckCheck, RefreshCw, Search } from "lucide-react";
 import "./activity.css";
@@ -39,7 +40,7 @@ export function filterActivity(items: readonly Activity[], filter: Filter, searc
   const needle = search.trim().toLowerCase();
   return items.filter(row => (filter === "all" || (filter === "action" && needsAction(row)) ||
     (filter === "new" && !seen.has(marker(row))) || (filter === "automatic" && row.automatic)) &&
-    (!needle || [row.title, row.source, row.summary, row.preview, titles[row.kind]].join(" ").toLowerCase().includes(needle)));
+    (!needle || [row.title, row.source, row.summary, row.preview, tr(titles[row.kind])].join(" ").toLowerCase().includes(needle)));
 }
 
 export interface ActivityProps {
@@ -72,46 +73,46 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
   }
   const reset = () => { setFilter("all"); search(""); setLimit(40); };
   const failed = failure || state === "error" || state === "off";
-  const filters = [["all", "全部"], ["action", "待处理" + (action ? " " + action : "")],
-    ["new", "未读"], ["automatic", "自动任务"]] as const;
-  return <section className="activity-inbox" aria-label="会话动态">
+  const filters = [["all", tr("全部")], ["action", tr("待处理") + (action ? " " + action : "")],
+    ["new", tr("未读")], ["automatic", tr("自动任务")]] as const;
+  return <section className="activity-inbox" aria-label={tr("会话动态")}>
     <div className="activity-controls">
       <div className="activity-search"><Search size={16}/>
-        <input type="search" aria-label="搜索会话动态" placeholder="搜索会话和回复" value={query}
+        <input type="search" aria-label={tr("搜索会话动态")} placeholder={tr("搜索会话和回复")} value={query}
           onChange={e => { search(e.target.value); setLimit(40); }}/>
       </div>
-      <button type="button" className="icon-btn" disabled={busy} onClick={refresh} aria-label="刷新会话动态"><RefreshCw size={17}/></button>
+      <button type="button" className="icon-btn" disabled={busy} onClick={refresh} aria-label={tr("刷新会话动态")}><RefreshCw size={17}/></button>
       <button type="button" className="icon-btn" disabled={!unread.length} onClick={() => mark(unread)}
-        aria-label="将本机筛选结果标为已读" title="将本机筛选结果标为已读"><CheckCheck size={18}/></button>
+        aria-label={tr("将本机筛选结果标为已读")} title={tr("将本机筛选结果标为已读")}><CheckCheck size={18}/></button>
     </div>
-    <div className="activity-filters" role="group" aria-label="会话动态筛选">
+    <div className="activity-filters" role="group" aria-label={tr("会话动态筛选")}>
       {filters.map(([value, title]) => <button type="button" key={value} aria-pressed={filter === value}
         onClick={() => { setFilter(value); setLimit(40); }}>{title}</button>)}
     </div>
-    {failed && <div role="alert" className="notice">部分会话动态暂时无法更新，已保留上次的结果。
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={refresh}>重试</button></div>}
-    <div className="activity-list" role="list" aria-label="会话动态">
+    {failed && <div role="alert" className="notice">{tr("部分会话动态暂时无法更新，已保留上次的结果。")}
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={refresh}>{tr("重试")}</button></div>}
+    <div className="activity-list" role="list" aria-label={tr("会话动态")}>
       {rows.slice(0, limit).map(row => {
         const date = new Date(row.time);
         const isNew = !seen.has(marker(row));
         return <div role="listitem" key={row.id}>
           <button className="activity-item" type="button" onClick={() => { mark([row]); onOpen(row.id); }}>
-            <span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label="本机未读"/>}{titles[row.kind]}</span>
+            <span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label={tr("本机未读")}/>}{tr(titles[row.kind])}</span>
             <strong>{row.title}</strong>
             <ArrowUpRight size={16}/>
             {row.summary && <span className="activity-summary">{row.preview ?? row.summary}</span>}
-            <span className="activity-source">{row.automatic && "自动任务 · "}{row.source}</span>
-            {Number.isFinite(+date) && <time dateTime={row.time}>{date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}
+            <span className="activity-source">{row.automatic && tr("自动任务 ·") + " "}{row.source}</span>
+            {Number.isFinite(+date) && <time dateTime={row.time}>{date.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}
           </button>
         </div>;
       })}
-      {rows.length > limit && <button type="button" className="btn btn-ghost" onClick={() => setLimit(limit + 40)}>显示更多</button>}
+      {rows.length > limit && <button type="button" className="btn btn-ghost" onClick={() => setLimit(limit + 40)}>{tr("显示更多")}</button>}
       {!rows.length && <div className="activity-empty" role="status">
-        {state === "loading" || busy ? "正在更新会话动态…" : filter !== "all" || query ? <>
-          {query ? "没有匹配的动态" : filter === "new" ? "本机已全部读完" : "当前筛选下没有动态"}
-          <button type="button" className="btn btn-ghost" onClick={reset}>查看全部</button>
-        </> : !failed && <>还没有会话动态。新回复、待审批和失败提醒会显示在这里。
-          <button type="button" className="btn btn-primary" onClick={onCreate}>新建会话</button></>}
+        {state === "loading" || busy ? tr("正在更新会话动态…") : filter !== "all" || query ? <>
+          {query ? tr("没有匹配的动态") : filter === "new" ? tr("本机已全部读完") : tr("当前筛选下没有动态")}
+          <button type="button" className="btn btn-ghost" onClick={reset}>{tr("查看全部")}</button>
+        </> : !failed && <>{tr("还没有会话动态。新回复、待审批和失败提醒会显示在这里。")}
+          <button type="button" className="btn btn-primary" onClick={onCreate}>{tr("新建会话")}</button></>}
       </div>}
     </div>
   </section>;

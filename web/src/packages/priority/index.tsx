@@ -1,3 +1,4 @@
+import { tr, locale, isEnglish } from "@life-agent/language/locale";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./priority.css";
 
@@ -25,20 +26,20 @@ type Props = {
 };
 const labels = { open: "待处理", later: "稍后", waiting: "等回复", done: "已处理", ignored: "已忽略" };
 function time(at: number) {
-  return new Date(at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  return new Date(at).toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 function timing(item: Item, brief?: Brief) {
   const now = brief?.now ?? Date.now();
-  if (item.due > 0 ? item.due <= now : item.day && brief?.today && item.day < brief.today) return "已逾期";
-  if (item.due > 0 && item.due <= now + 7200000) return "两小时内截止";
-  if (item.rank < 2) return "紧急";
-  if (item.day && item.day === brief?.today) return "今天截止";
+  if (item.due > 0 ? item.due <= now : item.day && brief?.today && item.day < brief.today) return tr("已逾期");
+  if (item.due > 0 && item.due <= now + 7200000) return tr("两小时内截止");
+  if (item.rank < 2) return tr("紧急");
+  if (item.day && item.day === brief?.today) return tr("今天截止");
   return "";
 }
 
 function summaryText({ late, urgent, today }: Reminder["summary"]) {
-  return [late && `${late} 件逾期`, urgent && `${urgent} 件紧急`, today && `${today} 件今天截止`].filter(Boolean).join("，");
+  return [late && tr("{0} 件逾期", late), urgent && tr("{0} 件紧急", urgent), today && tr("{0} 件今天截止", today)].filter(Boolean).join(isEnglish() ? ", " : "，");
 }
 
 export function dailySummary(brief?: Brief) {
@@ -47,12 +48,12 @@ export function dailySummary(brief?: Brief) {
   const counts = brief.summary && summaryText(brief.summary);
   if (counts) return counts;
   if (!open.length) return "";
-  if (open.every(item => item.day && brief.today && item.day > brief.today)) return `接下来有 ${open.length} 件安排`;
-  return `有 ${open.length} 件事待跟进`;
+  if (open.every(item => item.day && brief.today && item.day > brief.today)) return tr("接下来有 {0} 件安排", open.length);
+  return tr("有 {0} 件事待跟进", open.length);
 }
 
 export function reminderText({ summary }: Reminder) {
-  return summaryText(summary) || (summary.undated ? `${summary.undated} 件事待跟进` : "");
+  return summaryText(summary) || (summary.undated ? tr("{0} 件事待跟进", summary.undated) : "");
 }
 
 export function reminderSeen(saved: string, day: string, attentionAt?: number) {
@@ -97,9 +98,9 @@ export function DailyReminder({ load, seen, dismiss, open }: {
     return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", update); };
   }, [load, seen]);
   if (!reminder || !reminderText(reminder)) return null;
-  return <aside className="priority-reminder" aria-label="每日提醒">
-    <button onClick={open}>今天 · {reminderText(reminder)} <span>查看 ›</span></button>
-    <button onClick={() => { dismiss(reminder.today); setReminder(undefined); }}>今天不再提示</button>
+  return <aside className="priority-reminder" aria-label={tr("每日提醒")}>
+    <button onClick={open}>{tr("今天 ·")} {reminderText(reminder)} <span>{tr("查看 ›")}</span></button>
+    <button onClick={() => { dismiss(reminder.today); setReminder(undefined); }}>{tr("今天不再提示")}</button>
   </aside>;
 }
 
@@ -136,7 +137,7 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
     try {
       await change(action);
       sequence.current++;
-      setNotice(action.state === "later" ? "一小时后回到待处理" : action.personal && action.state === "done" ? "已移至待办的「已完成」" : `已移至「${labels[action.state]}」`);
+      setNotice(action.state === "later" ? tr("一小时后回到待处理") : action.personal && action.state === "done" ? tr("已移至待办的「已完成」") : tr("已移至「{0}」", tr(labels[action.state])));
       if (previous === "open") setUndo({ ...action, revision: action.revision + 1, state: "open" });
       heading.current?.focus({ preventScroll: true });
     } catch (reason) { setError((reason as Error).message); }
@@ -146,83 +147,83 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
   const open = items.filter(item => item.state === "open");
   const urgent = open.filter(item => item.rank < 2).length;
   if (compact) return open.length > 0 ? <button className="priority-link" onClick={onExpand}>
-    <b>{urgent ? `${urgent} 件优先` : `${open.length} 件待办`}</b><span>{open[0].title}</span><span>›</span>
+    <b>{urgent ? tr("{0} 件优先", urgent) : tr("{0} 件待办", open.length)}</b><span>{open[0].title}</span><span>›</span>
   </button> : null;
   const current = items.filter(item => item.state === group);
   const hasGroups = items.length > open.length || group !== "open";
   const capture = home && setCapture && brief?.auto_todo !== undefined;
-  const method = brief ? brief.ai ? "飞书 AI 已开启，失败时用规则" : "本地规则 · 飞书 AI 未开启" : failed ? "状态未知" : "读取中";
-  return <section className={`priority${home ? " priority-home" : ""}`} aria-label="今日重点">
-    <header><h3 ref={heading} tabIndex={-1}>今日重点</h3>
-      {urgent > 0 && !home && <strong>{urgent} 件优先</strong>}
-      {home && brief && <span className="priority-total">{open.length ? `${open.length} 件待跟进` : "暂无待跟进"}</span>}
+  const method = brief ? brief.ai ? tr("飞书 AI 已开启，失败时用规则") : tr("本地规则 · 飞书 AI 未开启") : failed ? tr("状态未知") : tr("读取中");
+  return <section className={`priority${home ? " priority-home" : ""}`} aria-label={tr("今日重点")}>
+    <header><h3 ref={heading} tabIndex={-1}>{tr("今日重点")}</h3>
+      {urgent > 0 && !home && <strong>{urgent} {tr("件优先")}</strong>}
+      {home && brief && <span className="priority-total">{open.length ? tr("{0} 件待跟进", open.length) : tr("暂无待跟进")}</span>}
       {settings}
     </header>
     {capture && <details className="priority-setting">
-      <summary>聊天自动转待办 · {brief.auto_todo ? "已开启" : "已关闭"}</summary>
+      <summary>{tr("聊天自动转待办 ·")} {brief.auto_todo ? tr("已开启") : tr("已关闭")}</summary>
       <div className="priority-meta">{method}</div>
-      <p>新的私聊请求、群里提到你的请求和你的承诺可自动加入个人待办。关闭后保留已有待办，新的建议仍在今日重点。不会代发消息或派活。</p>
+      <p>{tr("新的私聊请求、群里提到你的请求和你的承诺可自动加入个人待办。关闭后保留已有待办，新的建议仍在今日重点。不会代发消息或派活。")}</p>
       {brief.editable ? <label><input type="checkbox" checked={brief.auto_todo} disabled={busy} onChange={async event => {
         const enabled = event.target.checked;
         setBusy(true); setNotice(""); setError(""); setUndo(undefined);
         try {
           await setCapture(enabled);
-          setNotice(enabled ? "已开启，后续新事项会自动加入待办" : "已关闭，已有待办保留");
+          setNotice(enabled ? tr("已开启，后续新事项会自动加入待办") : tr("已关闭，已有待办保留"));
         } catch (reason) { setError((reason as Error).message); }
         finally { setRefresh(value => value + 1); setBusy(false); }
-      }}/> 自动加入个人待办</label> : <p>请在工作台所在电脑或有管理权限的手机上修改。</p>}
+      }}/> {tr("自动加入个人待办")}</label> : <p>{tr("请在工作台所在电脑或有管理权限的手机上修改。")}</p>}
     </details>}
     <div className="priority-meta">{!capture && method + " · "}{sync}</div>
-    {!home && brief && !brief.ai && <div className="priority-meta">可在「分拣」开启 AI 识别更多请求</div>}
-    {failed && <div role="alert">刷新失败，{brief ? "显示上次结果" : "请重试"} <button onClick={() => setRefresh(value => value + 1)}>重试</button></div>}
+    {!home && brief && !brief.ai && <div className="priority-meta">{tr("可在「分拣」开启 AI 识别更多请求")}</div>}
+    {failed && <div role="alert">{tr("刷新失败，")}{brief ? tr("显示上次结果") : tr("请重试")} <button onClick={() => setRefresh(value => value + 1)}>{tr("重试")}</button></div>}
     {brief && (!home || hasGroups) && <div className="priority-switch">
       {(Object.keys(labels) as State[]).map(key => {
         const count = items.filter(item => item.state === key).length;
         return (count > 0 || key === "open" || group === key) && <button key={key} aria-pressed={key === group}
-          onClick={() => { setGroup(key); setMore(false); }}>{labels[key]} {count}</button>;
+          onClick={() => { setGroup(key); setMore(false); }}>{tr(labels[key])} {count}</button>;
       })}
     </div>}
     {error && <div role="alert">{error}</div>}
-    {notice && <div role="status">{notice} {undo && <button disabled={busy} onClick={() => void act(undo)}>撤销</button>}</div>}
-    {brief && current.length === 0 && !failed && (!home || group !== "open") && <p>{group === "open" ? "暂未发现需要优先处理的事项。" : "这一栏已清空"}</p>}
-    {(group === "done" || group === "ignored") && <small>仅显示最近 7 天的聊天事项</small>}
+    {notice && <div role="status">{notice} {undo && <button disabled={busy} onClick={() => void act(undo)}>{tr("撤销")}</button>}</div>}
+    {brief && current.length === 0 && !failed && (!home || group !== "open") && <p>{group === "open" ? tr("暂未发现需要优先处理的事项。") : tr("这一栏已清空")}</p>}
+    {(group === "done" || group === "ignored") && <small>{tr("仅显示最近 7 天的聊天事项")}</small>}
     {(more ? current : current.slice(0, 3)).map((item, index) => <article key={`${item.personal ? "personal" : "chat"}:${item.id}`}>
       {home && <span className="priority-order" aria-hidden>{index + 1}</span>}
       <div className="priority-meta">
         {group === "open" && timing(item, brief) && <b className={item.rank < 2 ? "urgent" : ""}>{timing(item, brief)}</b>}
-        {group === "open" && item.advice === "decide" && <b>需要你决定</b>}
-        {group === "open" && item.advice === "prepare" && <b>可先准备初稿</b>}
+        {group === "open" && item.advice === "decide" && <b>{tr("需要你决定")}</b>}
+        {group === "open" && item.advice === "prepare" && <b>{tr("可先准备初稿")}</b>}
         <span>{item.reason}</span>
         {home && item.chat && <span className="priority-origin">{[item.sender, item.chat].filter(Boolean).join(" · ")}</span>}
-        {group === "later" ? <span>{time(item.wake)} 提醒</span> : item.due > 0 ?
-          <span>{time(item.due)} 前</span> : item.day && (group !== "open" || timing(item, brief) !== "今天截止") && <span>{item.day} 截止</span>}
+        {group === "later" ? <span>{time(item.wake)} {tr("提醒")}</span> : item.due > 0 ?
+          <span>{tr("{0} 前", time(item.due))}</span> : item.day && (group !== "open" || timing(item, brief) !== tr("今天截止")) && <span>{tr("{0} 截止", item.day)}</span>}
       </div>
       {item.personal ? <button className="priority-title" onClick={() => onPersonal?.(item.id)}>{item.title}</button> :
       <details><summary>{item.title}</summary>
         <blockquote>{item.text}</blockquote>
-        {item.acceptance && <blockquote>我的回复 · {item.acceptance}</blockquote>}
+        {item.acceptance && <blockquote>{tr("我的回复 ·")} {item.acceptance}</blockquote>}
         <small>{item.sender} · {time(item.sent)}</small>
-        <button onClick={() => onChat(item.conversation)}>打开会话</button>
-        {group === "open" && <button disabled={busy} onClick={() => void act({ id: item.id, revision: item.revision, state: "ignored" }, item.state)}>忽略这条建议</button>}
+        <button onClick={() => onChat(item.conversation)}>{tr("打开会话")}</button>
+        {group === "open" && <button disabled={busy} onClick={() => void act({ id: item.id, revision: item.revision, state: "ignored" }, item.state)}>{tr("忽略这条建议")}</button>}
       </details>}
       <footer>{!home && <span title={item.chat}>{item.chat}</span>}
-        {item.todo_id && !item.personal && (onPersonal ? <button onClick={() => onPersonal(item.todo_id!)}>{item.automatic ? "已自动加入待办" : "查看待办"}</button> : <small>已加入待办</small>)}
+        {item.todo_id && !item.personal && (onPersonal ? <button onClick={() => onPersonal(item.todo_id!)}>{item.automatic ? tr("已自动加入待办") : tr("查看待办")}</button> : <small>{tr("已加入待办")}</small>)}
         {!item.todo_id && group === "open" && onCollect && <button disabled={busy} onClick={async () => {
           setBusy(true); setError(""); setNotice(""); setUndo(undefined);
           try { setNotice(await onCollect(item)); }
           catch (e) { setError((e as Error).message); }
           finally { setRefresh(value => value + 1); setBusy(false); }
-        }}>加入待办</button>}
+        }}>{tr("加入待办")}</button>}
         {group === "open" && onDelegate && !item.personal && item.reason !== "对方已撤销" && <button disabled={busy} onClick={() => onDelegate(item)}>
-          {item.advice === "decide" ? "让小刺列选项" : item.advice === "prepare" ? "让小刺起草" : "交给小刺"}
+          {item.advice === "decide" ? tr("让小刺列选项") : item.advice === "prepare" ? tr("让小刺起草") : tr("交给小刺")}
         </button>}
         {(item.personal ? ["done"] as const : group === "open" ? ["later", "waiting", "done"] as const : ["open"] as const).map(state =>
           <button key={state} disabled={busy} onClick={() => void act({ id: item.id, revision: item.revision, state, personal: item.personal ? item : undefined }, item.state)}>
-            {state === "open" ? "恢复" : state === "later" ? "稍后 1 小时" : state === "done" && (item.automatic || item.personal) ? "完成" : labels[state]}
+            {state === "open" ? tr("恢复") : state === "later" ? tr("稍后 1 小时") : state === "done" && (item.automatic || item.personal) ? tr("完成") : tr(labels[state])}
           </button>)}
       </footer>
     </article>)}
-    {current.length > 3 && <button className="priority-more" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "收起" : `查看全部 ${current.length} 件`}</button>}
-    {!home && <div className="priority-caption">需要看的会话</div>}
+    {current.length > 3 && <button className="priority-more" aria-expanded={more} onClick={() => setMore(!more)}>{more ? tr("收起") : tr("查看全部 {0} 件", current.length)}</button>}
+    {!home && <div className="priority-caption">{tr("需要看的会话")}</div>}
   </section>;
 }

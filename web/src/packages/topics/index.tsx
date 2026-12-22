@@ -1,3 +1,4 @@
+import { tr, locale } from "@life-agent/language/locale";
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, History, X } from "lucide-react";
 import "./topics.css";
@@ -45,26 +46,26 @@ export function TopicHistory({ current, resume, list, read, renderLine }: {
   }
   return <>
     <button aria-haspopup="dialog" onClick={() => { dialog.current?.showModal(); void show(); }}>
-      <History size={16}/>历史对话
+      <History size={16}/>{tr("历史对话")}
     </button>
-    <dialog className="topic-history" ref={dialog} aria-label="历史对话" onClose={() => { version.current++; }}>
+    <dialog className="topic-history" ref={dialog} aria-label={tr("历史对话")} onClose={() => { version.current++; }}>
       <header>
-        {selected && <button aria-label="返回列表" onClick={() => show()}><ArrowLeft size={18}/></button>}
-        <strong>{selected?.title || "历史对话"}</strong>
-        <button aria-label="关闭历史" onClick={() => dialog.current?.close()}><X size={18}/></button>
+        {selected && <button aria-label={tr("返回列表")} onClick={() => show()}><ArrowLeft size={18}/></button>}
+        <strong>{selected?.title || tr("历史对话")}</strong>
+        <button aria-label={tr("关闭历史")} onClick={() => dialog.current?.close()}><X size={18}/></button>
       </header>
       <section key={selected?.id}>
-        {loading ? <p role="status">读取中…</p> : error ? <p role="alert">{error}<button onClick={() => show(selected)}>重试</button></p>
+        {loading ? <p role="status">{tr("读取中…")}</p> : error ? <p role="alert">{error}<button onClick={() => show(selected)}>{tr("重试")}</button></p>
           : selected ? lines.length ? lines.map((line, i) =>
-            <article key={i}><b>{line.author}</b>{renderLine?.(line) ?? <p>{line.text}</p>}</article>) : <p>暂无对话内容</p>
+            <article key={i}><b>{line.author}</b>{renderLine?.(line) ?? <p>{line.text}</p>}</article>) : <p>{tr("暂无对话内容")}</p>
           : topics.length ? topics.map(topic =>
             <button key={topic.id} onClick={() => {
               if (topic.id !== current) return void show(topic);
               dialog.current?.close(); resume();
             }}>
               <span>{topic.title}</span>
-              <small>{new Date(topic.created).toLocaleString("zh-CN")} · {topic.id === current ? "继续对话" : "查看归档"}</small>
-            </button>) : <p>还没有历史对话</p>}
+              <small>{new Date(topic.created).toLocaleString(locale())} · {topic.id === current ? tr("继续对话") : tr("查看归档")}</small>
+            </button>) : <p>{tr("还没有历史对话")}</p>}
       </section>
     </dialog>
   </>;

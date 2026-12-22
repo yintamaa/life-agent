@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { calendarEvent, cardLink, feishuCard, isMessageCard, messageSummary, messageText } from "../packages/message-display";
 import { Md } from "../lib/md";
 import { Agenda, CalendarCard, richPreview } from "../packages/richtext";
@@ -56,29 +57,29 @@ export function FeishuSettings({ inline = false }: { inline?: boolean }) {
     catch { setTemporary(true); }
   };
   const fields = <div className="feishu-options">
-    <p>勾选后在聊天中直接显示。取消勾选不会删除消息，图片仍可点开查看。</p>
+    <p>{tr("勾选后在聊天中直接显示。取消勾选不会删除消息，图片仍可点开查看。")}</p>
     {options.map(([key, label, Icon]) => <label key={key}>
-      <Icon size={16} /><span>{label}</span>
+      <Icon size={16} /><span>{tr(label)}</span>
       <input type="checkbox" checked={prefs[key]} onChange={e => change({ ...prefs, [key]: e.target.checked })} />
     </label>)}
     <label>
-      <CheckCheck size={16} /><span>向飞书同步已读</span>
+      <CheckCheck size={16} /><span>{tr("向飞书同步已读")}</span>
       <input type="checkbox" checked={prefs.receipts} onChange={e => change({ ...prefs, receipts: e.target.checked })} />
     </label>
-    <p>开启后，在本机从列表点开飞书会话，会将聊天标为已读至已加载的最新来信，对方可见。后台同步和 AI 分拣不会上报。关闭后无法撤回已发送的回执。</p>
-    <div><small>{temporary ? "本次更改仅在当前页面生效" : "自动保存到此浏览器"}</small>
-      <button className="btn btn-ghost btn-sm" onClick={() => change(defaults)}>恢复默认</button>
+    <p>{tr("开启后，在本机从列表点开飞书会话，会将聊天标为已读至已加载的最新来信，对方可见。后台同步和 AI 分拣不会上报。关闭后无法撤回已发送的回执。")}</p>
+    <div><small>{temporary ? tr("本次更改仅在当前页面生效") : tr("自动保存到此浏览器")}</small>
+      <button className="btn btn-ghost btn-sm" onClick={() => change(defaults)}>{tr("恢复默认")}</button>
     </div>
   </div>;
   if (inline) return <details className="feishu-settings">
-    <summary><SlidersHorizontal size={15} />飞书内容<ChevronDown size={14} /></summary>{fields}
+    <summary><SlidersHorizontal size={15} />{tr("飞书内容")}<ChevronDown size={14} /></summary>{fields}
   </details>;
   return <>
-    <button className="btn btn-ghost" aria-label="飞书内容" title="飞书内容" onClick={() => dialog.current?.showModal()}>
-      <SlidersHorizontal size={15} /><span className="btn-label">飞书内容</span>
+    <button className="btn btn-ghost" aria-label={tr("飞书内容")} title={tr("飞书内容")} onClick={() => dialog.current?.showModal()}>
+      <SlidersHorizontal size={15} /><span className="btn-label">{tr("飞书内容")}</span>
     </button>
-    <dialog ref={dialog} className="modal handoff template-editor feishu-dialog" aria-label="飞书内容">
-      <div className="handoff-head">飞书内容<button className="handoff-x" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={16} /></button></div>
+    <dialog ref={dialog} className="modal handoff template-editor feishu-dialog" aria-label={tr("飞书内容")}>
+      <div className="handoff-head">{tr("飞书内容")}<button className="handoff-x" aria-label={tr("关闭")} onClick={() => dialog.current?.close()}><X size={16} /></button></div>
       {fields}
     </dialog>
   </>;
@@ -134,8 +135,8 @@ function MessageCard({ text, prefs }: { text: string; prefs: Preferences }) {
       <Md text={card.body} links={prefs.links} fallback={
         rows.map((line, i) => line === "——" ? <hr key={i} /> : <p key={i}>{cardLine(line, prefs.links)}</p>)
       }/>
-      {card.incomplete && <small>历史卡片仅保留了部分内容</small>}
-      {!rows.length && !card.incomplete && <small>原消息未提供可预览的正文</small>}
+      {card.incomplete && <small>{tr("历史卡片仅保留了部分内容")}</small>}
+      {!rows.length && !card.incomplete && <small>{tr("原消息未提供可预览的正文")}</small>}
     </div>
   </details>;
 }
@@ -145,7 +146,7 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
 }) {
   const sticker = m.type === "sticker";
   if (sticker || m.type === "image") {
-    if (!images) return <span className="im-unavailable">{sticker ? "表情包" : "图片"} · 暂无可用预览</span>;
+    if (!images) return <span className="im-unavailable">{sticker ? tr("表情包") : tr("图片")} {tr("· 暂无可用预览")}</span>;
     return <>{Array.from({ length: images }, (_, i) => renderImage(i, sticker ? prefs.stickers : prefs.images))}</>;
   }
   const event = calendarEvent(m.text);
@@ -162,7 +163,7 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
   const parts = text.split("[图片]");
   const used = Math.min(parts.length - 1, images);
   return <>{parts.map((part, i) => <Fragment key={i}>
-    {i > 0 && (i <= images ? renderImage(i - 1, prefs.inline) : "[图片]")}
+    {i > 0 && (i <= images ? renderImage(i - 1, prefs.inline) : tr("[图片]"))}
     <Md text={part} links={prefs.links} cards={prefs.cards} fallback={linked(part, prefs.links)}/>
   </Fragment>)}
     {Array.from({ length: images - used }, (_, i) => renderImage(used + i, prefs.inline))}

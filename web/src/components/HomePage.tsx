@@ -1,10 +1,11 @@
+import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
-import { ActivityDrawer, Overview, PairingLink } from "../packages/desk";
+import { ActivityDrawer, Overview, DeskActions } from "../packages/desk";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
-import { composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys } from "../packages/composer";
+import { composerKeyDown, composerHints, queueKey } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
 import { AppearancePicker } from "../packages/appearance";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
@@ -108,11 +109,11 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
     setBusy((b) => ({ ...b, [a.id]: true }));
     api.decide(a.id, allow)
       .then((r) => {
-        if (r.conflict === "already") setNote("这条已在其他设备上处理了");
-        else if (r.conflict === "expired") setNote("Agent 已不再等待这条审批");
-        else setNote(allow ? "已允许" : "已拒绝");
+        if (r.conflict === "already") setNote(tr("这条已在其他设备上处理了"));
+        else if (r.conflict === "expired") setNote(tr("Agent 已不再等待这条审批"));
+        else setNote(allow ? tr("已允许") : tr("已拒绝"));
       })
-      .catch((e) => setNote(`操作失败：${(e as Error).message}`))
+      .catch((e) => setNote(tr("操作失败：{0}", (e as Error).message)))
       .finally(() => { setBusy((b) => ({ ...b, [a.id]: false })); refresh.current(); onRefreshTasks(); });
   };
 
@@ -129,7 +130,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   const errors = sources.filter((s) => s.state === "error");
   const now = new Date();
   const hour = now.getHours();
-  const date = now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+  const date = now.toLocaleDateString(locale(), { month: "long", day: "numeric", weekday: "long" });
   const running = working.filter(a => a.state !== "needs").length;
   const read = readMood({
     approvals: approvals.length || (counts?.approvals ?? 0),
@@ -149,7 +150,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   const remaining = Math.max(0, (counts?.needs ?? 0) - needs.length) + Math.max(0, otherChats.length - 8);
   const askCount = approvals.length + notes.length + failed.length + planReady.length;
   const loadFailed = failedFeeds.needs || workFailed;
-  const sh = failedFeeds.sources ? { health: "off" as const, label: "渠道状态未知" } : sourceHealth(sources);
+  const sh = failedFeeds.sources ? { health: "off" as const, label: tr("渠道状态未知") } : sourceHealth(sources);
   const delegate = (item: Item) => {
     setDraft(prepareDraft(item.title, item.advice));
     setDraftError("");
@@ -161,42 +162,42 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
     <aside className="home-col home-side">
       <section aria-labelledby="h-work">
         <div className="desk-section">
-          <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
-          {!agentOff && <button type="button" onClick={() => { close(); onNavigate("agents?tab=usage"); }}>用量统计<ChevronRight size={14}/></button>}
+          <h2 className="home-h2" id="h-work"><Activity size={17}/>{tr("Agent 动态")} <span className="home-h2-count">{working.length}</span></h2>
+          {!agentOff && <button type="button" onClick={() => { close(); onNavigate("agents?tab=usage"); }}>{tr("用量统计")}<ChevronRight size={14}/></button>}
         </div>
-        {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
-          : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
-          : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无正在运行的手动会话</div>
+        {agentOff ? <div className="home-empty">{tr("还没有启用 Agent 协同")}</div>
+          : workFailed && working.length === 0 ? <div className="home-empty is-error">{tr("任务列表没加载出来")}</div>
+          : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">{tr("暂无正在运行的手动会话")}</div>
           : (
             <ul className="work-list">
               {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close(); onPeek(id); }} /></li>)}
-              {working.length === 0 && <li className="home-empty">暂无正在运行的手动会话</li>}
+              {working.length === 0 && <li className="home-empty">{tr("暂无正在运行的手动会话")}</li>}
               {idleOutside.length > 0 && (
                 <li>
                   <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
-                    {showIdle ? "收起" : `空闲会话 · ${idleOutside.length} 个`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
+                    {showIdle ? tr("收起") : tr("空闲会话 · {0} 个", idleOutside.length)} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
                   </button>
                 </li>
               )}
               {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close(); onPeek(id); }} /></li>)}
             </ul>
           )}
-        {past > 0 && <button className="ask-more" onClick={() => { close(); onSessions("历史"); }}>历史会话 · {past}<ChevronRight size={13}/></button>}
+        {past > 0 && <button className="ask-more" onClick={() => { close(); onSessions("历史"); }}>{tr("历史会话 ·")} {past}<ChevronRight size={13}/></button>}
       </section>
 
       <section aria-labelledby="h-src">
         <div className="desk-section">
-          <h2 className="home-h2" id="h-src">消息渠道</h2>
+          <h2 className="home-h2" id="h-src">{tr("消息渠道")}</h2>
           <span className={`health-${sh.health}`}><span className="status-dot" aria-hidden />{sh.label}</span>
         </div>
-        {failedFeeds.sources && <div className="home-empty is-error">渠道状态没刷新出来{sources.length ? "，下面是上次的结果" : ""}</div>}
-        {sources.length === 0 ? (!failedFeeds.sources && <div className="home-empty">还没有配置渠道</div>) : (
+        {failedFeeds.sources && <div className="home-empty is-error">{tr("渠道状态没刷新出来")}{sources.length ? tr("，下面是上次的结果") : ""}</div>}
+        {sources.length === 0 ? (!failedFeeds.sources && <div className="home-empty">{tr("还没有配置渠道")}</div>) : (
           <ul className="src-list">
             {[...sources].sort((a, b) => Number(b.state === "error") - Number(a.state === "error")).map((s) => (
               <li key={s.id} className={`src-row state-${s.state}${waitingForPhone(s) ? " is-waiting" : ""}`} title={s.state === "error" ? s.error : undefined}>
                 <PlatformMark platform={s.platform} size={14} />
                 <span className="src-name">{s.name}</span>
-                <span className="src-sub">{s.state === "error" ? "连不上" : s.state === "disabled" ? "未启用" : waitingForPhone(s) ? "等待首次上报" : relTime(s.last_sync_at)}</span>
+                <span className="src-sub">{s.state === "error" ? tr("连不上") : s.state === "disabled" ? tr("未启用") : waitingForPhone(s) ? tr("等待首次上报") : relTime(s.last_sync_at)}</span>
                 <span className="source-dot" />
               </li>
             ))}
@@ -205,7 +206,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
       </section>
 
       <section aria-labelledby="h-dev">
-        <h2 className="home-h2" id="h-dev">设备通知</h2>
+        <h2 className="home-h2" id="h-dev">{tr("设备通知")}</h2>
         <PushControl showUnsupported />
       </section>
     </aside>
@@ -216,6 +217,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   const steer = live && !!assistant?.ticket;
   const { stop, button: stopButton, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
   const queueButton = useRef<HTMLButtonElement>(null);
+  const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const composer = agentOff || onboarding ? null : (
     <form className="home-ask" onSubmit={(e) => {
       e.preventDefault();
@@ -238,12 +240,12 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
           queue: live ? () => event.currentTarget.form?.requestSubmit(queueButton.current ?? undefined) : undefined,
           stop,
         })} value={ask} readOnly={pending}
-        onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder={steer ? "补充本轮要求…" : live ? "当前无法插话，可以排队" : assistant?.can_start_topic ? "和小刺开始新话题…" : assistant?.main ? "继续小刺当前对话…" : "今天想让小刺做点什么？"} aria-label="让小刺去办" />
+        onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder={steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : assistant?.can_start_topic ? tr("和小刺开始新话题…") : assistant?.main ? tr("继续小刺当前对话…") : tr("今天想让小刺做点什么？")} aria-label={tr("让小刺去办")} />
       <div className="composer-send">
         {stopButton}
-        {steer && <button className="btn btn-quiet turn-action" ref={queueButton} type="submit" value="queue" disabled={pending || !ask.trim() || asking || stopping || models.incomplete} aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`}>排队</button>}
-        <button className={`btn btn-primary${live ? " turn-action" : ""}`} aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || stopping || models.incomplete)} aria-label={steer ? "立即插话" : live ? "排到下一轮" : "交给小刺"}>
-          {steer ? "插话" : live ? "排队" : <ArrowUp size={19} strokeWidth={2.2}/>}
+        {steer && <button className="btn btn-quiet turn-action" ref={queueButton} type="submit" value="queue" disabled={pending || !ask.trim() || asking || stopping || models.incomplete} aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>}
+        <button className={`btn btn-primary${live ? " turn-action" : ""}`} aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || stopping || models.incomplete)} aria-label={steer ? tr("立即插话") : live ? tr("排到下一轮") : tr("交给小刺")}>
+          {steer ? tr("插话") : live ? tr("排队") : <ArrowUp size={19} strokeWidth={2.2}/>}
         </button>
       </div>
       {models.picker}
@@ -253,38 +255,38 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   const highlights = (
     <InboxPriorities home sources={sources} onBrief={setBrief} onDelegate={delegate}
       onPersonal={id => onNavigate(`personal?item=${encodeURIComponent(id)}`)}
-      sourceStatus={!loaded ? "正在检查消息连接…" : failedFeeds.sources ? "消息连接状态未知，显示已保存事项" : undefined}
+      sourceStatus={!loaded ? tr("正在检查消息连接…") : failedFeeds.sources ? tr("消息连接状态未知，显示已保存事项") : undefined}
       onChat={id => {
-        api.conversation(id).then(onOpenConversation).catch(() => setNote("无法打开会话，原文仍在事项中"));
+        api.conversation(id).then(onOpenConversation).catch(() => setNote(tr("无法打开会话，原文仍在事项中")));
       }} />
   );
   return (
     <div className="page home">
       <header className="desk-top">
         <div className="desk-bar">
-          <Sun size={19}/><strong>今天</strong>
+          <Sun size={19}/><strong>{tr("今天")}</strong>
           <div className="desk-tools">
-            <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
-            <button className={hasDraft ? "has-draft" : undefined} aria-label={hasDraft ? "继续草稿" : "新建会话"} onClick={() => onNavigate("new")}><Plus size={20}/></button>
+            <ActivityDrawer label={errors.length ? tr("{0} 个渠道异常", errors.length) : tr("运行概览")}>{activity}</ActivityDrawer>
+            <button className={hasDraft ? "has-draft" : undefined} aria-label={hasDraft ? tr("继续草稿") : tr("新建会话")} onClick={() => onNavigate("new")}><Plus size={20}/></button>
             <AppearancePicker/>
-            <PairingLink/>
+            <DeskActions/>
           </div>
         </div>
       </header>
       <div className="home-scroll">
         <Overview meta={<>{date} · {greeting(hour)}</>}
           mascot={<Hedgehog mood={read.mood} size={90}/>}
-          title={!loaded ? "正在更新…" : summary || (askCount ? `有 ${askCount} 件事等你处理` : loadFailed ? "部分数据未加载" : "暂无待决事项")}>
+          title={!loaded ? tr("正在更新…") : summary || (askCount ? tr("有 {0} 件事等你处理", askCount) : loadFailed ? tr("部分数据未加载") : tr("暂无待决事项"))}>
           <div className="desk-summary">
-            {phoneMenu() && !!(approvals.length || counts?.approvals) && <a href="life-agent://phone/approvals">待我审批 {approvals.length || counts?.approvals}</a>}
-            <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} 条消息待看</button>
-            <span>·</span><span>{running} 个任务进行中</span>
+            {phoneMenu() && !!(approvals.length || counts?.approvals) && <a href="life-agent://phone/approvals">{tr("待我审批")} {approvals.length || counts?.approvals}</a>}
+            <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} {tr("条消息待看")}</button>
+            <span>·</span><span>{running} {tr("个任务进行中")}</span>
           </div>
         </Overview>
         {onboarding && <StartHere links={{ agent: "#/settings?setup=agent",
           phone: isAndroidApp() || isIOSApp() ? "" : "#/settings?setup=phone", personal: "#/personal" }}/>}
         {highlights}
-        <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
+        <dialog className="modal inbox-triage" ref={dialog} aria-label={tr("交给小刺")} onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
             event.preventDefault();
             if (pending || !draft.trim() || asking || models.incomplete) return;
@@ -292,41 +294,41 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
             setDraftError("");
             void assistantSubmissions.priority.run(() => models.send(draft.trim()), () => {
               dialog.current?.close();
-              setNote("已交给小刺，可在「小刺」查看进展。事项仍保留在今日重点。");
+              setNote(tr("已交给小刺，可在「小刺」查看进展。事项仍保留在今日重点。"));
             }).finally(() => {
               setDraftError(assistantSubmissions.priority.snapshot().error);
               setAsking(false);
             });
           }}>
-            <header className="handoff-head">交给小刺</header>
+            <header className="handoff-head">{tr("交给小刺")}</header>
             <div className="handoff-body">
-              <label>核对内容后，使用首页选中的模型发送给小刺
+              <label>{tr("核对内容后，使用首页选中的模型发送给小刺")}
                 <textarea rows={6} value={draft} disabled={asking} onChange={event => setDraft(event.target.value)} />
               </label>
-              {models.incomplete && <p>请先在首页输入框下方补全小刺模型设置。</p>}
-              {pending && !asking && <div role="status">正在给小刺发送消息，请稍候。</div>}
+              {models.incomplete && <p>{tr("请先在首页输入框下方补全小刺模型设置。")}</p>}
+              {pending && !asking && <div role="status">{tr("正在给小刺发送消息，请稍候。")}</div>}
               {draftError && <div role="alert">{draftError}</div>}
             </div>
             <footer className="handoff-foot">
-              <button className="btn btn-quiet" type="button" disabled={asking} onClick={() => dialog.current?.close()}>取消</button>
-              <button className="btn btn-primary" disabled={pending || asking || !draft.trim() || models.incomplete}>{asking ? "发送中…" : "确认交给小刺"}</button>
+              <button className="btn btn-quiet" type="button" disabled={asking} onClick={() => dialog.current?.close()}>{tr("取消")}</button>
+              <button className="btn btn-primary" disabled={pending || asking || !draft.trim() || models.incomplete}>{asking ? tr("发送中…") : tr("确认交给小刺")}</button>
             </footer>
           </form>
         </dialog>
-        {accepted && <div className="notice home-note" role="status">已交给小刺，可在「小刺」查看进展。<button type="button" className="btn btn-quiet" onClick={submission.dismiss}>知道了</button></div>}
-        {pending && <div className="notice home-note" role="status">正在交给小刺…</div>}
-        {sendError && <div className="notice home-note" role="alert">发送未确认，草稿已保留。请先查看小刺对话再重试。{sendError}</div>}
+        {accepted && <div className="notice home-note" role="status">{tr("已交给小刺，可在「小刺」查看进展。")}<button type="button" className="btn btn-quiet" onClick={submission.dismiss}>{tr("知道了")}</button></div>}
+        {pending && <div className="notice home-note" role="status">{tr("正在交给小刺…")}</div>}
+        {sendError && <div className="notice home-note" role="alert">{tr("发送未确认，草稿已保留。请先查看小刺对话再重试。")}{sendError}</div>}
         {note && <div className="notice home-note" role="status">{note}</div>}
 
         <div className="desk-switch">
-          <button aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>待处理 <span>{askCount}</span></button>
-          <button aria-pressed={section === "messages"} onClick={() => setSection("messages")}>消息 <span>{counts?.needs ?? needs.length}</span></button>
+          <button aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount}</span></button>
+          <button aria-pressed={section === "messages"} onClick={() => setSection("messages")}>{tr("消息")} <span>{counts?.needs ?? needs.length}</span></button>
         </div>
-        <section className="home-col" aria-label={section === "messages" ? "消息" : "待你决策"}>
+        <section className="home-col" aria-label={section === "messages" ? tr("消息") : tr("待你决策")}>
           <div hidden={section !== "decisions"}>
-            {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? "消息" : "Agent 任务"}没加载出来，下面的列表可能不全</div>}
+            {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? tr("消息") : tr("Agent 任务")}{tr("没加载出来，下面的列表可能不全")}</div>}
             {askCount === 0 ? (
-              !workFailed && <div className="home-empty">{loaded ? "暂无需要你决定的事项" : "加载中…"}</div>
+              !workFailed && <div className="home-empty">{loaded ? tr("暂无需要你决定的事项") : tr("加载中…")}</div>
             ) : (
               <ul className="ask-list">
                 {approvals.map((a) => (
@@ -334,17 +336,17 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
                     <div className="ask-head">
                       <ShieldAlert size={15} className="ask-icon tone-warn" />
                       <span className="ask-title">
-                        <b className="ask-kind">{a.tool}</b><span className="ask-kind">等你批准</span>
+                        <b className="ask-kind">{a.tool}</b><span className="ask-kind">{tr("等你批准")}</span>
                         {a.task_title && <button className="ask-link" onClick={() => onPreview(a.task_id)}> · {a.task_title}</button>}
                       </span>
                       <span className="ask-time">{relTime(a.created_at)}</span>
                     </div>
-                    <div className="desk-risk">允许后，Agent 将使用 {a.tool} 执行本次请求。{!a.input && "未提供具体参数，请先核对上下文。"}</div>
+                    <div className="desk-risk">{tr("允许后，Agent 将使用")} {a.tool} {tr("执行本次请求。")}{!a.input && tr("未提供具体参数，请先核对上下文。")}</div>
                     {a.input && <code className="ask-code">{a.input}</code>}
                     <div className="ask-actions">
-                      <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}>允许</button>
-                      <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>拒绝</button>
-                      <button className="btn btn-quiet" onClick={() => onPreview(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
+                      <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}>{tr("允许")}</button>
+                      <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>{tr("拒绝")}</button>
+                      <button className="btn btn-quiet" onClick={() => onPreview(a.task_id)}>{tr("看上下文")} <ChevronRight size={13} /></button>
                     </div>
                   </li>
                 ))}
@@ -353,7 +355,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
                     <button className="ask ask-row" onClick={() => onNavigate("xiaoci?topic=current")}>
                       <ClipboardList size={15} className="ask-icon tone-warn" />
                       <span className="ask-main">
-                        <span className="ask-title"><b className="ask-kind">任务待你确认</b> · {n.title}</span>
+                        <span className="ask-title"><b className="ask-kind">{tr("任务待你确认")}</b> · {n.title}</span>
                         {n.reason && <span className="ask-sub">{n.reason}</span>}
                       </span>
                       <span className="ask-time">{relTime(n.updated_at)}</span>
@@ -364,7 +366,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
                   <li key={t.id}>
                     <button className="ask ask-row" onClick={() => onPreview(t.id)}>
                       <Users size={15} className="ask-icon tone-warn" />
-                      <span className="ask-title"><b className="ask-kind">团队计划待确认</b> · {t.title}</span>
+                      <span className="ask-title"><b className="ask-kind">{tr("团队计划待确认")}</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
                     </button>
                   </li>
@@ -373,7 +375,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
                   <li key={t.id}>
                     <button className="ask ask-row" onClick={() => onPreview(t.id)}>
                       <AlertTriangle size={15} className="ask-icon tone-err" />
-                      <span className="ask-title"><b className="ask-kind">任务失败</b> · {t.title}</span>
+                      <span className="ask-title"><b className="ask-kind">{tr("任务失败")}</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
                     </button>
                   </li>
@@ -382,12 +384,12 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
             )}
           </div>
           <div hidden={section !== "messages"}>
-            {failedFeeds.needs && <div className="home-empty is-error" role="alert">消息未能刷新，列表可能不全</div>}
+            {failedFeeds.needs && <div className="home-empty is-error" role="alert">{tr("消息未能刷新，列表可能不全")}</div>}
             <div className="desk-section">
-              <h2 className="home-h2">需要看的会话</h2>
-              <button onClick={() => onNavigate("messages")}>全部消息 <ArrowUpRight size={14}/></button>
+              <h2 className="home-h2">{tr("需要看的会话")}</h2>
+              <button onClick={() => onNavigate("messages")}>{tr("全部消息")} <ArrowUpRight size={14}/></button>
             </div>
-            {loaded && !failedFeeds.needs && !otherChats.length && !remaining && <div className="home-empty">暂无其他需要看的会话</div>}
+            {loaded && !failedFeeds.needs && !otherChats.length && !remaining && <div className="home-empty">{tr("暂无其他需要看的会话")}</div>}
             <ul className="ask-list">
               {otherChats.slice(0, 8).map((c) => (
                 <li key={c.id}>
@@ -396,7 +398,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
                     <span className="ask-main">
                       <span className="ask-title">
                         <b>{c.title}</b>
-                        {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />我</span>}
+                        {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />{tr("我")}</span>}
                       </span>
                       <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx")}</span>
                     </span>
@@ -405,7 +407,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
                 </li>
               ))}
               {remaining > 0 && (
-                <li><button className="ask-more" onClick={() => onNavigate("messages")}>还有 {remaining} 条，去消息里看 <ChevronRight size={13} /></button></li>
+                <li><button className="ask-more" onClick={() => onNavigate("messages")}>{tr("还有")} {remaining} {tr("条，去消息里看")} <ChevronRight size={13} /></button></li>
               )}
             </ul>
           </div>

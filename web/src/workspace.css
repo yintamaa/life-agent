@@ -132,7 +132,7 @@
   .agent-panel:has(.task-conversation) > .agent-panel-bar:not(:has(.desk-pair)) button {
     pointer-events: auto; width: 44px; height: 44px; justify-content: center;
   }
-  .agent-panel:has(.task-conversation) > .agent-panel-bar:not(:has(.desk-pair)) .icon-btn:last-child { order: -1; }
+  .agent-panel:has(.task-conversation) > .agent-panel-bar:not(:has(.desk-pair)) .panel-close { order: -1; }
   .agent-panel:has(.task-conversation) > .agent-panel-bar:not(:has(.desk-pair)) .agent-panel-label { visibility: hidden; }
   .agent-panel:has(.task-conversation) > .agent-panel-bar:not(:has(.desk-pair)) .btn span { display: none; }
   .agent-panel:not(:has(.desk-pair)) .task-conversation {
@@ -140,7 +140,7 @@
     padding: 2px 4px 9px 52px; flex: none;
   }
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-title { display: contents; }
-  .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-actions { margin-right: 88px; min-height: 44px; }
+  .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-actions { margin-right: 146px; min-height: 44px; }
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-meta { grid-row: 2; grid-column: 1/-1; }
   .app .task-detail .composer-send .btn-primary { min-height: 44px; }
   .app .task-detail .composer-send .btn-primary svg { display: none; }
