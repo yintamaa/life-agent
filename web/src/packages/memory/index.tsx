@@ -24,6 +24,27 @@ export function appendMemoryEvents<T extends { payload: {
   });
 }
 
+// Acknowledgements of a handled preference do not need a second save
+// action. Preserve it for regular results, tool work and mixed/queued turns.
+export function memoryReplies(events: ReadonlyArray<{
+  type: string; seq: number; payload: { memory?: Receipt; queued?: boolean; mode?: string; text?: string };
+}>) {
+  const handled = new Set<number>();
+  let preference = false;
+  for (const { type, seq, payload } of events) {
+    if (type === "user") {
+      preference = !payload.mode && !payload.queued &&
+        ["saved", "replaced", "forgotten", "inferred", "unchanged"].includes(payload.memory?.action ?? "");
+    } else if (type === "result") {
+      if (preference && (payload.text?.length ?? 0) <= 160) handled.add(seq);
+      preference = false;
+    } else if (type === "tool" || type === "error" || type === "approval") {
+      preference = false;
+    }
+  }
+  return handled;
+}
+
 export function memoryError(e: unknown) {
   const message = e instanceof Error ? e.message : "";
   switch (message) {

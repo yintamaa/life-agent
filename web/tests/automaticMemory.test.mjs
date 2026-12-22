@@ -71,3 +71,14 @@ test("a live correction retires the earlier undo button and stale context label"
   assert.equal(forgotten[0].payload.memory_changed, true);
   assert.equal(forgotten[2].payload.memory_changed, undefined);
 });
+
+test("already handled preferences have no duplicate save action on brief acknowledgements", async t => {
+  const { memoryReplies } = await load(t, "memory");
+  const request = { type:"user", seq:1, payload:{ memory:{ action:"saved" } } };
+  const ack = { type:"result", seq:3, payload:{ text:"好的" } };
+  assert.deepEqual([...memoryReplies([request, {type:"memory_context", seq:2, payload:{}}, ack])], [3]);
+  assert.equal(memoryReplies([request, {type:"tool", seq:2, payload:{}}, ack]).size, 0);
+  assert.equal(memoryReplies([{...request, payload:{...request.payload, queued:true}},ack]).size,0);
+  assert.equal(memoryReplies([request,{...ack,payload:{text:"结果".repeat(128)}}]).size,0);
+  assert.equal(memoryReplies([{...request,payload:{memory:{action:"failed"}}},ack]).size,0);
+});

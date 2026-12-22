@@ -10,7 +10,7 @@ import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { appendMemoryEvents, MemoryContext } from "../packages/memory";
+import { appendMemoryEvents, MemoryContext, memoryReplies } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
@@ -217,6 +217,7 @@ function ReplyProgress({ events, state }: { events: TaskEvent[]; state: Assistan
 function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[]; state: AssistantState; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  const handled = memoryReplies(events);
   const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error", "memory_context"].includes(e.type));
   return (
     <div className="chat">
@@ -236,7 +237,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             return (
               <div key={e.seq} className="chat-row is-xiaoci">
                 <Hedgehog mood="idle" size={32} animate={false} className="chat-avatar" />
-                <div className="chat-bubble is-md"><Md text={text} /><Contribute text={text} source={"小刺回复 · " + e.at} /><TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span></div>
+                <div className="chat-bubble is-md"><Md text={text} />{!handled.has(e.seq) && <Contribute text={text} source={"小刺回复 · " + e.at} />}<TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span></div>
               </div>
             );
           }
