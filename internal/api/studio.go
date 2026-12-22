@@ -50,11 +50,16 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		learning, err := s.Store.Learning(ctx)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 		handoff, _ := s.Store.Cursor(ctx, "knowledge", "handoff")
 		w.Header().Set("Cache-Control", "no-store")
 		auto, _ := s.Store.Cursor(ctx, "knowledge", "digest")
 		digest, _ := s.Store.LastDigest(ctx)
-		writeJSON(w, map[string]any{"digest": digest, "auto": auto == "yes", "items": list, "last": last, "handoff": handoff == "yes"})
+		writeJSON(w, map[string]any{"learning": learning, "digest": digest, "auto": auto == "yes", "items": list, "last": last, "handoff": handoff == "yes"})
 	})
 	mux.HandleFunc("POST /api/knowledge/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var k store.Knowledge
@@ -67,6 +72,8 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		switch r.PathValue("action") {
 		case "save":
 			out, err = s.Store.SaveKnowledge(ctx, k)
+		case "undo":
+			err = s.Store.UndoMemory(ctx, k.ID, k.Updated)
 		case "delete":
 			err = s.Store.DeleteKnowledge(ctx, k.ID, k.Updated)
 		case "review":
@@ -76,12 +83,16 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 				return
 			}
 			out, err = s.Work.StartDigest(ctx, time.Now())
-		case "handoff", "digest":
+		case "handoff", "digest", "learning":
 			if k.State != "yes" && k.State != "no" {
 				writeErr(w, 400, "选项无效")
 				return
 			}
-			err = s.Store.SetCursor(ctx, "knowledge", r.PathValue("action"), k.State)
+			if r.PathValue("action") == "learning" {
+				err = s.Store.SetLearning(ctx, k.State == "yes")
+			} else {
+				err = s.Store.SetCursor(ctx, "knowledge", r.PathValue("action"), k.State)
+			}
 		default:
 			writeErr(w, 404, "无此操作")
 			return

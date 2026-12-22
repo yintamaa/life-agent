@@ -33,18 +33,21 @@ export async function checkHandoff(page, width, entry, failures, record, measure
     if (entry === "todo") {
       const team = dialog.getByRole("checkbox", { name: /团队模式/ });
       await team.check();
-      const auto = dialog.getByRole("checkbox", { name: /计划出来后直接开始/ });
-      await auto.check();
+      const review = dialog.getByRole("checkbox", { name: /先看计划/ });
+      if (await review.isChecked() || await submit.innerText() !== "生成计划并执行") fail("直接派活没有默认执行");
+      await review.check();
+      if (await submit.innerText() !== "只生成计划") fail("先看计划仍会直接执行");
+      await review.uncheck();
       const leads = dialog.locator(".preset:enabled");
       await leads.nth(1).click();
-      const transferred = await auto.isChecked();
+      const transferred = !await review.isChecked();
       measure("todo.transferredAutoStart", Number(transferred), 0);
       if (transferred) fail("切换主持人后误继承自动分派");
       await leads.first().click();
-      if (!await auto.isChecked()) fail("切回主持人后未恢复原选择");
+      if (await review.isChecked()) fail("切回主持人后未恢复原选择");
       await team.uncheck();
       await team.check();
-      if (await auto.isChecked()) fail("退出团队模式后仍保留自动分派");
+      if (!await review.isChecked()) fail("退出团队模式后仍保留自动分派");
       await team.uncheck();
     }
     await goal.fill("模拟派活 " + entry);

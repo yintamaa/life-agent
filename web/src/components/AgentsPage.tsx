@@ -18,7 +18,7 @@ import { TemplateEditor, templateLabel } from "./TemplateEditor";
 
 const tabs = [
   { key: "resident", icon: Bot, label: templateLabel.resident, hint: "给常用的 Agent 留一个固定会话，随时续聊，也可以让它定时执行指令。" },
-  { key: "team", icon: Users, label: "团队", hint: "选择团队，写下目标。确认计划后，成员才会开始执行。" },
+  { key: "team", icon: Users, label: "团队", hint: "写下目标，团队自动拆解、执行并汇总。也可以先看计划。" },
   { key: "workflow", icon: Workflow, label: "工作流", hint: "按步骤安排 Agent 和团队接力。要用新消息触发，请在对应会话打开「消息规则」。" },
   { key: "runs", icon: History, label: "运行记录", hint: "查看工作流的每一步，确认下一步或重试失败的步骤。" },
   { key: "usage", icon: ChartColumn, label: "用量统计", hint: "" },

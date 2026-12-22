@@ -71,3 +71,6 @@
 .studio-dialog .btn.btn-primary[aria-disabled="true"]:not(:disabled) {
   background:var(--active); color:var(--text-2); box-shadow:none; cursor:not-allowed; transform:none;
 }
+
+.memory-list .studio-card small a { color:var(--accent); text-decoration:none; display:inline-block; padding:5px 0; }
+.memory-list .studio-card small a:hover { text-decoration:underline; }

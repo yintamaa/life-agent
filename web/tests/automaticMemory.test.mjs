@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+async function load(t, name) {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => server.close());
+  return server.ssrLoadModule("/src/packages/" + name);
+}
+
+test("memory has scope and undo, no speculative confirmation or stale title", async t => {
+  const { MemoryReceipt, MemoryContext, LearningSwitch, audience } = await load(t, "memory");
+  assert.equal(audience({ project: "repo" }), "仅小刺 · #repo");
+  assert.equal(audience({ shared: true, project: "repo" }), "项目 repo");
+  const receipt = { action: "saved", id: "a", updated: 10, project: "repo", shared: true };
+  const render = props => renderToStaticMarkup(createElement(MemoryReceipt, { receipt, href: "#/memory", ...props }));
+  assert.match(render(), /已记住.*项目 repo.*撤销/);
+  assert.doesNotMatch(render(), /确认/);
+  assert.doesNotMatch(render({ changed: true }), /撤销/);
+  assert.doesNotMatch(render({ receipt: { action: "paused" } }), /已记住/);
+  assert.match(render({ receipt: { action: "failed" } }), /未能保存/);
+  assert.equal(render({ receipt: undefined }), "");
+  const references = renderToStaticMarkup(createElement(MemoryContext, { items: [
+    { id: "old", updated: 1 }, { id: "active", title: "核对<版本>", project: "repo", updated: 2 }
+  ] }));
+  assert.match(references, /2 条记忆/);
+  assert.match(references, /原版本已变更或移除/);
+  assert.match(references, /核对&lt;版本&gt;/);
+  const paused = renderToStaticMarkup(createElement(LearningSwitch, { enabled: false, busy: false }));
+  assert.match(paused, /role="switch" aria-label="自动记忆" aria-checked="false"/);
+  assert.match(paused, /跳过暂停期间/);
+});
+
+test("team action freezes the shown members and respects plan-only, IM and changed recipients", async t => {
+  const { dispatchChoice } = await load(t, "team-dispatch");
+  const team = { id: "example", members: ["dev", "test"] };
+  const current = dispatchChoice("lead", team, false);
+  assert.deepEqual(current.fields, { team_id: "example", team_target: { agent: "lead", members: ["dev", "test"] }, auto_start: true });
+  const plan = { recipient: current.recipient, execute: false };
+  assert.equal(dispatchChoice("lead", team, false, plan).execute, false);
+  assert.equal(dispatchChoice("lead", team, true).execute, false);
+  assert.equal(dispatchChoice("lead", undefined, true).execute, false);
+  assert.equal(dispatchChoice("lead", undefined, false).execute, true);
+  assert.equal(dispatchChoice("", undefined, false).execute, false);
+  const consent = { recipient: current.recipient, execute: true };
+  for (const change of [dispatchChoice("other", team, false, consent),
+    dispatchChoice("lead", { ...team, members: ["new"] }, false, consent),
+    dispatchChoice("lead", team, true, consent)]) assert.equal(change.execute, false);
+});
+
+test("a live correction retires the earlier undo button and stale context label", async t => {
+  const { appendMemoryEvents } = await load(t, "memory");
+  const initial = [
+    { payload: { memory: { id: "old", action: "saved" } } },
+    { payload: { included: [{ id: "old", title: "旧版" }, { id: "other", title: "其他" }] } },
+  ];
+  const events = appendMemoryEvents(initial, [{ payload: { memory: { id: "new", action: "replaced", replaced_id: "old" } } }]);
+  assert.equal(events[0].payload.memory_changed, true);
+  assert.equal(events[1].payload.included[0].title, undefined);
+  assert.equal(events[1].payload.included[1].title, "其他");
+  assert.equal(events[2].payload.memory_changed, undefined);
+  assert.equal(initial[1].payload.included[0].title, "旧版");
+});

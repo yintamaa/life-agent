@@ -158,7 +158,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
         await shot("team");
         await activate("交给团队");
         await page.locator(".handoff textarea").fill("评审这次派活流程，检查移动端键盘和取消后的焦点。");
-        await button("生成计划").waitFor();
+        await button("生成计划并执行").waitFor();
         await page.locator(".handoff-team").getByText(/交互设计/).waitFor();
         await shot("handoff");
         await page.keyboard.press("Escape");
@@ -196,14 +196,14 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
         await page.evaluate(() => window.failAttempt());
         await page.locator(".handoff [role=alert]").filter({ hasText: "任务正在创建中" }).waitFor();
         await page.getByText("模拟节点加载失败", { exact: true }).waitFor();
-        await activate("生成计划");
+        await activate("生成计划并执行");
         if (!await page.evaluate(() => window.attempts.length === 2 && window.attempts[0].key &&
-            window.attempts[0].key === window.attempts[1].key && window.attempts[1].body.team_id &&
+            window.attempts[0].key === window.attempts[1].key && window.attempts[1].body.team_id && window.attempts[1].body.auto_start && window.attempts[1].body.team_target?.members?.length &&
             window.attempts[1].body.instruction === "模拟派活，验证重复提交")) failures.push(width + " 重试意图变化");
         await page.evaluate(() => window.failAttempt());
         await page.getByText("模拟网络中断", { exact: true }).waitFor();
         await page.locator(".handoff textarea").fill("新的派活意图");
-        await activate("生成计划");
+        await activate("生成计划并执行");
         if (!await page.evaluate(() => window.attempts.length === 3 && window.attempts[2].key !== window.attempts[1].key))
           failures.push(width + " 修改目标后复用了旧请求");
         await page.evaluate(() => window.failAttempt());

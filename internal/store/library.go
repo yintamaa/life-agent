@@ -144,7 +144,7 @@ type Collection struct {
 func (s *Store) Collections(ctx context.Context) ([]Collection, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT k.*,coalesce(s.link,''),coalesce(r.file,''),coalesce(r.title,'')
  FROM knowledge k LEFT JOIN library_refs r ON r.item=k.id LEFT JOIN library_sources s ON s.id=r.origin
- WHERE k.state IN ('active','linked') ORDER BY k.state,k.project,k.title,k.id,r.origin,r.file,r.title`)
+ WHERE k.state IN ('active','linked') AND NOT EXISTS(SELECT 1 FROM memory_rules m WHERE m.item=k.id) ORDER BY k.state,k.project,k.title,k.id,r.origin,r.file,r.title`)
 	if err != nil {
 		return nil, err
 	}

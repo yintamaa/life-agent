@@ -9,7 +9,8 @@ import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
-import { Contribute } from "./Knowledge";
+import { Contribute, TurnMemory } from "./Knowledge";
+import { appendMemoryEvents, MemoryContext } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
@@ -216,16 +217,17 @@ function ReplyProgress({ events, state }: { events: TaskEvent[]; state: Assistan
 function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[]; state: AssistantState; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
-  const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error"].includes(e.type));
+  const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error", "memory_context"].includes(e.type));
   return (
     <div className="chat">
       {items.map((e) => {
         const p = e.payload;
         switch (e.type) {
+          case "memory_context": return <MemoryContext key={e.seq} items={p.included}/>;
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble"><Md text={p.text ?? ""} fallback={p.text ?? ""}/>{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">已排队</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? "已追加" : "后台执行"}</span>}</div>
+                <div className="chat-bubble"><Md text={p.text ?? ""} fallback={p.text ?? ""}/>{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">已排队</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? "已追加" : "后台执行"}</span>}<TurnMemory payload={p}/></div>
               </div>
             );
           case "result": {
@@ -246,6 +248,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             return (
               <div key={e.seq} className="chat-dispatch">
                 {p.goal && <AssistantProgress goal={p.goal} notes={notes} peek={onPeek}/>}
+                <TurnMemory payload={p}/>
                 {cards.length > 0 && (
                   <div className="handoff-list">
                     {cards.map((n) => <HandoffCard key={n.id} n={n} onPeek={onPeek} selected={peek === n.task_id} />)}
@@ -393,7 +396,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         // Overlapping loads (StrictMode, SSE + poll) can return the same events: keep each seq once.
         setEvents((cur) => {
           const last = cur.length ? cur[cur.length - 1].seq : 0;
-          return [...cur, ...evs.filter((e) => e.seq > last)];
+          return appendMemoryEvents(cur, evs.filter((e) => e.seq > last));
         });
       });
     } catch (e) {

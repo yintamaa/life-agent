@@ -1,0 +1,54 @@
+package api
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/yintamaa/life-agent/pkg/memory"
+)
+
+func TestAutomaticMemoryHTTP(t *testing.T) {
+	s, db, _ := setup(t)
+	h := s.Handler()
+	header := map[string]string{"X-Lifeagent-Admin": "1"}
+	get := func(on bool) {
+		t.Helper()
+		w := do(h, "GET", "/api/knowledge", "", nil)
+		var result struct {
+			Learning *bool `json:"learning"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Learning == nil || *result.Learning != on || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	get(true)
+	post := func(action, body string, code int, headers map[string]string) {
+		t.Helper()
+		w := do(h, "POST", "/api/knowledge/"+action, body, headers)
+		if w.Code != code {
+			t.Fatal(action, w.Code, w.Body)
+		}
+	}
+	post("learning", `{"state":"no"}`, 403, nil)
+	get(true)
+	post("learning", `{"state":"off"}`, 400, header)
+	post("learning", `{"state":"no"}`, 200, header)
+	get(false)
+	post("learning", `{"state":"yes"}`, 200, header)
+	c, _ := memory.Capture("以后每次汇报先写风险", memory.Workspace{}, true)
+	receipt, err := db.Learn(t.Context(), "test", c)
+	if err != nil || receipt.ID == "" {
+		t.Fatal(receipt, err)
+	}
+	raw, _ := json.Marshal(receipt)
+	post("undo", string(raw), 403, nil)
+	post("undo", string(raw), 200, header)
+	post("undo", string(raw), 400, header)
+	// These fields are derived by the host, they cannot be granted by the client.
+	post("save", `{"kind":"偏好","state":"active","title":"排版","body":"横向","automatic":true,"shared":true,"task":"not-a-task","project":"repo"}`, 200, header)
+	w := do(h, "GET", "/api/knowledge", "", nil)
+	if strings.Contains(w.Body.String(), "not-a-task") || strings.Contains(w.Body.String(), "自动记忆") || strings.Contains(w.Body.String(), "shared") {
+		t.Fatal(w.Body)
+	}
+}

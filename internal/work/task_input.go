@@ -109,7 +109,7 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 	if err := local.N.Steer(ctx, id, action.Ticket, text); err != nil {
 		return err
 	}
-	_, err = m.store.AppendTaskEvent(context.WithoutCancel(ctx), id, "user", map[string]string{"text": text, "mode": "steer", "runtime": task.Runtime, "model": task.Model, "effort": orName(task.Effort, task.WorkspaceEffort)}, time.Now())
+	err = m.recordInput(context.WithoutCancel(ctx), task, map[string]any{"text": text, "mode": "steer", "runtime": task.Runtime, "model": task.Model, "effort": orName(task.Effort, task.WorkspaceEffort)})
 	if err != nil {
 		return errors.New("已追加，但记录保存失败，请勿重发")
 	}

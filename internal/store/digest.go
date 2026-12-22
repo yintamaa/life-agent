@@ -24,7 +24,7 @@ func (s *Store) LastDigest(ctx context.Context) (d Digest, err error) {
 	return
 }
 
-// Digest only private main turns and accepted work. Record the reservation
+// Only plain unscoped user turns qualify for global suggestions. Record the reservation
 // before dispatch so restarting the hub never starts the same review again.
 func (s *Store) ReserveDigest(ctx context.Context, id string, now time.Time) (string, error) {
 	s.wmu.Lock()
@@ -36,15 +36,21 @@ func (s *Store) ReserveDigest(ctx context.Context, id string, now time.Time) (st
 	if last.State == "running" {
 		return "", errors.New("已有复盘任务正在执行")
 	}
-	since := now.AddDate(0, 0, -7).UnixMilli()
+	on, resume, err := learningWindow(ctx, s.db)
+	if err != nil {
+		return "", err
+	}
+	if !on {
+		return "", errors.New("自动记忆已暂停，恢复后可复盘新消息")
+	}
+	since := max(now.AddDate(0, 0, -7).UnixMilli(), resume)
 	if last.State == "done" {
 		since = max(since, last.At)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT * FROM (
- SELECT e.at,e.type,t.id,substr(json_extract(e.payload,'$.text'),1,900) FROM task_events e JOIN tasks t ON t.id=e.task_id
- WHERE e.type IN ('user','result') AND e.at>? AND e.at<=? AND json_extract(NULLIF(t.team,''),'$.role')='main'
- UNION ALL SELECT n.closed_at,'accepted',t.id,substr(n.title||' '||t.result,1,900) FROM notes n JOIN tasks t ON t.id=n.task_id
- WHERE n.outcome='accepted' AND n.closed_at>? AND n.closed_at<=?) ORDER BY 1 DESC LIMIT 60`, since, now.UnixMilli(), since, now.UnixMilli())
+	rows, err := s.db.QueryContext(ctx, `SELECT e.at,e.type,t.id,json_extract(e.payload,'$.text') FROM task_events e JOIN tasks t ON t.id=e.task_id
+ WHERE e.type='user' AND e.at>? AND e.at<=? AND json_extract(NULLIF(t.team,''),'$.role')='main'
+ AND json_extract(e.payload,'$.memory') IS NULL AND length(json_extract(e.payload,'$.text'))<=900
+ ORDER BY e.at DESC,e.seq DESC LIMIT 60`, since, now.UnixMilli())
 	if err != nil {
 		return "", err
 	}
@@ -58,7 +64,7 @@ func (s *Store) ReserveDigest(ctx context.Context, id string, now time.Time) (st
 		if err = rows.Scan(&at, &kind, &task, &text); err != nil {
 			return "", err
 		}
-		if !text.Valid || text.String == "" {
+		if !text.Valid || !digestible(text.String) {
 			continue
 		}
 		line, _ := json.Marshal([]string{kind, task, text.String})
@@ -73,7 +79,7 @@ func (s *Store) ReserveDigest(ctx context.Context, id string, now time.Time) (st
 	}
 	rows.Close()
 	if len(lines) == 0 {
-		return "", errors.New("近期没有新对话或验收结果可供复盘")
+		return "", errors.New("近期没有适合复盘的新消息")
 	}
 	_, err = s.db.ExecContext(ctx, "INSERT INTO memory_digests(id,created,state) VALUES(?,?,'running')", id, now.UnixMilli())
 	return strings.Join(lines, "\n"), err
@@ -89,7 +95,21 @@ func (s *Store) FinishDigest(ctx context.Context, id, result string, ok bool) er
 	defer tx.Rollback()
 	state := "failed"
 	var added int
-	if ok {
+	on, resumed, err := learningWindow(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var created int64
+	err = tx.QueryRowContext(ctx, "SELECT created FROM memory_digests WHERE id=? AND state='running'", id).Scan(&created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !on || created <= resumed {
+		state = "paused"
+	} else if ok {
 		state = "invalid"
 		var ideas []Knowledge
 		raw := strings.TrimSpace(result)
@@ -99,8 +119,7 @@ func (s *Store) FinishDigest(ctx context.Context, id, result string, ok bool) er
 			for i := range ideas {
 				k := &ideas[i]
 				k.Source = "模型复盘 · " + id
-				k.Project = ""
-				if k.Normalize() != nil {
+				if k.Project != "" || !digestible(k.Title+" "+k.Body) || k.Normalize() != nil {
 					ideas = nil
 					break
 				}

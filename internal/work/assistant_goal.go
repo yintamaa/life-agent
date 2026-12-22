@@ -220,6 +220,8 @@ func (m *Manager) IntegrateGoal(ctx context.Context, id, winner string, receipt 
 	if err := m.setTeam(ctx, main.ID, team); err != nil {
 		return err
 	}
-	_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvActions, map[string]any{"goal": team.Goal}, time.Now())
+	event := map[string]any{"goal": team.Goal}
+	m.learnGoal(ctx, team.Goal, event)
+	_, _ = m.store.AppendTaskEvent(ctx, main.ID, EvActions, event, time.Now())
 	return nil
 }

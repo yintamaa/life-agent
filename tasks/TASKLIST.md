@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-149.md) | 承接 TASK-141，为日常协作减少逐条确认，验证自动学习、隔离和回退 |
 | TASK-141 | 小刺记忆成熟度与 Multica、Persona 对照 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-141.md) | Hub 0f88ee1 只读核对，八组隔离对照、21 项回归和上游 14 项独立用例。记录项目范围、交接和检索缺口，未改产品 |
 | TASK-140 | 源码首次启动自动连接本机工作区与逐工具初检 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-140.md) | 本机 0f88ee1。Codex、Claude Code、agy 首发、追问和重启续聊通过，已拦截不支持的复核职责。T3、TRAE 和两端原生手机仍缺实测 |
 | TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | completed | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | GitHub main 已包含 9b07b02，三分支与主线回读通过。核实后台同步已卸载，写入当轮推送与验证要求 |

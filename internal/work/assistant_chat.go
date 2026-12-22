@@ -49,8 +49,7 @@ func (m *Manager) prepareAssistant(ctx context.Context, t store.Task, turn *node
 	if notes, err := m.store.OpenNotes(ctx); err != nil || len(notes) > 0 {
 		return
 	}
-	memory := clipKeepLines(m.store.Recall(ctx, message), 1000)
-	turn.Chat = &agent.Chat{Instructions: chatIdentity, Prompt: dialog.Prompt(message, history, memory), Escalate: "<NEED_TOOLS>"}
+	turn.Chat = &agent.Chat{Instructions: chatIdentity, Prompt: dialog.Prompt(message, history, ""), Escalate: "<NEED_TOOLS>"}
 }
 
 func (m *Manager) AssistantPreview(id string) string {
