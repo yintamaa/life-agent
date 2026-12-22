@@ -136,23 +136,36 @@ func TestDiscoverAndJoinOnLAN(t *testing.T) {
 	must(t, n.act(Action{Op: "browse"}))
 	must(t, h.act(Action{Op: "invite", Address: privateIPs()[0], Single: true, Discover: true}))
 	defer h.act(Action{Op: "cancel-invite"})
-	marker := h.view().Network.Beacon
-	if marker == "" {
-		t.Fatal("missing marker")
-	}
+	// Keep one visible node page through multiple withdrawals and retries.
+	// A lost subscription can go unnoticed when only the first invite is tested.
 	var row pairing.Nearby
-	until(t, func() bool {
-		if h.view().Network.DiscoveryFailed {
-			t.Fatal("publication failed")
+	for attempt := range 4 {
+		if attempt > 0 {
+			must(t, h.act(Action{Op: "hide-nearby"}))
+			until(t, func() bool {
+				must(t, n.act(Action{Op: "browse"}))
+				return !slices.Contains(n.view().Nearby, row)
+			})
+			must(t, h.act(Action{Op: "show-nearby"}))
 		}
-		for _, v := range n.view().Nearby {
-			if v.Label == marker {
-				row = v
-				return true
+		marker := h.view().Network.Beacon
+		if marker == "" {
+			t.Fatal("missing marker")
+		}
+		until(t, func() bool {
+			must(t, n.act(Action{Op: "browse"}))
+			if h.view().Network.DiscoveryFailed {
+				t.Fatal("publication failed")
 			}
-		}
-		return false
-	})
+			for _, v := range n.view().Nearby {
+				if v.Label == marker {
+					row = v
+					return true
+				}
+			}
+			return false
+		})
+	}
 	if n.act(Action{Op: "nearby", ID: row.ID, Address: "https://127.0.0.1:32160"}) == nil {
 		t.Fatal("address substitution")
 	}
@@ -209,5 +222,40 @@ func TestUpgradeKeepsPendingPairingAndHidesOwnHub(t *testing.T) {
 	must(t, h.PrepareUpgrade())
 	if err := h.act(Action{Op: "invite"}); err != errUpdating {
 		t.Fatal("accepted invite during drain")
+	}
+}
+
+// Exercise the real UDP receiver on the local Tailscale interface. No
+// other device is contacted and no discovery invitation is opened.
+func TestDiscoveryOnTailscaleInterface(t *testing.T) {
+	if os.Getenv("MOKI_DISCOVERY_TEST") != "1" {
+		t.Skip("requires Tailscale")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ip, err := netip.ParseAddr(tailscaleIP(ctx, privateIPs()))
+	if err != nil {
+		t.Skip("no active Tailscale IPv4")
+	}
+	conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, 0)))
+	must(t, err)
+	defer conn.Close()
+	n, err := NewNode(ctx, node.Config{Name: "trial", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}, "/bin/true", "", "")
+	must(t, err)
+	defer n.Close()
+	for _, op := range []string{"browse", "rescan", "rescan"} {
+		must(t, n.act(Action{Op: op}))
+		hint, ok := pairing.Candidate(pairing.NewBeacon(), netip.AddrPortFrom(ip, 32160), pairing.Tailscale)
+		if !ok {
+			t.Fatal("invalid local candidate")
+		}
+		for end := time.Now().Add(5 * time.Second); !slices.Contains(n.view().Nearby, hint); {
+			if time.Now().After(end) {
+				t.Fatalf("no announcement after %s", op)
+			}
+			_, err = conn.WriteToUDPAddrPort([]byte(hint.Datagram()), netip.AddrPortFrom(ip, pairing.BeaconPort))
+			must(t, err)
+			time.Sleep(200 * time.Millisecond)
+		}
 	}
 }
