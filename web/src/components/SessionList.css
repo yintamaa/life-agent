@@ -10,7 +10,7 @@
 .session-view {
   max-width: 42%; color: var(--text-2); background: var(--surface-2);
   border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 12px;
-  padding: 4px 2px; text-overflow: ellipsis; cursor: pointer;
+  padding: 4px 6px; text-overflow: ellipsis; cursor: pointer;
 }
 .session-tools .session-view { max-width: none; background: var(--surface); }
 .session-tools button:first-child { flex: 1; justify-content: flex-start; font-weight: 600; gap: 8px; }
@@ -27,16 +27,55 @@
 .session-label.directory { direction: rtl; text-align: left; }
 .session-more { justify-content: space-between; }
 .session-more .rail-agents-more { padding-inline: 8px; }
-.session-row { position: relative; border-radius: var(--radius); }
+.session-row { position: relative; border-radius: 10px; }
 .session-row .agent-row { scroll-margin-top: 70px; }
-.session-row .agent-row.is-compact { grid-template-columns: 14px minmax(0, 1fr); }
-.session-row.compact .agent-row-time { position: absolute; right: 8px; top: 29px; font-size: 11px; }
-.session-row.compact .agent-row-sub { padding-right: 65px; }
-.session-row.compact:is(:hover, :focus-within) .agent-row-title { padding-right: 25px; }
+.session-row .agent-row.is-compact {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 7px 8px;
+  column-gap: 8px;
+  border-radius: 10px;
+}
+.session-row.compact .agent-row-mark { padding-top: 4px; }
+.session-row.compact .agent-row-main { gap: 2px; }
+.session-row.compact .agent-row-head {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+}
+.session-row.compact .agent-row-title { font-size: 13px; font-weight: 600; flex: 0 1 auto; }
+.session-row.compact .agent-row-tag {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+}
+.session-row.compact .agent-row-sub {
+  display: flex; align-items: center; gap: 5px; min-width: 0; padding-right: 0;
+}
+.session-row.compact .agent-row-subtext {
+  flex: 1 1 58%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.session-row.compact .agent-row-project {
+  flex: 0 0 auto; max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; color: var(--muted);
+}
+.session-row.compact .agent-row-project::before { content: "·"; margin-right: 4px; opacity: 0.7; }
+.session-row.compact .agent-row-time {
+  position: static; font-size: 11px; padding-top: 2px;
+}
+.session-row.compact .agent-row.is-needs:not(.is-selected) {
+  background: color-mix(in srgb, var(--badge-bg) 42%, transparent);
+}
+.session-row.compact .agent-row.is-needs:not(.is-selected):hover {
+  background: color-mix(in srgb, var(--badge-bg) 68%, var(--hover));
+}
+.session-row.compact:is(:hover, :focus-within) .agent-row-head { padding-right: 26px; }
 .session-row .session-actions { position: absolute; right: 4px; top: 5px; }
-.session-row.compact .session-actions { opacity: 0; top: 2px; }
+.session-row.compact .session-actions { opacity: 0; top: 4px; width: 26px; height: 26px; padding: 0; }
 .session-row.compact:is(:hover, :focus-within) .session-actions { opacity: 1; }
-.session-row.compact:is(:hover, :focus-within) .agent-row-sub { padding-right: 0; }
 .session-row.compact:is(:hover, :focus-within) .agent-row-time { visibility: hidden; }
 .session-pinned { position: absolute; left: 12px; top: 37px; color: var(--accent); pointer-events: none; }
 .session-controls { padding: 2px 4px 5px; flex-wrap: wrap; }

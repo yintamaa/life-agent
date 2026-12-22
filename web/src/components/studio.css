@@ -29,9 +29,17 @@
 .studio select { font-size:13px; max-width:220px; }
 .studio-dialog textarea { resize:vertical; line-height:1.55; }
 .studio-find,.studio-check { display:flex; gap:8px; align-items:center; color:var(--text-2); }
+.studio-find { padding:0 12px; }
 .studio-check { margin:10px 0 4px; font-size:13px; }
-.studio-check input { accent-color:var(--accent); }
-.studio-find input { flex:1; min-width:0; background:transparent; border:0; color:var(--text); font-size:14px; }
+.studio-check input { accent-color:var(--accent); width:18px; height:18px; }
+.studio-find input { flex:1; min-width:0; min-height:36px; padding:6px 0; background:transparent; border:0; color:var(--text); font-size:14px; }
+.studio-find input:focus { outline:none; }
+.studio-find:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.studio-dialog .icon-btn { width:36px; height:36px; }
+@media (max-width: 760px) {
+  .studio-find input { min-height:40px; font-size:16px; }
+  .studio-dialog .icon-btn { width:44px; height:44px; }
+}
 .studio-find, .studio-filter { margin-bottom:16px; }
 .studio [role=alert],.studio-dialog [role=alert] { color:var(--err); font-size:13px; }
 .studio [role=status] { color:var(--ok); font-size:13px; }

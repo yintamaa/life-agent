@@ -5,7 +5,7 @@ import { AppearancePicker } from "../packages/appearance";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import type { Brief, Item } from "../packages/priority";
-import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
+import { AlertTriangle, AtSign, Check, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
@@ -117,10 +117,16 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
   const manual = sessions.allEntries.filter(a => !a.automatic);
   const working = manual.filter(a => a.state === "working" || a.state === "needs" || a.state === "queued");
+  const sortedWorking = [...working].sort((a, b) => Number(b.state === "needs") - Number(a.state === "needs"));
+  const needsCount = working.filter(a => a.state === "needs").length;
   const idleOutside = manual.filter(a => !a.hidden && a.state === "idle");
   const past = manual.filter(a => !a.hidden && a.state === "stopped").length;
-  // On a phone the rail is hidden: your idle sessions unfold here.
+  // Scheme C: keep top 2 priority sessions visible (needs first) with in-place expand.
+  const [showAllWork, setShowAllWork] = useState(false);
   const [showIdle, setShowIdle] = useState(false);
+  const visibleWork = showAllWork ? sortedWorking : sortedWorking.slice(0, 2);
+  const extraWork = Math.max(0, sortedWorking.length - 2);
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
   const errors = sources.filter((s) => s.state === "error");
   const now = new Date();
   const hour = now.getHours();
@@ -169,15 +175,10 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
               <AppearancePicker />
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
             </div>
-            <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : priorities.length ? `今天有 ${priorities.length} 件事建议先处理` : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
+            <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : askCount === 0 && priorities.length ? `今天有 ${priorities.length} 件事建议先处理` : loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline}</h1>
           </div>
         </section>
         {!isMock() && <DueToday open={() => onNavigate("personal")} />}
-        <InboxPriorities home sources={sources} onBrief={setBrief} onDelegate={delegate}
-          sourceStatus={!loaded ? "正在检查飞书连接…" : failedFeeds.sources ? "飞书连接状态未知" : undefined}
-          onChat={id => {
-            api.conversation(id).then(onOpenConversation).catch(() => setNote("无法打开会话，原文仍在事项中"));
-          }} />
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
             event.preventDefault();
@@ -220,11 +221,11 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             }
           });
         }}>
-          <Sparkles size={19} className="ask-spark" aria-hidden />
-          <textarea rows={1} title="Enter 发送，Shift+Enter 换行"
+          <span className="home-ask-target" aria-hidden="true"><Sparkles size={15} className="ask-spark" />小刺</span>
+          <textarea rows={1} title="Enter 发送给小刺，Shift+Enter 换行"
             onKeyDown={e => sendOnEnter(e, () => e.currentTarget.form?.requestSubmit())} value={ask} readOnly={pending}
-            onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder="今天想让小刺做点什么？" aria-label="让小刺去办" />
-          <button className="btn btn-primary" aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || models.incomplete)} aria-label="交给小刺"><ArrowUp size={19} strokeWidth={2.2}/></button>
+            onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder="给小刺交代今天的事…" aria-label="让小刺去办" />
+          <button className="btn btn-primary" aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || models.incomplete)} aria-label="交给小刺"><ArrowUp size={18} strokeWidth={2.2}/></button>
           {models.picker}
         </form>
 
@@ -244,24 +245,33 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
               !workFailed && <div className="home-empty">{loaded ? "暂无需要你决定的事项" : "加载中…"}</div>
             ) : (
               <ul className="ask-list">
-                {approvals.map((a) => (
-                  <li key={a.id} className="ask ask-approval">
-                    <div className="ask-head">
-                      <ShieldAlert size={15} className="ask-icon tone-warn" />
-                      <span className="ask-title">
-                        <b className="ask-kind">{a.tool}</b><span className="ask-kind">等你批准</span>
-                        {a.task_title && <button className="ask-link" onClick={() => onOpenTask(a.task_id)}> · {a.task_title}</button>}
-                      </span>
-                      <span className="ask-time">{relTime(a.created_at)}</span>
-                    </div>
-                    {a.input && <code className="ask-code">{a.input}</code>}
-                    <div className="ask-actions">
-                      <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}>允许</button>
-                      <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>拒绝</button>
-                      <button className="btn btn-quiet" onClick={() => onOpenTask(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
-                    </div>
-                  </li>
-                ))}
+                {approvals.map((a) => {
+                  const task = taskMap.get(a.task_id);
+                  const scope = [task?.workspace, task?.node].filter(Boolean).join(" · ");
+                  return (
+                    <li key={a.id} className="ask ask-approval">
+                      <div className="ask-head">
+                        <ShieldAlert size={15} className="ask-icon tone-warn" />
+                        <span className="ask-title">
+                          <b className="ask-kind">{a.tool}</b><span className="ask-kind">等你批准</span>
+                        </span>
+                        <span className="ask-time">{relTime(a.created_at)}</span>
+                      </div>
+                      {(a.task_title || scope) && (
+                        <div className="ask-origin">
+                          {a.task_title && <button className="ask-link" onClick={() => onOpenTask(a.task_id)}>{a.task_title}</button>}
+                          {scope && <span className="ask-scope">{scope}</span>}
+                        </div>
+                      )}
+                      {a.input && <code className="ask-code">{a.input}</code>}
+                      <div className="ask-actions">
+                        <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}><Check size={14} /> 允许执行</button>
+                        <button className="btn btn-deny" disabled={busy[a.id]} onClick={() => decide(a, false)}><X size={14} /> 拒绝</button>
+                        <button className="btn btn-quiet" onClick={() => onOpenTask(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
+                      </div>
+                    </li>
+                  );
+                })}
                 {notes.map((n) => (
                   <li key={n.id}>
                     <button className="ask ask-row" onClick={() => onNavigate("xiaoci")}>
@@ -278,7 +288,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                   <li key={t.id}>
                     <button className="ask ask-row" onClick={() => onOpenTask(t.id)}>
                       <Users size={15} className="ask-icon tone-warn" />
-                      <span className="ask-title"><b className="ask-kind">团队计划待确认</b> · {t.title}</span>
+                      <span className="ask-title"><b className="ask-kind">团队计划待确认</b><span className="ask-title-text"> · {t.title}</span></span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
                     </button>
                   </li>
@@ -287,13 +297,18 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                   <li key={t.id}>
                     <button className="ask ask-row" onClick={() => onOpenTask(t.id)}>
                       <AlertTriangle size={15} className="ask-icon tone-err" />
-                      <span className="ask-title"><b className="ask-kind">任务失败</b> · {t.title}</span>
+                      <span className="ask-title"><b className="ask-kind">任务失败</b><span className="ask-title-text"> · {t.title}</span></span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
                     </button>
                   </li>
                 ))}
               </ul>
             )}
+            <InboxPriorities home sources={sources} onBrief={setBrief} onDelegate={delegate}
+              sourceStatus={!loaded ? "正在检查飞书连接…" : failedFeeds.sources ? "飞书连接状态未知" : undefined}
+              onChat={id => {
+                api.conversation(id).then(onOpenConversation).catch(() => setNote("无法打开会话，原文仍在事项中"));
+              }} />
             <div className="desk-section">
               <h2 className="home-h2">需要看的会话</h2>
               <button onClick={() => onNavigate("messages")}>全部消息 <ArrowUpRight size={14}/></button>
@@ -325,25 +340,47 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
             <section aria-labelledby="h-work">
               <div className="desk-section">
                 <h2 className="home-h2" id="h-work"><Activity size={17}/>Agent 动态 <span className="home-h2-count">{working.length}</span></h2>
+                <button onClick={() => onSessions("最近")}>全部会话 <ArrowUpRight size={14}/></button>
               </div>
+              {!agentOff && !workFailed && (working.length > 0 || idleOutside.length > 0 || past > 0) && (
+                <div className="work-pulse" aria-label="人工会话概况">
+                  <span className={`pulse-chip${needsCount > 0 ? " is-warn" : ""}`}><b>{needsCount}</b> 等你</span>
+                  <span className="pulse-chip"><b>{running}</b> 在跑</span>
+                  <span className="pulse-chip"><b>{idleOutside.length}</b> 空闲</span>
+                </div>
+              )}
               {agentOff ? <div className="home-empty">还没有启用 Agent 协同</div>
                 : workFailed && working.length === 0 ? <div className="home-empty is-error">任务列表没加载出来</div>
                 : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">暂无人工触发的会话在运行</div>
                 : (
                   <ul className="work-list">
-                    {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
+                    {visibleWork.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
                     {working.length === 0 && <li className="home-empty">暂无人工触发的会话在运行</li>}
+                    {extraWork > 0 && (
+                      <li>
+                        <button className="ask-more" onClick={() => setShowAllWork((v) => !v)} aria-expanded={showAllWork}>
+                          {showAllWork ? "收起其余会话" : `展开其余 ${extraWork} 个活跃会话`} <ChevronRight size={13} className={`nav-chev${showAllWork ? " is-open" : ""}`} />
+                        </button>
+                      </li>
+                    )}
                     {idleOutside.length > 0 && (
                       <li>
                         <button className="ask-more" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
-                          {showIdle ? "收起" : `空闲会话 · ${idleOutside.length} 个`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
+                          {showIdle ? "收起空闲会话" : `空闲会话 · ${idleOutside.length} 个`} <ChevronRight size={13} className={`nav-chev${showIdle ? " is-open" : ""}`} />
                         </button>
                       </li>
                     )}
                     {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
+                    {past > 0 && (
+                      <li>
+                        <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>
+                      </li>
+                    )}
                   </ul>
                 )}
-              {past > 0 && <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>}
+              {working.length === 0 && idleOutside.length === 0 && past > 0 && (
+                <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>
+              )}
             </section>
 
             <section aria-labelledby="h-src">

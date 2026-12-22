@@ -200,8 +200,8 @@ export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; appro
       {p.reason && <div className="tl-approval-reason">{p.reason}</div>}
       {shown === "pending" && (
         <div className="tl-approval-actions">
-          <button className="btn btn-allow" disabled={busy} onClick={() => decide(true)}><Check size={14} /> 允许</button>
-          <button className="btn btn-ghost" disabled={busy} onClick={() => decide(false)}><X size={14} /> 拒绝</button>
+          <button className="btn btn-allow" disabled={busy} onClick={() => decide(true)}><Check size={14} /> 允许执行</button>
+          <button className="btn btn-deny" disabled={busy} onClick={() => decide(false)}><X size={14} /> 拒绝</button>
         </div>
       )}
       {note && <div className="tl-approval-note">{note}</div>}
@@ -305,7 +305,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   return (
     <div className="reply-card">
       <div className="reply-card-head"><Reply size={14} /> {target ? `发回 ${PLATFORM[target.platform]?.label ?? target.source} · ${target.title}` : "回复草稿"} <span className="muted">· 确认后发送</span></div>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
+      <textarea aria-label={target ? `发回 ${target.title} 的回复草稿` : "回复草稿"} value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
       <div className="reply-card-actions">
         {state === "sent" ? (
           <span className="reply-sent"><Check size={14} /> 已发送</span>

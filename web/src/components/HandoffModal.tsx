@@ -2,6 +2,7 @@ import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
 import { ArrowLeft, ArrowUp, SlidersHorizontal, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import { Hedgehog } from "../hedgehog/Hedgehog";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
 import { api, ApiError, isMock, newOpKey, req } from "../api";
@@ -196,27 +197,34 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   </>;
   if (newSession) return (
     <section className="new-session" aria-label="新建会话" aria-busy={busy}>
-      <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button>新会话</header>
-      <div className="first-message">
-        {nodes && !ready && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
-          <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button></div>}
-        {err && <div role="alert" className="composer-err">{err}</div>}
-        <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
-          rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
-          onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
-        <div className="first-tools">
-          <details>
-            <summary title="会话设置"><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
-            <div className="handoff-grid no-ctx">
-              {targetFields}
-              {chosen && runtimes.some(r => r.name === runtime) &&
-                <ModelPicker disabled={busy} key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
-            </div>
-          </details>
-          <button ref={submitButton} className="btn btn-primary" aria-label={busy ? "发送中" : "发送"}
-            disabled={!ready || !instruction.trim()} aria-disabled={busy || undefined} onClick={submit}>
-            {busy ? <LoaderCircle size={18}/> : <ArrowUp size={19}/>}
-          </button>
+      <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button><span>新会话</span></header>
+      <div className="new-session-stage">
+        <div className="new-session-intro">
+          <Hedgehog mood="idle" size={64} animate={false} />
+          <h1>开始一段新会话</h1>
+          <p>发第一条消息后创建会话，下方可切换工作区、运行工具与模型。</p>
+        </div>
+        <div className="first-message">
+          {nodes && !ready && <div role="status" className="first-status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
+            <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button></div>}
+          {err && <div role="alert" className="composer-err">{err}</div>}
+          <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
+            rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
+            onKeyDown={e => sendOnEnter(e, submit)} title="Enter 发送，Shift+Enter 换行" />
+          <div className="first-tools">
+            <details>
+              <summary title="会话设置"><SlidersHorizontal size={15}/><span>{recipient || "会话设置"}</span></summary>
+              <div className="handoff-grid no-ctx">
+                {targetFields}
+                {chosen && runtimes.some(r => r.name === runtime) &&
+                  <ModelPicker disabled={busy} key={target + runtime} load={loadModels} value={model} onChange={setModel}/>}
+              </div>
+            </details>
+            <button ref={submitButton} className="btn btn-primary" aria-label={busy ? "发送中" : "发送"}
+              disabled={!ready || !instruction.trim()} aria-disabled={busy || undefined} onClick={submit}>
+              {busy ? <LoaderCircle size={18}/> : <ArrowUp size={19}/>}
+            </button>
+          </div>
         </div>
       </div>
     </section>

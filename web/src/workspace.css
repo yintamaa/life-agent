@@ -1,147 +1,389 @@
-/* Workspace layout, using the selected palette for interaction and hierarchy. */
-.app { --edge: color-mix(in srgb, var(--border-strong) 65%, transparent); }
+/* Workspace visual architecture: quiet shell, focused decisions, continuous sessions. */
+.app { --edge: color-mix(in srgb, var(--border-strong) 62%, transparent); }
 @media (min-width: 1101px) {
-  .app .sidebar { width: clamp(264px, 20vw, 306px); }
+  .app .sidebar { width: clamp(268px, 20.5vw, 304px); }
 }
-.sidebar .rail-top { margin: 14px 14px 6px; }
-.sidebar .nav-scroll { padding-inline: 14px; }
+
+/* ---------- Sidebar & Session Rail ---------- */
+.sidebar .rail-top { margin: 12px 12px 4px; }
+.sidebar .nav-scroll { padding: 2px 12px 10px; }
 .rail-fold, .rail-create {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-  padding: 0 9px; height: 34px; color: var(--text-2); font-size: 12px; font-weight: 600; border-radius: 9px;
+  padding: 0 9px; height: 30px; color: var(--muted); font-size: 11.5px; font-weight: 600;
+  letter-spacing: 0.02em; border-radius: 8px;
 }
 .rail-fold[aria-expanded=false] svg { transform: rotate(-90deg); }
-.rail-fold:hover { background: var(--hover); }
-.rail-create { justify-content: center; height: 40px; font-size: 14px; background: var(--theme-ink, #604431); color: white; margin: 0 0 9px; border-radius: 12px; }
-.rail-create:hover { box-shadow: inset 0 0 0 40px #ffffff17; }
-.sidebar .rail-primary { grid-template-columns: 1fr 1fr; gap: 4px; }
-.sidebar .rail-primary .nav-row { position: relative; min-width: 0; height: 39px; padding-inline: 10px; gap: 8px; border-radius: 10px; }
-.sidebar .nav-row.is-active { color: var(--accent); box-shadow: 0 1px 3px #1714110d, inset 0 0 0 1px var(--edge); }
+.rail-fold:hover { background: var(--hover); color: var(--text-2); }
+
+/* Keep 2x4 grid unified, compact height, and separate core 4 from tools subtly. */
+.sidebar .rail-primary { grid-template-columns: 1fr 1fr; gap: 3px 4px; padding-bottom: 2px; }
+.sidebar .rail-primary .nav-row {
+  position: relative; min-width: 0; height: 34px; padding-inline: 9px; gap: 7px;
+  border-radius: 9px; font-size: 13.5px;
+}
+.sidebar .rail-primary .nav-row:nth-child(n+5) {
+  margin-top: 3px; color: var(--muted); font-size: 13px;
+}
+.sidebar .rail-primary .nav-row:nth-child(n+5):hover,
+.sidebar .rail-primary .nav-row:nth-child(n+5).is-active { color: var(--text); }
+.sidebar .rail-primary .nav-icon svg { width: 16px; height: 16px; }
+.sidebar .nav-row.is-active {
+  background: var(--surface); color: var(--accent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 7%, transparent), inset 0 0 0 1px var(--edge);
+}
+.sidebar .nav-row.is-active .nav-icon,
 .sidebar .nav-row:hover .nav-icon { color: var(--accent); }
 .sidebar .nav-badge { min-width: 17px; height: 17px; padding-inline: 4px; font-size: 11px; }
-.sidebar .rail-agents { margin-top: 12px; padding-top: 13px; }
-.sidebar .session-tools { top: 0; padding: 5px 0 7px; gap: 6px; }
-.sidebar .session-tools :is(button,select) { min-height: 33px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); }
+
+.sidebar .rail-agents {
+  border-top: 1px solid var(--border);
+  margin-top: 8px; padding-top: 9px;
+}
+/* High-contrast, discoverable New Session button without heavy brick dominance. */
+.rail-create {
+  justify-content: center; height: 36px; font-size: 13.5px; font-weight: 620;
+  letter-spacing: 0; margin: 0 0 7px; border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 52%, var(--border-strong));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.rail-create svg { color: var(--accent); }
+.rail-create:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rail-create:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sidebar .session-tools { top: 0; padding: 3px 0 6px; gap: 5px; }
+.sidebar .session-tools :is(button, select) {
+  min-height: 31px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface);
+}
 .sidebar .session-tools button:hover { border-color: var(--accent); color: var(--accent); }
-.sidebar .origin-switch { margin: 0 0 8px; background: color-mix(in srgb,var(--text) 5%,transparent); }
-.sidebar .origin-switch button { padding-inline: 4px; min-height: 31px; font-size: 12px; }
-.sidebar .session-row .agent-row { padding-block: 10px; border-radius: 12px; }
-.sidebar .session-row .is-selected { background: var(--surface); box-shadow: inset 3px 0 var(--accent), 0 2px 6px #17141109; }
-.sidebar .session-row .agent-row-title { font-weight: 600; font-size: 13.5px; }
-.sidebar .session-row .agent-row-sub { color: var(--text-2); }
+.sidebar .origin-switch {
+  margin: 0 0 6px; padding: 2px; border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.sidebar .origin-switch button { padding-inline: 4px; min-height: 28px; font-size: 12px; }
+.sidebar .rail-agents-title { height: 26px; font-size: 11.5px; }
+.sidebar .rail-agents-list { gap: 2px; }
+.sidebar .session-row .is-selected {
+  position: relative;
+  background: var(--surface);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 8%, transparent), 0 0 0 1px var(--edge);
+}
+.sidebar .session-row .is-selected::before {
+  content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; width: 3px;
+  border-radius: 99px; background: var(--accent);
+}
+/* Ensure AgentRow head & title truncate cleanly in ALL contexts (Today, Search, Sidebar). */
+.agent-row-head { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.agent-row-head .agent-row-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-row-time { flex-shrink: 0; }
+.ask-title-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-tabs .picker-create { margin-left: auto; color: var(--accent); }
 .session-tabs .picker-create + button { margin-left: 0; }
 @media (min-width: 761px) and (max-width: 1100px) {
   .app .sidebar { width: 226px; }
-  .sidebar .nav-scroll { padding-inline: 9px; }
-  .sidebar .rail-primary .nav-row { padding-inline: 7px; gap: 5px; font-size: 13px; }
+  .sidebar .nav-scroll { padding-inline: 8px; }
+  .sidebar .rail-primary .nav-row { padding-inline: 6px; gap: 5px; font-size: 12.5px; }
 }
+@media (min-height: 610px) {
+  .sidebar .nav-scroll { overflow: hidden; min-height: 0; }
+  .sidebar .rail-agents { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .sidebar .rail-create { position: sticky; top: 0; z-index: 3; box-shadow: 0 -10px 0 10px var(--sidebar); }
+  .sidebar .session-tools { top: 36px; }
+  .sidebar .rail-agents-title { top: 76px; }
+  .sidebar .session-row .agent-row { scroll-margin-top: 112px; }
+}
+
+/* ---------- Unified Page Head, Tabs & Surfaces ---------- */
+.app .page-head { background: var(--canvas); }
 .app .page-head .tabs { gap: 4px; padding-block: 4px 9px; }
 .app .page-head .tab { height: 35px; padding: 0 12px; border-radius: 10px; font-weight: 500; }
 .app .page-head .tab::after { display: none; }
 .app .page-head .tab:hover { background: var(--hover); }
 .app .page-head .tab.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.app :is(.studio-card, .library-item, .ask-list, .pt-list article, .tl-result) { border-radius: 16px; border-color: var(--edge); box-shadow: 0 2px 5px #17141105; }
-.app .home .ask-link { min-height: 32px; padding-inline: 4px; border-radius: 6px; }
-.app .home .ask-link:focus-visible { outline-offset: -2px; }
-.app .home .ask-link:hover { background: var(--hover); }
-.app .home-stage { margin-bottom: 22px; }
-.app .home-ask { box-shadow: 0 4px 20px #17141109; }
-.app .home-ask:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
-.app .home-h2 { letter-spacing: -.02em; font-size: 17px; }
-.app .page-head .btn, .app .ask-list .btn, .app .library-actions .btn, .app .studio-card .btn { min-height: 34px; border-radius: 10px; }
-.app .session-page .task-head { background: var(--surface); border-bottom: none; }
-.app .session-page .thread-name { font-size: 17px; letter-spacing: -.02em; }
-.app .session-page .task-workdir { background: var(--surface); color: var(--text-2); }
-.app .session-page .task-body { padding-top: 30px; gap: 15px; }
-.app .task-body .tl-user .bubble { max-width: min(86%, 640px); line-height: 1.65; padding: 12px 17px; }
-.app .task-body .tl-tool-head { min-height: 32px; border-radius: 8px; }
-.app .task-body .tl-steps summary { min-height: 32px; }
-.app .task-body .tl-result { padding: 16px 18px; }
-.app .task-detail .run-bar { border-radius: 10px; padding: 9px 12px; }
+.app :is(.studio-card, .library-item, .ask-list, .pt-list article, .tl-result) {
+  border-radius: 14px; border-color: var(--edge);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 4%, transparent);
+}
+.app .page-head .btn, .app .ask-list .btn, .app .library-actions .btn, .app .studio-card .btn {
+  min-height: 34px; border-radius: 10px;
+}
+
+/* ---------- Home Page (Scheme C: Focused Decisions + Compact Pulse) ---------- */
+.app .home-scroll { padding: clamp(18px, 3.2cqw, 36px) clamp(18px, 4.4cqw, 56px) 44px; }
+.app .home-stage { margin-bottom: 14px; gap: 16px; }
+.app .home-headline { font-size: clamp(21px, 2.35cqw, 27px); letter-spacing: -0.025em; }
+.app .meadow { width: clamp(160px, 22cqw, 260px); height: 82px; }
+.app .home-ask {
+  max-width: 1080px; margin: 0 auto 22px; padding: 8px 10px 8px 12px; gap: 10px;
+  border-radius: 15px; box-shadow: 0 3px 14px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.app .home-ask:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.home-ask-target {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 9px; border-radius: 9px;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: 12.5px; font-weight: 650; white-space: nowrap;
+}
+.app .home-grid {
+  gap: clamp(22px, 3.6cqw, 44px);
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+}
+.app .home-col .desk-section { margin-bottom: 10px; }
+.app .home-col > .desk-section:not(:first-child) { margin-top: 20px; }
+.app .home-h2 { letter-spacing: -0.02em; font-size: 16px; font-weight: 650; }
+.app .home-side { gap: 22px; }
+.app .home-side > section + section { border-top: 1px solid var(--border); padding-top: 18px; }
+
+/* Equal-weight, high-clarity approval card & actions */
+.ask-approval {
+  gap: 9px; padding: 14px 16px;
+  background: color-mix(in srgb, var(--badge-bg) 32%, var(--surface));
+}
+.ask-origin {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  margin-top: -2px; font-size: 12.5px; color: var(--text-2);
+}
+.app .home .ask-origin .ask-link {
+  min-height: 34px; padding: 2px 6px; margin-left: -6px; border-radius: 6px;
+  font-weight: 600; color: var(--text); white-space: normal; text-align: left;
+}
+.app .home .ask-origin .ask-link:hover { background: var(--hover); color: var(--accent); }
+.ask-scope {
+  font: 11.5px/1.3 var(--mono); color: var(--text-2);
+  padding: 2px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border);
+}
+.ask-actions, .tl-approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.btn.btn-allow, .btn.btn-deny {
+  min-height: 40px; min-width: 88px; padding-inline: 14px; border-radius: 10px;
+  font-weight: 620; border: 1.5px solid transparent;
+}
+.btn.btn-allow {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 58%, var(--border-strong));
+  color: color-mix(in srgb, var(--ok) 82%, var(--text));
+}
+.btn.btn-allow:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ok-soft) 72%, var(--ok));
+  border-color: var(--ok);
+}
+.btn.btn-deny {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--err) 48%, var(--border-strong));
+  color: color-mix(in srgb, var(--err) 82%, var(--text));
+}
+.btn.btn-deny:hover:not(:disabled) {
+  background: var(--err-soft);
+  border-color: var(--err);
+}
+.btn.btn-allow:focus-visible, .btn.btn-deny:focus-visible {
+  outline: 2px solid var(--text); outline-offset: 2px;
+}
+
+/* Home right column: compact Run Pulse + priority top-2 rows */
+.work-pulse {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  margin-bottom: 10px;
+}
+.pulse-chip {
+  display: flex; align-items: baseline; justify-content: center; gap: 5px;
+  padding: 8px 6px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--edge);
+  font-size: 12px; color: var(--text-2);
+}
+.pulse-chip b { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.pulse-chip.is-warn {
+  background: color-mix(in srgb, var(--badge-bg) 55%, var(--surface));
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--edge));
+  color: var(--badge-fg);
+}
+.pulse-chip.is-warn b { color: var(--badge-fg); }
+.home-side .work-list {
+  display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid var(--edge); border-radius: 14px; background: var(--surface); padding: 4px;
+}
+.home-side .work-list .agent-row { border-radius: 10px; }
+.home-side .work-list .ask-more {
+  border-top: 1px solid var(--border); border-radius: 0 0 10px 10px; margin-top: 2px;
+}
+.home-side .src-list {
+  border: 1px solid var(--edge); border-radius: 14px; background: var(--surface); padding: 4px 6px;
+}
+.home-side .src-row { padding: 9px 8px; }
+.home-side .ask-more { min-height: 40px; border-radius: 10px; }
+
+/* ---------- Session Page & Preview Continuity ---------- */
+.app .session-page .task-detail { --gutter: max(24px, (100cqw - 840px) / 2); }
+.app .session-page .session-back {
+  top: 14px; left: 12px; width: 36px; height: 36px; border-radius: 10px;
+  color: var(--text-2);
+}
+.app .session-page .session-back:hover { background: var(--hover); color: var(--text); }
+.app .session-page .task-head {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 12px 24px 10px 58px; min-height: 62px;
+}
+.app .session-page .thread-name { font-size: 17px; letter-spacing: -0.02em; font-weight: 660; }
+.app .session-page .task-workdir {
+  background: var(--surface); color: var(--text-2);
+  min-height: 34px; padding: 6px 24px 6px 58px;
+  border-bottom: 1px solid var(--border); font-size: 12px;
+}
+.app .session-page .task-body { padding: 24px var(--gutter) 20px; gap: 14px; }
+.app .session-page .task-body .thread-empty { margin: auto; }
+.app .task-body .tl-user .bubble { max-width: min(84%, 640px); line-height: 1.65; padding: 11px 16px; }
+.app .task-body .tl-result { padding: 16px 18px; max-width: 100%; }
+.app .task-body .tl-approval,
+.app .task-body .reply-card { max-width: 100%; border-radius: 14px; padding: 14px 16px; }
+
+/* Docked run status & outside controls hugging composer cleanly */
+.app .task-detail .run-bar {
+  border-radius: 12px; padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--run) 25%, var(--border));
+}
+.app .task-detail .run-bar.is-needs {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--border));
+}
+.app .session-page .outside-controls { padding-top: 2px; padding-bottom: 10px; }
+.app .session-page .outside-actions {
+  margin-bottom: 6px; padding: 4px 10px;
+  border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text-2); min-height: 40px;
+}
+.app .session-page .outside-actions .connection-label { font-weight: 550; color: var(--text); }
+.app .session-page .composer {
+  border-radius: 16px; padding: 12px 14px; gap: 10px;
+  border-color: var(--border-strong);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.app .session-page .composer:focus-within {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.app .session-page .composer.task-composer { margin-bottom: 16px; }
+.app .session-page .outside-controls .native-composer { margin-bottom: 8px; }
 .agent-panel { container-type: inline-size; }
+.agent-panel .task-workdir { min-height: 34px; }
+
+/* ---------- Full-site Target Size & Accessibility Hardening ---------- */
+.connection-dialog .handoff-x { width: 36px; height: 36px; border-radius: 8px; }
+.icon-btn.im-reply { width: 34px; height: 34px; }
+.app .task-body .tl-tool-head,
+.app .task-body .tl-steps-head { min-height: 38px; border-radius: 8px; }
+.native-composer .delivery-wait button,
+.task-detail .outside-actions .btn,
+.app .page-head .channel-guide-button,
+.thread .thread-actions .btn,
+.modal-input .session-view,
+.note .note-actions button,
+.memory-retry button,
+.studio-dialog .btn-primary,
+.studio-dialog .btn-quiet,
+.app .native-composer .native-buttons button,
+.app .studio-filter button,
+.app .studio-filter select,
+.app .studio-card select,
+.app .takeover .btn-sm,
+.run-tray .run-tray-head,
+.chat-supervision button,
+.status-pill-wrap .status-pill,
+.assistant-chat .chat-bubble .btn-sm,
+.session-filters .origin-switch button,
+.desk-section button,
+.session-filters button,
+.session-search .session-tabs button,
+.studio-grid .studio-card summary,
+.app .ask-actions .btn,
+.assistant-wall .role-board a,
+.assistant-wall .wall-closed .wall-title,
+.library-view .studio-empty .btn,
+.pane-thread .back-mobile,
+.app .task-detail .reply-card-actions .btn-ghost,
+.session-results .session-actions,
+.handoff-grid select,
+.session-page .tl-result .btn-sm,
+.app .session-page .thread-actions .btn,
+.studio-dialog select { min-height: 40px; }
+
+.note .note-actions { gap: 10px; }
+.studio-dialog .btn-primary, .studio-dialog .btn-quiet { padding-inline: 12px; }
+.assistant-chat .chat-bubble .btn-sm, .session-page .tl-result .btn-sm { padding-inline: 10px; }
+.desk-section button { padding-inline: 8px; }
+.session-filters button { padding-inline: 10px; }
+.session-search .session-tabs button { padding-inline: 12px; }
+.studio-grid .studio-card summary { padding-block: 8px; }
+.library-view .studio-empty .btn { padding-inline: 12px; }
+.pane-thread .back-mobile { padding-block: 8px; }
+.session-results .agent-row-time { padding-inline: 8px; }
+.session-results .session-actions { padding-inline: 13px; }
+.native-composer .delivery-wait button { padding-inline: 8px; }
+.memory-retry {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-radius: 12px; background: var(--err-soft); gap: 10px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .app :is(.rail-create, .session-tools button, .agent-row, .origin-switch button, .icon-btn, .tabbar-item) {
-    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   }
-  .app :is(.rail-create, .session-tools button, .agent-row, .origin-switch button, .icon-btn, .tabbar-item):active:not(:disabled) { box-shadow: inset 0 0 0 40px #1714110d; }
+  .app :is(.rail-create, .session-tools button, .agent-row, .origin-switch button, .icon-btn, .tabbar-item):active:not(:disabled) {
+    box-shadow: inset 0 0 0 40px #1714110d;
+  }
+}
+
+/* ---------- Mobile (<= 760px) & Narrow Container ---------- */
+@container (max-width: 720px) {
+  .app .home-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .app .home-scroll { padding: 16px 16px 28px; }
+  .app .home-ask { margin-bottom: 18px; }
+}
+@container (max-width: 600px) {
+  .app .session-page .session-back { left: 6px; top: 10px; width: 44px; height: 44px; }
+  .app .session-page .task-head { padding: 10px 12px 10px 54px; }
+  .app .session-page .task-workdir { padding: 6px 14px; min-height: 40px; }
+  .app .session-page .outside-actions { gap: 4px 6px; padding: 4px 8px; }
+  .app .session-page .outside-actions .btn { padding-inline: 8px; }
 }
 @media (max-width: 760px) {
+  .app .page-head .page-title-row { flex-wrap: wrap; gap: 6px 8px; }
+  .app .page-head h1 { flex-shrink: 0; white-space: nowrap; }
+  .app .home-greet { align-items: center; gap: 4px 8px; }
+  .app .home-greet .appearance-open { margin-left: 0; order: 2; }
+  .app .home-greet .mock-tag { order: 3; }
   .app .tabbar-item { min-height: 48px; justify-content: center; }
   .app .tabbar-item.is-active .tabbar-icon { background: var(--accent-soft); border-radius: 10px; width: 34px; }
   .app .page-head .tab { min-height: 40px; padding-inline: 10px; }
-  .app .task-detail .btn { min-height: 36px; }
+  .app .page-head .btn,
+  .app .studio-card .btn,
+  .app .library-empty .btn,
+  .app .inbox-sources button,
+  .app .task-detail .btn,
+  .app .native-composer .icon-btn,
+  .app .receipt-note .btn,
+  .app .note .note-actions button { min-height: 40px; min-width: 40px; }
+  .app .native-composer .icon-btn { width: 40px; height: 40px; }
+  .app .icon-btn.im-reply { width: 40px; height: 40px; }
+  .app .home-side .ask-more,
+  .app .ask-more { min-height: 44px; }
+  .connection-dialog .handoff-x { width: 44px; height: 44px; }
   .app .session-page .thread-name { font-size: 15px; }
-  .app .session-page .task-body { padding-top: 18px; }
+  .app .session-page .task-body { padding-top: 16px; }
   .session-tabs button { min-height: 40px; padding-inline: 7px; }
+  .app .home .ask-origin .ask-link { min-height: 40px; }
+  .app .ask-actions .btn, .app .tl-approval-actions .btn { min-height: 44px; }
 }
-@media (min-height: 610px) {
-  .sidebar .nav-scroll { overflow: hidden; min-height: 0; }
-  .sidebar .rail-agents { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .sidebar .rail-create { position: sticky; top: 0; z-index: 3; box-shadow: 0 -12px 0 12px var(--sidebar); }
-  .sidebar .session-tools { top: 40px; }
-  .sidebar .rail-agents-title { top: 85px; }
-  .sidebar .session-row .agent-row { scroll-margin-top: 124px; }
-}
-.action-dialog.more-pages { margin: auto auto max(12px,env(safe-area-inset-bottom)); padding: 16px; }
+
+/* ---------- Mobile More Sheet ---------- */
+.action-dialog.more-pages { margin: auto auto max(12px, env(safe-area-inset-bottom)); padding: 16px; }
 .more-pages header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.more-pages header button { display: grid; place-items: center; width: 40px; height: 40px; }
+.more-pages header button { display: grid; place-items: center; width: 44px; height: 44px; }
 .more-pages nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.more-pages nav button { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 12px; padding: 13px; min-height: 52px; }
+.more-pages nav button {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--surface-2); border-radius: 12px; padding: 13px; min-height: 52px;
+}
 .more-pages nav button[aria-current], .more-pages nav button:active { color: var(--accent); background: var(--accent-soft); }
 .more-pages .rail-create { height: 46px; margin-top: 14px; }
-.memory-retry { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--err-soft); gap: 10px; }
-
-.app .task-body .tl-tool-head { min-height: 40px; }
-.app .task-body .tl-steps-head { min-height: 40px; }
-
-.native-composer .delivery-wait button { min-height: 40px; padding-inline: 8px; }
-.task-detail .outside-actions .btn { min-height: 40px; }
-
-.app .page-head .channel-guide-button { min-height: 40px; }
-.thread .thread-actions .btn { min-height: 40px; }
-
-.modal-input .session-view { min-height: 40px; }
-.note .note-actions { gap: 10px; }
-.note .note-actions button { min-height: 40px; }
-
-.memory-retry button { min-height: 40px; }
-.studio-dialog .btn-primary { min-height: 40px; padding-inline: 12px; }
-.studio-dialog .btn-quiet { min-height: 40px; padding-inline: 12px; }
-
-.app .native-composer .native-buttons button { min-height: 40px; }
-.app .studio-filter button { min-height: 40px; }
-.app .studio-filter select { min-height: 40px; }
-
-.app .studio-card select { min-height: 40px; }
-.app .takeover .btn-sm { min-height: 40px; }
-
-.app .home .ask-link { min-height: 40px; }
-.run-tray .run-tray-head { min-height: 40px; }
-
-.chat-supervision button { min-height: 40px; }
-.status-pill-wrap .status-pill { min-height: 40px; }
-
-.assistant-chat .chat-bubble .btn-sm { min-height: 40px; padding-inline: 10px; }
-.session-filters .origin-switch button { min-height: 40px; }
-
-.desk-section button { min-height: 40px; padding-inline: 8px; }
-.session-filters button { min-height: 40px; padding-inline: 10px; }
-
-.session-search .session-tabs button { min-height: 40px; padding-inline: 12px; }
-.studio-grid .studio-card summary { min-height: 40px; padding-block: 8px; }
-
-.app .ask-actions .btn { min-height: 40px; }
-.assistant-wall .role-board a { min-height: 40px; }
-.assistant-wall .wall-closed .wall-title { min-height: 40px; }
-.library-view .studio-empty .btn { min-height: 40px; padding-inline: 12px; }
-.pane-thread .back-mobile { min-height: 40px; padding-block: 8px; }
-
-.app .task-detail .reply-card-actions .btn-ghost { min-height: 40px; }
-.session-results .agent-row-time { padding-inline: 8px; }
-.session-results .session-actions { min-height: 40px; padding-inline: 13px; }
-
-.handoff-grid select { min-height: 40px; }
-.session-page .tl-result .btn-sm { min-height: 40px; padding-inline: 10px; }
-
-.app .session-page .thread-actions .btn { min-height: 40px; }
-.studio-dialog select { min-height: 40px; }

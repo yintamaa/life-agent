@@ -65,14 +65,20 @@ export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { 
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
+  const text = subtitle || line;
   return (
     <button className={`agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`}
       title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
-        <span className="agent-row-title">{a.title}</span>
-        <span className="agent-row-sub">{subtitle || line}</span>
-        {project && <span className="agent-row-meta">{project}</span>}
+        <span className="agent-row-head">
+          <span className="agent-row-title">{a.title}</span>
+          {compact && a.state === "needs" && <span className="agent-row-tag">等你</span>}
+        </span>
+        <span className="agent-row-sub">
+          <span className="agent-row-subtext">{text}</span>
+          {compact && project && <span className="agent-row-project">{project}</span>}
+        </span>
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}
       </span>
       <span className="agent-row-time">{time}</span>

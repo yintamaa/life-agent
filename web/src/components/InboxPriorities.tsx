@@ -15,8 +15,9 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
 }) {
   const [revision, setRevision] = useState(0);
   const source = sources.find(entry => entry.id === "extension:larkx:larkx");
-  if (isMock() || !source) return home ? <section className="priority priority-home" aria-label="今日重点">
-    <h3>今日重点</h3><p>{isMock() ? "示例模式不读取飞书消息" : sourceStatus || "尚未连接飞书，可在「消息」中配置渠道。"}</p>
+  if (isMock() || !source) return home ? <section className="priority priority-home is-compact-note" aria-label="今日重点">
+    <span className="priority-compact-label">今日重点</span>
+    <span className="priority-compact-text">{isMock() ? "示例模式不读取飞书消息" : sourceStatus || "尚未连接飞书，可在「消息」中配置渠道。"}</span>
   </section> : null;
   if (filters?.length && !filters.includes(source.id)) return null;
   const last = source.last_sync_at ? new Date(source.last_sync_at) : null;

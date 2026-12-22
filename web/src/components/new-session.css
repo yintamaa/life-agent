@@ -1,18 +1,124 @@
-.new-session { flex: 1; overflow: auto; display: flex; flex-direction: column; padding: 12px clamp(12px, 3vw, 36px) 24px; }
-.new-session header { display: flex; align-items: center; gap: 8px; font-weight: 600; padding-bottom: 16px; }
-.new-session header button { min-height: 40px; min-width: 40px; }
-.first-message { margin: auto auto 0; width: min(100%, 800px); padding: 14px; border: 1px solid var(--border-strong); border-radius: 22px; background: var(--surface); box-shadow: 0 4px 20px #18131108; }
-.first-message:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
-.first-message textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 60px; max-height: 32dvh; font: inherit; font-size: 16px; line-height: 1.55; padding: 4px 6px; background: transparent; color: inherit; border: 0; outline: none; }
-.first-tools { display: flex; gap: 8px; align-items: flex-start; }
+.new-session {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 12px clamp(16px, 3.5vw, 40px) 28px;
+}
+.new-session header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-2);
+  padding-bottom: 12px;
+}
+.new-session header button {
+  min-height: 40px;
+  min-width: 40px;
+  border-radius: 10px;
+}
+.new-session-stage {
+  margin: auto;
+  width: min(100%, 740px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: clamp(24px, 8dvh, 72px);
+}
+.new-session-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.new-session-intro h1 {
+  margin: 4px 0 0;
+  font-size: clamp(20px, 2.2vw, 24px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.new-session-intro p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+  max-width: 48ch;
+  text-wrap: balance;
+}
+.first-message {
+  width: 100%;
+  padding: 16px 16px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--text) 6%, transparent), 0 1px 3px color-mix(in srgb, var(--text) 4%, transparent);
+}
+.first-message:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 8px 28px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.first-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.first-message textarea {
+  width: 100%;
+  display: block;
+  resize: none;
+  field-sizing: content;
+  min-height: 68px;
+  max-height: 32dvh;
+  font: inherit;
+  font-size: 15.5px;
+  line-height: 1.6;
+  padding: 4px 6px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  outline: none;
+}
+.first-tools {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
 .first-tools details { flex: 1; min-width: 0; }
-.first-tools summary { display: inline-flex; align-items: center; max-width: 100%; min-height: 40px; padding: 0 8px; gap: 9px; color: var(--text-2); cursor: pointer; font-size: 13px; border-radius: 10px; }
+.first-tools summary {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  gap: 8px;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 13px;
+  border-radius: 10px;
+}
 .first-tools summary::-webkit-details-marker { display: none; }
 .first-tools summary span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.first-tools summary:hover, .first-tools details[open] summary { background: var(--surface-2); }
+.first-tools summary:hover, .first-tools details[open] summary { background: var(--surface-2); color: var(--text); }
 .first-tools .handoff-grid { margin-top: 12px; }
-.first-tools .btn-primary { width: 40px; height: 40px; border-radius: 50%; padding: 0; }
+.first-tools .btn-primary { width: 40px; height: 40px; border-radius: 50%; padding: 0; flex-shrink: 0; }
 @media (max-width: 600px) {
+  .new-session-stage { padding-bottom: 12px; gap: 14px; }
+  .new-session-intro h1 { font-size: 19px; }
+  .first-message textarea { font-size: 16px; min-height: 54px; }
   .first-tools .handoff-grid.no-ctx { grid-template-columns: minmax(0, 1fr); }
 }
 .first-message textarea:focus-visible { outline: none; }
