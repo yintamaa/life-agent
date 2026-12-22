@@ -1,4 +1,5 @@
-import { PairingLink, PairingURL, HubConnections, type ConnectionCheck } from "../packages/desk";
+import { tr } from "@life-agent/language/locale";
+import { DeskActions, PairingURL, HubConnections, type ConnectionCheck } from "../packages/desk";
 import { effortName } from "../packages/model-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
@@ -50,21 +51,6 @@ const save = async (change: Change) => {
   }
   return snapshot;
 };
-const restart = "重启工作台后生效。请先等运行中的任务结束。";
-const groups = [
-  { id:"reasoning", title:"默认思考等级", icon:<Gauge/>,
-    hint:"保存后，选择「跟随默认」的新消息会使用这里的等级。已发送和排队中的消息保持原样。模型不支持时跟随工具默认。T3、TRAE CLI 和原窗口使用各自的设置。",
-    summary:"按 AI 工具设置默认等级", keywords:"模型 推理强度 深度 thinking reasoning effort Codex Claude agy",
-    optionLabel: (level: string) => level ? effortName(level) + " (" + level + ")" : "跟随工具默认" },
-  { id:"device", title:"手机消息接收", icon:<Smartphone/>, hint:"此设置只影响 Android 短信和通知。查看工作台消息、接收审批提醒无需开启。" + restart,
-    summary:"接收安卓手机上传的短信和通知", keywords:"Android 设备上报 采集 接入" },
-  { id:"triage", title:"消息规则", icon:<Inbox/>, hint:"只影响新收到的消息，已有分类保持不变。",
-    summary:"重要联系人、静音会话和未读提醒", keywords:"分拣 通知 @我 正则" },
-  { id:"node", title:"任务与审批", icon:<Clock3/>, hint:restart, summary:"并发任务和审批等待时间", keywords:"后台 并发 上限 超时 node" },
-  { id:"team", title:"团队协作", icon:<Users/>, hint:restart, summary:"子任务数量和协作轮数", keywords:"团队任务上限" },
-  { id:"assistant", title:"小刺跟进", icon:<Sparkles/>, hint:restart, summary:"便签、返工和对话交接", keywords:"督办 换代" },
-];
-
 // Keep edits in this tab while switching workbench pages. The server checks
 // permissions on every read and write, even if the UI hasn't refreshed yet.
 export function useWorkspaceSettings(active: boolean, local: boolean) {
@@ -110,6 +96,20 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const guide = ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
   const preferences = section === "general" || section === "notifications";
   // The old device link opens local phone settings. Keep it separate from the Hub receiver.
+  const restart = tr("重启工作台后生效。请先等运行中的任务结束。");
+  const groups = [
+    { id:"reasoning", title:tr("默认思考等级"), icon:<Gauge/>,
+      hint:tr("保存后，选择「跟随默认」的新消息会使用这里的等级。已发送和排队中的消息保持原样。模型不支持时跟随工具默认。T3、TRAE CLI 和原窗口使用各自的设置。"),
+      summary:tr("按 AI 工具设置默认等级"), keywords:"模型 推理强度 深度 thinking reasoning effort Codex Claude agy",
+      optionLabel: (level: string) => level ? effortName(level) + " (" + level + ")" : tr("跟随工具默认") },
+    { id:"device", title:tr("手机消息接收"), icon:<Smartphone/>, hint:tr("此设置只影响 Android 短信和通知。查看工作台消息、接收审批提醒无需开启。") + restart,
+      summary:tr("接收安卓手机上传的短信和通知"), keywords:"Android 设备上报 采集 接入" },
+    { id:"triage", title:tr("消息规则"), icon:<Inbox/>, hint:tr("只影响新收到的消息，已有分类保持不变。"),
+      summary:tr("重要联系人、静音会话和未读提醒"), keywords:"分拣 通知 @我 正则" },
+    { id:"node", title:tr("任务与审批"), icon:<Clock3/>, hint:restart, summary:tr("并发任务和审批等待时间"), keywords:"后台 并发 上限 超时 node" },
+    { id:"team", title:tr("团队协作"), icon:<Users/>, hint:restart, summary:tr("子任务数量和协作轮数"), keywords:"团队任务上限" },
+    { id:"assistant", title:tr("小刺跟进"), icon:<Sparkles/>, hint:restart, summary:tr("便签、返工和对话交接"), keywords:"督办 换代" },
+  ];
   const group = groups.find(g => (g.id === "device" ? "receiver" : g.id) === section && allowed);
   const phone = mobile && (section === "device" || setup === "phone");
   const paths = !mobile && section === "paths";
@@ -120,61 +120,62 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const previous = useRef<{ y: number; href: string }>();
   const { agent, channels, agentError, channelError } = useConnectionStatus(setupProbes, !detail);
   const start = pages.find(p => p.key === value.start)?.label;
-  const localTitle = mobile ? "手机偏好" : "本机偏好";
+  const localTitle = mobile ? tr("手机偏好") : tr("本机偏好");
   const connection: SettingLink[] = [];
-  if (mobile) connection.push({ title:"手机连接", icon:<Smartphone/>, href:sectionLink("device"),
-    hint:!paired ? "旧版连接" : failed ? "暂时无法检查权限" : manager === undefined ? "正在检查…" :
-      manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳" });
-  else if (pairing) connection.push({ title:"设备配对", icon:<QrCode/>, href:pairing, external:true,
-    hint:"查看连接状态、配对设备或切换 Hub", keywords:"扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳" });
-  else connection.push({ title:"连接状态", icon:<Wifi/>, href:sectionLink("paths"),
-    hint:"查看工作台的局域网、Tailscale 和公网中继", keywords:"网络 线路 心跳" });
+  if (mobile) connection.push({ title:tr("手机连接"), icon:<Smartphone/>, href:sectionLink("device"),
+    hint:!paired ? tr("旧版连接") : failed ? tr("暂时无法检查权限") : manager === undefined ? tr("正在检查…") :
+      manager ? tr("已连接 · 可管理工作台") : tr("已连接 · 查看管理权限"), keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 pairing QR computer device network relay" });
+  else if (pairing) connection.push({ title:tr("设备配对"), icon:<QrCode/>, href:pairing, external:true,
+    hint:tr("查看连接状态、配对设备或切换 Hub"), keywords:"扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
+  else connection.push({ title:tr("连接状态"), icon:<Wifi/>, href:sectionLink("paths"),
+    hint:tr("查看工作台的局域网、Tailscale 和公网中继"), keywords:"网络 线路 心跳" });
   connection.push(
-    { title:"AI 工具与项目", icon:<Bot/>, href:agentLink, keywords:"让 AI 帮我做事 模型 设置工具 " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
-      hint:agentError ? "未能检查，点此重试" : !agent ? "正在检查…" : agent.state === "ready"
-        ? "已检测到 " + agent.tools.length + " 个工具" : agent.state === "offline" ? "运行工具的电脑已离线" : "连接电脑上的 AI 工具" },
-    { title:"消息渠道", icon:<MessageSquare/>, href:setupLinks.step("channels"), keywords:"飞书 微信 同步 登录",
-      hint:channelError ? "未能检查，点此重试" : !channels ? "正在检查…" : channels.failed ? channels.failed + " 个连接异常" :
-        channels.connected ? "已连接 " + channels.connected + " 个渠道" : "查看连接和同步状态" },
+    { title:tr("AI 工具与项目"), icon:<Bot/>, href:agentLink, keywords:tr("让 AI 帮我做事 模型 设置工具") + " " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
+      hint:agentError ? tr("未能检查，点此重试") : !agent ? tr("正在检查…") : agent.state === "ready"
+        ? tr("已检测到 {0} 个工具", agent.tools.length) : agent.state === "offline" ? tr("运行工具的电脑已离线") : tr("连接电脑上的 AI 工具") },
+    { title:tr("消息渠道"), icon:<MessageSquare/>, href:setupLinks.step("channels"), keywords:"飞书 微信 同步 登录 Feishu WeChat sync login",
+      hint:channelError ? tr("未能检查，点此重试") : !channels ? tr("正在检查…") : channels.failed ? channels.failed + " " + tr("个连接异常") :
+        channels.connected ? tr("已连接 {0} 个渠道", channels.connected) : tr("查看连接和同步状态") },
   );
   const rules: SettingLink[] = [];
   const fields = editor.snapshot?.fields || [];
   const get = (key: string) => fields.find(f => f.key === key)?.value;
   const limit = get("node.max_concurrent");
+  const timeout = durationLabel(get("node.approval.timeout") || "");
   const defaults = fields.filter(f => f.group === "reasoning" && f.value);
   const summaries: Record<string, string> = {
-    reasoning: defaults.map(f => f.label + " " + effortName(f.value)).join(" · ") || "跟随各工具默认",
-    device: get("device.enabled") === "true" ? "接收 Android 短信和通知" : "不接收 Android 短信和通知",
-    node: (limit === "0" ? "不限任务数" : "同时 " + limit + " 个任务") + " · 审批限时 " + durationLabel(get("node.approval.timeout") || ""),
-    team: "每轮最多 " + get("team.max_subtasks") + " 个子任务 · 最多 " + get("team.max_rounds") + " 轮",
+    reasoning: defaults.map(f => f.label + " " + effortName(f.value)).join(" · ") || tr("跟随各工具默认"),
+    device: get("device.enabled") === "true" ? tr("接收 Android 短信和通知") : tr("不接收 Android 短信和通知"),
+    node: limit === "0" ? tr("不限任务数 · 审批限时 {0}", timeout) : tr("同时 {0} 个任务 · 审批限时 {1}", limit, timeout),
+    team: tr("每轮最多 {0} 个子任务 · 最多 {1} 轮", get("team.max_subtasks"), get("team.max_rounds")),
   };
   if (allowed) for (const item of groups) {
     const current = fields.filter(f => f.group === item.id);
     if (!current.length) continue;
     rules.push({ ...item, href:sectionLink(item.id === "device" ? "receiver" : item.id), hint:summaries[item.id] || item.summary,
-      fields:current.map(f => f.label), badge:current.some(f => f.key in editor.draft) ? "未保存" :
-        current.some(f => f.pending) ? "待重启" : undefined });
+      fields:current.map(f => tr(f.label)), badge:current.some(f => f.key in editor.draft) ? tr("未保存") :
+        current.some(f => f.pending) ? tr("待重启") : undefined });
   }
   const categories: Category[] = [
-    { title:"常用设置", links:[
-      { title:localTitle, icon:<Settings2/>, href:preferenceLink, hint:"默认打开「" + start + "」 · 外观与通知",
-        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 刷新间隔 配色" },
+    { title:tr("常用设置"), links:[
+      { title:localTitle, icon:<Settings2/>, href:preferenceLink, hint:tr("默认打开「{0}」 · 外观与通知", start),
+        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 刷新间隔 配色 theme light dark browser refresh interval colors" },
       ...connection,
     ]},
   ];
-  if (rules.length) categories.push({ title:"工作台规则", links:rules });
-  categories.push({ title:"使用帮助", compact:true, links:[
-    ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"安装与扫码步骤", keywords:"安卓 Android iPhone iOS 配对 安装 在手机上用" }] : []),
-    { title:"查看历史对话", href:setupLinks.step("history"), icon:<History/>, hint:"在电脑上查看 T3 和 TRAE 历史" },
-    { title:"配置说明", href:setupLinks.guide, icon:<BookOpen/>, external:true, hint:"查看完整使用指南" },
+  if (rules.length) categories.push({ title:tr("工作台规则"), links:rules });
+  categories.push({ title:tr("使用帮助"), compact:true, links:[
+    ...(!mobile ? [{ title:tr("手机安装指南"), href:setupLinks.step("phone"), icon:<Smartphone/>, hint:tr("安装与扫码步骤"), keywords:"安卓 Android iPhone iOS 配对 安装 在手机上用" }] : []),
+    { title:tr("查看历史对话"), href:setupLinks.step("history"), icon:<History/>, hint:tr("在电脑上查看 T3 和 TRAE 历史") },
+    { title:tr("配置说明"), href:setupLinks.guide, icon:<BookOpen/>, external:true, hint:tr("查看完整使用指南") },
   ]});
 
   const referrer = document.referrer && new URL(document.referrer);
   const from = history.state?.settingsFrom;
   const fromPairing = !detail && from === undefined && referrer &&
     referrer.origin === location.origin && referrer.pathname === "/pairing";
-  const backLabel = detail && (typeof from !== "string" || from.startsWith("#/settings")) ? "返回设置"
-    : fromPairing ? "返回设备配对" : /^#\/new(?:\?|$)/.test(from || "") ? "返回新会话" : "返回工作台";
+  const backLabel = detail && (typeof from !== "string" || from.startsWith("#/settings")) ? tr("返回设置")
+    : fromPairing ? tr("返回设备配对") : /^#\/new(?:\?|$)/.test(from || "") ? tr("返回新会话") : tr("返回工作台");
   function visit(target: string) {
     previous.current = { y: scroller.current?.scrollTop || 0, href:target };
     open(target);
@@ -207,15 +208,15 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   return <>
     <header className="desk-top settings-heading">
       {detail ? <button className="settings-return" type="button" onClick={back}><ArrowLeft size={19}/>{backLabel}</button>
-        : <><button type="button" className="settings-up" onClick={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={20}/></button><h1>设置</h1></>}
-      <PairingLink/>
+        : <><button type="button" className="settings-up" onClick={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={20}/></button><h1>{tr("设置")}</h1></>}
+      <DeskActions/>
     </header>
-    <div className="settings-page" ref={scroller} role="region" aria-label={detail ? "设置详情" : "全部设置"}>
+    <div className="settings-page" ref={scroller} role="region" aria-label={detail ? tr("设置详情") : tr("全部设置")}>
       <div>
         {!detail && <>
           <SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={visit}/>
           {allowed && !editor.snapshot && <p className="settings-state" role={editor.error ? "alert" : "status"}>
-            {editor.error ? <>{editor.error} <button onClick={editor.reload}>重新读取</button></> : "正在读取工作台规则…"}
+            {editor.error ? <>{editor.error} <button onClick={editor.reload}>{tr("重新读取")}</button></> : tr("正在读取工作台规则…")}
           </p>}
         </>}
         {guide && <Setup embedded paired={mobile} selected={setup} probes={setupProbes}
@@ -226,33 +227,33 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
         {!guide && preferences && <section className="settings-detail">
           <h1>{localTitle}</h1>
           <div className="pref-options">
-            <div><span>外观与主题</span><AppearancePicker/></div>
-            <div><span>设备通知</span>{mobile ? <a href={phoneSettings()}>在手机设置中管理</a> : <PushControl showUnsupported/>}</div>
+            <div><span>{tr("外观与主题")}</span><AppearancePicker/></div>
+            <div><span>{tr("设备通知")}</span>{mobile ? <a href={phoneSettings()}>{tr("在手机设置中管理")}</a> : <PushControl showUnsupported/>}</div>
           </div>
           <PreferenceFields pages={pages} value={value} onChange={onChange} mobile={mobile}/>
         </section>}
         {!guide && !preferences && phone && <section className="setup-check">
-          <h2>已连接电脑工作台</h2>
-          <PhoneActions settingsLabel="查看连接状态"/>
-          <p>在「手机设置」中查看局域网、Tailscale 和公网中继状态，管理提醒或重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
-          {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>查看连接状态</a>}
-          {paired && (failed ? <p role="alert">暂时无法检查管理权限，正在重试。</p> :
-            manager === undefined ? <p role="status">正在检查权限…</p> : manager ? <p>这台手机可以管理工作台。请在设置里选择要修改的规则。</p> :
-            <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}
-          {!paired && <p>正在使用旧版连接。请在电脑生成配对码，再从「手机设置」重新配对。</p>}
-          <a className="setup-primary" href="#/agents">打开 Agent 工作台</a>
+          <h2>{tr("已连接电脑工作台")}</h2>
+          <PhoneActions settingsLabel={tr("查看连接状态")}/>
+          <p>{tr("在「手机设置」中查看局域网、Tailscale 和公网中继状态，管理提醒或重新配对。")}{isIOSApp() ? tr("iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。") : tr("可按需选择上传的通知和短信。")}</p>
+          {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>{tr("查看连接状态")}</a>}
+          {paired && (failed ? <p role="alert">{tr("暂时无法检查管理权限，正在重试。")}</p> :
+            manager === undefined ? <p role="status">{tr("正在检查权限…")}</p> : manager ? <p>{tr("这台手机可以管理工作台。请在设置里选择要修改的规则。")}</p> :
+            <p>{tr("要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。")}</p>)}
+          {!paired && <p>{tr("正在使用旧版连接。请在电脑生成配对码，再从「手机设置」重新配对。")}</p>}
+          <a className="setup-primary" href="#/agents">{tr("打开 Agent 工作台")}</a>
         </section>}
         {!guide && restrictedReasoning && <section className="settings-detail">
-          <h1>默认思考等级</h1>
-          <p role="status">{paired && failed ? "暂时无法检查管理权限，正在重试。" :
-            paired && manager === undefined ? "正在检查管理权限…" :
-            paired ? "这台手机可以选择会话的思考等级。要更改工作台默认值，请在电脑的「设备配对」中为它开启「允许管理」。" :
-              "请在运行工作台的电脑上打开设置，或使用已允许管理的手机。"}</p>
+          <h1>{tr("默认思考等级")}</h1>
+          <p role="status">{paired && failed ? tr("暂时无法检查管理权限，正在重试。") :
+            paired && manager === undefined ? tr("正在检查管理权限…") :
+            paired ? tr("这台手机可以选择会话的思考等级。要更改工作台默认值，请在电脑的「设备配对」中为它开启「允许管理」。") :
+              tr("请在运行工作台的电脑上打开设置，或使用已允许管理的手机。")}</p>
         </section>}
         {!guide && !phone && group && <section className="settings-detail">
           <h1>{group.title}</h1>
           {editor.snapshot && !fields.some(f => f.group === group.id)
-            ? <p role="status">这台电脑没有启用此功能。请返回设置，查看可用选项。</p>
+            ? <p role="status">{tr("这台电脑没有启用此功能。请返回设置，查看可用选项。")}</p>
             : <ConfigForm groups={[{...group, search:query}]} editor={editor}/>}
         </section>}
       </div>

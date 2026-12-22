@@ -1,4 +1,5 @@
-import { PairingLink, PairingURL } from "./packages/desk";
+import { DeskActions, PairingURL } from "./packages/desk";
+import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
 import { isAndroidApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
 import { pairedPhone, syncPhoneAppearance } from "./packages/phone";
@@ -15,7 +16,7 @@ import { prepareDraft } from "./packages/priority";
 import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, req, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
@@ -38,17 +39,16 @@ import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Te
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
-    { key: "today", label: "今天", icon: Sun, badge: homeBadge },
-    { key: "xiaoci", label: "小刺", icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
-    { key: "personal", label: "待办", icon: ListTodo, badge: 0 },
-    { key: "messages", label: "消息", icon: MessageSquareText, badge: counts?.needs ?? 0 },
+    { key: "today", label: tr("今天"), icon: Sun, badge: homeBadge },
+    { key: "xiaoci", label: tr("小刺"), icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
+    { key: "personal", label: tr("待办"), icon: ListTodo, badge: 0 },
+    { key: "messages", label: tr("消息"), icon: MessageSquareText, badge: counts?.needs ?? 0 },
     { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
-    { key: "memory", label: "记忆", icon: BookOpen, badge: counts?.memory_pending ?? 0 },
-    { key: "dev", label: "研发", icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
-    { key: "settings", label: "设置", icon: Settings, badge: 0 },
+    { key: "memory", label: tr("记忆"), icon: BookOpen, badge: counts?.memory_pending ?? 0 },
+    { key: "dev", label: tr("研发"), icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
+    { key: "settings", label: tr("设置"), icon: Settings, badge: 0 },
   ];
 }
-const pages = navigationTabs(null).filter(tab => tab.key !== "settings");
 
 // Older notifications and bookmarks still use #/todo?t=<id>.
 const parseHash = () => {
@@ -83,6 +83,11 @@ function useLocalPairing() {
 
 export default function App() {
   const pairing = useLocalPairing();
+  const { language } = useLanguage();
+  useLayoutEffect(() => {
+    document.documentElement.lang = language;
+    document.title = language === "en" ? "Moki" : "小刺 Moki";
+  }, [language]);
   useEffect(syncPhoneAppearance, []);
   useEffect(fitKeyboard, []);
   const [latestDraft] = useNewDrafts();
@@ -103,6 +108,7 @@ export default function App() {
       then?.();
     }
   };
+  const pages = navigationTabs(null).filter(tab => tab.key !== "settings");
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
@@ -131,7 +137,7 @@ export default function App() {
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
-  const [hubError, setHubError] = useState("");
+  const [hubError, setHubError] = useState<number | "offline">();
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
@@ -188,10 +194,10 @@ export default function App() {
         const next = await api.counts();
         if (seq !== latest) return;
         setCounts(next);
-        setHubError("");
+        setHubError(undefined);
       } catch (error) {
         if (seq !== latest) return;
-        setHubError(error instanceof ApiError ? `工作台数据读取失败（HTTP ${error.status}）` : "无法连接本地服务");
+        setHubError(error instanceof ApiError ? error.status : "offline");
       }
     };
     const loadNodes = () => api.nodes().then(list => {
@@ -334,8 +340,8 @@ export default function App() {
   const newSession = () => openDraft();
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   // These pages normally put their titles inside the scrolling content.
-  const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
-    : route === "personal" ? currentExtra?.label : undefined);
+  const fixedTitle = route === "today" && !deskPreview ? tr("今天")
+    : route === "personal" ? currentExtra?.label : undefined;
   return (
     <PairingURL.Provider value={pairing}>
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}
@@ -348,8 +354,10 @@ export default function App() {
         event.preventDefault();
         openSettings(link.hash);
       }}>
-      {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
-      {draftWarning && <div className="draft-warning" role="status">本机存储不可用，刷新前请复制草稿。</div>}
+      <LanguageNotice/>
+      {hubError && <div role="alert" className="hub-error">{hubError === 503 ? tr("暂时连不上工作台，正在重试") :
+        (hubError === "offline" ? tr("无法连接本地服务") : tr("工作台数据读取失败（HTTP {0}）", hubError)) + tr("，数据可能不完整，正在重试")}</div>}
+      {draftWarning && <div className="draft-warning" role="status">{tr("本机存储不可用，刷新前请复制草稿。")}</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
@@ -360,7 +368,7 @@ export default function App() {
       {!session && contentRoute !== "settings" && <main className="main" hidden={!!editor}>
         {(route === "messages" || route === "xiaoci" || route === "agents" || route === "memory" || route === "dev") &&
           <WorkdayReminder open={() => navigate("today")}/>}
-        {fixedTitle && <header className="desk-top"><h1>{fixedTitle}</h1><PairingLink/></header>}
+        {fixedTitle && <header className="desk-top"><h1>{fixedTitle}</h1><DeskActions/></header>}
         {contentRoute === "new" ? (
           <HandoffModal newSession key={tool} requestedTool={tool} onClose={closeDetail} onRun={() => {}} onCreated={t => {
             loadWork();
@@ -405,7 +413,7 @@ export default function App() {
           focusSeq={id === session && Number.isSafeInteger(matchedEvent) && matchedEvent > 0 ? matchedEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
       ))}
-      <nav className="tabbar" aria-label="主导航">
+      <nav className="tabbar" aria-label={tr("主导航")}>
         {tabs.filter(tab => primary.includes(tab.key)).map(({ key, label, icon: Icon, badge, alert }) => (
           <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}
             onClick={() => navigate(key)}>
@@ -418,24 +426,24 @@ export default function App() {
         ))}
         <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={browseSessions}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
-          <span>会话</span>
+          <span>{tr("会话")}</span>
         </button>
         <UsageShortcut tab/>
-        <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label="更多页面" aria-haspopup="dialog" aria-expanded={more} onClick={openMore}>
+        <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label={tr("更多页面")} aria-haspopup="dialog" aria-expanded={more} onClick={openMore}>
           <span className="tabbar-icon"><Grid2X2 size={20}/>{!!extraBadge && <span className="tabbar-badge">{extraBadge}</span>}</span>
-          <span>更多</span>
+          <span>{tr("更多")}</span>
         </button>
       </nav>
-      {more && <ActionDialog title="更多页面" className="more-pages" busy={false} onDismiss={() => closeMore()}>
-        <header><strong>工作台</strong><button aria-label="关闭" onClick={() => closeMore()}><X size={18}/></button></header>
+      {more && <ActionDialog title={tr("更多页面")} className="more-pages" busy={false} onDismiss={() => closeMore()}>
+        <header><strong>{tr("工作台")}</strong><button aria-label={tr("关闭")} onClick={() => closeMore()}><X size={18}/></button></header>
         <nav>{extra.map(({ key, icon: Icon, label, badge }) =>
           <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => closeMore(() => navigate(key))}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
           </button>)}
-          <button onClick={() => closeMore(() => setSearch("消息"))}><Search size={19}/>搜索消息</button>
+          <button onClick={() => closeMore(() => setSearch("消息"))}><Search size={19}/>{tr("搜索消息")}</button>
         </nav>
         <PhoneActions approvals={approvals} onReload={() => closeMore()}/>
-        <button className="rail-create" onClick={() => closeMore(newSession)}><Plus size={18}/>{latestDraft ? "继续草稿" : "新建会话"}</button>
+        <button className="rail-create" onClick={() => closeMore(newSession)}><Plus size={18}/>{latestDraft ? tr("继续草稿") : tr("新建会话")}</button>
       </ActionDialog>}
       {search && <SearchModal
         position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}

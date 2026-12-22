@@ -1,4 +1,5 @@
-import { PairingLink } from "../packages/desk";
+import { tr } from "@life-agent/language/locale";
+import { DeskActions } from "../packages/desk";
 import { phoneSettings } from "../packages/phone";
 import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
 import { awaitingFirstMessage, ReceiverHelp, type Receiver } from "../packages/inbox/receiver";
@@ -144,7 +145,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       await api.connectionAction(id, "start");
       await loadSources();
     } catch (e) {
-      setNotice(`启用飞书失败：${(e as Error).message}`);
+      setNotice(tr("启用飞书失败：{0}", (e as Error).message));
     } finally {
       setStarting(false);
     }
@@ -206,7 +207,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       setFilters([]);
       setView(c.is_alert ? "alert" : jumpTo ? (c.needs_attention ? "needs" : "all") : initialView);
       open(c);
-    }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
+    }).catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法打开此会话")); });
   }, [jumpTo?.nonce]);
 
   useEffect(() => {
@@ -216,7 +217,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       const seq = ++jumpSeq.current;
       if (!id) { setSelected(null); return; }
       api.conversation(id).then(c => { if (seq === jumpSeq.current) open(c); })
-        .catch(() => { if (seq === jumpSeq.current) setNotice("无法恢复此会话，请从列表重试"); });
+        .catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法恢复此会话，请从列表重试")); });
     }
     window.addEventListener("popstate", restoreDetail);
     return () => window.removeEventListener("popstate", restoreDetail);
@@ -237,7 +238,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
         setConvs(list => list.map(x => x.id === c.id && x.last_message_at === c.last_message_at
           ? { ...x, unread: 0, mentions: 0 } : x));
         loadCounts(); loadSources();
-      }).catch(() => setNotice("未能保存已读状态，重新打开会话可重试"));
+      }).catch(() => setNotice(tr("未能保存已读状态，重新打开会话可重试")));
     }
   };
 
@@ -248,10 +249,10 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       loadCounts(); loadSources();
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 409) {
-        setNotice("处理期间有新消息，已保留会话");
+        setNotice(tr("处理期间有新消息，已保留会话"));
         refreshAll.current();
       } else {
-        setNotice(`操作失败：${(e as Error).message}`);
+        setNotice(tr("操作失败：{0}", (e as Error).message));
       }
     });
   };
@@ -291,33 +292,33 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
     <div className={`page messages-page${selected ? " has-detail" : ""}`}>
       <header className={`page-head${loginSource || connectionNotice || !sources.length ? " connection-head" : ""}`}>
         <div className="page-title-row">
-          <h1>消息</h1>
+          <h1>{tr("消息")}</h1>
           <div className="page-title-actions">
             {!work && sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
             <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
             {!work && sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
           </div>
-          <PairingLink/>
+          <DeskActions/>
         </div>
-        <div className="inbox-tabs" role="group" aria-label="消息分类">
-          <button type="button" aria-pressed={work} onClick={() => switchMode("work")}>工作台</button>
-          <button type="button" aria-pressed={!work} onClick={() => switchMode("external")}>外部消息{counts?.unread ? " · " + counts.unread : ""}</button>
+        <div className="inbox-tabs" role="group" aria-label={tr("消息分类")}>
+          <button type="button" aria-pressed={work} onClick={() => switchMode("work")}>{tr("工作台")}</button>
+          <button type="button" aria-pressed={!work} onClick={() => switchMode("external")}>{tr("外部消息")}{counts?.unread ? " · " + counts.unread : ""}</button>
         </div>
-        {!work && (sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
-          <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>
+        {!work && (sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label={tr("渠道筛选，可多选")}>
+          <button aria-pressed={!filters.length} onClick={() => filter([])}>{tr("全部渠道")}</button>
           {sources.map((s) => {
             const active = filters.includes(s.id);
             const unread = s.counts?.unread ?? 0;
             return <button key={s.id} aria-pressed={active}
-              title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "已开启发送，实际投递未验证" : "只读"} · ${unread} 个未读会话`}
+              title={tr("{0} · {1} · {2} · {3} 个未读会话", s.name, s.can_login ? tr("待登录") : STATE_LABEL[s.state], s.can_send ? tr("已开启发送，实际投递未验证") : tr("只读"), unread)}
               onClick={() => {
                 if (!active && s.platform === "feishu" && s.can_login) showLogin(s.id);
                 else filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id]);
               }}>
               <PlatformMark platform={s.platform} />{s.name}
-              {(s.can_login || s.can_start) && <span className="source-signin">{s.can_start ? "已停用" : "待登录"}</span>}
-              {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
-              {s.state === "error" && !s.can_login && <span className="source-fault" aria-label="连接异常">!</span>}
+              {(s.can_login || s.can_start) && <span className="source-signin">{s.can_start ? tr("已停用") : tr("待登录")}</span>}
+              {unread > 0 && <b aria-label={tr("{0} 个未读会话", unread)}>{unread}</b>}
+              {s.state === "error" && !s.can_login && <span className="source-fault" aria-label={tr("连接异常")}>!</span>}
             </button>;
           })}
         </div>}
@@ -326,22 +327,22 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
           onChange={next => { jumpSeq.current++; setView(next); }} />}
       </header>
       {sourceState === "error" && <div className="notice page-notice" role="alert">
-        渠道状态加载失败，消息列表可能不完整。<button className="btn btn-ghost" onClick={retry}>重试</button>
+        {tr("渠道状态加载失败，消息列表可能不完整。")}<button className="btn btn-ghost" onClick={retry}>{tr("重试")}</button>
       </div>}
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
       {work ? <ActivityInbox {...activity} /> : checking ? (
-        <div className="thread-placeholder" role="status">正在检查消息来源…</div>
+        <div className="thread-placeholder" role="status">{tr("正在检查消息来源…")}</div>
       ) : empty ? (
         <section className="thread-placeholder inbox-empty" role="status">
           <Hedgehog mood="idle" size={60} />
-          <strong>{waiting ? "等待手机首次上传" : "尚未连接外部消息来源"}</strong>
-          {!waiting && <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>}
+          <strong>{waiting ? tr("等待手机首次上传") : tr("尚未连接外部消息来源")}</strong>
+          {!waiting && <span>{tr("在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。")}</span>}
           <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
             phone={phoneSettings()}
             settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>
-          <button className="btn btn-primary" onClick={() => switchMode("work")}>查看工作台消息</button>
-          <button className="btn btn-ghost" onClick={retry}>重新检查</button>
+          <button className="btn btn-primary" onClick={() => switchMode("work")}>{tr("查看工作台消息")}</button>
+          <button className="btn btn-ghost" onClick={retry}>{tr("重新检查")}</button>
         </section>
       ) : noSources && sourceState === "error" && !listError ? null : loginSource ? (
         <FeishuLogin key={loginSource.id} source={loginSource} refresh={() => refreshAll.current()}
@@ -350,11 +351,11 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
         <div className="thread-placeholder" role="status">
           <PlatformMark platform="feishu" size={32} />
           <strong>{connectionNotice.name}</strong>
-          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「渠道管理」，查看已配置的飞书账号。")
-            : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查渠道管理"
-            : connectionNotice.state === "syncing" ? "正在同步飞书消息…" : "正在连接飞书…"}</span>
+          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? tr("飞书已停用，无法扫码或接收新消息。启用后可重新连接。") : tr("此来源已停用。请在运行服务的电脑上打开「渠道管理」，查看已配置的飞书账号。"))
+            : connectionNotice.state === "error" ? connectionNotice.error || tr("飞书连接异常，请检查渠道管理")
+            : connectionNotice.state === "syncing" ? tr("正在同步飞书消息…") : tr("正在连接飞书…")}</span>
           {connectionNotice.can_start && <button className="btn btn-primary" disabled={starting}
-            onClick={() => void startFeishu(connectionNotice.id)}>{starting ? "正在启用…" : "启用飞书"}</button>}
+            onClick={() => void startFeishu(connectionNotice.id)}>{starting ? tr("正在启用…") : tr("启用飞书")}</button>}
         </div>
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
@@ -364,19 +365,19 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
                 onExpand={() => setView("needs")} onChat={id => {
                   const token = ++jumpSeq.current;
                   api.conversation(id).then(chat => { if (token === jumpSeq.current) open(chat); })
-                    .catch(() => { if (token === jumpSeq.current) setNotice("无法打开会话，原文仍在事项中"); });
+                    .catch(() => { if (token === jumpSeq.current) setNotice(tr("无法打开会话，原文仍在事项中")); });
                 }} />}
-            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
+            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? tr("会话加载失败") : tr(EMPTY[view])}
               emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
             {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
               if (!listError) pages.current++;
               setLoading(true); loadList();
-            }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
+            }}>{loading ? tr("加载中…") : listError ? tr("重新加载") : tr("更早的会话")}</button>}
           </div>
           <div className="pane-thread">
             {selected ? (
               <>
-                <button className="back-mobile" onClick={() => history.state?.inboxDetail ? history.back() : setSelected(null)}>← 返回</button>
+                <button className="back-mobile" onClick={() => history.state?.inboxDetail ? history.back() : setSelected(null)}>{tr("← 返回")}</button>
                 <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
                   receipt={receipt} onNotice={setNotice}
                   source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
@@ -385,7 +386,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
             ) : (
               <div className="thread-placeholder">
                 <Hedgehog mood="idle" size={64} />
-                <span>选一个会话，小刺陪你看</span>
+                <span>{tr("选一个会话，小刺陪你看")}</span>
               </div>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MoreHorizontal, Search, X } from "lucide-react";
 import "./controls.css";
@@ -76,7 +77,7 @@ export function QueryField({ input, label, placeholder, value, onChange, classNa
     <label className="query-input"><Search size={16} aria-hidden="true"/>
       <input ref={input} aria-label={label} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}/>
     </label>
-    {value && <button type="button" className="query-clear" aria-label="清除搜索" title="清除搜索"
+    {value && <button type="button" className="query-clear" aria-label={tr("清除搜索")} title={tr("清除搜索")}
       onClick={() => { onChange(""); input.current?.focus(); }}><X size={16} aria-hidden="true"/></button>}
   </div>;
 }
@@ -86,16 +87,16 @@ export function QueryFeedback({ query, label }: {
   label: string;
 }) {
   if (!query.error && !query.slow && !query.retrying)
-    return query.busy && !query.data ? <p role="status" className="muted">正在查找…</p> : null;
+    return query.busy && !query.data ? <p role="status" className="muted">{tr("正在查找…")}</p> : null;
   const waiting = query.busy && !query.slow;
   return <div className={query.busy ? "query-wait" : "memory-retry"}>
     {query.busy ? <span role="status" aria-atomic="true">
-      {waiting ? "正在重新查找" : "仍在查找"}{label}…{!!query.data && " 仍显示上次结果"}
-    </span> : <span role="alert" aria-atomic="true">{query.data ? "刷新失败，仍显示上次结果" : "未能读取" + label} · {query.error}
-      {query.failures && query.failures > 1 && `（第${query.failures}次失败）`}
+      {waiting ? tr("正在重新查找") : tr("仍在查找")}{label}…{!!query.data && " " + tr("仍显示上次结果")}
+    </span> : <span role="alert" aria-atomic="true">{query.data ? tr("刷新失败，仍显示上次结果") : tr("未能读取") + label} · {query.error}
+      {query.failures && query.failures > 1 && tr("（第{0}次失败）", query.failures)}
     </span>}
     <button type="button" ref={query.button} className="btn btn-ghost" aria-disabled={waiting}
-      onClick={() => { if (!waiting) void query.retry(); }}>{waiting ? "重试中…" : query.slow ? "中止并重试" : "重试"}</button>
+      onClick={() => { if (!waiting) void query.retry(); }}>{waiting ? tr("重试中…") : query.slow ? tr("中止并重试") : tr("重试")}</button>
   </div>;
 }
 

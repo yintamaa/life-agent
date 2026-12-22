@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newOpKey, postJSON, req } from "../api";
 import { Checklist, type Entry, type Change } from "../packages/todo";
@@ -14,7 +15,7 @@ export async function writePersonal({ id, title, due, done, revision, source, co
 export async function collect(id: string, text: string, conversation: string, source: string, due = 0, day?: string) {
   const result = await writePersonal({ id, title: text.trim().slice(0, 500) || "跟进消息", source: source.slice(0, 300),
     conversation, due: day || (due > 0 ? date(new Date(due)) : ""), done: false, revision: 0 });
-  return result?.notice ?? "已加入待办";
+  return result?.notice ?? tr("已加入待办");
 }
 
 function usePersonal() {
@@ -26,9 +27,7 @@ function usePersonal() {
     try {
       const rows = await req<Entry[]>(path);
       if (ticket !== seq.current) return;
-      setItems(rows.map(row => ({ ...row, tasks: row.tasks.map(task => ({
-        ...task, status: STATUS[task.status as TaskStatus]?.label ?? task.status,
-      })) })));
+      setItems(rows);
       setError("");
     } catch (e) { if (ticket === seq.current) setError((e as Error).message); }
   }, []);
@@ -38,7 +37,9 @@ function usePersonal() {
     window.addEventListener("focus", load);
     return () => { clearInterval(timer); window.removeEventListener("focus", load); };
   }, [load]);
-  return { items, error, load };
+  return { items: items?.map(row => ({ ...row, tasks: row.tasks.map(task => ({
+    ...task, status: STATUS[task.status as TaskStatus]?.label ?? task.status,
+  })) })), error, load };
 }
 
 export function PersonalPage({ showTitle, delegate, openTask, openChat, target }: {
@@ -48,8 +49,8 @@ export function PersonalPage({ showTitle, delegate, openTask, openChat, target }
 }) {
   const { items, error, load } = usePersonal();
   return <div style={{ overflowY: "auto", flex: 1 }}>
-    {error && <p role="alert" className="notice">待办刷新失败 · {error} <button onClick={load}>重试</button></p>}
-    {!items && !error && <p className="muted">正在读取待办…</p>}
+    {error && <p role="alert" className="notice">{tr("待办刷新失败 ·")} {error} <button onClick={load}>{tr("重试")}</button></p>}
+    {!items && !error && <p className="muted">{tr("正在读取待办…")}</p>}
     {items && <Checklist showTitle={showTitle} {...{ items, delegate, openTask, openChat, target }} today={date(new Date())} newID={newOpKey}
       setState={async ({ id, revision }, state) => {
         try { await postJSON("/api/priorities", { id, revision, state }, { "X-Lifeagent-Admin": "1" }); }

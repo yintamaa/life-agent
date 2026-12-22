@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
@@ -43,7 +44,7 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
         aria-current={active === it.key ? "page" : undefined} onClick={() => onNavigate(it.key)}>
         <span className="nav-icon"><Icon size={16} strokeWidth={1.8} /></span>
         <span className="nav-label">{it.label}</span>
-        {it.badge ? <span className={`nav-badge${it.alert ? " is-alert" : ""}`} title={it.alert ? "等待审批" : undefined}>{it.badge > 99 ? "99+" : it.badge}</span> : null}
+        {it.badge ? <span className={`nav-badge${it.alert ? " is-alert" : ""}`} title={it.alert ? tr("等待审批") : undefined}>{it.badge > 99 ? "99+" : it.badge}</span> : null}
       </button>
     );
   };
@@ -51,28 +52,28 @@ export function Sidebar({ active, onNavigate, onSearch, memoryBadge = 0, devBadg
   return (
     <aside className="sidebar">
       <div className="rail-top">
-        <button className="brand" onClick={() => onNavigate("today")} aria-label="小刺工作台首页">
+        <button className="brand" onClick={() => onNavigate("today")} aria-label={tr("小刺工作台首页")}>
           <Hedgehog mood={mood} size={32} animate={false} />
-          <span className="brand-name">小刺工作台</span>
+          <span className="brand-name">{tr("小刺工作台")}</span>
         </button>
         <AppearancePicker />
         <UsageShortcut />
-        <button className="rail-search" aria-label="搜索会话与消息" title="搜索会话与消息 (⌘K)" onClick={onSearch}><Search size={17}/></button>
+        <button className="rail-search" aria-label={tr("搜索会话与消息")} title={tr("搜索会话与消息 (⌘K)")} onClick={onSearch}><Search size={17}/></button>
       </div>
-      <nav className="nav-scroll" aria-label="主导航">
+      <nav className="nav-scroll" aria-label={tr("主导航")}>
         <button className="rail-fold" aria-expanded={!compact} aria-controls="rail-pages" onClick={() => collapse(!compact)}>
-          工作台 <ChevronDown size={15}/></button>
+          {tr("工作台")} <ChevronDown size={15}/></button>
         <div id="rail-pages" hidden={compact}>
         <div className="rail-primary">
-          {row({ key: "today", label: "今天", icon: Sun, badge: homeBadge, alert: approvalAlert })}
-          {row({ key: "xiaoci", label: "小刺", icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
-          {row({ key: "personal", label: "待办", icon: ListTodo })}
-          {row({ key: "messages", label: "消息", icon: MessageSquareText, badge: messageBadge })}
+          {row({ key: "today", label: tr("今天"), icon: Sun, badge: homeBadge, alert: approvalAlert })}
+          {row({ key: "xiaoci", label: tr("小刺"), icon: Sparkles, badge: xiaociBadge, alert: xiaociBadge > 0 })}
+          {row({ key: "personal", label: tr("待办"), icon: ListTodo })}
+          {row({ key: "messages", label: tr("消息"), icon: MessageSquareText, badge: messageBadge })}
 
           {row({ key: "agents", label: "Agent", icon: Bot, badge: workflowBadge, alert: workflowBadge > 0 })}
-          {row({ key: "memory", label: "记忆", icon: BookOpen, badge: memoryBadge })}
-          {row({ key: "dev", label: "研发", icon: GitPullRequest, badge: devBadge })}
-          {row({ key: "settings", label: "设置", icon: Settings })}
+          {row({ key: "memory", label: tr("记忆"), icon: BookOpen, badge: memoryBadge })}
+          {row({ key: "dev", label: tr("研发"), icon: GitPullRequest, badge: devBadge })}
+          {row({ key: "settings", label: tr("设置"), icon: Settings })}
         </div>
         </div>
         <SessionRail onNewSession={onNewSession} sessions={sessions} selected={peek} open={onPeek} search={onSessions} />

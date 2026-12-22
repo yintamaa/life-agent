@@ -1,9 +1,10 @@
-import { PairingLink } from "../packages/desk";
+import { tr } from "@life-agent/language/locale";
+import { DeskActions } from "../packages/desk";
 import { TurnUsage } from "../packages/usage";
 import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
 import { stripActions, TopicHistory, type Line, type Topic } from "../packages/topics";
-import { composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, queueKeys, sendOnEnter } from "../packages/composer";
+import { composerKeyDown, composerHints, queueKey, sendOnEnter } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
@@ -39,12 +40,12 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
   const needs = s.notes.filter((n) => column(n) === "needs").length;
   const running = s.notes.filter((n) => column(n) === "running").length;
   const review = s.notes.filter((n) => column(n) === "review").length;
-  if (!s.main) return { mood: "happy", line: "还没开始，跟小刺说说今天要办什么" };
-  if (s.busy) return { mood: "thinking", line: s.queued ? `在想事情，你还有 ${s.queued} 条消息排着` : "在想事情…" };
-  if (needs) return { mood: "waiting", line: `${needs} 项任务等你确认` };
-  if (review) return { mood: "thinking", line: `${review} 项任务等小刺验收` };
-  if (running) return { mood: "busy", line: `${running} 项任务进行中` };
-  return { mood: "happy", line: "手上的事都办完了" };
+  if (!s.main) return { mood: "happy", line: tr("还没开始，跟小刺说说今天要办什么") };
+  if (s.busy) return { mood: "thinking", line: s.queued ? tr("在想事情，你还有 {0} 条消息排着", s.queued) : tr("在想事情…") };
+  if (needs) return { mood: "waiting", line: tr("{0} 项任务等你确认", needs) };
+  if (review) return { mood: "thinking", line: tr("{0} 项任务等小刺验收", review) };
+  if (running) return { mood: "busy", line: tr("{0} 项任务进行中", running) };
+  return { mood: "happy", line: tr("手上的事都办完了") };
 }
 
 const STATE_LABEL: Record<ReturnType<typeof column>, string> = { needs: "待你处理", review: "待验收", running: "进行中", closed: "已完成" };
@@ -53,8 +54,8 @@ function noteItem(n: Note): AgentItem {
   const state = noteAgentState(n);
   return {
     id: n.task_id, title: n.title, state, activity: n.activity,
-    fallback: state === "needs" ? n.reason || (n.pending_approvals ? `${n.pending_approvals} 个操作等你批准` : "需要你决定")
-      : state === "review" ? "做完了，等小刺验收" : n.state === "closed" ? (n.outcome === "accepted" ? "已验收" : "已取消") : undefined,
+    fallback: state === "needs" ? n.reason || (n.pending_approvals ? tr("{0} 个操作等你批准", n.pending_approvals) : tr("需要你决定"))
+      : state === "review" ? tr("做完了，等小刺验收") : n.state === "closed" ? (n.outcome === "accepted" ? tr("已验收") : tr("已取消")) : undefined,
     meta: [n.agent_title || n.agent, n.node].filter(Boolean).join(" · "),
     turnAt: n.turn_at, inTurn: n.state !== "closed" && inTurn(n.task_status), updatedAt: n.closed_at || n.updated_at,
   };
@@ -71,7 +72,7 @@ function NoteLive({ n }: { n: Note }) {
   return (
     <div className={`note-live is-${st}`}>
       <StatusMark state={st} size={12} />
-      <span className="note-live-what">{activityLine(st, n.activity, st === "review" ? "做完了，等小刺验收" : undefined)}</span>
+      <span className="note-live-what">{activityLine(st, n.activity, st === "review" ? tr("做完了，等小刺验收") : undefined)}</span>
       {timing && <span className="note-live-time">{elapsed(n.turn_at, now)}</span>}
     </div>
   );
@@ -116,18 +117,18 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
     <li className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}`}>
       <div className="note-head">
         <span className="note-title">{n.title}</span>
-        {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
+        {n.round > 0 && <span className="note-chip">{tr("返工")} {n.round}</span>}
       </div>
       <div className="note-meta">
         {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {relTime(n.closed_at || n.updated_at)}
-        {n.outcome === "cancelled" && " · 已取消"}
+        {n.outcome === "cancelled" && " " + tr("· 已取消")}
       </div>
       <NoteLive n={n} />
       {col === "needs" && (
         <div className="note-reason">
           {n.pending_approvals > 0 && n.state !== "needs_user"
-            ? <><ShieldAlert size={13} /> 有 {n.pending_approvals} 个操作等你批准</>
-            : <><AlertTriangle size={13} /> {n.reason || "需要你决定"}</>}
+            ? <><ShieldAlert size={13} /> {tr("有 {0} 个操作等你批准", n.pending_approvals)}</>
+            : <><AlertTriangle size={13} /> {n.reason || tr("需要你决定")}</>}
         </div>
       )}
       <ul className="note-checks">
@@ -143,28 +144,28 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
       </ul>
       {reply !== null && (
         <div className="note-reply">
-          <textarea rows={2} autoFocus value={reply} title="Enter 发送，Shift+Enter 换行"
-            onKeyDown={e => sendOnEnter(e, () => { if (!busy && reply.trim()) act("resume", reply); })} placeholder="告诉 Agent 接下来怎么做（留空就是“继续”）" onChange={(e) => setReply(e.target.value)} />
+          <textarea rows={2} autoFocus value={reply} title={tr("Enter 发送，Shift+Enter 换行")}
+            onKeyDown={e => sendOnEnter(e, () => { if (!busy && reply.trim()) act("resume", reply); })} placeholder={tr("告诉 Agent 接下来怎么做（留空就是“继续”）")} onChange={(e) => setReply(e.target.value)} />
           <div className="note-actions">
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>发送并继续</button>
-            <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>取消回复</button>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>{tr("发送并继续")}</button>
+            <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>{tr("取消回复")}</button>
           </div>
         </div>
       )}
       {err && <div className="note-err">{err}</div>}
       <div className="note-actions">
         {col === "needs" && n.pending_approvals > 0 && n.state !== "needs_user" && (
-          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>查看审批</button>
+          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>{tr("查看审批")}</button>
         )}
         {n.state === "needs_user" && reply === null && (
           <>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReply("")}>继续任务</button>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("accept")}>验收通过</button>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act("cancel")}>取消任务</button>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReply("")}>{tr("继续任务")}</button>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("accept")}>{tr("验收通过")}</button>
+            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act("cancel")}>{tr("取消任务")}</button>
           </>
         )}
         {n.task_id && (
-          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>查看过程 <ChevronRight size={12} /></button>
+          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>{tr("查看过程")} <ChevronRight size={12} /></button>
         )}
       </div>
     </li>
@@ -174,7 +175,7 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
 function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
   const [showClosed, setShowClosed] = useState(false);
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
-  if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
+  if (!notes.length) return <div className="wall-empty">{tr("小刺分派的任务会显示在这里。")}</div>;
   return (
     <div className="wall">
       {groups.map(({ k, list }) => {
@@ -185,10 +186,10 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
           <section key={k} className={`wall-group wall-${k}`}>
             {closed ? (
               <button className="wall-title" onClick={() => setShowClosed((v) => !v)} aria-expanded={showClosed}>
-                {showClosed ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {STATE_LABEL[k]} <span>{list.length}</span>
+                {showClosed ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {tr(STATE_LABEL[k])} <span>{list.length}</span>
               </button>
             ) : (
-              <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
+              <h3 className="wall-title">{tr(STATE_LABEL[k])} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
               {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
@@ -205,11 +206,11 @@ function ReplyProgress({ events, state }: { events: TaskEvent[]; state: Assistan
   const { text, label, count } = turnProgress(events, state.preview);
   const waiting = !!state.approvals?.length;
   const queued = state.main?.status === "queued";
-  const line = waiting ? "等你批准操作" : queued ? "正在排队" : label;
+  const line = waiting ? tr("等你批准操作") : queued ? tr("正在排队") : tr(label);
   const duration = queued ? "" : elapsed(state.main?.turn_at, now);
   return <div className="chat-bubble reply-progress">
     {text && <Md text={text}/>}
-    <small role="status">{line}{count > 0 && ` · 已调用工具 ${count} 次`}{duration && <span aria-hidden="true"> · {duration}</span>}</small>
+    <small role="status">{line}{count > 0 && " " + tr("· 已调用工具 {0} 次", count)}{duration && <span aria-hidden="true"> · {duration}</span>}</small>
   </div>;
 }
 
@@ -225,7 +226,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble"><Md text={p.text ?? ""} fallback={p.text ?? ""}/>{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">已排队</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? "已追加" : "后台执行"}</span>}</div>
+                <div className="chat-bubble"><Md text={p.text ?? ""} fallback={p.text ?? ""}/>{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">{tr("已排队")}</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? tr("已追加") : tr("后台执行")}</span>}</div>
               </div>
             );
           case "result": {
@@ -266,7 +267,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             return (
               <div key={e.seq} className="chat-supervision">
                 <button onClick={() => setOpen((o) => ({ ...o, [e.seq]: !o[e.seq] }))} aria-expanded={!!isOpen}>
-                  {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} 进度更新 · {lines.length} 项任务 · {relTime(e.at)}
+                  {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} {tr("进度更新 ·")} {lines.length} {tr("项任务 ·")} {relTime(e.at)}
                 </button>
                 {isOpen && <pre>{lines.join("\n")}</pre>}
               </div>
@@ -301,7 +302,7 @@ function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: stri
   const needs = live.filter((a) => a.state === "needs").length;
   const working = live.filter((a) => a.state === "working" || a.state === "queued").length;
   const review = live.length - needs - working;
-  const head = [working && `${working} 项进行中`, needs && `${needs} 项待你处理`, review && `${review} 项待验收`].filter(Boolean).join(" · ");
+  const head = [working && tr("{0} 项进行中", working), needs && tr("{0} 项待你处理", needs), review && tr("{0} 项待验收", review)].filter(Boolean).join(" · ");
   return (
     <div className={`run-tray${open ? " is-open" : ""}`}>
       <button className="run-tray-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -328,7 +329,7 @@ async function readTopic(id: string) {
     for (const e of batch) {
       if (!["user", "result", "error"].includes(e.type)) continue;
       const text = e.payload.text || "";
-      lines.push({ type: e.type, author: e.type === "user" ? "我" : e.type === "error" ? "错误" : "小刺",
+      lines.push({ type: e.type, author: e.type === "user" ? tr("我") : e.type === "error" ? tr("错误") : tr("小刺"),
         text: e.type === "result" ? stripActions(text) : text });
     }
     if (batch.length < 500) return lines;
@@ -433,11 +434,12 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   }, [accepted, load]);
   const staleReply = !!state && !!replyTo && !questions[replyTo];
   const openCount = state?.notes.filter(n => n.state !== "closed").length ?? 0;
-  const goalIssue = openCount ? "请先处理未完成的任务" : "";
+  const goalIssue = openCount ? tr("请先处理未完成的任务") : "";
   const reviewIssue = state?.review_issue || "";
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
   const live = !blank && state?.busy && !models.switching && !replyTo && !newGoal && goal?.state !== "paused";
   const steer = live && !!state?.ticket;
+  const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
   const { stop, button: stopButton, stopping } = useAssistantStop(live ? state?.main : null, sending, changed, setErr);
@@ -453,7 +455,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     );
   };
   const handoff = () => {
-    if (!confirm("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。")) return;
+    if (!confirm(tr("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。"))) return;
     api.handoff().then(() => load()).catch((e) => setErr((e as Error).message));
   };
 
@@ -472,38 +474,38 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         <div className="page-title-row">
           <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
           <div className="assistant-title">
-            <h1>小刺</h1>
+            <h1>{tr("小刺")}</h1>
             <div className={`assistant-line${state && !state.main && !disabled ? " introduction" : ""}`}>{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
             <Contribute />
             {tab === "chat" && !blank && state?.main && (
               <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={sending || state.busy || openGoal}
-                aria-label="交接对话" title="保留上次回复和未完成任务，转到新会话继续">
-                <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? "建议交接" : "交接对话"}</span>
+                aria-label={tr("交接对话")} title={tr("保留上次回复和未完成任务，转到新会话继续")}>
+                <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? tr("建议交接") : tr("交接对话")}</span>
               </button>
             )}
           </span>
-          <PairingLink/>
+          <DeskActions/>
         </div>
-        <ViewTabs<"chat" | "wall" | "team"> className="tabs assistant-tabs" label="小刺" value={tab} onChange={setTab}
+        <ViewTabs<"chat" | "wall" | "team"> className="tabs assistant-tabs" label={tr("小刺")} value={tab} onChange={setTab}
           items={[
-            { key: "chat", panel: "assistant-chat", label: "对话" },
-            { key: "wall", panel: "assistant-work", label: <>任务进度
+            { key: "chat", panel: "assistant-chat", label: tr("对话") },
+            { key: "wall", panel: "assistant-work", label: <>{tr("任务进度")}
               {openCount > 0 && <span className="tab-count">{openCount}</span>}
-              {needs > 0 && <span className="tab-dot" aria-label={`${needs} 项待你处理`} />}
+              {needs > 0 && <span className="tab-dot" aria-label={tr("{0} 项待你处理", needs)} />}
             </> },
-            { key: "team", panel: "assistant-team", label: "团队分工" },
+            { key: "team", panel: "assistant-team", label: tr("团队分工") },
           ]}/>
       </header>
 
       <div className="assistant-body">
         <section className="assistant-chat" id="assistant-chat" role="tabpanel" aria-labelledby="assistant-chat-tab" hidden={tab !== "chat"}>
           {state?.main && <div className="topic-toolbar">
-            <strong>{blank ? "新话题" : "当前对话"}</strong>
+            <strong>{blank ? tr("新话题") : tr("当前对话")}</strong>
             {!blank && state.can_start_topic && <button disabled={sending} onClick={() => {
               setView("new"); draft.current?.focus();
-            }}><Plus size={16}/>{nextDraft ? "新话题草稿" : "新话题"}</button>}
+            }}><Plus size={16}/>{nextDraft ? tr("新话题草稿") : tr("新话题")}</button>}
             {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
               list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}
               renderLine={line => line.type === "error" ? <p>{line.text}</p> :
@@ -517,9 +519,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />
-                <h2>有什么交给我？</h2>
-                <p>{notes.some(n => n.state !== "closed") ? "我会继续跟进未完成的任务。" : "可以直接问我，也可以让我安排和跟进任务。"}</p>
-                {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>继续上次对话{previousDraft && " · 有草稿"} <ChevronRight size={14}/></button>}
+                <h2>{tr("有什么交给我？")}</h2>
+                <p>{notes.some(n => n.state !== "closed") ? tr("我会继续跟进未完成的任务。") : tr("可以直接问我，也可以让我安排和跟进任务。")}</p>
+                {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>{tr("继续上次对话")}{previousDraft && " " + tr("· 有草稿")} <ChevronRight size={14}/></button>}
               </div>
             )}
           </div>
@@ -531,7 +533,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               <span>{q}</span>
               <button type="button" className="btn btn-quiet" disabled={sending} aria-pressed={replyTo === id}
                 onClick={() => { setReplyTo(replyTo === id ? "" : id); draft.current?.focus(); }}>
-                {replyTo === id ? "取消回复" : "回复问题"}
+                {replyTo === id ? tr("取消回复") : tr("回复问题")}
               </button>
             </div>)}
           </div>}
@@ -540,8 +542,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>
           <div className="composer assistant-composer">
-            <textarea ref={draft} aria-label="给小刺的消息" rows={1} value={text} readOnly={sending || !state} title={keys}
-              placeholder={!state ? "正在连接小刺…" : !ready ? "可以先写草稿…" : replyTo ? "回答选中的问题，其他工作继续执行" : steer ? "补充本轮要求…" : live ? "当前无法插话，可以排队" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
+            <textarea ref={draft} aria-label={tr("给小刺的消息")} rows={1} value={text} readOnly={sending || !state} title={keys}
+              placeholder={!state ? tr("正在连接小刺…") : !ready ? tr("可以先写草稿…") : replyTo ? tr("回答选中的问题，其他工作继续执行") : steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : fresh ? tr("开始新话题…") : tr("跟小刺说要办什么…")}
               onChange={e => { if (!sending) { setErr(""); submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={event => composerKeyDown(event, {
                 submit: () => live && !steer ? setErr(noSteer) : send(steer ? "steer" : undefined),
@@ -551,30 +553,30 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             <div className="composer-send">
               {stopButton}
               {steer && <button type="button" className="btn btn-quiet turn-action" disabled={sending || !canSend} onClick={() => send()}
-                aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`}>排队</button>}
-              <button className={`btn btn-primary${live ? " turn-action" : ""}`} onClick={() => send(steer ? "steer" : undefined)} aria-disabled={sending} disabled={!sending && !canSend} aria-label={steer ? "立即插话" : live ? "排到下一轮" : "发送"} title={newGoal ? "启动目标" : steer ? "立即插话（Enter）" : live ? `排到下一轮（${queueKey}）` : "发送"}>
-                {steer ? "插话" : live ? "排队" : <ArrowUp size={18} />}
+                aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>}
+              <button className={`btn btn-primary${live ? " turn-action" : ""}`} onClick={() => send(steer ? "steer" : undefined)} aria-disabled={sending} disabled={!sending && !canSend} aria-label={steer ? tr("立即插话") : live ? tr("排到下一轮") : tr("发送")} title={newGoal ? tr("启动目标") : steer ? tr("立即插话（Enter）") : live ? tr("排到下一轮（{0}）", queueKey) : tr("发送")}>
+                {steer ? tr("插话") : live ? tr("排队") : <ArrowUp size={18} />}
               </button>
             </div>
             {err && <span className="composer-err" role="alert">{err}</span>}
-            {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
-            {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
+            {sending && <span className="assistant-models" role="status">{tr("正在发送给小刺…")}</span>}
+            {sendError && <span className="assistant-models" role="alert">{tr("发送未确认，草稿已保留。请先核对对话再重试。")}{sendError}</span>}
             {models.picker}
             {!blank && state?.main && !models.switching && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {!openGoal && <button type="button" aria-disabled={sending} disabled={!canSend} onClick={() => send("background")}
-                title="新建独立任务，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
-              {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : <span className="key-guide">{keys}</span>}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}
+                title={tr("新建独立任务，只发送输入框中的内容，结束后向小刺回报")}>{tr("交给后台")}</button>}
+              {state.busy && <span>{state.approvals?.length ? tr("本轮等你批准，后台可继续工作") : <span className="key-guide">{keys}</span>}{state.queued ? " " + tr("· 等待 {0} 条", state.queued) : ""}</span>}
             </div>}
-            {staleReply && <button disabled={sending} className="assistant-exit-reply" onClick={() => setReplyTo("")}>问题已处理，退出回复</button>}
+            {staleReply && <button disabled={sending} className="assistant-exit-reply" onClick={() => setReplyTo("")}>{tr("问题已处理，退出回复")}</button>}
           </div>
         </section>
         <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
           <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
-          <p>执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。</p>
-          {reviewIssue && <p className="notice">{reviewIssue}。团队复核和双方案比选暂不可用。</p>}
-          {goalIssue && <p>{goalIssue}，再起草协作任务。</p>}
+          <p>{tr("执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。")}</p>
+          {reviewIssue && <p className="notice">{reviewIssue}{tr("。团队复核和双方案比选暂不可用。")}</p>}
+          {goalIssue && <p>{goalIssue}{tr("，再起草协作任务。")}</p>}
           <AssistantTeam roles={state?.roles ?? []} notes={notes} peek={onPeek}
             disabled={!!reviewIssue || !!goalIssue || !!text || !!replyTo || sending || !!state?.busy}
             draft={openGoal ? undefined : () => {

@@ -1,23 +1,24 @@
+import { tr } from "@life-agent/language/locale";
 import type { Task, TaskStatus, TeamPhase } from "../types";
 
 export const STATUS: Record<TaskStatus, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
-  queued: { label: "排队中", tone: "off" },
-  running: { label: "运行中", tone: "run" },
-  waiting_approval: { label: "待审批", tone: "warn" },
-  idle: { label: "本轮完成", tone: "ok" },
-  failed: { label: "失败", tone: "err" },
-  cancelled: { label: "已取消", tone: "off" },
-  done: { label: "已关闭", tone: "off" },
+  queued: { get label() { return tr("排队中"); }, tone: "off" },
+  running: { get label() { return tr("运行中"); }, tone: "run" },
+  waiting_approval: { get label() { return tr("待审批"); }, tone: "warn" },
+  idle: { get label() { return tr("本轮完成"); }, tone: "ok" },
+  failed: { get label() { return tr("失败"); }, tone: "err" },
+  cancelled: { get label() { return tr("已取消"); }, tone: "off" },
+  done: { get label() { return tr("已关闭"); }, tone: "off" },
 };
 
 export const TEAM_PHASE: Record<TeamPhase, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
-  planning: { label: "规划中", tone: "run" },
-  plan_ready: { label: "计划待确认", tone: "warn" },
-  running: { label: "子任务执行中", tone: "run" },
-  summarizing: { label: "汇总中", tone: "run" },
-  summary_pending: { label: "待汇总", tone: "warn" },
-  stopped: { label: "团队已停止", tone: "off" },
-  done: { label: "团队完成", tone: "ok" },
+  planning: { get label() { return tr("规划中"); }, tone: "run" },
+  plan_ready: { get label() { return tr("计划待确认"); }, tone: "warn" },
+  running: { get label() { return tr("子任务执行中"); }, tone: "run" },
+  summarizing: { get label() { return tr("汇总中"); }, tone: "run" },
+  summary_pending: { get label() { return tr("待汇总"); }, tone: "warn" },
+  stopped: { get label() { return tr("团队已停止"); }, tone: "off" },
+  done: { get label() { return tr("团队完成"); }, tone: "ok" },
 };
 
 export const isLead = (t: Task) => t.team?.role === "lead";
@@ -26,7 +27,7 @@ export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Co
 
 export const canContinue = (s: TaskStatus) => s === "idle" || s === "failed" || s === "cancelled";
 export const isLive = (s: TaskStatus) => s === "running" || s === "waiting_approval" || s === "queued";
-export const stopLabel = (task: Task) => task.runtime === "t3" ? "停止等待" : task.status === "queued" ? "取消排队" : "停止执行";
+export const stopLabel = (task: Task) => task.runtime === "t3" ? tr("停止等待") : task.status === "queued" ? tr("取消排队") : tr("停止执行");
 
 /** Extract the agent's suggested reply from a ```reply fenced block. */
 export function extractReply(result: string): string | null {

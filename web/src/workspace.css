@@ -153,7 +153,7 @@
     padding: 2px 4px 9px 52px; flex: none;
   }
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-title { display: contents; }
-  .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-actions { margin-right: 88px; min-height: 44px; }
+  .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-actions { margin-right: 146px; min-height: 44px; }
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-meta { grid-row: 2; grid-column: 1/-1; }
   .app .task-detail .composer-send .btn-primary { min-height: 44px; }
   .app .task-detail .composer-send .btn-primary svg { display: none; }

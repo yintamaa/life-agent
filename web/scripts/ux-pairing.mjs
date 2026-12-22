@@ -1,5 +1,6 @@
 // Run after make build. Only use a fresh local Hub, with no projects, grants or invitations.
 import assert from "node:assert/strict";
+import { checkLanguage, checkLanguagePosition } from "./ux-language.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -83,7 +84,13 @@ try {
           agents: ".agents-page", memory: ".memory-page", dev: ".studio:not(.memory-page)",
           settings: ".settings-page", new: ".new-session" };
         await page.locator(route.includes("example") ? ".task-head" : screen[route.split("?")[0]]).waitFor();
-        await checkLink([width, ui, route].join(" "));
+        const description = [width, ui, route].join(" ");
+        await checkLink(description);
+        await checkLanguagePosition(page, description);
+        await page.getByRole("button", { name: "Switch to English" }).click();
+        await page.getByRole("button", { name: "切换到中文" }).waitFor();
+        await checkLanguagePosition(page, description + " en");
+        await page.getByRole("button", { name: "切换到中文" }).click();
       }
     }
   }
@@ -220,6 +227,7 @@ try {
   const state = await fetch(origin + "/api/pairing", {headers: {"X-Lifeagent-Admin":"1"}}).then(r => r.json());
   assert.equal(label, "Hub 标识 " + state.ShortID);
   assert(!state.Network.Code && !state.Network.Host && !state.Requests?.length && !state.Peers?.length);
+  await checkLanguage(context, origin);
   for (const type of ["android", "forwarded"]) {
     const other = await context.newPage();
     if (type === "android") await other.addInitScript(() => { window.LifeAgentPair = {}; });
@@ -227,6 +235,11 @@ try {
     await other.goto(origin + "/?ui=2#/settings?setup=phone");
     await other.locator(".setup-check").first().waitFor();
     assert.equal(await other.locator("a[href^='/pairing']").count(), 0);
+    await other.setViewportSize({ width: 320, height: 700 });
+    await other.getByRole("button", { name: "Switch to English" }).click();
+    await checkLanguagePosition(other, type);
+    assert.equal(await other.locator(".desk-pair").count(), 0);
+    await other.getByRole("button", { name: "切换到中文" }).click();
   }
   assert.deepEqual(failures, []);
   console.log("Pairing entry, keyboard return, unsent draft and client restrictions passed.");

@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useState } from "react";
 import { req } from "../api";
 import type { ModelCatalog } from "../packages/model-picker";
@@ -21,18 +22,19 @@ export function useReasoningRevision() {
 export function useSessionCatalog(node?: string, workspace?: string, runtime?: string) {
   const key = node && workspace && runtime ? new URLSearchParams({ node, workspace, runtime }).toString() : "";
   const defaults = useReasoningRevision();
-  const [entry, setEntry] = useState<{ key: string; data: ModelCatalog }>();
+  const [entry, setEntry] = useState<{ key: string; data?: ModelCatalog }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
     req<ModelCatalog>("/api/session/models?" + key, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setEntry({ key, data }); })
-      .catch(() => { if (!controller.signal.aborted) setEntry({ key, data: runtime === "traecli"
-        ? { verification_required: true, warning: "暂时无法核对 TRAE CLI 登录状态" }
-        : { warning: "无法读取模型和思考等级" } }); });
+      .catch(() => { if (!controller.signal.aborted) setEntry({ key }); });
     return () => controller.abort();
   }, [key, revision, runtime, defaults]);
-  return { catalog: entry?.key === key ? entry.data : undefined, enabled: !!key,
+  const catalog = entry?.key !== key ? undefined : entry.data ?? (runtime === "traecli"
+    ? { verification_required: true, warning: tr("暂时无法核对 TRAE CLI 登录状态") }
+    : { warning: tr("无法读取模型和思考等级") });
+  return { catalog, enabled: !!key,
     retry: () => { setEntry(undefined); setRevision(n => n + 1); } };
 }

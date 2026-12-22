@@ -1,4 +1,5 @@
-import { PairingLink } from "../packages/desk";
+import { tr } from "@life-agent/language/locale";
+import { DeskActions } from "../packages/desk";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { subscribe } from "../api";
@@ -49,22 +50,22 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
     <>
       {!full && <div className="agent-panel-scrim" onClick={onClose} aria-hidden />}
       <div className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
-        aria-label={full ? "会话" : "Agent 实时过程"}>
+        aria-label={full ? tr("会话") : tr("Agent 实时过程")}>
         {full ? (
           <>
-            <button className="session-back icon-btn" aria-label="返回" title="返回" onClick={onClose}><ArrowLeft size={18}/></button>
-            <PairingLink/>
+            <button className="session-back icon-btn" aria-label={tr("返回")} title={tr("返回")} onClick={onClose}><ArrowLeft size={18}/></button>
+            <DeskActions/>
           </>
         ) : (
           <div className="agent-panel-bar">
             <PanelResize />
-            <span className="agent-panel-label">{ext ? "会话预览" : "Agent 实时过程"}</span>
+            <span className="agent-panel-label">{ext ? tr("会话预览") : tr("Agent 实时过程")}</span>
             <UsageShortcut/>
-            <PairingLink/>
-            <button className="btn btn-quiet btn-sm" aria-label="展开" onClick={() => onOpenFull(taskId)} title="在主区打开">
-              <Maximize2 size={16}/><span>展开</span>
+            <button className="btn btn-quiet btn-sm" aria-label={tr("展开")} onClick={() => onOpenFull(taskId)} title={tr("在主区打开")}>
+              <Maximize2 size={16}/><span>{tr("展开")}</span>
             </button>
-            <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
+            <DeskActions/>
+            <button className="icon-btn" onClick={onClose} title={tr("关闭（Esc）")} aria-label={tr("关闭")}><X size={16} /></button>
           </div>
         )}
         {focusSeq ? (

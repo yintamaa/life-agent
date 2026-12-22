@@ -1,0 +1,76 @@
+// Runs inside ux-pairing's disposable Hub. Its request guard rejects every write.
+import assert from "node:assert/strict";
+
+const toggle = page => page.locator(".language-toggle:visible");
+const label = (page, name) => page.getByRole("button", { name, exact: true });
+
+export async function checkLanguagePosition(page, description) {
+  const button = toggle(page);
+  assert.equal(await button.count(), 1, description);
+  const box = await button.evaluate(node => {
+    const { x, y, width, height, right } = node.getBoundingClientRect();
+    return { y, edge: innerWidth - right, width, height, mobile: innerWidth <= 760,
+      clear: [4, width / 2, width - 4].every(dx => node.contains(document.elementFromPoint(x + dx, y + height / 2))) };
+  });
+  assert(box.y >= 0 && box.y < 55 && box.edge >= 0 && box.edge <= 60 && box.clear &&
+    box.width >= 44 && box.height >= (box.mobile ? 44 : 36), description + " " + JSON.stringify(box));
+}
+
+export async function checkLanguage(context, origin) {
+  const page = await context.newPage();
+  const other = await context.newPage();
+  await page.goto(origin + "/?ui=2#/new");
+  await other.goto(origin + "/#/today");
+  await label(other, "Switch to English").waitFor();
+  const text = "今天\n发送\n{0} · English";
+  const input = await page.getByLabel("第一条消息").elementHandle();
+  await input.fill(text);
+  const before = page.url();
+  await label(page, "Switch to English").focus();
+  await page.keyboard.press("Enter");
+  await label(other, "切换到中文").waitFor();
+  assert.equal(page.url(), before);
+  assert.equal(await page.title(), "Moki");
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  assert.equal(await input.inputValue(), text);
+  assert(await input.evaluate(el => el.isConnected), "editor must not remount");
+  assert.equal(await page.getByLabel("First message").inputValue(), text);
+  assert.equal(await toggle(page).innerText(), "中");
+  assert.equal(await page.locator(".desk-pair").innerText(), "Pair device");
+  await page.reload();
+  assert.equal(await page.getByLabel("First message").inputValue(), text);
+  await page.goto(origin + "/?ui=2#/messages");
+  await label(page, "External").waitFor();
+  await label(other, "切换到中文").click();
+  await label(page, "外部消息").waitFor();
+  assert.equal(await page.title(), "小刺 Moki");
+  await other.close();
+  await page.goto(origin + "/?ui=2#/settings");
+  await page.getByRole("textbox", { name: "搜索设置" }).fill("静音");
+  await page.locator(".pref-index a").filter({ hasText: "静音会话" }).click();
+  await page.getByLabel("重要联系人", { exact: true }).fill("发送");
+  await label(page, "Switch to English").click();
+  assert.equal(await page.getByLabel("Priority contacts", { exact: true }).inputValue(), "发送");
+  await label(page, "切换到中文").click();
+  assert.equal(await page.getByLabel("重要联系人", { exact: true }).inputValue(), "发送");
+  await page.close();
+
+  const blocked = await context.newPage();
+  await blocked.goto(origin + "/?ui=2#/today");
+  await blocked.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "life-agent.language.v1") {
+        Storage.prototype.setItem = set;
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
+      return set.call(this, key, value);
+    };
+  });
+  await label(blocked, "Switch to English").click();
+  await label(blocked, "Retry saving").click();
+  await blocked.locator(".language-notice").waitFor({ state: "detached" });
+  await blocked.reload();
+  await label(blocked, "切换到中文").click();
+  await blocked.close();
+}

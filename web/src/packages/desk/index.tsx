@@ -1,31 +1,34 @@
 import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 import { Activity, QrCode, X } from "lucide-react";
+import { LanguageButton, tr, locale } from "@life-agent/language";
 import "./desk.css";
 
 // Only the host knows whether this browser can manage local devices.
 export const PairingURL = createContext<string | undefined>(undefined);
 
-export function PairingLink() {
+export function DeskActions() {
   const href = useContext(PairingURL);
-  if (!href) return null;
-  return <a className="desk-pair" href={href} target="_blank" rel="noopener noreferrer"
-    title="扫码或输入配对码连接手机、电脑（在新标签页打开）">
-    <QrCode size={17} aria-hidden/>设备配对
-  </a>;
+  return <div className="desk-actions">
+    {href && <a className="desk-pair" href={href} target="_blank" rel="noopener noreferrer"
+      title={tr("扫码或输入配对码连接手机、电脑（在新标签页打开）")}>
+      <QrCode size={17} aria-hidden/><span>{tr("设备配对")}</span>
+    </a>}
+    <LanguageButton/>
+  </div>;
 }
 
 export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   return <>
-    <button className="desk-trigger" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
-      <Activity size={16}/>{label}
+    <button className="desk-trigger" title={label} aria-label={label} aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
+      <Activity size={16}/><span>{label}</span>
     </button>
-    <dialog className="desk-drawer" ref={ref} aria-label="运行概览"
+    <dialog className="desk-drawer" ref={ref} aria-label={tr("运行概览")}
       onClick={e => {
         if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left)
           ref.current?.close();
       }}>
-      <header>运行概览<button aria-label="关闭概览" onClick={() => ref.current?.close()}><X size={18}/></button></header>
+      <header>{tr("运行概览")}<button aria-label={tr("关闭概览")} onClick={() => ref.current?.close()}><X size={18}/></button></header>
       {children(() => ref.current?.close())}
     </dialog>
   </>;
@@ -63,9 +66,9 @@ export interface ConnectionCheck {
 
 export function HubPathList({ checks }: { checks: ConnectionCheck[] }) {
   return <dl className="desk-paths">{checks.map(c => <div key={c.Kind}>
-    <dt>{strategy[c.Kind]}</dt>
-    <dd data-state={c.State}>{state[c.State] || "待检测"}{c.LatencyMS ? " · " + c.LatencyMS + " ms" : ""}</dd>
-    <dd>{c.CheckedAt ? new Date(c.CheckedAt * 1000).toLocaleTimeString("zh-CN", {hour12:false}) : ""}</dd>
+    <dt>{tr(strategy[c.Kind])}</dt>
+    <dd data-state={c.State}>{tr(state[c.State] || "待检测")}{c.LatencyMS ? " · " + c.LatencyMS + " ms" : ""}</dd>
+    <dd>{c.CheckedAt ? new Date(c.CheckedAt * 1000).toLocaleTimeString(locale(), {hour12:false}) : ""}</dd>
   </div>)}</dl>;
 }
 
@@ -99,16 +102,16 @@ export function HubConnections({ read }: { read: (signal: AbortSignal) => Promis
     return () => { live = false; clearTimeout(timer); controller.abort(); window.removeEventListener("online", recheck); };
   }, [read, refresh]);
   return <section className="desk-connections">
-    <h2>连接状态</h2>
-    {latency === 0 ? <p role="alert">浏览器暂时连不上工作台，请检查网络和电脑。恢复后会自动重试。</p>
-      : latency === undefined ? <p role="status">正在读取…</p>
+    <h2>{tr("连接状态")}</h2>
+    {latency === 0 ? <p role="alert">{tr("浏览器暂时连不上工作台，请检查网络和电脑。恢复后会自动重试。")}</p>
+      : latency === undefined ? <p role="status">{tr("正在读取…")}</p>
       : <>
-        <strong>浏览器已连接 · {latency} ms</strong>
-        <p>浏览器沿用当前网址。以下是 Hub 的接入自测，已配对的电脑节点和手机 App 会自动选择线路。</p>
-        {checks?.length ? <HubPathList checks={checks}/> : <p>Hub 暂未提供连接状态，请在电脑上检查工作台版本。</p>}
+        <strong>{tr("浏览器已连接 ·")} {latency} ms</strong>
+        <p>{tr("浏览器沿用当前网址。以下是 Hub 的接入自测，已配对的电脑节点和手机 App 会自动选择线路。")}</p>
+        {checks?.length ? <HubPathList checks={checks}/> : <p>{tr("Hub 暂未提供连接状态，请在电脑上检查工作台版本。")}</p>}
       </>}
     <button className="btn btn-ghost" type="button" disabled={checking} onClick={() => setRefresh(n => n + 1)}>
-      {checking ? "检测中…" : "刷新状态"}
+      {checking ? tr("检测中…") : tr("刷新状态")}
     </button>
   </section>;
 }

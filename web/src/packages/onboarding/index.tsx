@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Bot, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
 import { inspectAgent, inspectChannels, type Device } from "./checks";
@@ -16,12 +17,12 @@ interface Links {
 }
 
 export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "personal">}) {
-  return <section className="setup-start" aria-label="首次接入">
-    <h2>你想先做什么？</h2>
-    <p>只想记点事？<a href={links.personal}>直接用待办</a></p>
+  return <section className="setup-start" aria-label={tr("首次接入")}>
+    <h2>{tr("你想先做什么？")}</h2>
+    <p>{tr("只想记点事？")}<a href={links.personal}>{tr("直接用待办")}</a></p>
     <div>{([
-      [Bot, "让 AI 帮我做事", links.agent],
-      [Smartphone, "在手机上用", links.phone],
+      [Bot, tr("让 AI 帮我做事"), links.agent],
+      [Smartphone, tr("在手机上用"), links.phone],
     ] as const).filter(([, , href]) => !!href).map(([Icon, title, href]) => <a key={title} href={href}>
       <Icon size={18} aria-hidden/>{title}<ArrowRight size={16} aria-hidden/>
     </a>)}</div>
@@ -35,7 +36,7 @@ function useProbe<T>(run: () => Promise<T>, revision: number, enabled = true) {
     let active = true;
     set({});
     run().then(value => { if (active) set({value}); }, error => {
-      if (active) set({error: error instanceof Error ? error.message : "检查失败，请重试"});
+      if (active) set({error: error instanceof Error ? error.message : tr("检查失败，请重试")});
     });
     return () => { active = false; };
   }, [run, revision, enabled]);
@@ -73,101 +74,101 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
       if (selected === "agent" && nodes.value) await probes.recheckAgents?.(nodes.value);
       refresh(n => n + 1);
     } catch (error) {
-      setCheckError(error instanceof Error ? error.message : "检测失败，请重试");
+      setCheckError(error instanceof Error ? error.message : tr("检测失败，请重试"));
     } finally {
       setChecking(false);
     }
   }
   const tools = agent?.tools.map(links.toolName).join("、");
   const choices = [
-    ["agent", Bot, "AI 工具与项目", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
-    ["channels", MessageSquare, "消息渠道", channels?.failed ? channels.failed + " 个连接需要处理" : channels?.connected ? channels.connected + " 个已连接" : "检查已有连接和同步状态"],
-    ["phone", Smartphone, "手机安装指南", "扫码或输入配对码，查看进度、处理审批"],
-    ["history", Terminal, "查看历史对话", "在电脑上只读查看 T3 和 TRAE 历史"],
+    ["agent", Bot, tr("AI 工具与项目"), tools ? tr("已检测到 ·") + " " + tools : tr("用电脑上的 AI 读项目、写代码")],
+    ["channels", MessageSquare, tr("消息渠道"), channels?.failed ? channels.failed + " " + tr("个连接需要处理") : channels?.connected ? channels.connected + " " + tr("个已连接") : tr("检查已有连接和同步状态")],
+    ["phone", Smartphone, tr("手机安装指南"), tr("扫码或输入配对码，查看进度、处理审批")],
+    ["history", Terminal, tr("查看历史对话"), tr("在电脑上只读查看 T3 和 TRAE 历史")],
   ] as const;
   const available = choices.filter(([id]) => !paired || id !== "phone");
   const current = available.find(([id]) => id === selected);
   const copy = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); setCopied("已复制"); }
-    catch { setCopied("请手动选择并复制上方内容"); }
+    try { await navigator.clipboard.writeText(text); setCopied(tr("已复制")); }
+    catch { setCopied(tr("请手动选择并复制上方内容")); }
   };
-  const command = './bin/lifeagent -open -agent codex -project "/项目根目录"';
-  return <section className="setup-check" aria-label="使用指南">
+  const command = tr("./bin/lifeagent -open -agent codex -project \"/项目根目录\"");
+  return <section className="setup-check" aria-label={tr("使用指南")}>
     {!current ? <>
-      <h2>你想做什么？</h2>
+      <h2>{tr("你想做什么？")}</h2>
       {available.map(([id, Icon, title, desc]) => <a className="setup-row" key={id} href={links.step(id)}>
         <Icon size={20}/><span>{title}<small>{desc}</small></span><ArrowRight size={16}/>
       </a>)}
-      <a className="setup-row" href={links.personal}><ListChecks size={20}/><span>记一条待办<small>不用连接任何工具</small></span><ArrowRight size={16}/></a>
+      <a className="setup-row" href={links.personal}><ListChecks size={20}/><span>{tr("记一条待办")}<small>{tr("不用连接任何工具")}</small></span><ArrowRight size={16}/></a>
     </> : <>
-      <header>{embedded ? <h2>{current[2]}</h2> : <a href={links.settings}><ArrowLeft size={16}/>返回设置</a>}
-        {selected !== "history" && <button type="button" disabled={checking} onClick={recheck}><RefreshCw size={15}/>{checking ? "正在检查…" : "重新检查"}</button>}</header>
+      <header>{embedded ? <h2>{current[2]}</h2> : <a href={links.settings}><ArrowLeft size={16}/>{tr("返回设置")}</a>}
+        {selected !== "history" && <button type="button" disabled={checking} onClick={recheck}><RefreshCw size={15}/>{checking ? tr("正在检查…") : tr("重新检查")}</button>}</header>
       {selected === "agent" && checkError && <p role="alert">{checkError}</p>}
       {!embedded && <h2>{current[2]}</h2>}
-      {selected === "agent" && (nodes.error ? <p role="alert">没能检查电脑连接。请确认工作台仍在运行，再点「重新检查」。</p>
-        : !agent ? <p role="status">正在检查可用的工具…</p>
+      {selected === "agent" && (nodes.error ? <p role="alert">{tr("没能检查电脑连接。请确认工作台仍在运行，再点「重新检查」。")}</p>
+        : !agent ? <p role="status">{tr("正在检查可用的工具…")}</p>
         : agent.state === "ready" ? <>
-          <p className="setup-success" role="status"><CheckCircle2 size={18}/>已检测到 {tools}</p>
-          <p>已通过初步检查。选择工具后，发送第一条消息确认模型可以回复。</p>
+          <p className="setup-success" role="status"><CheckCircle2 size={18}/>{tr("已检测到")} {tools}</p>
+          <p>{tr("已通过初步检查。选择工具后，发送第一条消息确认模型可以回复。")}</p>
           <div className="setup-tools">{agent.tools.map(tool =>
             <a key={tool} href={links.agent+"?tool="+encodeURIComponent(tool)}>{links.toolName(tool)} <ArrowRight size={15}/></a>
           )}</div>
-          <blockquote>这个项目怎么启动？请先读说明，别改文件。</blockquote>
-          <a className="setup-primary" href={links.agent}>去新建会话 <ArrowRight size={17}/></a>
-          {agent.tools.includes("t3") && <p>T3 Code 仅检查了命令和会话参数。请在电脑上启动 T3 服务并确认模型可用。</p>}
+          <blockquote>{tr("这个项目怎么启动？请先读说明，别改文件。")}</blockquote>
+          <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>
+          {agent.tools.includes("t3") && <p>{tr("T3 Code 仅检查了命令和会话参数。请在电脑上启动 T3 服务并确认模型可用。")}</p>}
         </> : <>
           {paired ? <>
-            <p role="status">{agent.state === "offline" ? "运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。" :
-              "已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。"}</p>
-            <p>如果电脑另开了项目工作台，请在新窗口生成配对码，再从手机的「手机设置 → 重新配对」接入。</p>
+            <p role="status">{agent.state === "offline" ? tr("运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。") :
+              tr("已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。")}</p>
+            <p>{tr("如果电脑另开了项目工作台，请在新窗口生成配对码，再从手机的「手机设置 → 重新配对」接入。")}</p>
           </> : agent.state === "empty" || agent.state === "workspace" ? <>
-            <p>先在电脑上选一个项目，AI 才知道要处理哪些文件。</p>
-            <h3>用新版 Mac 测试包？</h3>
-            <ol><li>在 Mac 上安装并登录一个 AI 工具，例如 <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">Codex 命令行版</a>。</li>
-              <li>打开解压后的文件夹，双击 <strong>连接项目.command</strong>。</li>
-              <li>选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。</li></ol>
-            <p>浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。</p>
-            <details><summary>找不到「连接项目.command」？</summary>
-              <p>旧包需要更新。使用最新版源码时，在 life-agent 目录打开终端，把下面的路径换成你的项目路径后运行。</p>
-              <code>{command}</code><button onClick={() => copy(command)}>复制命令</button>
-              <p>此方法适用于未改过默认配置的工作台。</p>
+            <p>{tr("先在电脑上选一个项目，AI 才知道要处理哪些文件。")}</p>
+            <h3>{tr("用新版 Mac 测试包？")}</h3>
+            <ol><li>{tr("在 Mac 上安装并登录一个 AI 工具，例如")} <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">{tr("Codex 命令行版")}</a>。</li>
+              <li>{tr("打开解压后的文件夹，双击")} <strong>连接项目.command</strong>。</li>
+              <li>{tr("选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。")}</li></ol>
+            <p>{tr("浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。")}</p>
+            <details><summary>{tr("找不到「连接项目.command」？")}</summary>
+              <p>{tr("旧包需要更新。使用最新版源码时，在 life-agent 目录打开终端，把下面的路径换成你的项目路径后运行。")}</p>
+              <code>{command}</code><button onClick={() => copy(command)}>{tr("复制命令")}</button>
+              <p>{tr("此方法适用于未改过默认配置的工作台。")}</p>
             </details>
           </> : <>
-            <p role="status">{{offline:"电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。",runtime:"工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。"}[agent.state]}</p>
-            {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">查看电脑设置步骤 ↗</a>}
+            <p role="status">{{offline:tr("电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。"),runtime:tr("工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。")}[agent.state]}</p>
+            {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">{tr("查看电脑设置步骤 ↗")}</a>}
           </>}
-          {!paired && links.pair && <a href={links.pair} target="_blank" rel="noopener noreferrer">用另一台电脑运行 AI →</a>}
-          <p>还没准备好项目？<a href={links.personal}>先记一条待办</a></p>
+          {!paired && links.pair && <a href={links.pair} target="_blank" rel="noopener noreferrer">{tr("用另一台电脑运行 AI →")}</a>}
+          <p>{tr("还没准备好项目？")}<a href={links.personal}>{tr("先记一条待办")}</a></p>
         </>)}
       {selected === "agent" && nodes.value && renderTools?.(nodes.value, nodes.replace)}
       {selected === "channels" && <>
-        <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channels.failed ? "有 " + channels.failed + " 个连接异常，请在渠道列表中查看原因。" : channels.connected ? "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。" : channels.total ? "正在等待连接或首次上报，稍后点「重新检查」。" : "尚未连接消息来源，暂无可新增的渠道。"}</p>
-        <a className="setup-primary" href={links.channels}>渠道管理 <ArrowRight size={16}/></a>
+        <p role="status">{messages.error ? tr("暂时无法检查连接，请稍后重试。") : !channels ? tr("正在检查消息连接…") : channels.failed ? tr("有 {0} 个连接异常，请在渠道列表中查看原因。", channels.failed) : channels.connected ? tr("已连接 {0} 个渠道。打开消息页就能查看收到的消息。", channels.connected) : channels.total ? tr("正在等待连接或首次上报，稍后点「重新检查」。") : tr("尚未连接消息来源，暂无可新增的渠道。")}</p>
+        <a className="setup-primary" href={links.channels}>{tr("渠道管理")} <ArrowRight size={16}/></a>
       </>}
       {selected === "history" && <>
-      <p>只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。</p>
-      <p><strong>T3 Code</strong> · 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。</p>
-      <code>./bin/lifeagent t3 --project "/项目根目录"</code>
-      <p>在命令末尾加 <code>--thread 线程ID</code> 查看最近消息。</p>
-      <p><strong>TRAE CLI</strong> · 先检查安装。编辑器启动器和独立 CLI 是两种工具。</p>
+      <p>{tr("只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。")}</p>
+      <p><strong>T3 Code</strong> {tr("· 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。")}</p>
+      <code>{tr("./bin/lifeagent t3 --project \"/项目根目录\"")}</code>
+      <p>{tr("在命令末尾加")} <code>{tr("--thread 线程ID")}</code> {tr("查看最近消息。")}</p>
+      <p><strong>TRAE CLI</strong> {tr("· 先检查安装。编辑器启动器和独立 CLI 是两种工具。")}</p>
       <code>./bin/lifeagent trae doctor</code>
-      <p>在 macOS 或 Linux 安装 Python 3.11+ 后，可试读离线副本。把 <code>list</code> 换为 <code>show 会话ID</code> 查看详情。</p>
-      <code>./bin/lifeagent trae --root "/离线副本目录" list</code>
+      <p>{tr("在 macOS 或 Linux 安装 Python 3.11+ 后，可试读离线副本。把")} <code>list</code> {tr("换为")} <code>{tr("show 会话ID")}</code> {tr("查看详情。")}</p>
+      <code>{tr("./bin/lifeagent trae --root \"/离线副本目录\" list")}</code>
       </>}
       {selected === "phone" && <>
-        <p>手机会自动尝试局域网、Tailscale 和已配置的公网中继。</p>
+        <p>{tr("手机会自动尝试局域网、Tailscale 和已配置的公网中继。")}</p>
         <ol>
-          <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a>}（Android 8.0 及以上）。
-            {links.ios && <>iPhone 请按<a href={links.ios} target="_blank" rel="noreferrer">iOS 构建指南 ↗</a>从 Xcode 安装（iOS 16 及以上）。</>}</li>
-          <li>在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。使用中继也可输入 9 位匹配码和中继地址。</li>
-          <li>在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。在「手机设置 → 连接状态」查看各条线路。</li>
+          <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">{tr("下载 Android App ↗")}</a>}{tr("（Android 8.0 及以上）。")}
+            {links.ios && <>{tr("iPhone 请按")}<a href={links.ios} target="_blank" rel="noreferrer">{tr("iOS 构建指南 ↗")}</a>{tr("从 Xcode 安装（iOS 16 及以上）。")}</>}</li>
+          <li>{tr("在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。使用中继也可输入 9 位匹配码和中继地址。")}</li>
+          <li>{tr("在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。在「手机设置 → 连接状态」查看各条线路。")}</li>
         </ol>
-        {links.phone ? <a className="setup-primary" href={links.phone} target="_blank" rel="noopener noreferrer">打开设备配对 ↗</a>
-          : <p>请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。</p>}
-        <details><summary>手机浏览器和通知</summary>
-          {links.phoneURL ? <><p>浏览器访问已授权的工作台</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>复制地址</button></> :
-           <a target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>手机浏览器访问指南 ↗</a>}
-          <p>{device.error ? "暂时无法检查通知设置。" : device.value ? (device.value.stream ? "工作台已开启通知服务，还要在手机上允许通知。" : "工作台的通知服务还未开启。") : "正在检查通知设置…"}</p>
+        {links.phone ? <a className="setup-primary" href={links.phone} target="_blank" rel="noopener noreferrer">{tr("打开设备配对 ↗")}</a>
+          : <p>{tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>}
+        <details><summary>{tr("手机浏览器和通知")}</summary>
+          {links.phoneURL ? <><p>{tr("浏览器访问已授权的工作台")}</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>{tr("复制地址")}</button></> :
+           <a target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>{tr("手机浏览器访问指南 ↗")}</a>}
+          <p>{device.error ? tr("暂时无法检查通知设置。") : device.value ? (device.value.stream ? tr("工作台已开启通知服务，还要在手机上允许通知。") : tr("工作台的通知服务还未开启。")) : tr("正在检查通知设置…")}</p>
         </details>
       </>}
       {copied && <p role="status">{copied}</p>}

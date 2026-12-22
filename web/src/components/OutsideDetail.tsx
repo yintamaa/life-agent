@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { sendOnEnter } from "../packages/composer";
 import { Md } from "../lib/md";
 import { Check, Copy, Eye } from "lucide-react";
@@ -30,7 +31,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     <button className="btn btn-ghost outside-copy" onClick={() => {
       navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }).catch(() => {});
     }}>
-      {done ? <Check size={13} /> : <Copy size={13} />} {done ? "已复制" : label}
+      {done ? <Check size={13} /> : <Copy size={13} />} {done ? tr("已复制") : label}
     </button>
   );
 }
@@ -141,12 +142,12 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const now = useNow(live && !!o?.turn_at);
 
   return (
-    <section className="task-detail" aria-label={o?.title ?? "外部会话"}>
+    <section className="task-detail" aria-label={o?.title ?? tr("外部会话")}>
       <header className="thread-head task-head">
         <div className="thread-title">
           <span className="thread-name">{displayTitle ?? item?.title ?? id}</span>
           <span className="thread-meta task-meta">
-            <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? "已结束" : AGENT_STATE[st].label}</span>
+            <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? tr("已结束") : AGENT_STATE[st].label}</span>
             {o && <span className="task-chip">{RUNTIME_LABEL[o.runtime] ?? o.runtime}</span>}
             {o && <span className="task-chip">{o.where}</span>}
             <span className="task-chip">{node}</span>
@@ -159,8 +160,8 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {err && <div className="tl-error">读不到这个会话的记录：{err}</div>}
-        {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? "这个会话还没有记录" : "加载中…"}</div>}
+        {err && <div className="tl-error">{tr("读不到这个会话的记录：")}{err}</div>}
+        {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? tr("这个会话还没有记录") : tr("加载中…")}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && live} />
         ) : (
@@ -176,7 +177,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
         <div className={`run-bar is-${st}`} role="status">
           <StatusMark state={st} />
           <span className="run-bar-what">{native?.tool || activityLine(st, item?.activity)}</span>
-          {o.turn_at && <span className="run-bar-time">已运行 {elapsed(o.turn_at, now)}</span>}
+          {o.turn_at && <span className="run-bar-time">{tr("已运行")} {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
       {session?.control && (!stopped || agyACP) && <OutsideControl settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
@@ -184,16 +185,16 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
       {(!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
-          {ended ? "会话已移出列表或节点已离线。"
-            : stopped ? "仅显示已保存的记录。用下方命令可在原机器上继续原会话。"
-            : o?.runtime === "agy" ? "请在原窗口操作。下次用 lifeagent agy 启动，可从这里连接原终端。"
-            : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
-            : `暂时无法直连，请在${spaced(o?.where ?? "原窗口")}里继续，或检查节点的会话控制设置。`}
+          {ended ? tr("会话已移出列表或节点已离线。")
+            : stopped ? tr("仅显示已保存的记录。用下方命令可在原机器上继续原会话。")
+            : o?.runtime === "agy" ? tr("请在原窗口操作。下次用 lifeagent agy 启动，可从这里连接原终端。")
+            : st === "needs" ? tr("它在{0}里等你确认，请到那里处理。", spaced(o?.where ?? tr("原窗口")))
+            : tr("暂时无法直连，请在{0}里继续，或检查节点的会话控制设置。", spaced(o?.where ?? tr("原窗口")))}
         </span>
         {o && stopped && (
           <span className="outside-resume">
             <code>{resumeCommand(o)}</code>
-            <CopyButton text={resumeCommand(o)} label="复制" />
+            <CopyButton text={resumeCommand(o)} label={tr("复制")} />
           </span>
         )}
       </div>}
@@ -210,7 +211,7 @@ function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: 
   const idle = original ? stopped && !!session.resume_original : session.state === "idle" || stopped;
   if (!expanded) return idle ? (
     <div className="takeover">
-      <button className={stopped ? "btn btn-primary" : "btn btn-quiet btn-sm"} onClick={() => setExpanded(true)}>{original ? "继续原会话" : stopped ? "从历史继续" : "创建分支"}{text && " · 草稿"}</button>
+      <button className={stopped ? "btn btn-primary" : "btn btn-quiet btn-sm"} onClick={() => setExpanded(true)}>{original ? tr("继续原会话") : stopped ? tr("从历史继续") : tr("创建分支")}{text && " " + tr("· 草稿")}</button>
     </div>
   ) : null;
 
@@ -219,22 +220,22 @@ function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: 
     if (!instruction || busy || !idle) return;
     void send(key => api.createTask({
       node: session.node, outside_id: session.id, resume_original: original || undefined, instruction,
-      title: (original ? "续聊 · " : "分支 · ") + (session.title || instruction.slice(0, 32)),
+      title: (original ? tr("续聊 ·") + " " : tr("分支 ·") + " ") + (session.title || instruction.slice(0, 32)),
     }, key), task => { if (editor.current?.isConnected) onOpen(task.id); });
   }
 
   return (
     <div className="takeover">
-      <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。"}</label>
+      <label htmlFor="fork-input">{original ? tr("新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。") : tr("新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。")}</label>
       <textarea id="fork-input" ref={editor} autoFocus
         onKeyDown={e => { sendOnEnter(e, submit); }} rows={2} disabled={busy} value={text}
-        placeholder="接下来要做什么？" title="Enter 发送，Shift+Enter 换行" onChange={(e) => edit(e.target.value)} />
+        placeholder={tr("接下来要做什么？")} title={tr("Enter 发送，Shift+Enter 换行")} onChange={(e) => edit(e.target.value)} />
       {error && <div role="alert" className="composer-err">{error}</div>}
       <div>
-        <small className="muted">{original ? "Enter 发送" : stopped ? "Enter 创建任务并继续" : "Enter 创建分支并发送"} · Shift+Enter 换行</small>
-        <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>{text ? "收起" : "取消"}</button>
+        <small className="muted">{original ? tr("Enter 发送") : stopped ? tr("Enter 创建任务并继续") : tr("Enter 创建分支并发送")} {tr("· Shift+Enter 换行")}</small>
+        <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>{text ? tr("收起") : tr("取消")}</button>
         <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
-          {busy ? "提交中…" : idle ? (original ? "发送到原会话" : stopped ? "创建任务并继续" : "创建分支并发送") : "等待会话空闲"}
+          {busy ? tr("提交中…") : idle ? (original ? tr("发送到原会话") : stopped ? tr("创建任务并继续") : tr("创建分支并发送")) : tr("等待会话空闲")}
         </button>
       </div>
     </div>

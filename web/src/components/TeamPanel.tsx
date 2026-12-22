@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { ChevronRight, CircleAlert, Play, ShieldAlert, Sigma, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
@@ -44,22 +45,22 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
     <div className="team-panel">
       <div className="team-head">
         <Users size={14} />
-        <span className="team-head-title">{team.name || "团队"}</span>
+        <span className="team-head-title">{team.name || tr("团队")}</span>
         {phase && <span className={`task-pill tone-${phase.tone}`}>{phase.label}</span>}
-        <span className="muted">第 {team.round ?? 0}/{team.max_rounds ?? 3} 轮 · {kids.length} 个子任务</span>
+        <span className="muted">{tr("第 {0}/{1} 轮 · {2} 个子任务", team.round ?? 0, team.max_rounds ?? 3, kids.length)}</span>
         {team.phase === "summary_pending" && (
           <button className="btn btn-ghost btn-sm team-head-act" disabled={busy} onClick={() => act(() => api.teamSummarize(task.id))}
-            title="把本轮结果交给主 Agent 汇总">
-            <Sigma size={13} /> 汇总
+            title={tr("把本轮结果交给主 Agent 汇总")}>
+            <Sigma size={13} /> {tr("汇总")}
           </button>
         )}
       </div>
 
-      {team.members && <div className="handoff-hint">执行成员 · {team.members.map(title).join("、")}</div>}
+      {team.members && <div className="handoff-hint">{tr("执行成员 ·")} {team.members.map(title).join("、")}</div>}
       {plan && (
         <div className={`team-plan${plan.errors?.length ? " has-errors" : ""}`}>
           <div className="team-plan-head">
-            第 {(team.round ?? 0) + 1} 轮计划{plan.summary ? <span className="team-plan-summary"> · {plan.summary}</span> : null}
+            {tr("第 {0} 轮计划", (team.round ?? 0) + 1)}{plan.summary ? <span className="team-plan-summary"> · {plan.summary}</span> : null}
           </div>
           <ol className="team-plan-list">
             {plan.subtasks?.map((s, i) => (
@@ -78,13 +79,13 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
           {plan.errors?.length ? (
             <div className="team-plan-errors">
               <CircleAlert size={13} />
-              <span>{plan.errors.join("；")}。在下面告诉主 Agent 怎么改。</span>
+              <span>{plan.errors.join("；")}{tr("。在下面告诉主 Agent 怎么改。")}</span>
             </div>
           ) : (
             <div className="team-plan-actions">
-              <span className="muted">不满意就在下面直接说，主 Agent 会改计划</span>
+              <span className="muted">{tr("不满意就在下面直接说，主 Agent 会改计划")}</span>
               <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.teamStart(task.id, team.plan_id))}>
-                <Play size={13} /> 开始
+                <Play size={13} /> {tr("开始")}
               </button>
             </div>
           )}
@@ -93,7 +94,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
 
       {[...rounds.entries()].sort((a, b) => b[0] - a[0]).map(([r, list]) => (
         <div key={r} className="team-round">
-          <div className="team-round-label">第 {r} 轮</div>
+          <div className="team-round-label">{tr("第 {0} 轮", r)}</div>
           <ul className="team-kids">
             {list.map((k) => {
               const st = STATUS[k.status];

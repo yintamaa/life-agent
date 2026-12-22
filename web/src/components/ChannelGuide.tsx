@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { Power, Settings2, QrCode, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Connection, type LoginPrompt } from "../api";
@@ -31,9 +32,9 @@ export function ChannelGuide({ initiallyOpen, sources, sourceState, refresh, log
   const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
   return <>
     {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
-      <QrCode size={15} />飞书扫码登录
+      <QrCode size={15} />{tr("飞书扫码登录")}
     </button>}
-    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="渠道管理" title="查看已配置的消息渠道"><Settings2 size={15} />渠道管理</button>
+    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label={tr("渠道管理")} title={tr("查看已配置的消息渠道")}><Settings2 size={15} />{tr("渠道管理")}</button>
     {opened && <Connections sourceState={sourceState} sources={sources} refresh={refresh} loginID={loginID}
       showLogin={showLogin} close={dismiss} />}
   </>;
@@ -44,10 +45,10 @@ function ConfiguredSource({ source }: { source: Source }) {
     <div className="channel-guide-status">
       <PlatformMark platform={source.platform} size={22} />
       <strong>{source.name}</strong>
-      <span className="task-pill">{waitingForPhone(source) ? "等待首次上报" : STATE_LABEL[source.state]}</span>
+      <span className="task-pill">{waitingForPhone(source) ? tr("等待首次上报") : STATE_LABEL[source.state]}</span>
     </div>
-    <p className="handoff-hint">{source.send_blocked || (source.can_send ? "已开启发送，实际投递未验证" : "只读")}
-      {source.platform === "sms" || source.platform === "notification" ? " · 在「设置 → 手机消息接收」中管理" : " · 在 config.yaml 中管理"}</p>
+    <p className="handoff-hint">{source.send_blocked || (source.can_send ? tr("已开启发送，实际投递未验证") : tr("只读"))}
+      {source.platform === "sms" || source.platform === "notification" ? " " + tr("· 在「设置 → 手机消息接收」中管理") : " " + tr("· 在 config.yaml 中管理")}</p>
     {source.state === "error" && source.error && <p className="notice">{source.error}</p>}
   </section>;
 }
@@ -94,55 +95,55 @@ function Connections({ sources, sourceState, refresh, close, loginID, showLogin 
   // /sources, along with disconnected archives that must stay history-only.
   const builtins = sources.filter((s) => s.state !== "disabled" && !s.id.startsWith("extension:"));
   const configured = (rows?.length ?? 0) + builtins.length;
-  return <dialog className="modal handoff connection-dialog" ref={dialog} aria-label="渠道管理" onCancel={close}>
-    <div className="handoff-head">渠道管理<button className="handoff-x" aria-label="关闭" onClick={close}><X size={16} /></button></div>
+  return <dialog className="modal handoff connection-dialog" ref={dialog} aria-label={tr("渠道管理")} onCancel={close}>
+    <div className="handoff-head">{tr("渠道管理")}<button className="handoff-x" aria-label={tr("关闭")} onClick={close}><X size={16} /></button></div>
     <div className="handoff-body channel-guide">
       {error && <p role="alert" className="notice">{error}</p>}
-      {loadError && <p role="alert" className="notice">插件状态读取失败。{loadError}
-        <button className="btn btn-ghost" onClick={() => void load()}>重试</button></p>}
-      {sourceState === "error" && <p role="alert" className="notice">渠道状态加载失败。
-        <button className="btn btn-ghost" onClick={refresh}>重试</button></p>}
-      {(!rows && !loadError || sourceState === "loading") && <p className="handoff-hint">正在读取连接状态…</p>}
-      {configured > 0 && <h3>已配置渠道 <span>{configured}</span></h3>}
+      {loadError && <p role="alert" className="notice">{tr("插件状态读取失败。")}{loadError}
+        <button className="btn btn-ghost" onClick={() => void load()}>{tr("重试")}</button></p>}
+      {sourceState === "error" && <p role="alert" className="notice">{tr("渠道状态加载失败。")}
+        <button className="btn btn-ghost" onClick={refresh}>{tr("重试")}</button></p>}
+      {(!rows && !loadError || sourceState === "loading") && <p className="handoff-hint">{tr("正在读取连接状态…")}</p>}
+      {configured > 0 && <h3>{tr("已配置渠道")} <span>{configured}</span></h3>}
       {rows?.map((c) => (
         <section className="connection-card" key={c.id}>
           <div className="channel-guide-status">
             <PlatformMark platform={c.platform} size={22} />
             <strong>{c.name}</strong>
-            <span className="task-pill">{!c.enabled ? "已停用" : c.login === "available" ? "待登录" : STATE_LABEL[c.state]}</span>
+            <span className="task-pill">{!c.enabled ? tr("已停用") : c.login === "available" ? tr("待登录") : STATE_LABEL[c.state]}</span>
           </div>
-          <p className="connection-meta">Persona 插件 · v{c.version}
+          <p className="connection-meta">{tr("Persona 插件 · v")}{c.version}
             {c.account && <span> · {c.account}</span>}
-            {c.last_sync_at && <span> · 上次同步 {new Date(c.last_sync_at).toLocaleString()}</span>}
+            {c.last_sync_at && <span> {tr("· 上次同步")} {new Date(c.last_sync_at).toLocaleString()}</span>}
           </p>
           {c.enabled && <>
-            {c.login === "available" && <p className="handoff-hint">{c.platform === "feishu" ? c.error || "请使用手机飞书扫码登录。" : "请先登录以接收新消息。"}</p>}
-            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? "已连接。已开启发送，实际投递未验证。" : "已连接。此连接当前未启用发送。"}停用后不再接收新消息，本地记录会保留。{c.platform === "feishu" && c.login === "signed_in" && "重启后会自动恢复有效登录。"}</p>}
+            {c.login === "available" && <p className="handoff-hint">{c.platform === "feishu" ? c.error || tr("请使用手机飞书扫码登录。") : tr("请先登录以接收新消息。")}</p>}
+            {c.state === "ok" && c.login !== "available" && <p className="handoff-hint">{c.can_send ? tr("已连接。已开启发送，实际投递未验证。") : tr("已连接。此连接当前未启用发送。")}{tr("停用后不再接收新消息，本地记录会保留。")}{c.platform === "feishu" && c.login === "signed_in" && tr("重启后会自动恢复有效登录。")}</p>}
             {c.error && c.state === "error" && c.login !== "available" && <p className="notice">{c.error}</p>}
           </>}
-          {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? "飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。" : "已停止接收新消息。"}本地历史记录仍可查看，重启服务不会自动启用。</p>}
+          {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? tr("飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。") : tr("已停止接收新消息。")}{tr("本地历史记录仍可查看，重启服务不会自动启用。")}</p>}
           {c.platform === "feishu" && <FeishuSettings inline />}
           {!c.enabled && c.settings && <PluginSettings row={c} reload={load} />}
           {c.enabled && c.login && (c.platform === "feishu" && c.login === "available"
             ? <button className="btn btn-primary" onClick={() => {
                 close();
                 if (loginID !== c.id) showLogin(c.id);
-              }}><QrCode size={15} />{loginID === c.id ? "返回消息页扫码" : "扫码登录"}</button>
+              }}><QrCode size={15} />{loginID === c.id ? tr("返回消息页扫码") : tr("扫码登录")}</button>
             : <DeviceLogin key={c.login} row={c} reload={async () => { await load(); refresh(); }} />)}
           <div className="connection-actions">
             <button className={c.enabled ? "btn btn-ghost" : "btn btn-primary"} disabled={!!busy}
               onClick={() => act(c.id, c.enabled ? "pause" : "start")}>
-              <Power size={14} />{c.enabled ? "停用" : "启用"}{c.platform === "feishu" ? "飞书" : "此渠道"}
+              <Power size={14} />{c.enabled ? tr("停用") : tr("启用")}{c.platform === "feishu" ? tr("飞书") : tr("此渠道")}
             </button>
             {c.enabled && c.login !== "available" && <button className="btn btn-primary" disabled={!!busy || c.state === "syncing" || c.state === "connecting"} onClick={() => act(c.id, "refresh")}>
-              <RefreshCw size={14} />{c.state === "syncing" ? "同步中" : "重新连接"}
+              <RefreshCw size={14} />{c.state === "syncing" ? tr("同步中") : tr("重新连接")}
             </button>}
-            {busy === c.id && <span role="status">处理中…</span>}
+            {busy === c.id && <span role="status">{tr("处理中…")}</span>}
           </div>
         </section>
       ))}
       {builtins.map((s) => <ConfiguredSource key={s.id} source={s} />)}
-      {rows && !loadError && sourceState === "ready" && configured === 0 && <p className="handoff-hint">没有已配置的渠道。新渠道将在完成端到端验证后开放。</p>}
+      {rows && !loadError && sourceState === "ready" && configured === 0 && <p className="handoff-hint">{tr("没有已配置的渠道。新渠道将在完成端到端验证后开放。")}</p>}
     </div>
   </dialog>;
 }
@@ -150,12 +151,12 @@ function Connections({ sources, sourceState, refresh, close, loginID, showLogin 
 export function FeishuLogin({ source, refresh, showHistory }: {
   source: Source; refresh: () => void; showHistory?: () => void;
 }) {
-  return <section className="feishu-login" aria-label="飞书扫码登录">
+  return <section className="feishu-login" aria-label={tr("飞书扫码登录")}>
     <div className="feishu-login-content">
-      <h2><PlatformMark platform="feishu" size={26} />登录飞书</h2>
+      <h2><PlatformMark platform="feishu" size={26} />{tr("登录飞书")}</h2>
       {source.error && <p className="handoff-hint">{source.error}</p>}
       <DeviceLogin row={source} inline reload={refresh} />
-      {showHistory && <button className="btn btn-ghost" onClick={showHistory}>查看本地历史消息</button>}
+      {showHistory && <button className="btn btn-ghost" onClick={showHistory}>{tr("查看本地历史消息")}</button>}
     </div>
   </section>;
 }
@@ -227,29 +228,29 @@ function DeviceLogin({ row, reload, inline = false }: {
     if (!prompt?.expires_at || active) return;
     const timer = setTimeout(() => {
       stop();
-      setError("二维码已过期，请重新获取");
+      setError(tr("二维码已过期，请重新获取"));
     }, Math.max(0, prompt.expires_at - Date.now()));
     return () => clearTimeout(timer);
   }, [prompt?.expires_at, active]);
 
   return <>
     {error && <p className="notice" role="alert">{error}</p>}
-    {finishing ? <p role="status">{active ? "正在退出…" : "已确认，正在同步账号…"}</p> : active ? <button className="btn btn-ghost" disabled={!!busy} onClick={() => {
-      if (confirm(`退出「${row.name}」后需要重新登录，本地历史记录会保留。确认退出？`)) act("logout");
-    }}>退出{row.platform === "feishu" ? "飞书" : "当前"}账号</button> : prompt || busy === "login" ? <div className="connection-qr">
+    {finishing ? <p role="status">{active ? tr("正在退出…") : tr("已确认，正在同步账号…")}</p> : active ? <button className="btn btn-ghost" disabled={!!busy} onClick={() => {
+      if (confirm(tr("退出「{0}」后需要重新登录，本地历史记录会保留。确认退出？", row.name))) act("logout");
+    }}>{tr("退出")}{row.platform === "feishu" ? tr("飞书") : tr("当前")}{tr("账号")}</button> : prompt || busy === "login" ? <div className="connection-qr">
       {prompt?.png ? <>
-        {inline && <p>请用手机飞书「扫一扫」扫描下方二维码</p>}
-        <img src={"data:image/png;base64," + prompt.png} alt={row.name + "登录二维码"} width={inline ? 280 : 200} height={inline ? 280 : 200} />
-        <strong role="status">{prompt.issuer} · 等待手机确认</strong>
-        <p className="handoff-hint">{inline && !prompt.url ? "确认后会在本机加密保存登录信息，重启后自动恢复。退出飞书账号会清除登录信息。" : "请使用手机扫码，核对授权信息后确认登录。"}</p>
-        {prompt.url && <a target="_blank" rel="noreferrer" href={prompt.url}>打开 {new URL(prompt.url).hostname} 授权页</a>}
+        {inline && <p>{tr("请用手机飞书「扫一扫」扫描下方二维码")}</p>}
+        <img src={"data:image/png;base64," + prompt.png} alt={row.name + tr("登录二维码")} width={inline ? 280 : 200} height={inline ? 280 : 200} />
+        <strong role="status">{prompt.issuer} {tr("· 等待手机确认")}</strong>
+        <p className="handoff-hint">{inline && !prompt.url ? tr("确认后会在本机加密保存登录信息，重启后自动恢复。退出飞书账号会清除登录信息。") : tr("请使用手机扫码，核对授权信息后确认登录。")}</p>
+        {prompt.url && <a target="_blank" rel="noreferrer" href={prompt.url}>{tr("打开")} {new URL(prompt.url).hostname} {tr("授权页")}</a>}
         {prompt.user_code && <strong>{prompt.user_code}</strong>}
-      </> : <p className="qr-wait" role="status">正在获取登录二维码…</p>}
+      </> : <p className="qr-wait" role="status">{tr("正在获取登录二维码…")}</p>}
       <div className="connection-actions">
-        {prompt && <button className="btn btn-ghost" disabled={!!busy} onClick={() => act("login")}><RefreshCw size={14} />刷新二维码</button>}
-        <button className="btn btn-ghost" onClick={stop}>取消登录</button>
+        {prompt && <button className="btn btn-ghost" disabled={!!busy} onClick={() => act("login")}><RefreshCw size={14} />{tr("刷新二维码")}</button>}
+        <button className="btn btn-ghost" onClick={stop}>{tr("取消登录")}</button>
       </div>
-    </div> : <button className="btn btn-primary" disabled={!!busy} onClick={() => act("login")}><QrCode size={15} />扫码登录</button>}
+    </div> : <button className="btn btn-primary" disabled={!!busy} onClick={() => act("login")}><QrCode size={15} />{tr("扫码登录")}</button>}
   </>;
 }
 
@@ -262,7 +263,7 @@ function PluginSettings({ row, reload }: { row: Connection; reload: () => Promis
     e.preventDefault(); setSaving(true);
     try {
       await api.saveExtensionSettings(row.id, Object.fromEntries(fields.map((f) => [f.name, pending[f.name] ?? f.value])));
-      await reload(); setPending({}); setMessage("已保存，启用后生效");
+      await reload(); setPending({}); setMessage(tr("已保存，启用后生效"));
     } catch (e) { setMessage((e as Error).message); }
     finally { setSaving(false); }
   }}>
@@ -270,10 +271,10 @@ function PluginSettings({ row, reload }: { row: Connection; reload: () => Promis
       <select disabled={saving} value={pending[f.name] ?? f.value} onChange={(e) => {
         setMessage(""); setPending({ ...pending, [f.name]: e.target.value });
       }}>
-        {f.options.map((v) => <option key={v} value={v}>{v === "true" ? "开启" : v === "false" ? "关闭" : v}</option>)}
+        {f.options.map((v) => <option key={v} value={v}>{v === "true" ? tr("开启") : v === "false" ? tr("关闭") : v}</option>)}
       </select>
     </label>)}
-    <button className="btn btn-ghost" disabled={saving || !Object.keys(pending).length}>保存设置</button>
+    <button className="btn btn-ghost" disabled={saving || !Object.keys(pending).length}>{tr("保存设置")}</button>
     {message && <span role="status" className="handoff-hint">{message}</span>}
   </form>;
 }

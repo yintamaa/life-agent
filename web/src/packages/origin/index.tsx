@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import "./origin.css";
 
 export type Origin = "manual" | "automatic";
@@ -79,9 +80,9 @@ export function OriginSwitch({ label, value, onChange }: {
 }) {
   return <div className="origin-switch" role="group" aria-label={label}>
     {(["manual", "automatic", "all"] as const).map(key =>
-      <button type="button" key={key} title={descriptions[key]} aria-pressed={key === value}
+      <button type="button" key={key} title={tr(descriptions[key])} aria-pressed={key === value}
         onClick={() => { if (key !== value) onChange(key); }}>
-        {originLabels[key]}
+        {tr(originLabels[key])}
       </button>)}
   </div>;
 }

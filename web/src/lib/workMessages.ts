@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { outsideKey } from "./agents";
 import { RUNTIME_LABEL } from "./task";
 import { richPreview } from "../packages/richtext";
@@ -16,8 +17,8 @@ export function workMessages(tasks: Task[], outside: (OutsideSession & SessionOr
       t.status === "idle" && t.result?.trim() ? "reply" : null;
     if (!kind || t.team?.retired) continue;
     const summary = kind === "failed" ? t.error : kind === "reply" ? t.result : t.activity;
-    items.push({ id: t.id, source: [t.team?.role === "main" ? "小刺" : t.agent, RUNTIME_LABEL[t.runtime], t.workspace].filter(Boolean).join(" · "),
-      title: t.title || "未命名会话", time: t.updated_at, kind, automatic: isAutomaticSession(t), summary: summary?.slice(0, 160),
+    items.push({ id: t.id, source: [t.team?.role === "main" ? tr("小刺") : t.agent, RUNTIME_LABEL[t.runtime], t.workspace].filter(Boolean).join(" · "),
+      title: t.title || tr("未命名会话"), time: t.updated_at, kind, automatic: isAutomaticSession(t), summary: summary?.slice(0, 160),
       preview: kind === "reply" && summary ? richPreview(summary) : undefined });
   }
   for (const o of outside) {
@@ -25,7 +26,7 @@ export function workMessages(tasks: Task[], outside: (OutsideSession & SessionOr
     const kind = o.state === "needs" || o.control?.pending?.length ? "question" : o.state === "working" ? "running" :
       o.state === "idle" && o.last_text?.trim() ? "reply" : null;
     if (!kind) continue;
-    items.push({ id: outsideKey(o), title: o.title || "原窗口会话", time: o.updated_at, kind, automatic: o.automatic,
+    items.push({ id: outsideKey(o), title: o.title || tr("原窗口会话"), time: o.updated_at, kind, automatic: o.automatic,
       summary: (kind === "reply" ? o.last_text : o.activity)?.slice(0, 160),
       preview: kind === "reply" && o.last_text ? richPreview(o.last_text) : undefined,
       source: [RUNTIME_LABEL[o.runtime], o.where].filter(Boolean).join(" · ") });

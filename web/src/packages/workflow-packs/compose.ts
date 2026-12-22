@@ -18,12 +18,15 @@ const labels: Record<string, string> = {
   subject: "主题", context: "参考内容", issue: "需求编号", question: "客户问题",
   id: "编号", title: "标题", revision: "版本", text: "草稿正文", instruction: "指令",
 };
-export const label = (field: string) => typeof labels[field] === "string" ? labels[field] : field;
+type Translate = (text: string, value?: number) => string;
+const original: Translate = (text, value) => value === undefined ? text : text.replace("{0}", String(value));
+export const label = (field: string, translate: Translate = original) =>
+  typeof labels[field] === "string" ? translate(labels[field]) : field;
 
-export function sourceLabel(plan: PackPlan, ref: string) {
+export function sourceLabel(plan: PackPlan, ref: string, translate: Translate = original) {
   const [source, field] = ref.split(".");
   const index = plan.steps.findIndex(step => step.id === source);
-  return `${source === "input" ? "填写参数" : `第 ${index + 1} 步`} · ${label(field)}`;
+  return `${source === "input" ? translate("填写参数") : translate("第 {0} 步", index + 1)} · ${label(field, translate)}`;
 }
 
 export function copyStep(source: PackStep, id = source.id): ComposedStep {

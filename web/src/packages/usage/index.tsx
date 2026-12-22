@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChartColumn, RefreshCw, X } from "lucide-react";
 import { breakdown, count, groupNames, parts, price, sum, total, type Group, type Tokens, type Totals, type UsageReport } from "./stats";
@@ -7,7 +8,7 @@ export type { Tokens, UsageReport } from "./stats";
 
 const ranges = [1, 7, 30] as const;
 const shortDate = (day: string) => day.slice(5).replace("-", "/");
-const amount = (stats: Totals) => !stats.records ? "无记录" : stats.reported ? count(total(stats)) : "未上报";
+const amount = (stats: Totals) => !stats.records ? tr("无记录") : stats.reported ? count(total(stats)) : tr("未上报");
 
 export function TurnUsage({ usage, cost_usd, cost_reported }: { usage?: Tokens; cost_usd?: number; cost_reported?: boolean }) {
   if (!usage && cost_usd == null && !cost_reported) return null;
@@ -33,9 +34,9 @@ function Composition({ stats }: { stats: Totals }) {
       </dl>
     </>}
     <div className="usage-note">
-      {stats.records} 条记录中，{stats.reported} 条上报 Token
-      {stats.input_tokens > 0 && ` · 缓存命中率 ${(stats.cached_input_tokens * 100 / stats.input_tokens).toFixed(1)}%`}
-      <br />{stats.priced ? `已报费用 ${price(stats.cost_usd)}（${stats.priced} 条）` : "费用未上报"}
+      {tr("{0} 条记录中，{1} 条上报 Token", stats.records, stats.reported)}
+      {stats.input_tokens > 0 && " " + tr("· 缓存命中率 {0}%", (stats.cached_input_tokens * 100 / stats.input_tokens).toFixed(1))}
+      <br />{stats.priced ? tr("已报费用 {0}（{1} 条）", price(stats.cost_usd), stats.priced) : tr("费用未上报")}
     </div>
   </>;
 }
@@ -47,10 +48,10 @@ function Calendar({ report, selected, onSelect }: {
   const peak = Math.max(...daily.map(total), 1);
   const start = (new Date(report.days[0]).getUTCDay() + 6) % 7;
   const today = report.days[report.days.length - 1];
-  return <section className="usage-calendar" aria-label="近 30 天用量日历">
-    <div className="usage-line"><h3>按天查看</h3><span>{shortDate(report.days[0])} – {shortDate(today)}</span></div>
+  return <section className="usage-calendar" aria-label={tr("近 30 天用量日历")}>
+    <div className="usage-line"><h3>{tr("按天查看")}</h3><span>{shortDate(report.days[0])} – {shortDate(today)}</span></div>
     <div className="usage-grid">
-      {Array.from("一二三四五六日", name => <span key={name}>{name}</span>)}
+      {Array.from(tr("一二三四五六日"), (name, index) => <span key={index}>{name}</span>)}
       {report.days.map((day, index) => {
         const stats = daily[index];
         const label = `${day} · ${amount(stats)}${stats.reported ? " Token" : ""}`;
@@ -71,7 +72,7 @@ function Calendar({ report, selected, onSelect }: {
           onClick={() => onSelect(day)}>{Number(day.slice(-2))}</button>;
       })}
     </div>
-    <div className="usage-scale"><i data-missing="true"/>未上报<span/>少{[0, 1, 2, 3, 4].map(level => <i key={level} data-level={level}/>)}多</div>
+    <div className="usage-scale"><i data-missing="true"/>{tr("未上报")}<span/>{tr("少")}{[0, 1, 2, 3, 4].map(level => <i key={level} data-level={level}/>)}{tr("多")}</div>
   </section>;
 }
 
@@ -86,31 +87,31 @@ export function UsageView({ report, names }: { report: UsageReport; names: Recor
   const stats = sum(rows);
   const groups = breakdown(rows, group, names);
   return <>
-    <div className="usage-ranges" role="group" aria-label="统计范围">
+    <div className="usage-ranges" role="group" aria-label={tr("统计范围")}>
       {ranges.map(days => {
         const since = report.days.slice(-days)[0];
         const period = sum(report.rows.filter(row => row.day >= since));
         return <button key={days} type="button" onClick={() => setRange(days)}
           aria-pressed={active === days || (days === 1 && selected === today)}>
-          <span>{days === 1 ? "今天" : `近 ${days} 天`}</span>
+          <span>{days === 1 ? tr("今天") : tr("近 {0} 天", days)}</span>
           <strong>{amount(period)}</strong>
         </button>;
       })}
     </div>
     <div className="usage-overview">
       <section aria-live="polite">
-        <h3>{selected ? shortDate(selected) : `${shortDate(start)} – ${shortDate(today)}`} · 已上报 Token</h3>
+        <h3>{selected ? shortDate(selected) : `${shortDate(start)} – ${shortDate(today)}`} {tr("· 已上报 Token")}</h3>
         <strong className="usage-total">{amount(stats)}</strong>
-        {stats.records > 0 ? <Composition stats={stats}/> : <p>这段时间没有用量记录。会话返回结果后，刷新即可查看。</p>}
+        {stats.records > 0 ? <Composition stats={stats}/> : <p>{tr("这段时间没有用量记录。会话返回结果后，刷新即可查看。")}</p>}
       </section>
       <Calendar report={report} selected={selected} onSelect={setRange}/>
     </div>
     {rows.length > 0 && <section className="usage-groups">
       <div className="usage-line">
-        <h3>用量分布</h3>
-        <div role="group" aria-label="分组方式">
+        <h3>{tr("用量分布")}</h3>
+        <div role="group" aria-label={tr("分组方式")}>
           {(Object.keys(groupNames) as Group[]).map(key => <button type="button" key={key}
-            aria-pressed={key === group} onClick={() => setGroup(key)}>{groupNames[key]}</button>)}
+            aria-pressed={key === group} onClick={() => setGroup(key)}>{tr(groupNames[key])}</button>)}
         </div>
       </div>
       {groups.map(({ key, label, stats: item }) => <details key={`${group}:${key}`}>
@@ -121,7 +122,7 @@ export function UsageView({ report, names }: { report: UsageReport; names: Recor
         <Composition stats={item}/>
       </details>)}
     </section>}
-    <p className="usage-note">按工作台所在电脑的时间统计平台任务回执，含缓存，未上报的部分不计入总量。原窗口和订阅剩余额度不在统计内。</p>
+    <p className="usage-note">{tr("按工作台所在电脑的时间统计平台任务回执，含缓存，未上报的部分不计入总量。原窗口和订阅剩余额度不在统计内。")}</p>
   </>;
 }
 
@@ -150,7 +151,7 @@ export function UsageButton({ load, names, className = "", label, renderDialog =
   }, [open, id]);
   const close = () => setOpen(false);
   return <>
-    <button type="button" ref={trigger} className={`usage-button ${className}`} aria-label="用量统计" title="用量统计"
+    <button type="button" ref={trigger} className={`usage-button ${className}`} aria-label={tr("用量统计")} title={tr("用量统计")}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => {
         if (matchMedia("(pointer: coarse)").matches) history.pushState({ ...history.state, usagePanel: id }, "");
@@ -160,7 +161,7 @@ export function UsageButton({ load, names, className = "", label, renderDialog =
       {label && <span>{label}</span>}
     </button>
     {open && renderDialog(
-      <dialog ref={dialog} id={id} aria-label="用量统计" className="usage-dialog"
+      <dialog ref={dialog} id={id} aria-label={tr("用量统计")} className="usage-dialog"
         onKeyDown={event => event.stopPropagation()}
         onCancel={event => { event.preventDefault(); close(); }}
         onClick={event => { if (event.target === event.currentTarget) close(); }}>
@@ -187,9 +188,9 @@ export function UsagePanel({ load, names, onClose }: UsageSource & { onClose?: (
         if (!signal.aborted) setReport(data);
       } catch (failure) {
         const status = (failure as { status?: number })?.status;
-        if (!signal.aborted) setError(status === 404 ? "当前工作台版本不支持用量统计，请更新 Hub 后重试。"
-          : status === 503 ? "尚未启用 Agent 协同，请在电脑工作台配置节点后重试。"
-          : "用量读取失败，请检查工作台连接后重试。");
+        if (!signal.aborted) setError(status === 404 ? tr("当前工作台版本不支持用量统计，请更新 Hub 后重试。")
+          : status === 503 ? tr("尚未启用 Agent 协同，请在电脑工作台配置节点后重试。")
+          : tr("用量读取失败，请检查工作台连接后重试。"));
       } finally {
         if (!signal.aborted) setPending(false);
       }
@@ -199,16 +200,16 @@ export function UsagePanel({ load, names, onClose }: UsageSource & { onClose?: (
     document.addEventListener("visibilitychange", visible);
     return () => { controller?.abort(); document.removeEventListener("visibilitychange", visible); };
   }, [load, revision]);
-  return <section className="usage-panel" aria-label="用量统计" aria-busy={pending}>
+  return <section className="usage-panel" aria-label={tr("用量统计")} aria-busy={pending}>
     <div className="usage-line">
-      <h2>Token 用量</h2>
-      {report && <span>截至 {shortDate(report.as_of.slice(0, 10))} {report.as_of.slice(11, 16)}</span>}
+      <h2>{tr("Token 用量")}</h2>
+      {report && <span>{tr("截至")} {shortDate(report.as_of.slice(0, 10))} {report.as_of.slice(11, 16)}</span>}
       <button type="button" disabled={pending} onClick={() => refresh(value => value + 1)}>
-        <RefreshCw size={14} aria-hidden/>{pending ? "读取中…" : error ? "重试" : "刷新"}
+        <RefreshCw size={14} aria-hidden/>{pending ? tr("读取中…") : error ? tr("重试") : tr("刷新")}
       </button>
-      {onClose && <button type="button" aria-label="关闭用量统计" title="关闭用量统计" onClick={onClose}><X size={18} aria-hidden/></button>}
+      {onClose && <button type="button" aria-label={tr("关闭用量统计")} title={tr("关闭用量统计")} onClick={onClose}><X size={18} aria-hidden/></button>}
     </div>
-    {error && <p role="alert">{error}{report && " 仍显示上次结果。"}</p>}
+    {error && <p role="alert">{error}{report && " " + tr("仍显示上次结果。")}</p>}
     {report && <UsageView report={report} names={names}/>}
   </section>;
 }
