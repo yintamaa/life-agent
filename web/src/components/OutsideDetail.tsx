@@ -198,7 +198,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
         <span className="outside-foot-text">
           {ended ? "会话已移出列表或节点已离线。"
             : stopped ? "仅显示已保存的记录。用下方命令可在原机器上继续原会话。"
-            : o?.runtime === "agy" ? "请在原窗口操作。下次用 lifeagent agy 启动，可从这里连接原终端。"
+            : o?.runtime === "agy" ? "当前只读，请在原终端继续。要从工作台操作，需开启会话控制并用 lifeagent agy 启动。"
             : st === "needs" ? `它在${spaced(o?.where ?? "原窗口")}里等你确认，请到那里处理。`
             : `暂时无法直连，请在${spaced(o?.where ?? "原窗口")}里继续，或检查节点的会话控制设置。`}
         </span>

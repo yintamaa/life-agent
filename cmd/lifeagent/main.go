@@ -158,7 +158,7 @@ func main() {
 			os.Exit(1)
 		}
 		*cfgPath = path
-		slog.Info("独立项目工作台，原配置不变。外部会话扫描和控制关闭。下次使用相同命令继续", "agent", *agent, "config", path)
+		slog.Info("独立项目工作台，原配置不变。下次使用相同命令继续", "agent", *agent, "config", path)
 	}
 	if err := run(*cfgPath, *openPage, *agent != ""); err != nil {
 		slog.Error("fatal", "err", err)
@@ -188,6 +188,9 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
+	}
+	if projectMode && !cfg.Node.Outside.Disabled {
+		slog.Info("只读显示本机活跃的 agy、Claude Code 和 Codex 窗口")
 	}
 	// Acquire the address before opening the store or starting any jobs.
 	listener, err := net.Listen("tcp", cfg.Listen)

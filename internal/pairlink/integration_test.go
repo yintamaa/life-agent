@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,28 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 )
+
+func TestEmbeddedDiscoveryStaysOnLocalHub(t *testing.T) {
+	for _, localOnly := range []bool{true, false} {
+		cfg := node.Config{Name: "desk", DataDir: t.TempDir(), Outside: node.OutsideConfig{
+			LiveOnly: true, LocalOnly: localOnly, AgyDir: t.TempDir(), ClaudeDir: t.TempDir(), CodexDir: t.TempDir(),
+		}}
+		local, err := node.New(cfg, nil, "")
+		must(t, err)
+		n := &Node{cfg: cfg, local: local}
+		for _, id := range []string{"local", "paired", "legacy", "local"} {
+			rt, err := n.prepare(Peer{ID: id})
+			must(t, err)
+			_, err = rt.n.OutsideEvents("agy:11111111-1111-1111-1111-111111111111", 0)
+			if rt.Client != nil {
+				must(t, rt.Close())
+			}
+			if err == nil || strings.Contains(err.Error(), "没有开启外部会话发现") != (localOnly && id != "local") {
+				t.Fatalf("local_only=%t peer=%s: %v", localOnly, id, err)
+			}
+		}
+	}
+}
 
 func must(t *testing.T, err error) {
 	t.Helper()
