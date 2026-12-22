@@ -47,7 +47,7 @@ def find(label, tap=False, match="exact", clickable=False):
                     break
                 shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
             print("Checked", label, flush=True)
-            return
+            return node.get("text")
         else:
             previous = None
         time.sleep(0.35)
@@ -196,7 +196,11 @@ find("输入配对码或粘贴邀请", tap=True)
 find("android:id/edit", tap=True)
 shell("input", "text", "012345678")
 find("粘贴邀请")
-find("返回", tap=True)
+# With an IME open, Back dismisses it. With a hardware keyboard it already
+# returns to the pairing screen.
+shell("input", "keyevent", "KEYCODE_BACK")
+if find(("返回", "保留当前连接")) == "返回":
+    find("返回", tap=True)
 find("保留当前连接", tap=True)
 find("局域网   使用中", match="contains")
 print("Leaving a new pairing attempt kept the current computer")
