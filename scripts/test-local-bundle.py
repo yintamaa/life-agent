@@ -40,7 +40,10 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     proc = subprocess.Popen([root / launch], cwd=temp, env=env)
     try:
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        for _ in range(100):
+        # The launcher reserves the port before either worker is ready.
+        # A connection can succeed while the first HTTP read still times out.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             assert proc.poll() is None
             try:
                 with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=1) as response:
@@ -48,7 +51,9 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                     assert len(nodes) == 1 and nodes[0]["name"] == "local" and nodes[0]["online"]
                     assert nodes[0]["info"]["workspaces"] == [] and nodes[0]["info"]["runtimes"] == []
                 break
-            except urllib.error.URLError:
+            except urllib.error.HTTPError:
+                raise
+            except (urllib.error.URLError, TimeoutError):
                 time.sleep(.1)
         else:
             raise RuntimeError("Hub did not start")

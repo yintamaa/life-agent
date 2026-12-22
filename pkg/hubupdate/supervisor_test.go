@@ -85,7 +85,7 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 				t.Fatalf("supervisor exited: %v", err)
 			default:
 			}
-			if st, err := Command(ctx, dir, "status"); err == nil && st.Hub != nil {
+			if st, err := Command(ctx, dir, "status"); err == nil {
 				return st
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -94,7 +94,7 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 		return Status{}
 	}
 	first := get()
-	if first.Node == nil || first.Hub.PID == first.Node.PID || first.Supervisor == first.Hub.PID {
+	if first.Node == nil || first.Hub == nil || first.Hub.PID == first.Node.PID || first.Supervisor == first.Hub.PID {
 		t.Fatal(first)
 	}
 	check := func(st Status) {
@@ -155,20 +155,40 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 		check(next)
 		recovered = next
 	}
-	if err := syscall.Kill(recovered.Hub.PID, syscall.SIGKILL); err != nil {
+	// Repeated exits must not loop forever or take the Node down with them.
+	// The first exit retries the current image, the second consumes the
+	// rollback image and the third waits for an explicit repair.
+	crash := func(st Status) Status {
+		t.Helper()
+		if err := syscall.Kill(st.Hub.PID, syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(12 * time.Second); time.Now().Before(end); {
+			next := get()
+			if next.Hub == nil || next.Hub.PID != st.Hub.PID {
+				return next
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("supervisor did not observe Hub exit")
+		return Status{}
+	}
+	retried := crash(recovered)
+	check(retried)
+	fallback := crash(retried)
+	check(fallback)
+	if !retried.Rollback || fallback.Rollback {
+		t.Fatal("unexpected rollback availability", retried, fallback)
+	}
+	offline := crash(fallback)
+	if offline.Hub != nil || offline.Node == nil || *offline.Node != *first.Node || offline.Address != first.Address {
+		t.Fatal("expected only the Hub to be offline", offline)
+	}
+	repaired, err := Command(ctx, dir, "upgrade")
+	if err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(12 * time.Second); ; {
-		next := get()
-		if next.Hub.PID != recovered.Hub.PID {
-			check(next)
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("did not recover crashed hub")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	check(repaired)
 	cancel()
 	select {
 	case err := <-done:
