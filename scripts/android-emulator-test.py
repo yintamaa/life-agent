@@ -19,9 +19,11 @@ def find(label, tap=False, match="exact", clickable=False):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + 45
     labels = []
+    previous = None
     while time.monotonic() < end:
         xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
         if "<hierarchy" not in xml or "</hierarchy>" not in xml:
+            previous = None
             time.sleep(0.4)
             continue
         nodes = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + 12])
@@ -34,12 +36,20 @@ def find(label, tap=False, match="exact", clickable=False):
             if clickable and node.get("clickable") != "true":
                 continue
             if tap:
-                left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
-                if left == right or top == bottom:
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", node.attrib["bounds"]))
+                if left >= right or top >= bottom:
                     continue
+                # Opening the IME or a bottom sheet can move a WebView control
+                # between the accessibility snapshot and the actual tap.
+                target = (values, node.attrib["bounds"])
+                if target != previous:
+                    previous = target
+                    break
                 shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
             print("Checked", label, flush=True)
             return
+        else:
+            previous = None
         time.sleep(0.35)
     raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {labels[-18:]}")
 
