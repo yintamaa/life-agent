@@ -1,8 +1,16 @@
 .cfg-form details { border-top: 1px solid var(--border, #8884); padding-bottom: 4px; }
 .cfg-form summary { cursor: pointer; padding: 16px 0; font-weight: 600; font-size: 16px; }
 .cfg-form summary small, .cfg-form em { margin-left: 10px; color: var(--accent, inherit); font-size: 13px; font-style: normal; }
+.cfg-form summary small.cfg-badge-conflict { color: var(--err, #c24a36); font-weight: 600; }
 .cfg-form details > p, .cfg-form label small, .cfg-form footer span {
   display: block; margin: 0 0 4px; font-size: 13px; color: var(--muted, inherit);
+}
+.cfg-field.is-conflict {
+  padding-inline: 10px;
+  margin-block: 4px;
+  border-radius: 8px;
+  border-left: 3px solid var(--err, #c24a36);
+  background: var(--err-soft, rgba(194, 74, 54, 0.08));
 }
 .cfg-form label { padding: 12px 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .cfg-form label small { margin: 4px 0 0; }
@@ -10,15 +18,40 @@
   font: inherit; color: inherit; padding: 9px; border-radius: 8px; width: 112px;
   background: var(--surface, Canvas); border: 1px solid var(--border, #8886); flex-shrink: 0;
 }
+.cfg-form :is(input, textarea)[readonly],
+.cfg-form input[type=checkbox][aria-disabled="true"] { opacity: .65; cursor: not-allowed; }
 .cfg-form textarea { width: 45%; resize: vertical; }
 .cfg-form input[type=checkbox] { accent-color: var(--accent, auto); width: 21px; height: 21px; }
+.cfg-conflict { padding: 0 0 12px; font-size: 13px; color: var(--err, #c24a36); }
+.cfg-conflict p { margin: 0 0 8px; color: inherit; line-height: 1.5; }
+.cfg-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cfg-conflict-actions button,
+.cfg-load-state button,
+.cfg-alert button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #8886);
+  background: var(--surface, Canvas);
+  color: var(--text, inherit);
+  cursor: pointer;
+}
+.cfg-load-state {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 12px; border-radius: 8px; color: var(--err, #c24a36);
+  background: var(--err-soft, rgba(194, 74, 54, 0.08));
+}
 .cfg-form footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 12px 0; background: var(--canvas, Canvas); border-top: 1px solid var(--border, #8884); }
 .cfg-form footer span { margin: 0 auto 0 0; }
-.cfg-form [role=alert] { width: 100%; color: var(--warn, inherit); }
-.cfg-form footer button { min-height: 40px; padding-inline: 8px; }
+.cfg-form .cfg-alert {
+  width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--err, #c24a36); font-size: 13px;
+}
+.cfg-form footer button { min-height: 40px; padding-inline: 10px; cursor: pointer; }
 .cfg-form button[type=submit] { background: var(--text, CanvasText); color: var(--canvas, Canvas); border-radius: 9px; padding-inline: 16px; }
-.cfg-form button:disabled { opacity: .45; cursor: default; }
+.cfg-form button:disabled,
+.cfg-form button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .cfg-form :focus-visible { outline: 2px solid var(--accent, Highlight); outline-offset: 2px; }
 .cfg-form summary:hover, .cfg-form button[type=button]:hover { color: var(--accent, inherit); }
 @media (max-width: 600px) {

@@ -19,5 +19,41 @@
   cursor: pointer;
 }
 .pref-fields select:hover { border-color: var(--muted, currentColor); }
-.pref-fields select:focus-visible { outline: 2px solid var(--accent, Highlight); outline-offset: 2px; }
+.pref-fields select:focus-visible,
+.pref-fields button:focus-visible { outline: 2px solid var(--accent, Highlight); outline-offset: 2px; }
 .pref-fields small { display: block; margin-top: 10px; color: var(--muted, inherit); }
+.pref-alert {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--err, #c24a36) 45%, var(--border, #8885));
+  background: var(--err-soft, rgba(194, 74, 54, 0.08));
+  color: var(--text, inherit);
+}
+.pref-alert p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--err, #c24a36);
+}
+.pref-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pref-alert-actions button {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #8886);
+  background: var(--surface, Canvas);
+  color: var(--text, inherit);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pref-alert-actions button.pref-btn-primary {
+  background: var(--text, CanvasText);
+  color: var(--canvas, Canvas);
+  border-color: transparent;
+}

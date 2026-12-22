@@ -17,11 +17,26 @@ export const admin = { "X-Lifeagent-Admin": "1" };
 const save = (k: Entry) => postJSON<Entry>("/api/knowledge/save", k, admin);
 export const stamp = (v: number) => new Date(v).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function StudioDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function StudioDialog({ title, close, busy = false, children }: { title: string; close: () => void; busy?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const el = ref.current!; el.showModal(); return () => el.close(); }, []);
-  return createPortal(<dialog ref={ref} aria-label={title} className="modal studio-dialog" onCancel={e => { e.preventDefault(); close(); }}>
-    <div className="studio-row"><h2>{title}</h2><button className="icon-btn" aria-label="关闭" onClick={close}><X size={18}/></button></div>
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const el = ref.current!;
+    el.showModal();
+    return () => {
+      el.close();
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return createPortal(<dialog
+    ref={ref}
+    aria-label={title}
+    aria-busy={busy || undefined}
+    className="modal studio-dialog"
+    onKeyDown={e => e.stopPropagation()}
+    onCancel={e => { e.preventDefault(); if (!busy) close(); }}
+  >
+    <div className="studio-row"><h2>{title}</h2><button type="button" className="icon-btn" aria-label="关闭" aria-disabled={busy || undefined} onClick={() => !busy && close()}><X size={18}/></button></div>
     {children}
   </dialog>, document.body);
 }

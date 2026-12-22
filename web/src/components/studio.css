@@ -68,6 +68,13 @@
 .library-origin details { margin:3px 0; }
 .library-selected { max-width:100%; overflow-wrap:anywhere; white-space:normal; margin-bottom:10px; }
 
-.studio-dialog .btn.btn-primary[aria-disabled="true"]:not(:disabled) {
+.studio-dialog .btn.btn-primary[aria-disabled="true"]:not(:disabled),
+.studio .btn[aria-disabled="true"]:not(:disabled) {
   background:var(--active); color:var(--text-2); box-shadow:none; cursor:not-allowed; transform:none;
 }
+.studio-confirm {
+  width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  padding:10px 12px; margin-top:4px; border-radius:var(--radius);
+  background:var(--surface-2); border:1px solid var(--border); font-size:13px; color:var(--text-2);
+}
+.studio-confirm span { flex:1 1 220px; line-height:1.5; }
