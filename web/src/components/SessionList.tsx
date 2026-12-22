@@ -344,7 +344,7 @@ export function SessionPicker({ initial, browseByTouch, position, remember, open
   const pages = useRef(position?.pages ?? new Map<string, PickerPage>());
   const restoreTop = useRef<number>();
   const { value: scope, onChange: setScope } = projects;
-  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(allEntries, true).choices : undefined, [filter, allEntries]);
+  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(byOrigin(allEntries, "all"), true).choices : undefined, [filter, allEntries]);
   useLayoutEffect(() => {
     if (position) setScope(position.scope);
   }, [position, setScope]);

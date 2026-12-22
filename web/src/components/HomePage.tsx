@@ -33,8 +33,9 @@ const submission = assistantSubmissions.today;
  * 今天：打开就回答「现在有什么要我管」。
  * 待处理和消息分开查看，运行概览按需展示 Agent 动态、消息渠道和设备通知。
  */
-export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
   emptyNodes: boolean;
+  peek?: string | null;
   onPreview: (id: string) => void;
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
@@ -213,7 +214,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
     !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!assistant?.ticket;
-  const { stop, button: stopButton, stopping } = useAssistantStop(live ? assistant?.main : null, pending || asking, load, setNote);
+  const { stop, button: stopButton, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
   const queueButton = useRef<HTMLButtonElement>(null);
   const composer = agentOff || onboarding ? null : (
     <form className="home-ask" onSubmit={(e) => {
