@@ -310,7 +310,6 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	srv.Work.Team = cfg.Team
 	srv.Work.Assistant = cfg.Assistant
 	srv.Work.OnOutside = func() { srv.Notify("outside") }
-	go srv.Work.RunAssistant(ctx)
 	if !cfg.Push.Disabled {
 		ps, err := push.New(st, cfg.DataDir, cfg.Push.Subject)
 		if err != nil {
@@ -331,6 +330,7 @@ func run(cfgPath string, openPage, projectMode bool) error {
 		return err
 	}
 	var embedded *pairlink.Node
+	var localNode *node.Node
 	if cfg.Node.Enabled {
 		exe, err := os.Executable()
 		if err != nil {
@@ -343,12 +343,14 @@ func run(cfgPath string, openPage, projectMode bool) error {
 		if err != nil {
 			return fmt.Errorf("node: %w", err)
 		}
-		if err := srv.Work.RecoverLocalAutomation(ctx, n.Name()); err != nil {
-			return fmt.Errorf("recover local automation: %w", err)
-		}
+		localNode = n
 		link := work.LocalLink{N: n}
+		initial := true
+		var recoverErr error
 		embedded, err = hub.NewEmbedded(cfg.Node.Config, exe, n, func(active bool) {
-			if active {
+			if active && initial {
+				recoverErr = srv.Work.AttachAfterRestart(ctx, link)
+			} else if active {
 				srv.Work.Attach(link)
 			} else {
 				srv.Work.Detach(link)
@@ -358,6 +360,11 @@ func run(cfgPath string, openPage, projectMode bool) error {
 			return fmt.Errorf("本机节点连接: %w", err)
 		}
 		defer embedded.Close()
+		initial = false
+		if recoverErr != nil {
+			return fmt.Errorf("recover local automation: %w", recoverErr)
+		}
+
 		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, n.Info(ctx), cfg.Deliveries); err != nil {
 			return err
 		}
@@ -365,6 +372,7 @@ func run(cfgPath string, openPage, projectMode bool) error {
 			srv.RunInboxTriage(ctx, n, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
 		}
 	}
+	go srv.Work.RunAssistant(ctx)
 	go srv.Work.RunAutomation(ctx)
 	go srv.RunStudio(ctx)
 	defer func() {
@@ -410,7 +418,9 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	}
 	mux.Handle("/", srv.Handler())
 	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -432,6 +442,14 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	}
 	if err := hs.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	if localNode != nil && ctx.Err() != nil {
+		<-drained
+		pause, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := srv.Work.PauseLocal(pause, localNode); err != nil {
+			return fmt.Errorf("pause local turns: %w", err)
+		}
 	}
 	return nil
 }

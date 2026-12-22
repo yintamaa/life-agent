@@ -428,7 +428,7 @@ func (m *Manager) dueResident(ctx context.Context, id string, now time.Time) err
 	return nil
 }
 
-// RecoverLocalAutomation runs once before the in-process node is attached.
+// RecoverLocalAutomation runs once when the in-process node is attached.
 // Its in-memory queue cannot have survived a hub restart. Remote nodes may
 // still be running and will deliver buffered results, so never touch them.
 func (m *Manager) RecoverLocalAutomation(ctx context.Context, local string) error {
@@ -440,6 +440,11 @@ func (m *Manager) RecoverLocalAutomation(ctx context.Context, local string) erro
 		t, err := m.store.GetTask(ctx, id)
 		if err != nil {
 			return err
+		}
+		if resumed, err := m.recoverInterrupted(ctx, t); err != nil {
+			return err
+		} else if resumed {
+			continue
 		}
 		// Standalone teams have no workflow run to enumerate. Include both
 		// leads and children; leave ordinary tasks and 小刺 to their owners.

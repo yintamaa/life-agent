@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-155 | Hub 更新重启后自动续跑未完成会话 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-155.md) | 隔离 Hub 实测 Codex、Claude Code、agy 原线程续跑，待首次切换、三端及受限工具核对 |
 | TASK-154 | 长任务离开会话后继续同步 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-154.md) | 本机已热更新。真实 Hub 隐藏和切页期间均收到增量，返回时拦住新请求仍有记录。待手机原生及真机复验 |
 | TASK-153 | 手机底栏连续切换与会话图标 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-153.md) | 本机 Hub 已更新，会话和用量可直接切换，搜索与会话图标分开。待设备复验 |
 | TASK-152 | 合并后清理本地任务分支 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-152.md) | 清理 384 个已合入分支，另将 52 份历史差异合为一份可还原记录，未批量启用未采纳方案 |

@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
@@ -206,12 +207,14 @@ type Node struct {
 }
 
 type session struct {
-	input    agent.LiveInput
-	token    string
-	agyID    string
-	workdir  string
-	cancel   context.CancelFunc
-	readOnly bool
+	interrupt context.CancelCauseFunc
+	finished  chan struct{}
+	input     agent.LiveInput
+	token     string
+	agyID     string
+	workdir   string
+	cancel    context.CancelFunc
+	readOnly  bool
 }
 
 // New creates a node. selfExe is this binary (used as the hook command).
@@ -486,9 +489,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		}
 		workdir = dir
 	}
-	runCtx, cancel := context.WithCancel(context.Background())
+	runCtx, interrupt := context.WithCancelCause(context.Background())
+	cancel := func() { interrupt(context.Canceled) }
+	finished := make(chan struct{})
 	n.mu.Lock()
-	n.sessions[req.TaskID] = &session{agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
+	n.sessions[req.TaskID] = &session{interrupt: interrupt, finished: finished, agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
 	n.mu.Unlock()
 
 	model := req.Model
@@ -546,7 +551,14 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			}
 		}
 	}
+	var completed atomic.Bool
 	emit := func(ev agent.Event) {
+		if ev.Type == agent.EvResult {
+			if _, stopping := context.Cause(runCtx).(*restartStop); stopping && ev.IsError {
+				return
+			}
+			completed.Store(true)
+		}
 		if ev.Type == agent.EvResult || ev.Type == agent.EvUsage {
 			ev.Runtime = req.Runtime
 			if ev.Model == "" {
@@ -576,6 +588,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 	}
 	go func() {
+		defer close(finished)
 		defer cancel()
 		defer release()
 		defer ticket.Release()
@@ -610,6 +623,25 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			spec.Effort = n.Models(runCtx, "codex").ResumeEffort(spec.Model)
 		}
 		err := rt.Run(runCtx, spec, emit)
+		if stop, ok := context.Cause(runCtx).(*restartStop); ok {
+			if completed.Load() || err == nil {
+				release()
+				if err != nil && !errors.Is(err, context.Canceled) {
+					emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				} else {
+					emit(agent.Event{Type: EvState, Text: StateIdle})
+				}
+				return
+			}
+			n.mu.Lock()
+			dir := n.sessions[req.TaskID].workdir
+			n.mu.Unlock()
+			if err := stop.save(req, dir); err != nil {
+				release()
+				emit(agent.Event{Type: EvState, Text: StateFailed, Input: "重启后无法自动继续：" + err.Error()})
+			}
+			return
+		}
 		release()
 		switch {
 		case errors.Is(err, context.Canceled) || errors.Is(runCtx.Err(), context.Canceled):

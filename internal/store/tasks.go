@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_updated ON tasks(updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS task_restart (task_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
+
 CREATE TABLE IF NOT EXISTS task_events (
   task_id TEXT NOT NULL,
   seq INTEGER NOT NULL,

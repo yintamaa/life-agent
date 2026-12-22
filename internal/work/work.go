@@ -119,6 +119,11 @@ func New(st *store.Store) *Manager {
 
 // Attach registers a node (replacing an older link with the same name).
 func (m *Manager) Attach(l NodeLink) {
+	m.register(l)
+	m.resumeTeams()
+}
+
+func (m *Manager) register(l NodeLink) {
 	m.mu.Lock()
 	if old, ok := m.nodes[l.Name()]; ok && old != l {
 		delete(m.outside, l.Name())
@@ -127,7 +132,6 @@ func (m *Manager) Attach(l NodeLink) {
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
-	m.resumeTeams()
 }
 
 func (m *Manager) resumeTeams() {
