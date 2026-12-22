@@ -174,6 +174,8 @@ export const settings = {
   "在电脑上查看 T3 和 TRAE 历史": "View T3 and TRAE history on your computer",
   "配置说明": "Configuration guide",
   "查看完整使用指南": "Read the full guide",
+  "返回上一级": "Go back",
+  "返回会话": "Back to conversation",
   "返回设置": "Back to settings",
   "返回设备配对": "Back to pairing",
   "返回新会话": "Back to session",

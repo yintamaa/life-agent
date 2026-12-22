@@ -53,8 +53,8 @@ export function useConnectionStatus(probes: Pick<Probes, "agents" | "channels">,
   };
 }
 
-export function Setup<Computer extends Device>({ probes, links, onPair, selected, paired = false, embedded = false, renderTools }: {
-  onPair?: () => void; paired?: boolean; probes: Probes<Computer>; links: Links; selected?: string | null; embedded?: boolean;
+export function Setup<Computer extends Device>({ probes, links, selected, paired = false, embedded = false, renderTools }: {
+  paired?: boolean; probes: Probes<Computer>; links: Links; selected?: string | null; embedded?: boolean;
   renderTools?: (devices: Computer[], replace: (next: Computer[]) => void) => ReactNode;
 }) {
   const [revision, refresh] = useState(0);
@@ -79,10 +79,6 @@ export function Setup<Computer extends Device>({ probes, links, onPair, selected
       setChecking(false);
     }
   }
-  const pairClick = onPair ? (event: React.MouseEvent) => {
-    event.preventDefault();
-    onPair();
-  } : undefined;
   const tools = agent?.tools.map(links.toolName).join("、");
   const choices = [
     ["agent", Bot, tr("AI 工具与项目"), tools ? tr("已检测到 ·") + " " + tools : tr("用电脑上的 AI 读项目、写代码")],
@@ -141,7 +137,7 @@ export function Setup<Computer extends Device>({ probes, links, onPair, selected
             <p role="status">{{offline:tr("电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。"),runtime:tr("工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。")}[agent.state]}</p>
             {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">{tr("查看电脑设置步骤 ↗")}</a>}
           </>}
-          {!paired && links.pair && <a href={links.pair} onClick={pairClick}>{tr("用另一台电脑运行 AI →")}</a>}
+          {!paired && links.pair && <a href={links.pair}>{tr("用另一台电脑运行 AI →")}</a>}
           <p>{tr("还没准备好项目？")}<a href={links.personal}>{tr("先记一条待办")}</a></p>
         </>)}
       {selected === "agent" && nodes.value && renderTools?.(nodes.value, nodes.replace)}
@@ -168,7 +164,7 @@ export function Setup<Computer extends Device>({ probes, links, onPair, selected
           <li>{tr("用手机流量时，在电脑选「跨网连接」。中继可用后生成邀请，手机扫码或粘贴完整邀请。两端使用同一默认中继时，也可只输 9 位匹配码。")}</li>
           <li>{tr("在电脑输入手机显示的 8 位数字，点「允许配对」。进入工作台后可在「手机设置 → 连接状态」检测线路。")}</li>
         </ol>
-        {links.phone ? <a className="setup-primary" href={links.phone} onClick={pairClick}>{tr("打开设备配对")}</a>
+        {links.phone ? <a className="setup-primary" href={links.phone}>{tr("打开设备配对")}</a>
           : <p>{tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>}
         <details><summary>{tr("已安装，如何更新？")}</summary>
           <p>{tr("未配对时在 App 欢迎页点「检查更新」，已配对时从「更多 → 手机设置」进入。")}</p>

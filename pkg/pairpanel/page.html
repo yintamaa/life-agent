@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-en="Pair devices · Moki">设备配对 · 小刺</title>
+<style>{{.Styles}}</style>
+</head>
+<body data-api="{{.API}}" data-node-api="{{.NodeAPI}}">
+<header>
+  <nav class="bar wrap" aria-label="工作台导航" data-en-aria-label="Workspace navigation">
+    {{if .Desk}}
+    <a id="back" href="{{.Desk}}" data-en="Back to workspace"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#arrow"/></svg>返回工作台</a>
+    <a id="brand" href="{{.Desk}}" aria-label="小刺 Moki 首页" title="小刺 Moki 首页" data-en-aria-label="Moki home" data-en-title="Moki home"><svg width="32" height="28" viewBox="0 0 52 46" aria-hidden="true"><use href="#mascot"/></svg><span data-en="Moki">小刺 Moki</span></a>
+    {{if .Settings}}<a id="settings" href="{{.Settings}}" data-en="Settings"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#gear"/></svg>工作台设置</a>{{end}}
+    {{end}}
+    <button type="button" id="language" lang="en" aria-label="Switch to English" title="Switch to English">EN</button>
+  </nav>
+  <div hidden class="wrap" id="localeNotice" role="status">
+    <span data-en="Language changed for this tab only.">语言仅在本页生效，未能保存。</span>
+    <button type="button" data-en="Retry saving" id="saveLanguage">重试保存</button>
+  </div>
+</header>
+<template id="downloadLinks">
+  {{if .Download}}<a class="download" href="{{.Download}}" data-en="Download Android app" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#download"/></svg>下载 Android App</a>{{end}}
+  {{if .IOSGuide}}<a class="download" href="{{.IOSGuide}}" data-en="iOS setup (Xcode)" target="_blank" rel="noopener noreferrer">iOS 安装指南（Xcode）</a>{{end}}
+</template>
+<main>{{.Content}}</main>
+<script type="module">
+{{.Script}}
+document.getElementById('downloads').replaceChildren(document.getElementById('downloadLinks').content)
+mountPairPanel(document, document.body.dataset)
+</script>
+</body>
+</html>

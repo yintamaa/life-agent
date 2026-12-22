@@ -49,14 +49,14 @@ test("settings find individual fields without showing personal values or unrelat
     const { filterCategories, SettingsDirectory, ConfigForm, changes, durationLabel } =
       await server.ssrLoadModule("/src/packages/preferences/index.tsx");
     const categories = [
-      {title:"常用设置", links:[{title:"设备配对", href:"/pairing", external:true, keywords:"Android 二维码", hint:"连接手机"}]},
+      {title:"常用设置", links:[{title:"设备配对", href:"#/settings?section=pairing", keywords:"Android 二维码", hint:"连接手机"}]},
       {title:"工作台规则", links:[{title:"消息规则", href:"#/settings?section=triage", hint:"设置规则", fields:["重要联系人", "静音会话"]}]},
     ];
     assert.equal(filterCategories(categories, "  android ")[0].links[0].title, "设备配对");
     assert.deepEqual(filterCategories(categories, "不存在"), []);
     const render = (component, props) => renderToStaticMarkup(createElement(component, props));
     const first = render(SettingsDirectory, { categories, query:"" });
-    assert.match(first, /href="\/pairing" target="_blank" rel="noopener noreferrer"/);
+    assert.match(first, /href="#\/settings\?section=pairing">/);
     assert.doesNotMatch(first, /textarea|保存更改|静音会话/);
     const match = render(SettingsDirectory, { categories, query:"静音" });
     assert.match(match,/静音会话/);

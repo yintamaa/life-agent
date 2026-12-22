@@ -170,27 +170,29 @@ try {
   assert(await link.evaluate(a => document.activeElement === a));
   const count = context.pages().length;
   await page.keyboard.press("Enter");
-  const drawer = page.locator(".pair-dialog[open]");
-  const panel = page.frameLocator(".pair-dialog iframe");
+  const toolbar = page.locator(".settings-heading");
+  const panel = page.locator("main .settings-page .pairing-settings");
   await panel.locator("#generate").waitFor();
   assert.equal(context.pages().length, count);
-  assert.equal(new URL(page.url()).hash, "#/new");
-  await panel.locator("header").waitFor({state:"hidden"});
+  assert.equal(new URL(page.url()).hash, "#/settings?section=pairing");
+  assert.equal(await page.locator("iframe, dialog[open], .desk-pair:visible").count(), 0);
+  assert.equal(await page.locator(".sidebar .nav-row[aria-current=page]").innerText(), "设置");
+  assert.equal(await toolbar.locator(".settings-return").innerText(), "返回新会话");
   assert.equal(await panel.locator("#qr").getAttribute("src"), null);
   assert.equal(await panel.locator("#host-tab").getAttribute("aria-current"), "page");
   for (const width of [1440, 761, 390, 320]) {
     await page.setViewportSize({ width, height: 560 });
     await page.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
-    await panel.locator("body").evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    assert(await drawer.locator(".pair-close").isVisible());
-    assert(await panel.locator("body").evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await drawer.getByRole("button", { name: "Switch to English" }).click();
-    await page.getByLabel("First message").waitFor();
+    await page.locator(".settings-page").evaluate(el => el.scrollTop = el.scrollHeight);
+    assert(await toolbar.locator(".settings-return").isVisible());
+    assert(await page.locator(".settings-page").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await toolbar.getByRole("button", { name: "Switch to English" }).click();
+    await panel.locator("#generate").filter({hasText:"Generate pairing code"}).waitFor();
     assert.equal(await panel.locator("#generate").innerText(), "Generate pairing code");
     assert.equal(await panel.locator("#qr").getAttribute("src"), null);
-    assert(await panel.locator("body").evaluate(() => document.documentElement.scrollWidth <= innerWidth), "English panel " + width);
-    await drawer.getByRole("button", { name: "切换到中文" }).click();
-    await page.getByLabel("第一条消息").waitFor();
+    assert(await page.locator(".settings-page").evaluate(el => el.scrollWidth <= el.clientWidth), "English panel " + width);
+    await toolbar.getByRole("button", { name: "切换到中文" }).click();
+    await panel.locator("#generate").filter({hasText:"生成配对码"}).waitFor();
   }
   const label = await panel.locator("#identity").innerText();
   assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
@@ -208,13 +210,13 @@ try {
   const grant = panel.locator("#requests input[type=checkbox]");
   assert.equal(await grant.isChecked(), false);
   await grant.check();
-  await drawer.locator(".language-toggle").click();
+  await toolbar.locator(".language-toggle").click();
   await panel.getByRole("heading", { name: "Pair with 今天" }).waitFor();
   assert.equal(await panel.getByLabel("Enter the 8 digits on your phone").inputValue(), "0123");
   assert.match(await panel.locator("#requests .remaining").innerText(), /Confirm within \d+:\d\d/);
   assert.match(await panel.locator("#requests p").innerText(), /Public relay/);
   assert(await grant.isChecked());
-  await drawer.locator(".language-toggle").click();
+  await toolbar.locator(".language-toggle").click();
   assert(await digits.evaluate(el => el.isConnected));
   assert.equal(await digits.inputValue(), "0123");
   assert(await grant.isChecked());
@@ -236,16 +238,16 @@ try {
   await panel.locator("#digits").waitFor();
   await panel.locator("#found").getByText("小刺 ABCDEF · 局域网").waitFor();
   await panel.locator("#digits").fill("CODE");
-  await drawer.locator(".language-toggle").click();
+  await toolbar.locator(".language-toggle").click();
   assert.equal(await panel.locator("#digits").inputValue(), "CODE");
   assert.equal(await panel.locator("#digits").getAttribute("placeholder"), "12-character code, 9 digits or invitation");
   assert.equal(await panel.locator("#list").getByText("工作电脑", { exact:true }).count(), 2);
-  await drawer.locator(".language-toggle").click();
+  await toolbar.locator(".language-toggle").click();
   assert.equal(await panel.locator("#digits").inputValue(), "CODE");
   await panel.locator("#digits").fill("012 345 678");
-  await drawer.locator(".language-toggle").click();
+  await toolbar.locator(".language-toggle").click();
   assert.match(await panel.locator("#nodeHint").innerText(), /relay/);
-  await drawer.locator(".language-toggle").click();
+  await toolbar.locator(".language-toggle").click();
   assert.equal(await panel.locator("#digits").inputValue(), "012 345 678");
   await panel.locator("#digits").clear();
   for (const [i, id] of ids.entries()) {
@@ -258,10 +260,11 @@ try {
     });
     await row.getByRole("button", { name: "连接", exact: true }).click();
     assert((await confirmation).includes(identity));
-    assert(await panel.locator("body").evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await page.locator(".settings-page").evaluate(el => el.scrollWidth <= el.clientWidth));
   }
-  await panel.locator("#digits").press("Escape");
-  await page.locator(".pair-dialog iframe").waitFor({state:"detached"});
+  assert.equal(new URL(page.url()).hash, "#/settings?section=pairing&node=1");
+  await toolbar.locator(".settings-return").click();
+  await panel.waitFor({state:"detached"});
   assert.equal(context.pages().length, count);
   assert.equal(new URL(page.url()).hash, "#/new");
   assert.equal(await draft.inputValue(), "未发送的第一条消息");
@@ -288,35 +291,69 @@ try {
   await page.goto(origin + "/#/settings");
   await page.locator(".settings-page").evaluate(el => el.scrollTop = el.scrollHeight);
   await checkLink("scrolled settings");
-  for (const [route, selector] of [["settings", ".pref-index"], ["settings?setup=phone", ".setup-check"]]) {
+  for (const [route, selector] of [["settings", ".pref-index"], ["settings?setup=phone", ".setup-check"], ["settings?setup=agent", ".setup-check"]]) {
     await page.goto(origin + "/#/" + route);
-    const trigger = page.locator(selector + " a[href^='/pairing']");
+    const trigger = page.locator(selector + " a[href='#/settings?section=pairing']");
     await trigger.scrollIntoViewIfNeeded();
     const scroll = () => page.locator(".settings-page").evaluate(el => el.scrollTop);
     const before = await scroll();
     await trigger.click();
     await panel.locator("#generate").waitFor();
     assert.equal(context.pages().length, count);
-    await drawer.locator(".pair-close").click();
-    await drawer.waitFor({state:"hidden"});
+    await page.goBack();
+    await panel.waitFor({state:"detached"});
+    assert.equal(new URL(page.url()).hash, "#/" + route);
+    await trigger.waitFor();
     assert.equal(await scroll(), before);
+    assert(await trigger.evaluate(el => el === document.activeElement), route + " restore focus");
   }
+  for (const [route, selector] of [["session?id=example", ".session-page"], ["today?agent=example", ".agent-panel"]]) {
+    await page.goto(origin + "/#/" + route);
+    const thread = page.locator(selector);
+    const composer = await thread.locator("textarea").first().elementHandle();
+    await composer.fill("未发送的会话草稿");
+    await thread.locator(".desk-pair").click();
+    await panel.locator("#generate").waitFor();
+    assert.equal(context.pages().length, count);
+    assert.equal(await thread.count(), 0);
+    await toolbar.locator(".settings-return").click();
+    await thread.waitFor();
+    assert(await composer.evaluate(el => el.isConnected));
+    assert.equal(await composer.inputValue(), "未发送的会话草稿");
+    assert(await thread.locator(".desk-pair").evaluate(el => el === document.activeElement));
+  }
+  await page.route("**/api/pairing", route => route.fulfill({ status:503, body:"offline" }), { times:1 });
+  await page.goto(origin + "/#/settings?section=pairing");
+  await panel.locator("#retry").click();
+  await panel.locator("#generate").waitFor();
+  await page.locator(".sidebar .nav-row").filter({hasText:"待办"}).click();
+  await page.locator(".pt-list").waitFor();
+  await page.goBack();
+  await panel.locator("#generate").waitFor();
+  await toolbar.locator(".settings-return").click();
+  await page.locator(".pref-index").waitFor();
   const state = await fetch(origin + "/api/pairing", {headers: {"X-Lifeagent-Admin":"1"}}).then(r => r.json());
   assert.equal(label, "Hub 标识 " + state.ShortID);
   assert(!state.Network.Code && !state.Network.Host && !state.Requests?.length && !state.Peers?.length);
   await checkLanguage(context, origin);
-  for (const type of ["android", "forwarded"]) {
+  for (const type of ["android", "ios", "forwarded"]) {
     const other = await context.newPage();
-    if (type === "android") await other.addInitScript(() => { window.LifeAgentPair = {}; });
+    if (type !== "forwarded") await other.addInitScript(ios => { window.LifeAgentPair = { ios }; }, type === "ios");
     else await other.route("**/api/device/info", route => route.fulfill({ json: { pairing: false } }));
     await other.goto(origin + "/#/settings?setup=phone");
     await other.locator(".setup-check").first().waitFor();
-    assert.equal(await other.locator("a[href^='/pairing']").count(), 0);
+    assert.equal(await other.locator("a[href='#/settings?section=pairing']").count(), 0);
     await other.setViewportSize({ width: 320, height: 700 });
     await other.getByRole("button", { name: "Switch to English" }).click();
     await checkLanguagePosition(other, type);
     assert.equal(await other.locator(".desk-pair").count(), 0);
     await other.getByRole("button", { name: "切换到中文" }).click();
+    const reads = panelReads;
+    await other.goto(origin + "/#/settings?section=pairing");
+    await other.locator(".settings-page .settings-state").waitFor();
+    assert.equal(await other.locator(".pairing-settings").count(), 0);
+    assert.equal(panelReads, reads);
+    await other.close();
   }
   await checkPairingStates(context, origin, state);
   assert.deepEqual(failures, []);

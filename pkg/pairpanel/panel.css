@@ -15,6 +15,7 @@
 * { box-sizing:border-box; }
 html { scroll-padding-block:84px 20px; }
 body {
+  container-type:inline-size;
   margin:0; background:var(--page); color:var(--text); overflow-wrap:anywhere;
   font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;
@@ -22,7 +23,7 @@ body {
 [hidden],.symbols,#notice:empty,#problem:empty { display:none!important; }
 .icon { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
 .wrap { width:min(100% - 48px,790px); margin:auto; }
-main { padding:36px 0 84px; }
+.pairing-content { padding:36px 0 84px; }
 h1,h2,h3,p { margin:0; }
 h1 { font-size:28px; letter-spacing:-.035em; line-height:1.3; }
 h2 { font-size:18px; line-height:1.4; }
@@ -132,9 +133,9 @@ details > div { padding:8px 0 20px 31px; }
 .mode { background:var(--hover); border-radius:10px; width:fit-content; padding:4px; margin-bottom:16px; gap:4px; }
 .mode button { border:0; background:transparent; }
 .mode button[aria-pressed=true] { background:var(--surface); color:var(--accent); box-shadow:0 1px 4px #38261516; }
-@media (max-width:710px) {
+@container (max-width:710px) {
   .wrap { width:min(100% - 32px,590px); }
-  main { padding-top:24px; }
+  .pairing-content { padding-top:24px; }
   .bar { min-height:56px; }
   .top { margin-bottom:14px; }
   h1 { font-size:24px; }
@@ -149,7 +150,7 @@ details > div { padding:8px 0 20px 31px; }
   .options,#list { padding-inline:16px; }
   details > div { padding-left:0; }
 }
-@media (max-width:560px) {
+@container (max-width:560px) {
   .bar { gap:4px; }
   .bar a { white-space:nowrap; min-width:44px; padding-inline:5px; }
   #back { margin-left:0; }
@@ -177,7 +178,7 @@ details > div { padding:8px 0 20px 31px; }
   summary span { max-width:47%; font-size:12px; }
   .mode button { padding-inline:10px; }
 }
-@media (max-width:380px) {
+@container (max-width:380px) {
   .wrap { width:calc(100% - 24px); }
   #networkPanel,#requests section,#node { padding:16px; }
   .options,#list { padding-inline:12px; }
@@ -216,7 +217,7 @@ details > div { padding:8px 0 20px 31px; }
 #requests .remaining { margin-top:6px; font-variant-numeric:tabular-nums; }
 #expires { font-variant-numeric:tabular-nums; }
 #requests input[inputmode] { max-width:20em; }
-@media (max-width:520px) {
+@container (max-width:520px) {
   .choice { width:100%; }
   .choice .mode { display:grid; grid-template-columns:1fr 1fr; width:100%; }
   .choice .mode button { padding-inline:4px; }
@@ -225,7 +226,7 @@ details > div { padding:8px 0 20px 31px; }
   #networkPanel button,#networkPanel a { min-height:44px; }
   #networkPanel[data-cross] #qr { width:min(238px,100%); }
 }
-@media (max-width:560px) {
+@container (max-width:560px) {
   #checks { display:block; padding:0 16px; }
   #checks > div { display:flex; align-items:center; justify-content:space-between; margin:0; padding:10px 0; }
   #checks > div+div { border-left:0; border-top:1px solid var(--line); }
@@ -241,3 +242,20 @@ details > div { padding:8px 0 20px 31px; }
 #marker { color:var(--accent); font-size:19px; letter-spacing:.04em; }
 #publish small,#discovery small { display:block; margin:6px 0; }
 #node h3 { font-size:16px; margin:0; }
+
+/* Workbench settings supply the width, typography and active palette. */
+:host {
+  display:block; container-type:inline-size; overflow-wrap:anywhere;
+  --line:var(--border); --field:var(--border-strong); --sub:var(--text-2);
+  --hero:var(--accent-soft); --hero-end:var(--surface-2); --hero-line:var(--border);
+  --ok-bg:var(--ok-soft); --error:var(--err); --error-bg:var(--err-soft);
+}
+:host .pairing-content { width:100%; padding:0; }
+:host h1 { font-size:23px; letter-spacing:-.02em; }
+:host button.go { color:var(--surface); }
+:host slot { display:contents; }
+::slotted(a) { display:inline-flex; align-items:center; min-height:44px; color:var(--accent); font-weight:550; text-decoration:none; }
+::slotted(a:hover) { text-decoration:underline; }
+@container (max-width:710px) {
+  :host h1 { font-size:20px; }
+}

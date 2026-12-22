@@ -341,23 +341,23 @@ func TestPrivateListenerScopeWithRelayInvitation(t *testing.T) {
 	}
 }
 
-func TestWorkbenchPairingPanel(t *testing.T) {
+func TestPairingPageDisallowsEmbedding(t *testing.T) {
 	for _, tc := range []struct {
-		workbench                  bool
-		url, site, dest, ancestors string
+		workbench       bool
+		url, site, dest string
 	}{
-		{true, "/pairing?from=panel", "same-origin", "iframe", "'self'"},
-		{false, "/pairing?from=panel", "same-origin", "iframe", "'none'"},
-		{true, "/pairing", "same-origin", "iframe", "'none'"},
-		{true, "/pairing?from=panel", "cross-site", "iframe", "'none'"},
-		{true, "/pairing?from=panel", "same-origin", "document", "'none'"},
+		{true, "/pairing?from=panel", "same-origin", "iframe"},
+		{false, "/pairing?from=panel", "same-origin", "iframe"},
+		{true, "/pairing", "same-origin", "iframe"},
+		{true, "/pairing?from=panel", "cross-site", "iframe"},
+		{true, "/pairing?from=panel", "same-origin", "document"},
 	} {
 		req := httptest.NewRequest("GET", tc.url, nil)
 		req.Header.Set("Sec-Fetch-Site", tc.site)
 		req.Header.Set("Sec-Fetch-Dest", tc.dest)
 		w := httptest.NewRecorder()
 		management(nil, tc.workbench)(w, req)
-		if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors "+tc.ancestors+";") {
+		if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none';") {
 			t.Errorf("%+v: %d %v", tc, w.Code, w.Header())
 		}
 	}
