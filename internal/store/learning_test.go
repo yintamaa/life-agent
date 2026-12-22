@@ -178,6 +178,49 @@ func TestMemoryRankingAndScopes(t *testing.T) {
 	}
 }
 
+func TestMemoryManualDefaultsAreSelectedWithoutChangingRecords(t *testing.T) {
+	ctx, s := t.Context(), newStore(t)
+	save := func(k Knowledge) Knowledge {
+		t.Helper()
+		x, err := s.SaveKnowledge(ctx, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	add := func(title, body string) Knowledge {
+		return save(Knowledge{Kind: "偏好", Title: title, Body: body, State: "active"})
+	}
+	a := add("周报使用表格", "周报使用表格")
+	b := add("周报禁用表格", "周报禁用表格")
+	// An exact text match should not resurrect the old default. Reproduce
+	// same-millisecond saves deterministically on both slow and fast hosts.
+	if _, err := s.db.Exec("UPDATE knowledge SET updated=? WHERE id=?", b.Updated, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Recall(ctx, a.Title); strings.Contains(got, a.Body) || !strings.Contains(got, b.Body) {
+		t.Fatal("old instruction won by rank", got)
+	}
+	if len(memoryRows(t, s, "active")) != 2 || len(memoryRows(t, s, "archive")) != 0 {
+		t.Fatal("retrieval rewrote manual knowledge")
+	}
+	b.State = "archive"
+	save(b)
+	if got := s.Recall(ctx, "写周报"); !strings.Contains(got, a.Body) || strings.Contains(got, b.Body) {
+		t.Fatal("earlier preference should still be available", got)
+	}
+	old := add("答复语言", "用中文回复")
+	fresh := add("答复语言", "用英文回复")
+	if got := s.Recall(ctx, "答复语言"); strings.Contains(got, old.Body) || !strings.Contains(got, fresh.Body) {
+		t.Fatal("conflicting languages", got)
+	}
+	old.Body = "用中文回答"
+	save(old)
+	if got := s.Recall(ctx, "答复语言"); !strings.Contains(got, old.Body) || strings.Contains(got, fresh.Body) {
+		t.Fatal("newer edit must beat insertion order", got)
+	}
+}
+
 func TestConcurrentMemoryChanges(t *testing.T) {
 	s := newStore(t)
 	ws := memory.NewWorkspace("desk", "repo", "/repo")

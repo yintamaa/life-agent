@@ -32,3 +32,39 @@ func TestMemoryStyleAfterQuestion(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryCompetingDefaultsKeepAudienceAndConditions(t *testing.T) {
+	rule := func(id, title, body string, updated int64) Hit {
+		return Hit{Knowledge: Knowledge{ID: id, Title: title, Body: body, Kind: "偏好", State: "active", Updated: updated}, Relevant: true}
+	}
+	yes := rule("old", "周报使用表格", "周报使用表格", 10)
+	no := rule("new", "周报禁用表格", "周报禁用表格", 11)
+	finance := rule("finance", "财务的周报", "周报不用表格", 12)
+	sales := rule("sales", "销售的周报", "周报用表格", 13)
+	conditional := rule("conditional", "有例外", "有数据时周报使用表格", 14)
+	foreign := rule("foreign", "周报使用表格", "周报使用表格", 15)
+	foreign.Project = "other"
+	linked := rule("link", "周报使用表格", "周报使用表格", 16)
+	linked.State = "linked"
+	for _, ordered := range [][]Hit{{yes, no}, {no, yes}} {
+		hits := append(ordered, finance, sales, conditional, foreign, linked)
+		got := Plan("准备周报").Context(hits, 3600)
+		want := []string{"new", "finance", "sales", "conditional", "link"}
+		if len(got.Included) != len(want) {
+			t.Fatal(got)
+		}
+		for i, id := range want {
+			if got.Included[i].ID != id {
+				t.Fatal(got)
+			}
+		}
+	}
+	yes.Updated, yes.Sequence, no.Sequence = no.Updated, 10, 11
+	if got := Plan("").Context([]Hit{no, yes}, 3600); len(got.Included) != 1 || got.Included[0].ID != "new" {
+		t.Fatal("relevance must not break timestamp ties", got)
+	}
+	no.InPrompt = true
+	if got := Plan("").Context([]Hit{yes, no}, 3600); got.Text != "" {
+		t.Fatal("must not reintroduce an older choice when the latest is in the prompt", got)
+	}
+}

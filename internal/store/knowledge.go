@@ -36,6 +36,15 @@ CREATE TABLE IF NOT EXISTS memory_seen(fingerprint TEXT PRIMARY KEY);
 
 type Knowledge = memory.Knowledge
 
+// Millisecond timestamps are also the revision numbers. An edit of an older
+// item must sort after a new item saved in the same millisecond. The caller
+// holds wmu. The knowledge_state index covers this lookup.
+func activeRevision(ctx context.Context, db recordReader, previous int64) (int64, error) {
+	var latest int64
+	err := db.QueryRowContext(ctx, "SELECT coalesce(max(updated),0) FROM knowledge WHERE state='active'").Scan(&latest)
+	return max(time.Now().UnixMilli(), previous+1, latest+1), err
+}
+
 func (s *Store) SaveKnowledge(ctx context.Context, k Knowledge) (Knowledge, error) {
 	// Scope and provenance are server-owned even if supplied on a POST.
 	k.Automatic, k.Shared, k.Replaces, k.Task = false, false, false, ""
@@ -45,9 +54,19 @@ func (s *Store) SaveKnowledge(ctx context.Context, k Knowledge) (Knowledge, erro
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	old := k.Updated
-	k.Updated = max(time.Now().UnixMilli(), old+1)
+	if k.ID == "" {
+		old = 0
+	}
 	if k.State != "active" && k.State != "archive" {
 		return k, errors.New("请确认或归档这条知识")
+	}
+	k.Updated = max(time.Now().UnixMilli(), old+1)
+	if k.State == "active" && k.Kind == "偏好" {
+		next, err := activeRevision(ctx, s.db, old)
+		if err != nil {
+			return k, err
+		}
+		k.Updated = next
 	}
 	if k.ID == "" {
 		k.ID = rand.Text()
@@ -161,13 +180,13 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	FROM knowledge_fts JOIN knowledge k ON k.rowid=knowledge_fts.rowid LEFT JOIN memory_rules r ON r.item=k.id
 	WHERE knowledge_fts MATCH ? AND ` + filter + ` ORDER BY rank LIMIT 100),
 	candidates AS (
-	SELECT k.*,coalesce(h.passage,'') AS passage, h.relevance AS rank,
+	SELECT k.*,k.rowid AS sequence,coalesce(h.passage,'') AS passage, h.relevance AS rank,
 	coalesce(r.binding,'') AS binding,coalesce(r.slot,'') AS slot,coalesce(r.automatic,0) AS automatic,
 	instr(lower(?),lower(k.title))>0 AS exact,
 	(h.rid IS NOT NULL OR ` + strings.Join(short, " OR ") + `) AS matched
 	FROM knowledge k LEFT JOIN hits h ON h.rid=k.rowid LEFT JOIN memory_rules r ON r.item=k.id
 	WHERE ` + filter + `)
-	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact OR matched,
+	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact OR matched,sequence,
 	CASE WHEN state='linked' THEN coalesce((SELECT s.link||' '||l.file FROM library_refs l JOIN library_sources s ON s.id=l.origin WHERE l.item=c.id ORDER BY l.origin LIMIT 1),'') ELSE source END
 	FROM candidates c WHERE exact OR matched OR (state='active' AND (kind IN ('偏好','目标') OR project<>''))
 	ORDER BY exact DESC,matched DESC,rank IS NOT NULL DESC,project<>'' DESC,rank,state='active' DESC,
@@ -184,12 +203,10 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	var hits []memory.Hit
 	for rows.Next() {
 		var h memory.Hit
-		if err = rows.Scan(&h.ID, &h.Updated, &h.Title, &h.Body, &h.Kind, &h.Project, &h.Passage, &h.State, &h.Binding, &h.Slot, &h.Automatic, &h.Relevant, &h.Source); err != nil {
+		if err = rows.Scan(&h.ID, &h.Updated, &h.Title, &h.Body, &h.Kind, &h.Project, &h.Passage, &h.State, &h.Binding, &h.Slot, &h.Automatic, &h.Relevant, &h.Sequence, &h.Source); err != nil {
 			return empty, err
 		}
-		if h.Automatic && h.Body == strings.TrimSpace(text) {
-			continue
-		}
+		h.InPrompt = h.Automatic && h.Body == strings.TrimSpace(text)
 		hits = append(hits, h)
 	}
 	if err = rows.Err(); err != nil {

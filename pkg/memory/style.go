@@ -59,3 +59,33 @@ func PreferenceSlot(text string) string {
 	}
 	return slotFor(text)
 }
+
+type preferenceKey struct {
+	project, binding, title, dimension string
+}
+
+var tableFormat = regexp.MustCompile(`^(周报|日报|月报|报告|汇报|总结|回复|回答|答复|输出)(?:请|默认|都|统一)?(?:使用|用|改用|禁用|不使用|不用|不要用|禁止使用|不要使用)表格$`)
+
+// Hand-written items have no stable slot. Resolve only unqualified,
+// mutually exclusive defaults. A custom title can narrow the audience.
+func competingDefault(hit Hit) (preferenceKey, bool) {
+	if hit.Kind != "偏好" || hit.State != "active" || len(hit.Body) > 240 {
+		return preferenceKey{}, false
+	}
+	body := clean(hit.Body)
+	phrase := unprefix(body)
+	// Do not strip qualifiers such as "本项目" from a private manual note.
+	if projectCue.MatchString(body) || strings.ContainsAny(body, "\r\n#") {
+		return preferenceKey{}, false
+	}
+	key := preferenceKey{project: hit.Project, binding: hit.Binding, title: clean(hit.Title)}
+	if key.title == body || key.title == phrase {
+		key.title = ""
+	}
+	if m := tableFormat.FindStringSubmatch(phrase); m != nil {
+		key.dimension = m[1] + "/table"
+	} else if choice, ok := ResponseStyle(phrase); ok && choice.Slot == "language" {
+		key.dimension = choice.Slot
+	}
+	return key, key.dimension != ""
+}

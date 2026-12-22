@@ -108,6 +108,12 @@ func findRule(ctx context.Context, tx *sql.Tx, c memory.Change) (ruleRevision, e
 
 func setMemoryState(ctx context.Context, tx *sql.Tx, id string, rev int64, from, to string) (int64, error) {
 	next := max(time.Now().UnixMilli(), rev+1)
+	if to == "active" {
+		var err error
+		if next, err = activeRevision(ctx, tx, rev); err != nil {
+			return 0, err
+		}
+	}
 	r, err := tx.ExecContext(ctx, "UPDATE knowledge SET state=?,updated=? WHERE id=? AND updated=? AND state=?", to, next, id, rev, from)
 	if err != nil {
 		return 0, err
@@ -199,7 +205,10 @@ func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *
 	if c.Forget {
 		out.Action, out.ID, out.Updated = "forgotten", old.id, old.rev
 	} else {
-		k.ID, k.Updated = rand.Text(), max(time.Now().UnixMilli(), old.rev+1)
+		k.ID = rand.Text()
+		if k.Updated, err = activeRevision(ctx, tx, old.rev); err != nil {
+			return MemoryReceipt{}, err
+		}
 		k.Source = "自动记忆 · " + task
 		if style != nil {
 			k.Source = "三个话题的相同偏好 · " + task

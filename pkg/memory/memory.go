@@ -89,6 +89,8 @@ type Hit struct {
 	Binding  string
 	Relevant bool
 	Slot     string
+	Sequence int64 // Break ties between changes recorded in the same millisecond.
+	InPrompt bool  // Already present in this turn, still supersedes older rules.
 }
 
 func Plan(text string) Query {
@@ -181,15 +183,33 @@ func (query Query) Context(hits []Hit, budget int) Context {
 	var background int
 	var b strings.Builder
 	seen := map[string]bool{}
-	// A project override shadows the private default for this prompt only.
+	// Resolve competing defaults before applying relevance and the text budget.
+	// Older hand-written versions stay editable in the library.
+	newest := make(map[preferenceKey]int)
+	skip := make([]bool, len(hits))
 	scoped := map[string]bool{}
-	for _, hit := range hits {
-		if hit.Project != "" && hit.Slot != "" && query.permits(hit) {
+	for i, hit := range hits {
+		if !query.permits(hit) {
+			skip[i] = true
+			continue
+		}
+		if hit.Project != "" && hit.Slot != "" {
 			scoped[hit.Slot] = true
 		}
+		if key, ok := competingDefault(hit); ok {
+			if j, found := newest[key]; found {
+				other := hits[j]
+				if other.Updated > hit.Updated || other.Updated == hit.Updated && other.Sequence >= hit.Sequence {
+					skip[i] = true
+					continue
+				}
+				skip[j] = true
+			}
+			newest[key] = i
+		}
 	}
-	for _, hit := range hits {
-		if !query.permits(hit) || hit.Project == "" && scoped[hit.Slot] {
+	for i, hit := range hits {
+		if skip[i] || hit.InPrompt || hit.Project == "" && scoped[hit.Slot] {
 			continue
 		}
 		if !hit.Relevant && hit.State == "active" {
