@@ -14,7 +14,7 @@
 
 Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [检查更新](docs/android.md#检查更新) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
 
-**连上电脑**　在电脑右上角打开「设备配对」。同一 Wi-Fi 下生成配对码，手机用 App 扫码或输入 12 位码。手机用流量时选「跨网连接」，中继可用后扫码或粘贴邀请。两端使用相同默认中继时也能只输 9 位。回电脑确认后即可使用。[查看局域网、Tailscale 和公网中继状态](docs/pairing.md#查看状态和换网)。
+**连上电脑**　在电脑右上角打开「设备配对」。同一 Wi-Fi 下点「允许附近设备发现」，手机在[可加入的 Hub](docs/pairing.md#发现可加入的-hub)中选相同标记，或直接扫码、输入 12 位码。已配对的手机要在外面用，先让两端连上 Tailscale，电脑点「启用两种直连」，手机在原 Wi-Fi 下点「立即检测」。也可选「跨网连接」，中继可用后扫码或粘贴邀请。两端使用相同默认中继时也能只输 9 位。回电脑确认后即可使用。[查看局域网、Tailscale 和公网中继状态](docs/pairing.md#查看状态和换网)。
 
 <details>
 <summary>在电脑上看？展开下载二维码</summary>
@@ -56,7 +56,7 @@ make start
 
 **找回终端会话**　新工作台默认只读显示这台电脑上仍打开的 agy、Claude Code 和 Codex 会话。等工具写出第一条对话记录后，电脑按 ⌘K 或 Ctrl+K，手机点「会话」，输入工具名或标题即可。已有配置保留原选择，见[外部会话](docs/guide.md#外部会话)。
 
-电脑的 Node 默认接入本机 Hub。要把这台电脑的项目交给另一台工作台管理，打开 [切换 Hub](http://127.0.0.1:7788/#/settings?section=pairing&node=1)，输入另一台电脑生成的配对码。[连接和切回说明](docs/pairing.md)
+电脑的 Node 默认接入本机 Hub。要把这台电脑的项目交给另一台工作台管理，打开 [切换 Hub](http://127.0.0.1:7788/#/settings?section=pairing&node=1)，选择另一台电脑允许发现的 Hub 或输入配对码，双方核对并保存后点「连接」。[连接和切回说明](docs/pairing.md)
 
 打开 [设置](http://127.0.0.1:7788/#/settings)，选择「AI 工具与项目」「消息渠道」或「手机安装指南」。也可以直接搜「静音」「审批」等关键词。自定义配置按[节点与预设](docs/guide.md#agent-协同)调整。
 
