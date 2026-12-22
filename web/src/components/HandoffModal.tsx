@@ -1,7 +1,7 @@
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog } from "../packages/controls";
-import { Bot, Plus, Users, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
 import { api, ApiError, isMock, newOpKey, req } from "../api";
 import { StepSummary } from "./WorkflowStep";
@@ -49,9 +49,21 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const [autoStart, setAutoStart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const attempt = useRef<Attempt | null>(draft?.attempt ?? null);
+  const [attempt, setAttempt] = useState<Attempt | null>(draft?.attempt ?? null);
+  const sending = useRef(false);
+  const primary = useRef<HTMLButtonElement>(null);
+  const goal = useRef<HTMLTextAreaElement>(null);
+  const [locked, setLocked] = useState(!!draft?.attempt);
+  const unlock = useRef<HTMLButtonElement>(null);
+  const frozen = busy || locked;
+
+  function unlockDraft() {
+    setLocked(false);
+    setErr("");
+  }
+
   function dismiss() {
-    if (draftKey && instruction.trim()) teamDrafts.set(draftKey, { text: instruction, attempt: attempt.current });
+    if (draftKey && instruction.trim()) teamDrafts.set(draftKey, { text: instruction, attempt });
     else teamDrafts.delete(draftKey);
     onClose();
   }
@@ -102,46 +114,62 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
 
   // Background preset/node loading can change hidden controls during a retry.
   // Only the submitted payload identifies the operation.
-  function keyFor(payload: object) {
-    const intent = JSON.stringify(payload);
-    if (attempt.current?.intent !== intent) attempt.current = { intent, key: newOpKey() };
-    return attempt.current.key;
-  }
+  const base = {
+    personal_id: personalID,
+    instruction: instruction.trim(),
+    ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}),
+    ...(!selected && team ? { team: true, auto_start: autoStart } : {}),
+  };
+  const body = selected
+    ? { ...base, ...(selected.kind === "team" ? { team_id: selected.id } : { resident_id: selected.id }) }
+    : custom
+    ? { ...base, node: chosen?.node.name, workspace: chosen?.ws.name, runtime, ...(model ? { model } : {}) }
+    : { ...base, agent: preset?.name };
+  const intent = JSON.stringify(flow
+    ? { workflow: selected.id, instruction: instruction.trim(), conversation: conv?.id }
+    : body);
+  const unresolved = !busy && attempt !== null;
+  const changed = unresolved && attempt?.intent !== intent;
+  const canSubmit = ready && (flow || !!instruction.trim()) && !(locked && changed);
+
+  useLayoutEffect(() => {
+    if (locked && !busy && !canSubmit) unlock.current?.focus();
+    else if (busy || locked || err) primary.current?.focus();
+    else if (unresolved) goal.current?.focus();
+  }, [busy, locked, err, unresolved, canSubmit]);
 
   const submit = async () => {
-    if (!ready || (!flow && !instruction.trim()) || busy) return;
+    if (!canSubmit || busy || sending.current) return;
+    sending.current = true;
     setBusy(true); setErr("");
     try {
+      const key = attempt?.intent === intent ? attempt.key : newOpKey();
+      setAttempt({ intent, key });
       if (flow) {
-        const run = await api.startWorkflow(selected.id, instruction.trim(), keyFor({ workflow: selected.id, instruction: instruction.trim(), conversation: conv?.id }), conv?.id);
+        const run = await api.startWorkflow(selected.id, instruction.trim(), key, conv?.id);
         onRun(run.id);
         return;
       }
-      const base = {
-        personal_id: personalID,
-        instruction: instruction.trim(),
-        ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}),
-        ...(!selected && team ? { team: true, auto_start: autoStart } : {}),
-      };
-      const body = selected
-        ? { ...base, ...(selected.kind === "team" ? { team_id: selected.id } : { resident_id: selected.id }) }
-        : custom
-        ? { ...base, node: chosen!.node.name, workspace: chosen!.ws.name, runtime, ...(model ? { model } : {}) }
-        : { ...base, agent: preset!.name };
-      const t = await api.createTask(body, keyFor(body));
+      const t = await api.createTask(body, key);
       teamDrafts.delete(draftKey);
       onCreated(t);
     } catch (e) {
-      // Server answered → that key is spent; network error → keep it for a safe retry.
-      if (e instanceof ApiError && e.status !== 409) attempt.current = null;
-      setErr(e instanceof ApiError && e.status === 409 ? "任务正在创建中，请稍候" : (e as Error).message);
+      const conflict = e instanceof ApiError && e.status === 409;
+      // A gateway timeout can arrive after the task was accepted upstream.
+      const uncertain = !(e instanceof ApiError) || conflict || e.status === 408 || e.status >= 500;
+      if (!uncertain) setAttempt(null);
+      setLocked(uncertain);
+      setErr(conflict ? "请求仍在处理中" : e instanceof Error ? e.message : "未收到结果");
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
   const noNode = nodes !== null && options.length === 0;
   const title = newSession ? "新建会话" : template ? template.name : conv ? "交给 Agent" : "新建任务";
+  const recipient = selected?.name || (custom ? [RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
+    : preset?.title || preset?.name);
   const display = (id?: string) => presets?.find(p => p.name === id)?.title || id;
   return (
     <ActionDialog className="handoff" title={title} busy={busy} onDismiss={dismiss}>
@@ -152,11 +180,12 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         </div>
         <div className="handoff-body">
           {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
-          <textarea data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
+          <textarea ref={goal} data-initial-focus aria-label="任务目标" readOnly={frozen} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
             placeholder={newSession ? "输入第一条消息…" : selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
-            title={flow ? undefined : "Enter 提交，Shift+Enter 换行"}
-            onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
+            title={unresolved ? "请用下方按钮确认操作" : flow ? undefined : "Enter 提交，Shift+Enter 换行"}
+            onKeyDown={e => { if (!frozen && (!flow || e.metaKey || e.ctrlKey)) sendOnEnter(e, unresolved ? () => primary.current?.focus() : submit); }} />
 
+          <fieldset className="handoff-options" disabled={frozen}>
           {!template && saved.length > 0 && <label className="template-field">派给
             <select value={selectedID} onChange={(e) => setSelectedID(e.target.value)}>
               <option value="">临时任务</option>
@@ -243,6 +272,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
               )}
             </div>
           )}
+          </fieldset>
           <p className="handoff-hint">
             {!selected && team ? (autoStart ? "主 Agent 出计划后立即分派；" : "主 Agent 出计划后推送给你，确认后才分派；") + "子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。" : ""}
             {selected ? "执行沿用各节点的权限设置。" : effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
@@ -251,13 +281,26 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             {conv ? flow ? " 最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。" : " 会话内容会作为上下文发给模型。" : ""}
           </p>
           {loadErr && <div role="status" className="composer-err handoff-err">{loadErr}</div>}
-          {err && <div role="alert" className="composer-err handoff-err">{err}</div>}
         </div>
+        {!busy && (err || unresolved) && <div role="alert" className="handoff-recovery">
+          {err && <span>{err}</span>}
+          {locked && changed ? "原提交内容已变化，请先核对任务记录。"
+            : changed ? "原请求可能已生效。另建会再发一次，请先核对。"
+            : unresolved ? "结果未定。重试沿用原请求，修改后将另建。" : null}
+        </div>}
         <div className="handoff-foot">
-          <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? "放弃草稿" : "取消"}</button>
-          <button className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim()) || busy} onClick={submit}
-            title={!ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
-            {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
+          {locked && !busy
+            ? <button className="btn btn-quiet" ref={unlock} onClick={unlockDraft}>解锁编辑</button>
+            : <button className="btn btn-quiet" disabled={busy} onClick={discard}>{draftKey && instruction.trim() ? "放弃草稿" : "取消"}</button>}
+          {busy && <span className="handoff-progress" role="status">
+            <LoaderCircle size={16} aria-hidden="true" />
+            <span title={recipient}>{recipient}</span>
+          </span>}
+          <button ref={primary} className="btn btn-primary" disabled={!canSubmit}
+            aria-disabled={busy || undefined} onClick={submit}
+            onKeyDown={e => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
+            title={unresolved ? undefined : !ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
+            {busy ? "创建中…" : changed ? "确认另建" : unresolved ? "原内容重试" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
           </button>
         </div>
     </ActionDialog>

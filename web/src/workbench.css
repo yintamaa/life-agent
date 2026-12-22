@@ -155,6 +155,9 @@
 .btn { font-weight: 550; letter-spacing: .01em; border-radius: 8px; }
 .btn.btn-primary { background: var(--accent); color: var(--surface); box-shadow: inset 0 0 0 1px #0000000d, 0 1px 2px #17141112; }
 .btn.btn-primary:disabled { background: var(--active); color: var(--text-2); opacity: .75; box-shadow: none; }
+.action-dialog.handoff .btn.btn-primary[aria-disabled="true"] {
+  background: var(--active); color: var(--text-2); opacity: .75; box-shadow: none; cursor: wait; transform: none;
+}
 .btn.btn-ghost { border-color: var(--border-strong); background: var(--surface); }
 .btn.btn-ghost:hover:not(:disabled) { background: var(--surface-2); border-color: var(--muted); }
 .btn.btn-quiet { color: var(--text-2); }
@@ -200,6 +203,22 @@
 .action-dialog .saved-target { padding: 0; background: none; border: none; }
 .handoff-team { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
 .handoff-team strong { color: var(--text); font-weight: 550; margin-top: 6px; }
+.handoff-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-inline: auto;
+  font-size: 13px;
+  color: var(--text);
+}
+.handoff-progress span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; overflow: hidden; }
+.handoff-progress svg { flex: none; color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .handoff-progress svg { animation: smark-spin 1s linear infinite; }
+}
+.action-dialog.handoff[aria-busy="true"] .preset.is-on { opacity: 1; }
+.action-dialog.handoff .handoff-foot > button { flex-shrink: 0; }
 .action-dialog .handoff-foot { padding: 14px 22px; gap: 12px; background: var(--canvas); }
 @media (max-width: 760px) {
   .agents-page { --library-pad: 16px; }
@@ -232,3 +251,16 @@
   .assistant-wall button.wall-title, .assistant-wall .role-board a { min-height: 40px; }
   .assistant-wall .role-board { margin-bottom: 12px; }
 }
+
+.handoff-options { display: flex; flex-direction: column; gap: inherit; margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+.handoff-options:empty { display: none; }
+.handoff-recovery {
+  flex: none;
+  max-height: 22dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 18px;
+  color: var(--text);
+  line-height: 1.5;
+}
+.handoff-recovery span { display: block; font-weight: 600; }
