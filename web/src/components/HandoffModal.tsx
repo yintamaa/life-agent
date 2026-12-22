@@ -46,7 +46,9 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const [runtime, setRuntime] = useState<RuntimeName>("codex");
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
-  const [autoStart, setAutoStart] = useState(false);
+  // Comparing leads must not transfer auto-start or change an unchanged retry.
+  const [autoStartLead, setAutoStartLead] = useState<string | null>(null);
+  const autoStart = team && !selected && autoStartLead === choice;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const attempt = useRef<Attempt | null>(draft?.attempt ?? null);
@@ -172,7 +174,10 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
 
           {!template && saved.length > 0 && <label className="template-field">派给
-            <select disabled={busy} value={selectedID} onChange={(e) => setSelectedID(e.target.value)}>
+            <select disabled={busy} value={selectedID} onChange={(e) => {
+              setAutoStartLead(null);
+              setSelectedID(e.target.value);
+            }}>
               <option value="">临时任务</option>
               {saved.map((s) => <option key={s.id} value={s.id}>{templateLabel[s.kind]} · {s.name}</option>)}
             </select>
@@ -192,16 +197,13 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
           {!newSession && !selected && presets && presets.length > 1 && (
             <div className="team-toggle">
               <label className="team-switch">
-                <input type="checkbox" disabled={busy} checked={team} onChange={(e) => setTeam(e.target.checked)} />
+                <input type="checkbox" disabled={busy} checked={team} onChange={(e) => {
+                  setTeam(e.target.checked);
+                  if (!e.target.checked) setAutoStartLead(null);
+                }} />
                 <Users size={14} /> <span>团队模式</span>
                 <span className="muted">主 Agent 先拆解，再分派给多台机器上的 Agent 并行做</span>
               </label>
-              {team && (
-                <label className="team-switch team-sub">
-                  <input type="checkbox" disabled={busy} checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
-                  <span>计划出来后直接开始（不等我确认）</span>
-                </label>
-              )}
             </div>
           )}
 
@@ -227,6 +229,13 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             </div>
           )}
 
+          {team && !selected && (
+            <label className="team-switch">
+              <input type="checkbox" disabled={busy || !preset?.available} checked={autoStart}
+                onChange={(e) => setAutoStartLead(e.target.checked ? choice : null)} />
+              <span>计划出来后直接开始（不等我确认）</span>
+            </label>
+          )}
           {!flow && ((!selected && custom) || conv) && (
             <div className={`handoff-grid${conv ? "" : " no-ctx"}${custom ? "" : " ctx-only"}`}>
               {!selected && custom && (
@@ -258,7 +267,13 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
             </div>
           )}
           <p className="handoff-hint">
-            {!selected && team ? (autoStart ? "主 Agent 出计划后立即分派；" : "主 Agent 出计划后推送给你，确认后才分派；") + "子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。" : ""}
+            {!selected && team && <>
+              <span role="status" style={{ overflowWrap: "anywhere" }}>
+                {autoStart ? `${display(choice)} 出计划后将直接分派。` : "计划推送给你，确认后才分派。"}
+                {autoStartLead && !autoStart && `切回 ${display(autoStartLead)} 会恢复直接开始。`}
+              </span>
+              子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。
+            </>}
             {selected ? "执行沿用各节点的权限设置。" : effRuntime === "agy" ? "Antigravity CLI 使用终端沙箱和本机权限设置，不向此处推送逐步审批。" : team ? "" : effRuntime === "codex"
               ? "Codex 在 workspace-write 沙箱里运行（只能写任务工作区、默认不联网），不逐步审批。"
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
@@ -276,7 +291,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
             title={!ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
-            {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? "交给团队" : conv ? "交给 Agent" : "创建"}
+            {busy ? "创建中…" : newSession ? "发送并创建" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? (autoStart ? "生成计划并执行" : "生成计划待确认") : conv ? "交给 Agent" : "创建"}
           </button>
         </div>
     </ActionDialog>
