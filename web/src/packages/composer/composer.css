@@ -17,6 +17,22 @@
 }
 .delivery-wait { flex: 1; padding: 5px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 13px; }
 .delivery-wait button { min-height: 32px; color: var(--accent); font-weight: 600; }
+.delivery-receipt {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; background: var(--surface-2);
+  border: 1px solid var(--border-strong); border-left: 3px solid var(--err);
+  color: var(--text); font-size: 13px; line-height: 1.5; text-align: left;
+  overflow-wrap: anywhere;
+}
+.delivery-receipt.is-ok { border-left-color: var(--ok); }
+.delivery-receipt-msg { display: inline-flex; align-items: flex-start; gap: 6px; flex: 1 1 200px; min-width: 0; }
+.delivery-receipt-msg svg { flex: none; margin-top: 2px; color: var(--err); }
+.delivery-receipt.is-ok .delivery-receipt-msg svg { color: var(--ok); }
+.delivery-receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.delivery-receipt-actions .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; }
+.delivery-receipt-actions .btn:not(.btn-primary) { color: var(--accent); }
+.task-detail .reply-card-actions { flex-wrap: wrap; }
+.task-detail .reply-card .delivery-receipt { margin-top: 8px; }
 .key-guide { font-size: 12px; color: var(--text-2); }
 .task-detail .composer-toolbar .btn-primary, .task-detail .native-composer .btn-primary {
   min-height: 38px; padding: 0 16px; border-radius: 12px; margin-left: auto;
@@ -40,4 +56,5 @@
   .task-detail :is(.task-composer, .native-composer) textarea { font-size: 16px; min-height: 44px; }
   .task-detail .native-send { gap: 4px; }
   .task-detail .native-send .btn { padding-inline: 9px; }
+  .delivery-receipt-actions .btn { min-height: 44px; min-width: 44px; }
 }
