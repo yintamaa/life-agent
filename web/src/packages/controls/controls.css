@@ -29,3 +29,9 @@
   .action-dialog[open], .action-menu[open] > div { animation: action-enter 150ms ease-out; }
   @keyframes action-enter { from { opacity: 0; transform: translateY(4px); } }
 }
+
+.query-wait {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--hover);
+}
+.query-wait button { min-height: 40px; white-space: nowrap; }
