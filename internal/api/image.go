@@ -9,6 +9,7 @@ import (
 	"time"
 
 	connector "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/dialog"
 )
 
 var downloads = make(chan struct{}, 4)
@@ -128,4 +129,41 @@ func (s *Server) video(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
+// sessionImage uses the existing authenticated browser / paired-device image
+// transport. Never redirect, proxy a URL, or expose a generic filesystem route.
+func (s *Server) sessionImage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !s.workOK(w) {
+		return
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); !isPhone(r) && site != "" && site != "same-origin" && site != "none" {
+		writeErr(w, 403, "请从工作台查看图片")
+		return
+	}
+	seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+	ref := r.URL.Query().Get("ref")
+	if err != nil || seq < 0 || ref == "" || len(ref) > 2048 {
+		writeErr(w, 400, "无效的图片引用")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	select {
+	case downloads <- struct{}{}:
+		defer func() { <-downloads }()
+	case <-ctx.Done():
+		writeErr(w, 504, "图片加载超时")
+		return
+	}
+	data, err := s.Work.SessionImage(ctx, r.PathValue("node"), r.PathValue("id"), seq, ref)
+	if err != nil {
+		writeErr(w, 404, dialog.ErrImage.Error())
+		return
+	}
+	w.Header().Set("Content-Type", dialog.ImageType(data))
+	w.Write(data)
 }

@@ -244,6 +244,7 @@ type outsideScanner struct {
 }
 
 type outsideFile struct {
+	cwd     string // reported location, never supplied by an image request
 	stopped bool
 	path    string // "" while the session has no transcript yet
 	runtime string
@@ -329,6 +330,12 @@ func (s *outsideScanner) scan(ctx context.Context) []OutsideSession {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, session := range out {
+		if file, ok := files[session.ID]; ok {
+			file.cwd = session.Cwd
+			files[session.ID] = file
+		}
+	}
 	s.files = files
 	for _, o := range stopped {
 		if r := s.retries[o.ID]; r != nil && r.matches(o) {

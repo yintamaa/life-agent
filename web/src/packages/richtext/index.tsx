@@ -2,12 +2,13 @@ import { tr, useLanguage } from "@life-agent/language";
 import { CalendarDays, ChevronDown, Clock3, MapPin, Users } from "lucide-react";
 import { Lexer, type MarkedToken, type Token } from "marked";
 import { Fragment, memo, type ReactNode } from "react";
+import { ImageReference, localImage, type Images } from "./Image";
 import { appointments, type Appointment } from "./calendar";
 import { readTable, Table, tableFragment, tableHeading } from "./Table";
 import "./richtext.css";
 
 type Options = { links?: boolean; cards?: boolean };
-type Props = Options & { text: string; fallback?: ReactNode };
+type Props = Options & Images & { text: string; fallback?: ReactNode };
 
 function webLink(href: string) {
   if (!/^https?:\/\/[^\s<>"\\\u0000-\u001f\u007f]+$/i.test(href)) return "";
@@ -62,6 +63,11 @@ export function CalendarCard({ text, fallback, links, cards }: Props) {
 export function richPreview(text: string): string | undefined {
   const start = text.slice(0, 512).trimStart();
   try {
+    if (start.startsWith("![")) {
+      // A large embedded image is usually clipped before its closing ')'.
+      const label = /^!\[([^\]\r\n]*)\]\(/.exec(start);
+      if (label) return [tr("[图片]"), label[1]].filter(Boolean).join(" ");
+    }
     const heading = tableHeading(start);
     if (heading) return tr("[表格]") + " " + heading;
     const body = start.replace(/^`{3}(?:json|calendar|text)[ \t]*\r?\n/i, "").replace(/\r?\n`{3}\s*$/, "");
@@ -80,11 +86,11 @@ const markdown = (text: string) => Lexer.lex(text, { gfm: true, breaks: true });
 
 // Only construct known React elements. Raw HTML, unsupported links, code and
 // tool-like data are inert. The caller can opt out of formatting ordinary chat.
-function content({ text, links, cards, fallback }: Props): ReactNode {
+function content({ text, links, cards, fallback, ...images }: Props): ReactNode {
   const options = { links, cards };
   const direct = agenda(text, options);
   if (direct) return direct;
-  if (fallback !== undefined && !/[|]|(?:^|\n)\s*(?:\[(?:日程|预约通知|日历变更)|[~\x60]{3})/.test(text)) return fallback;
+  if (fallback !== undefined && !text.includes("![") && !(images.imageURL && text.includes("](")) && !/[|]|(?:^|\n)\s*(?:\[(?:日程|预约通知|日历变更)|[~\x60]{3})/.test(text)) return fallback;
   let structured = false;
   function render(tokens: Token[], depth = 0, cell = false): ReactNode {
     if (depth > 40) return tokens.map(t => t.raw).join("");
@@ -107,11 +113,21 @@ function content({ text, links, cards, fallback }: Props): ReactNode {
         case "checkbox": return <input type="checkbox" checked={t.checked} disabled/>;
         case "list_item": return <li>{children(t.tokens)}</li>;
         case "list": return t.ordered ? <ol start={t.start || undefined}>{children(t.items)}</ol> : <ul>{children(t.items)}</ul>;
-        case "image": return t.raw;
+        case "image":
+          structured = true;
+          return <ImageReference key={t.href} {...images} href={t.href} alt={t.text} links={links} external={webLink(t.href)}/>;
         case "link": {
           const suffix = t.autolink && t.raw === t.text ? t.text.match(/[，。！？、；：）】」].*$/)?.[0] || "" : "";
           const href = webLink(suffix ? t.href.slice(0, -suffix.length) : t.href);
+          if (!href && images.imageURL && localImage(t.href) && links !== false) {
+            structured = true;
+            return <ImageReference key={t.href} {...images} href={t.href} alt={t.text} external=""/>;
+          }
           if (!href) return t.raw;
+          // Keep a linked thumbnail and its destination separately operable.
+          if (t.tokens.some(token => token.type === "image")) {
+            return <>{children(t.tokens)}{links !== false && <a href={href} target="_blank" rel="noopener noreferrer">{tr("打开原链接")} ↗</a>}</>;
+          }
           const label = !t.text.trim() || (t.autolink && cell && href.length > 48 && links !== false) ? new URL(href).hostname :
             suffix ? t.text.slice(0, -suffix.length) : children(t.tokens);
           return <>{links === false ? label :

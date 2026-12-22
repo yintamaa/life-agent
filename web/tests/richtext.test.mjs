@@ -279,3 +279,56 @@ test("the same visible event is formatted for each runtime and only in the inten
     }
   }
 });
+
+test("an existing reply and a comparison table resolve thumbnails against that exact event", () => {
+  const files = ["notebook", "pixel", "felt"].map(n => "docs/ux/moki/" + n + ".png");
+  const names = ["方案 A", "方案 B", "方案 C"];
+  const reply = files.map((p, i) => "### " + names[i] + "\n![" + names[i] + "](" + p + ")").join("\n\n");
+  const links = ["方案 | 风格", "--- | ---", ...files.map((p, i) => "[" + names[i] + "](" + p + ") | 对照")].join("\n");
+  for (const [type, seq, text] of [["text", 58, reply], ["result", 58, reply], ["result", 48, links]]) {
+    const markup = visible(html(EventView, { session: "sample", ev: { type, seq, payload: { text } } }));
+    assert.equal(markup.match(/<img /g)?.length, 3);
+    assert.equal(markup.match(/loading="lazy"/g)?.length, 3);
+    assert.doesNotMatch(markup, /!\[|href="docs/);
+    for (const [i, path] of files.entries()) {
+      assert.ok(markup.includes('src="/api/tasks/sample/events/' + seq + '/image?ref=' + encodeURIComponent(path) + '"'));
+      assert.ok(markup.includes('aria-label="查看大图 · ' + names[i] + '"'));
+    }
+  }
+  const thumb = "![图](a.png)";
+  const from = (type, session, is_error) => html(EventView, { session, ev: { type, seq: 256, payload: { text: thumb, is_error } } });
+  assert.match(from("text", "x:my%20node:codex:abc"), /src="\/api\/outside\/my%20node\/codex%3Aabc\/events\/256\/image\?ref=a.png"/);
+  for (const rendered of [from("user", "sample"), from("result", "sample", true), from("text"), from("thinking", "sample")]) {
+    assert.doesNotMatch(rendered, /<img|\/image\?/);
+    assert.match(rendered, /a.png/);
+  }
+  assert.equal(richPreview(thumb), "[图片] 图");
+});
+
+test("image previews respect the host, message display preferences, and code examples", () => {
+  const uri = "data:image/png;base64,iVBORw0KGgo=";
+  const src = "![示例](" + uri + ")";
+  assert.match(md(src, { fallback: "plain" }), /<img src="data:image\/png;base64,/);
+  assert.match(feishu(src, { inline: true }), /<img src="data:image\/png;base64,/);
+  assert.match(feishu(src, { inline: false }), /查看图片/);
+  assert.doesNotMatch(feishu(src, { inline: false }), /<img/);
+  const imageURL = path => "/approved/" + encodeURIComponent(path);
+  for (const ref of ["file:///tmp/a.png", "https://u:p@example.org/b.png", "//a.org/a.png", "javascript:go()", "data:image/svg+xml;base64,AA==", "/api/config", "unsafe.svg"]) {
+    assert.doesNotMatch(md("![图](" + ref + ")", { imageURL }), /<img|<a /, ref);
+  }
+  for (const code of [fence("sh", "![图](a.png)"), "`![图](a.png)`", "![图](a.png"]) {
+    assert.doesNotMatch(md(code, { imageURL }), /<img/);
+  }
+  const web = "![封面](https://example.org/p.png)";
+  assert.match(feishu(web), /href="https:\/\/example.org\/p.png"[^>]*rel="noopener noreferrer"/);
+  assert.doesNotMatch(feishu(web), /<img/);
+  assert.doesNotMatch(feishu(web, { links: false }), /<img|<a |example.org/);
+  assert.match(md("[![图](a.png)](https://example.org)", { imageURL }), /<img .*<a href="https:\/\/example.org"/);
+  assert.doesNotMatch(md("[![图](a.png)](https://example.org)", { imageURL }), /<a [^>]+><(img|button|a) /);
+});
+
+test("a long data image never exposes its base64 payload in a clipped conversation row", () => {
+  const src = "![报告](data:image/png;base64," + "A".repeat(800) + ")";
+  assert.equal(richPreview(src), "[图片] 报告");
+  assert.equal(richPreview(src.slice(0, 80)), "[图片] 报告");
+});

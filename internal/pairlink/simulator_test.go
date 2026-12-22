@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/api"
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -76,7 +77,13 @@ func TestPhoneSimulator(t *testing.T) {
 		ID: "live", Title: "后台同步样例", Node: "simulator", Workspace: "sample", Runtime: "codex",
 		Status: store.TaskRunning,
 	}))
-	_, err = db.AppendTaskEvent(ctx, "live", "text", map[string]string{"text": "已打开运行任务"}, time.Now())
+	preview := filepath.Join(dir, "pictures")
+	must(t, os.Mkdir(preview, 0700))
+	sample, err := os.ReadFile(filepath.Join(web, "icon-192.png"))
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(preview, "sample.png"), sample, 0600))
+	must(t, db.UpdateTask(ctx, "live", store.TaskPatch{Workdir: &preview}))
+	_, err = db.AppendTaskEvent(ctx, "live", "text", map[string]string{"text": "已打开运行任务\n![配图](sample.png)"}, time.Now())
 	must(t, err)
 	// Capture and undo use the real store against the disposable database.
 	change, ok := memory.Capture("以后周报写两段", memory.NewWorkspace("simulator", "sample", "/sample"), false)
@@ -87,6 +94,12 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
 	app.Work = work.New(db)
+	// A read-only fixture: no runtimes, no discovery and no node service.
+	n, err := node.New(node.Config{Name: "simulator", DataDir: dir, Outside: node.OutsideConfig{Disabled: true},
+		Workspaces: []node.Workspace{{Name: "sample", Path: preview}}}, app.Work, "")
+	must(t, err)
+	app.Work.Attach(work.LocalLink{N: n})
+	defer app.Work.Wait()
 	// The iOS host subscribes while foregrounded. This feed is entirely
 	// in memory. It never contacts APNs or a real notification provider.
 	if platform == "ios" {
@@ -111,7 +124,7 @@ func TestPhoneSimulator(t *testing.T) {
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	var quotaReads, undos, restores, retries, initialReads atomic.Uint32
-	var progressed atomic.Bool
+	var progressed, imageFailed atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
 		// dispatch to verify the native POST bridge and explicit retry.
@@ -145,6 +158,13 @@ func TestPhoneSimulator(t *testing.T) {
 					t.Error(err)
 				}
 				app.Notify("tasks")
+			}
+			phone(false, w, r)
+		case "/api/tasks/live/events/1/image":
+			w.Header().Set("Cache-Control", "no-store")
+			if imageFailed.CompareAndSwap(false, true) {
+				http.Error(w, "temporary failure", http.StatusServiceUnavailable)
+				return
 			}
 			phone(false, w, r)
 		case "/api/tasks/live/events":

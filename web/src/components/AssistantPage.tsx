@@ -239,7 +239,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             return (
               <div key={e.seq} className="chat-row is-xiaoci">
                 <Hedgehog mood="idle" size={32} animate={false} className="chat-avatar" />
-                <div className="chat-bubble is-md"><Md text={text} />{!handled.has(e.seq) && <Contribute text={text} source={"小刺回复 · " + e.at} />}<TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span></div>
+                <div className="chat-bubble is-md"><Md text={text} session={p.is_error ? undefined : state.main?.id} seq={e.seq} />{!handled.has(e.seq) && <Contribute text={text} source={"小刺回复 · " + e.at} />}<TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span></div>
               </div>
             );
           }
@@ -334,7 +334,7 @@ async function readTopic(id: string) {
     for (const e of batch) {
       if (!["user", "result", "error"].includes(e.type)) continue;
       const text = e.payload.text || "";
-      lines.push({ type: e.type, author: e.type === "user" ? tr("我") : e.type === "error" ? tr("错误") : tr("小刺"),
+      lines.push({ seq: e.seq, type: e.type, author: e.type === "user" ? tr("我") : e.type === "error" ? tr("错误") : tr("小刺"),
         text: e.type === "result" ? stripActions(text) : text });
     }
     if (batch.length < 500) return lines;
@@ -493,8 +493,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             }}><Plus size={16}/>{nextDraft ? tr("新话题草稿") : tr("新话题")}</button>}
             {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
               list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}
-              renderLine={line => line.type === "error" ? <p>{line.text}</p> :
-                <Md text={line.text} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
+              renderLine={(line, id) => line.type === "error" ? <p>{line.text}</p> :
+                <Md text={line.text} session={line.type === "result" ? id : undefined} seq={line.seq} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <AssistantProgress key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} peek={onPeek}/>}
           <div className="assistant-scroll" ref={scroller}>

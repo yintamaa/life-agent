@@ -494,6 +494,12 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, errors.New("本人输入仅允许本机提交")
 		}
 		return nil, c.node.ControlOutside(ctx, r)
+	case "session_image":
+		var request SessionImageRequest
+		if err := json.Unmarshal(f.Params, &request); err != nil {
+			return nil, err
+		}
+		return c.node.SessionImage(ctx, request)
 	case "outside_search":
 		var request OutsideSearch
 		if err := json.Unmarshal(f.Params, &request); err != nil {

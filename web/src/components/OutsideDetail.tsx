@@ -142,7 +142,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && live} />
         ) : (
           <Fragment key={r.it.ev.seq}>
-            {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} /> : <EventView ev={r.it.ev} />}
+            {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} /> : <EventView ev={r.it.ev} session={key} />}
           </Fragment>
         ))}
         {native?.text && !exported && <div className="native-stream" key={native.item}><Md text={native.text}/></div>}

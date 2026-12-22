@@ -49,7 +49,7 @@ function DeliveryRun({ r, busy, peek, post }: {
             </div>
             {s.output && <details key={String(waiting || failed)} open={i === r.current || (waiting && !merge && i > 0) || (merge && i >= r.current - 4)}>
               <summary>{i === 1 ? tr("技术方案") : tr("查看结果")}</summary>
-              <div className="studio-body"><Md text={s.output}/></div>
+              <div className="studio-body"><Md text={s.output} session={s.task_id}/></div>
             </details>}
           </div>
         </li>;

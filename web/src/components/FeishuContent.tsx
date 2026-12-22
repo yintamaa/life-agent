@@ -132,7 +132,7 @@ function MessageCard({ text, prefs }: { text: string; prefs: Preferences }) {
   return <details className="im-card" data-tone={card.tone} open={prefs.cards}>
     <summary>{card.title}</summary>
     <div>
-      <Md text={card.body} links={prefs.links} fallback={
+      <Md text={card.body} inline={prefs.inline} links={prefs.links} fallback={
         rows.map((line, i) => line === "——" ? <hr key={i} /> : <p key={i}>{cardLine(line, prefs.links)}</p>)
       }/>
       {card.incomplete && <small>{tr("历史卡片仅保留了部分内容")}</small>}
@@ -158,13 +158,13 @@ export function FeishuBody({ message: m, prefs, images, renderImage }: {
     return <CalendarCard text={m.text} links={prefs.links} cards={prefs.cards} fallback={card}/>;
   }
   const text = feishuPreview(m.text);
-  if (!images) return <Md text={text} links={prefs.links} cards={prefs.cards}
+  if (!images) return <Md text={text} inline={prefs.inline} links={prefs.links} cards={prefs.cards}
     fallback={<span className="bubble-text">{linked(text, prefs.links)}</span>}/>;
   const parts = text.split("[图片]");
   const used = Math.min(parts.length - 1, images);
   return <>{parts.map((part, i) => <Fragment key={i}>
     {i > 0 && (i <= images ? renderImage(i - 1, prefs.inline) : tr("[图片]"))}
-    <Md text={part} links={prefs.links} cards={prefs.cards} fallback={linked(part, prefs.links)}/>
+    <Md text={part} inline={prefs.inline} links={prefs.links} cards={prefs.cards} fallback={linked(part, prefs.links)}/>
   </Fragment>)}
     {Array.from({ length: images - used }, (_, i) => renderImage(used + i, prefs.inline))}
   </>;

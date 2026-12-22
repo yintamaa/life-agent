@@ -24,3 +24,12 @@ dialog.chat-gallery {
   width: 44px; height: 44px; background: rgb(24 24 24 / .8); color: white; border: 1px solid #fff6;
 }
 .chat-gallery .gallery-close:hover { background: black; }
+
+.chat-gallery .gallery-stage p button {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; min-height: 44px;
+  padding-inline: 14px; border-radius: 12px; background: #ffffff24; color: white;
+}
+@media (pointer: coarse) {
+  .chat-gallery footer { gap: 0; }
+  .chat-gallery footer :is(button,a) { width: 44px; height: 44px; }
+}

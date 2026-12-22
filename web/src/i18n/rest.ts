@@ -1,6 +1,10 @@
 export const rest = {
   // api
   "当前服务不支持正文搜索，请更新工作台或返回会话列表按标题查找": "Full-text search is unavailable on this server. Update the workbench or search by title in the session list.",
+  "查看大图 · {0}": "View image · {0}",
+  "重试加载图片 · {0}": "Retry loading image · {0}",
+  "无法预览此图片": "Preview unavailable",
+  "打开原链接": "Open original link",
   // ChatMedia
   "请选择非空且不超过": "Choose a nonempty file up to",
   "MB 的文件": "MB",

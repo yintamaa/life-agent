@@ -269,7 +269,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
         {r.pack ? <><StepLabel step={r.pack.plan.steps[i]}/>{typeof r.pack.plan.steps[i].args?.instruction === "string" && <p>{step.instruction}</p>}</> : <StepSummary step={step} display={display} onPeek={onPeek} />}
         {step.task_id && (!r.pack || r.pack.plan.steps[i].provider === "native.agent@1") && <button className="btn btn-ghost btn-sm" onClick={() => onPeek(step.task_id!)}>{i === r.current && phase === "plan_ready" ? tr("查看并批准计划") : tr("查看任务")}</button>}
         {!r.pack && step.previous?.map((id, j) => <button className="btn btn-ghost btn-sm" key={id} onClick={() => onPeek(id)}>{tr("第 {0} 次尝试", j + 1)}</button>)}
-        {step.output && <details><summary>{tr("查看结果")}</summary><Md text={step.fields?.text ?? step.output}/></details>}
+        {step.output && <details><summary>{tr("查看结果")}</summary><Md text={step.fields?.text ?? step.output} session={step.task_id}/></details>}
       </li>)}
     </ol>
     {r.pack && r.state === "waiting" && <ConfirmInputs pack={r.pack} current={r.current} steps={r.steps}/>}

@@ -4,7 +4,7 @@ import { ArrowLeft, History, X } from "lucide-react";
 import "./topics.css";
 
 export type Topic = { id: string; title: string; created: number };
-export type Line = { author: string; text: string; type?: string };
+export type Line = { seq?: number; author: string; text: string; type?: string };
 
 export function stripActions(text: string) {
   for (let start = text.lastIndexOf("```xiaoci"); start >= 0; start = start > 0 ? text.lastIndexOf("```xiaoci", start - 1) : -1) {
@@ -18,7 +18,7 @@ export function stripActions(text: string) {
 export function TopicHistory({ current, resume, list, read, renderLine }: {
   current?: string; resume: () => void;
   list: () => Promise<Topic[]>; read: (id: string) => Promise<Line[]>;
-  renderLine?: (line: Line) => ReactNode;
+  renderLine?: (line: Line, id: string) => ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const version = useRef(0);
@@ -57,7 +57,7 @@ export function TopicHistory({ current, resume, list, read, renderLine }: {
       <section key={selected?.id}>
         {loading ? <p role="status">{tr("读取中…")}</p> : error ? <p role="alert">{error}<button onClick={() => show(selected)}>{tr("重试")}</button></p>
           : selected ? lines.length ? lines.map((line, i) =>
-            <article key={i}><b>{line.author}</b>{renderLine?.(line) ?? <p>{line.text}</p>}</article>) : <p>{tr("暂无对话内容")}</p>
+            <article key={i}><b>{line.author}</b>{renderLine?.(line, selected.id) ?? <p>{line.text}</p>}</article>) : <p>{tr("暂无对话内容")}</p>
           : topics.length ? topics.map(topic =>
             <button key={topic.id} onClick={() => {
               if (topic.id !== current) return void show(topic);
