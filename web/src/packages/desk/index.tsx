@@ -2,28 +2,72 @@ import { useRef, type ReactNode } from "react";
 import { Activity, X } from "lucide-react";
 import "./desk.css";
 
+export * from "./queue";
+export * from "./continuity";
+export * from "./useKeyboardInset";
+
 export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => ref.current?.close();
   return <>
-    <button className="desk-trigger" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
-      <Activity size={16}/>{label}
+    <button ref={trigger} className="desk-trigger" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
+      <Activity size={16}/><span>{label}</span>
     </button>
     <dialog className="desk-drawer" ref={ref} aria-label="运行概览"
+      onClose={() => {
+        requestAnimationFrame(() => {
+          if (trigger.current?.isConnected && document.activeElement === document.body) {
+            trigger.current.focus({ preventScroll: true });
+          }
+        });
+      }}
       onClick={e => {
         if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left)
-          ref.current?.close();
+          close();
       }}>
-      <header>运行概览<button aria-label="关闭概览" onClick={() => ref.current?.close()}><X size={18}/></button></header>
-      {children(() => ref.current?.close())}
+      <header>运行概览<button aria-label="关闭概览" onClick={close}><X size={18}/></button></header>
+      {children(close)}
     </dialog>
   </>;
+}
+
+export function DeskTabs<T extends string>({
+  value,
+  onChange,
+  items,
+  label = "视图切换",
+}: {
+  value: T;
+  onChange: (next: T) => void;
+  items: Array<{ key: T; label: string; count?: number | string; alert?: boolean }>;
+  label?: string;
+}) {
+  return (
+    <div className="desk-switch" role="group" aria-label={label}>
+      {items.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          data-desk-safe-focus={value === item.key ? "true" : undefined}
+          aria-pressed={value === item.key}
+          onClick={() => onChange(item.key)}
+        >
+          <span>{item.label}</span>
+          {item.count !== undefined && (
+            <span className={`desk-tab-count${item.alert ? " is-alert" : ""}`}>{item.count}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function Overview({ title, meta, children, mascot }: {
   title: string; meta: ReactNode; children: ReactNode; mascot: ReactNode;
 }) {
   return <section className="desk-landscape">
-    <div><div className="desk-meta">{meta}</div><h1>{title}</h1>{children}</div>
+    <div><div className="desk-meta">{meta}</div><h1 tabIndex={-1} data-desk-safe-focus="true">{title}</h1>{children}</div>
     <div className="desk-art" aria-hidden="true">
       <svg viewBox="0 0 420 160" preserveAspectRatio="xMaxYMax meet">
         <circle cx="298" cy="67" r="42" fill="#efac63"/>

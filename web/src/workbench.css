@@ -113,7 +113,7 @@
 
 /* Standalone conversation. Keep the full-width header and a readable transcript. */
 .session-page { position: relative; container-type: inline-size; }
-.session-page .session-back { position: absolute; top: 18px; left: 16px; color: var(--text-2); }
+.session-page .session-back { position: absolute; top: 14px; left: 12px; width: 36px; height: 36px; color: var(--text-2); }
 .session-page .task-head { padding: 12px 24px 12px 56px; min-height: 64px; }
 .session-page .thread-name { font-size: 16px; font-weight: 650; }
 .session-page .task-workdir { padding-left: 56px; }
@@ -135,8 +135,8 @@
 .session-page .outside-actions { color: var(--muted); }
 @container (max-width: 600px) {
   .session-page .task-detail { --gutter: 14px; }
-  .session-page .session-back { left: 8px; }
-  .session-page .task-head { padding-inline: 42px 12px; }
+  .session-page .session-back { top: 10px; left: 8px; width: 44px; height: 44px; }
+  .session-page .task-head { padding-inline: 58px 12px; }
   .session-page .task-workdir { padding-left: 14px; }
   .session-page .composer textarea { font-size: 16px; }
 }

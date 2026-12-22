@@ -102,7 +102,7 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
   );
 }
 
-function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
+function NoteCard({ n, onPeek, onChanged, focused }: { n: Note; onPeek: (id: string) => void; onChanged: () => void; focused?: boolean }) {
   const col = column(n);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
@@ -116,7 +116,7 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
   const checkOf = (c: string, i: number) =>
     n.checks.find((x) => x.criterion === c) ?? (n.checks.length === n.done_when.length ? n.checks[i] : undefined);
   return (
-    <li className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}`}>
+    <li data-note-id={n.id} tabIndex={-1} className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}${focused ? " is-focused-note" : ""}`}>
       <div className="note-head">
         <span className="note-title">{n.title}</span>
         {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
@@ -174,8 +174,13 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
   );
 }
 
-function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
+function Wall({ notes, onPeek, onChanged, focusedNoteId }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void; focusedNoteId?: string }) {
   const [showClosed, setShowClosed] = useState(false);
+  useEffect(() => {
+    if (focusedNoteId && notes.some((n) => n.id === focusedNoteId && column(n) === "closed")) {
+      setShowClosed(true);
+    }
+  }, [focusedNoteId, notes]);
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
   if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
   return (
@@ -194,7 +199,7 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
               <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
-              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
+              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} focused={focusedNoteId === n.id} />)}
             </ul>
           </section>
         );
@@ -326,8 +331,9 @@ async function readTopic(id: string) {
   }
 }
 
-export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+export function AssistantPage({ onCountsChanged, onPeek, peek, resume, focusNote }: {
   resume?: boolean;
+  focusNote?: string;
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
@@ -354,7 +360,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
+  const [tab, setTab] = useState<"chat" | "wall" | "team">(focusNote ? "wall" : "chat");
+  const [focusedNoteId, setFocusedNoteId] = useState<string>("");
+  const consumedFocusNote = useRef<string | undefined>(undefined);
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
@@ -435,6 +443,20 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
 
   const m = mood(state);
   const notes = state?.notes ?? [];
+  const hasState = !!state;
+  useEffect(() => {
+    if (!focusNote || consumedFocusNote.current === focusNote || !hasState) return;
+    consumedFocusNote.current = focusNote;
+    setTab("wall");
+    setFocusedNoteId(focusNote);
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusNote)}"]`);
+      target?.scrollIntoView({ block: "nearest" });
+      target?.focus({ preventScroll: true });
+    });
+    const timer = setTimeout(() => setFocusedNoteId(""), 2000);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+  }, [focusNote, hasState]);
   const needs = notes.filter((n) => column(n) === "needs").length;
   const ready = models.available ?? false;
   function showCurrent() {
@@ -534,7 +556,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           </div>
         </section>
         <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+          <Wall notes={notes} onPeek={onPeek} onChanged={changed} focusedNoteId={focusedNoteId} />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
           <div className="role-board">

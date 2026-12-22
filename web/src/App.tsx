@@ -1,9 +1,10 @@
 import { deskPreview } from "./lib/deskPreview";
+import { buildTodayQueue, useSoftKeyboardOpen, type FeedState } from "./packages/desk";
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
@@ -17,11 +18,10 @@ import { MessagesPage } from "./components/MessagesPage";
 import type { PickerPosition } from "./components/SessionList";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
-import { isLead } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { SessionFilter } from "./lib/sessionList";
-import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
+import type { Approval, AssistantState, Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
@@ -56,23 +56,28 @@ const parseHash = () => {
 export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
+  const softKeyboard = useSoftKeyboardOpen();
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
-    history.state?.sessionPicker ? "最近" : null);
+    history.state?.sessionPicker ? (history.state.sessionPickerFilter || "最近") : null);
   // Android WebView delegates system Back to browser history. Give the
   // full-screen picker its own entry without replacing the underlying route.
   // Keep only the latest return position in memory. Don't persist search terms in URLs or history.
   const [returnTo, setReturnTo] = useState<{ key: number; position: PickerPosition }>();
-  const browseSessions = () => {
-    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker)
-      history.pushState({ ...history.state, sessionPicker: Date.now() }, "");
-    setSearch("最近");
+  const browseSessions = (initial: SessionFilter = "最近") => {
+    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker) {
+      history.pushState({ sessionPicker: Date.now(), sessionPickerFilter: initial }, "");
+    }
+    setSearch(initial);
   };
   const closeSearch = () => {
     if (history.state?.sessionPicker) history.back();
     else setSearch(null);
   };
   useEffect(() => {
-    const restore = () => setSearch(history.state?.sessionPicker ? "最近" : null);
+    const restore = () => {
+      setHash(parseHash());
+      setSearch(history.state?.sessionPicker ? (history.state.sessionPickerFilter || "最近") : null);
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
@@ -89,26 +94,74 @@ export default function App() {
   const preview = hash.params.get("agent");
   const peek = preview && preview !== session ? preview : null;
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
-  // One fetch of the open tasks feeds both the rail's mood and the home page.
-  // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
-  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
-  // Sessions you run yourself on each machine (null until the first answer).
-  const [outside, setOutside] = useState<OutsideSession[] | null>(null);
-  // An older periodic request must not overwrite a newly confirmed connection.
+
+  // Four independent work feeds shared by badges, mood and Today so counts never drift.
+  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: FeedState }>({ tasks: [], state: "loading" });
+  const [approvalsFeed, setApprovalsFeed] = useState<{ items: Approval[]; state: FeedState }>({ items: [], state: "loading" });
+  const [assistantFeed, setAssistantFeed] = useState<{ data: AssistantState | undefined; state: FeedState }>({ data: undefined, state: "loading" });
+  const [outsideFeed, setOutsideFeed] = useState<{ items: OutsideSession[] | null; state: FeedState }>({ items: null, state: "loading" });
+
+  // Older periodic responses must not overwrite newer snapshots.
   const outsideSeq = useRef(0);
+  const tasksSeq = useRef(0);
+  const approvalsSeq = useRef(0);
+  const assistantSeq = useRef(0);
+
   const refreshOutside = useCallback(async () => {
     const seq = ++outsideSeq.current;
     try {
       const list = await api.outside();
-      if (seq === outsideSeq.current) setOutside(list);
-    } catch { /* retain the last snapshot until the next refresh */ }
+      if (seq === outsideSeq.current) setOutsideFeed({ items: list, state: "ok" });
+    } catch (e) {
+      if (seq !== outsideSeq.current) return;
+      const off = e instanceof ApiError && e.status === 503;
+      setOutsideFeed(prev => ({ items: off ? [] : prev.items, state: off ? "off" : "error" }));
+    }
   }, []);
+
+  const refreshTasks = useCallback(async () => {
+    const seq = ++tasksSeq.current;
+    try {
+      const [manual, automatic] = await Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")]);
+      if (seq === tasksSeq.current) setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" });
+    } catch (e) {
+      if (seq !== tasksSeq.current) return;
+      const off = e instanceof ApiError && e.status === 503;
+      setTaskFeed(prev => ({ tasks: off ? [] : prev.tasks, state: off ? "off" : "error" }));
+    }
+  }, []);
+
+  const refreshApprovals = useCallback(async () => {
+    const seq = ++approvalsSeq.current;
+    try {
+      const list = await api.approvals(true);
+      if (seq === approvalsSeq.current) setApprovalsFeed({ items: list.filter(x => x.status === "pending"), state: "ok" });
+    } catch (e) {
+      if (seq !== approvalsSeq.current) return;
+      const off = e instanceof ApiError && e.status === 503;
+      setApprovalsFeed(prev => ({ items: off ? [] : prev.items, state: off ? "off" : "error" }));
+    }
+  }, []);
+
+  const refreshAssistant = useCallback(async () => {
+    const seq = ++assistantSeq.current;
+    try {
+      const data = await api.assistant();
+      if (seq === assistantSeq.current) setAssistantFeed({ data, state: "ok" });
+    } catch (e) {
+      if (seq !== assistantSeq.current) return;
+      const off = e instanceof ApiError && e.status === 503;
+      // Preserve last assistant snapshot on transient 500 so notes don't silently vanish.
+      setAssistantFeed(prev => ({ data: off ? undefined : prev.data, state: off ? "off" : "error" }));
+    }
+  }, []);
+
   const loadWork = useCallback(() => {
     void refreshOutside();
-    return Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")])
-      .then(([manual, automatic]) => setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" }))
-      .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
-  }, [refreshOutside]);
+    void refreshApprovals();
+    void refreshAssistant();
+    return refreshTasks();
+  }, [refreshOutside, refreshApprovals, refreshAssistant, refreshTasks]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -161,12 +214,13 @@ export default function App() {
   };
   // Push a distinct entry for each selection, including previews. Only go back
   // from a page we pushed ourselves; pasted deep links must stay in the app.
-  const visit = (target: string) => {
+  const visit = (target: string, extraState?: Record<string, unknown>) => {
     if (target === location.hash) return;
-    history.pushState({ sessionFrom: location.hash }, "", target);
+    history.pushState({ sessionFrom: location.hash, ...extraState }, "", target);
     setHash(parseHash());
   };
   const openFull = (id: string) => visit(`#/session?id=${encodeURIComponent(id)}`);
+  const openNote = (noteId: string) => visit(`#/xiaoci?note=${encodeURIComponent(noteId)}`);
   const closeDetail = useCallback(() => {
     const from = history.state?.sessionFrom;
     const { route, params } = parseHash();
@@ -186,8 +240,16 @@ export default function App() {
       return;
     }
     const { route, params } = parseHash();
+    const switchingPreview = params.has("agent");
     params.set("agent", id);
-    visit(`#/${route}?${params}`);
+    const target = `#/${route}?${params}`;
+    if (switchingPreview) {
+      // Keep original sessionFrom pointing back to Today so closing preview always pops to Today.
+      history.replaceState({ ...history.state, previewToken: Date.now() }, "", target);
+      setHash(parseHash());
+    } else {
+      visit(target, { previewToken: Date.now() });
+    }
   };
   // Rows in the rail and on Today mix independent sessions and delegated work.
   const openRow = (id: string) => {
@@ -197,23 +259,37 @@ export default function App() {
     else openFull(id);
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
-  const approvals = counts?.approvals ?? 0;
-  const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (deskPreview
-    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
-    : counts?.needs ?? 0);
-  // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
+
   const ts = taskFeed.tasks;
+  const outside = outsideFeed.items;
   const sessions = useSessions(ts, outside, agentTitles, nodes);
+  const needsNotes = useMemo(
+    () => (assistantFeed.data?.notes ?? []).filter(n => n.state === "needs_user"),
+    [assistantFeed.data],
+  );
+  const manualEntries = useMemo(() => sessions.allEntries.filter(a => !a.automatic), [sessions.allEntries]);
+  const hiddenIds = useMemo(() => new Set(sessions.allEntries.filter(a => a.hidden).map(a => a.id)), [sessions.allEntries]);
+  const todayQueue = useMemo(() => buildTodayQueue({
+    approvals: approvalsFeed.items,
+    notes: needsNotes,
+    tasks: ts,
+    outside,
+    manualEntries,
+    hiddenIds,
+  }), [approvalsFeed.items, needsNotes, ts, outside, manualEntries, hiddenIds]);
+
+  const notesNeeds = assistantFeed.state === "loading" ? (counts?.notes_needs ?? 0) : needsNotes.length;
+  // Both default `/` and `/?ui=2` use the exact same Today decision count (excluding messages).
+  const homeBadge = todayQueue.decisionCount;
   const mood = readMood({
-    approvals,
-    notes: notesNeeds,
-    plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
-    failed: ts.filter((t) => t.status === "failed").length,
-    running: ts.filter((t) => !t.automatic && (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
-      + (outside ?? []).filter((o) => o.state === "working").length,
+    approvals: todayQueue.internalApprovalCount,
+    notes: needsNotes.length,
+    plans: todayQueue.decisions.filter(d => d.kind === "plan").length,
+    failed: todayQueue.decisions.filter(d => d.kind === "failed").length,
+    running: todayQueue.runningCount,
     needs: counts?.needs ?? 0,
-    mentions: counts?.mention ?? 0, sourceErrors,
+    mentions: counts?.mention ?? 0,
+    sourceErrors,
   }).mood;
   const openConversation = (c: Conversation) => { navigate("messages"); setJumpTo({ id: c.id, nonce: Date.now(), conv: c }); };
 
@@ -228,11 +304,11 @@ export default function App() {
   const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
   return (
-    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
+    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}${softKeyboard ? " has-soft-keyboard" : ""}`}>
       {hubError && <div role="alert" className="hub-error">{hubError}，数据可能不完整，正在重试</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
-        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
+        memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={todayQueue.internalApprovalCount > 0} />
       {!session && <main className="main">
         {route === "new" ? (
           <HandoffModal newSession onClose={closeDetail} onRun={() => {}} onCreated={t => {
@@ -245,16 +321,21 @@ export default function App() {
         ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
-          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
-            onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
+          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} peek={peek} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            tasks={taskFeed.tasks} tasksState={taskFeed.state}
+            approvalsState={approvalsFeed.state}
+            assistant={assistantFeed.data} assistantState={assistantFeed.state}
+            outsideState={outsideFeed.state}
+            todayQueue={todayQueue}
+            onRefreshTasks={loadWork} sessions={sessions} onSessions={browseSessions}
+            onOpenTask={openFull} onOpenNote={openNote} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
           <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
-            onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
+          <AssistantPage resume={hash.params.get("topic") === "current"} focusNote={hash.params.get("note") || undefined} onPeek={openPreview} peek={peek}
+            onCountsChanged={() => { api.counts().then(setCounts).catch(() => {}); void refreshAssistant(); }} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
@@ -283,7 +364,7 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={browseSessions}>
+        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => browseSessions("最近")}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
