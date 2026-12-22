@@ -42,6 +42,9 @@ class WelcomeActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var previous: Hub
     @Volatile private var enrollment: Enrollment? = null
+    private var discovery: HubDiscovery? = null
+    private var active = false
+    private lateinit var nearby: LinearLayout
     private var manual = false
     private var entry = ""
     private var relay = ""
@@ -68,7 +71,42 @@ class WelcomeActivity : Activity() {
         render()
     }
 
+    override fun onStart() {
+        super.onStart()
+        active = true
+        browse()
+    }
+
+    override fun onStop() {
+        active = false
+        discovery?.close()
+        discovery = null
+        super.onStop()
+    }
+
+    private fun browse() {
+        if (!active || manual || enrollment != null || !::nearby.isInitialized) return
+        discovery?.close()
+        discovery = HubDiscovery(this) { rows, hint ->
+            nearby.removeAllViews()
+            if (rows.isEmpty()) {
+                nearby.addView(TextView(this).apply {
+                    setTextColor(muted)
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    text = hint
+                }, MATCH_PARENT, WRAP_CONTENT)
+            }
+            rows.forEach { row ->
+                action("申请加入 · 小刺 ${row.label} · ${row.path.title}", parent = nearby) { start(row.invite) }
+            }
+            action("刷新附近的 Hub", plain = true, parent = nearby) { browse() }
+        }.also { it.start() }
+    }
+
     private fun layout(hero: Boolean) {
+        discovery?.close()
+        discovery = null
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -81,7 +119,7 @@ class WelcomeActivity : Activity() {
                 dp(when (resources.configuration.screenHeightDp) {
                     in 0..549 -> 96
                     in 550..599 -> 130
-                    else -> 280
+                    else -> 188
                 })))
         }
         column = LinearLayout(this).apply {
@@ -104,7 +142,7 @@ class WelcomeActivity : Activity() {
             return
         }
         label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
-        label("在电脑工作台右上角打开「设备配对」。\n用手机扫码，再回电脑确认。", 15)
+        label("电脑打开「设备配对」，允许附近设备发现。选择相同标记，回电脑确认。", 15)
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
         if (error.isNotEmpty()) feedback(error)
         space(16)
@@ -118,7 +156,11 @@ class WelcomeActivity : Activity() {
             }
         }
         action("输入配对码或粘贴邀请") { retryInvite = null; manual = true; render() }
-        label("用手机流量时，在电脑选「跨网连接」。", 14)
+        nearby = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        space(12)
+        column.addView(nearby, MATCH_PARENT, WRAP_CONTENT)
+        browse()
+        label("用手机流量时，连接两端的 Tailscale，或在电脑选「跨网连接」。", 14)
         if (previous.configured) {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
             action(cancel, plain = true) { finish() }
@@ -350,7 +392,7 @@ class WelcomeActivity : Activity() {
                 attempt.cancel()
                 post(attempt) {
                     val identity = ConnectionIssue.identityFailure(e)
-                    if (!manual && e is java.io.IOException && !identity) retryInvite = invite
+                    if (!manual && !invite.code.startsWith("moki-") && e is java.io.IOException && !identity) retryInvite = invite
                     fail(when {
                         e is PairError -> e.message.orEmpty()
                         identity -> "无法核实工作台身份，请在电脑重新生成配对码。"
@@ -472,8 +514,8 @@ class WelcomeActivity : Activity() {
         return view
     }
 
-    private fun action(title: String, primary: Boolean = false, plain: Boolean = false, run: () -> Unit) {
-        column.addView(Button(this).apply {
+    private fun action(title: String, primary: Boolean = false, plain: Boolean = false, parent: LinearLayout = column, run: () -> Unit) {
+        parent.addView(Button(this).apply {
             text = title
             isAllCaps = false
             textSize = 16f

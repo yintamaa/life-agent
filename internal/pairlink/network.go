@@ -22,8 +22,9 @@ import (
 
 type transportKey struct{}
 type usage struct {
-	path pairing.Path
-	seen time.Time
+	path     pairing.Path
+	seen     time.Time
+	verified map[pairing.Path]time.Time
 }
 
 func pathOf(r *http.Request) pairing.Path {
@@ -39,6 +40,10 @@ func (h *Hub) markUse(id string, p pairing.Path, work bool) {
 	}
 	v := h.lan.lastUse[id]
 	v.seen = time.Now()
+	if v.verified == nil {
+		v.verified = map[pairing.Path]time.Time{}
+	}
+	v.verified[p] = v.seen
 	if work {
 		v.path = p
 	}
@@ -90,11 +95,15 @@ func verifiedTailscaleIP(ips []string, candidate string) string {
 }
 
 func tailscaleCommand(ctx context.Context) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "tailscale", "ip", "-4")
+	return tailCommand(ctx, "ip", "-4")
+}
+
+func tailCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "tailscale", args...)
 	if goruntime.GOOS == "darwin" {
 		// A Finder-launched Hub may not inherit the shell's CLI directory.
 		if cmd.Err != nil {
-			cmd = exec.CommandContext(ctx, "/Applications/Tailscale.app/Contents/MacOS/Tailscale", "ip", "-4")
+			cmd = exec.CommandContext(ctx, "/Applications/Tailscale.app/Contents/MacOS/Tailscale", args...)
 		}
 		// The macOS binary also contains the GUI. A background Hub does
 		// not have a terminal and must explicitly request CLI mode.
@@ -183,6 +192,7 @@ func (h *Hub) reconcile(ips []string) {
 		h.lan.problem = "原网络不可用，正在重试。可选择其他网络。"
 	}
 	if current := h.routes(); previous != current {
+		h.hide()
 		h.lan.checks = nil
 		if h.lan.code != "" && !h.relayOnly() {
 			bound, _, err := pairing.ParseInvite(h.lan.code)

@@ -11,6 +11,8 @@ struct WelcomeView: View {
     let save: (Hub) throws -> Void
     let cancel: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var discovery = HubDiscovery()
     @State private var manual = false
     @State private var entry = ""
     @State private var relay = ""
@@ -46,7 +48,7 @@ struct WelcomeView: View {
                 VStack(spacing: 0) {
                     if !manual && attempt == nil && cancel == nil && error.isEmpty {
                         Image(dark ? "sunset_night" : "sunset").resizable().scaledToFill()
-                            .frame(width: bounds.size.width, height: min(bounds.size.width * 5 / 8, bounds.size.height < 600 ? 130 : 280))
+                            .frame(width: bounds.size.width, height: min(bounds.size.width * 5 / 8, bounds.size.height < 600 ? 130 : 188))
                             .clipped().accessibilityHidden(true)
                     }
                     Spacer(minLength: 12)
@@ -57,13 +59,26 @@ struct WelcomeView: View {
                             manualEntry
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
-                            Text("在电脑工作台右上角打开「设备配对」。\n用手机扫码，再回电脑确认。").lineSpacing(3)
+                            Text("电脑打开「设备配对」，允许附近设备发现。选择相同标记，回电脑确认。").lineSpacing(3)
                             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
                             action("扫码连接", primary: retry == nil) { retry = nil; error = ""; scanning = true }
                             action("输入配对码或粘贴邀请") { retry = nil; error = ""; manualHint = false; manual = true }
-                            Text("用手机流量时，在电脑选「跨网连接」。").font(.footnote)
+                            VStack(spacing: 6) {
+                                if discovery.rows.isEmpty { Text(discovery.hint).font(.footnote) }
+                                ForEach(discovery.rows) { row in
+                                    action("申请加入 · 小刺 \(row.label) · \(row.path.rawValue)") { start(row.invite) }
+                                }
+                                action("刷新附近的 Hub", plain: true) { discovery.start() }
+                            }
+                            .onAppear { if phase == .active { discovery.start() } }
+                            .onDisappear { discovery.stop() }
+                            .onChange(of: phase) { value in
+                                if value == .active && !scanning { discovery.start() }
+                                else if value == .background { discovery.stop() }
+                            }
+                            Text("用手机流量时，连接两端的 Tailscale，或在电脑选「跨网连接」。").font(.footnote)
                             if let cancel { action("保留当前连接", plain: true, perform: cancel) }
                             UpdateButton().buttonStyle(.plain).foregroundStyle(ink)
                         }
@@ -252,10 +267,12 @@ struct WelcomeView: View {
                     guard !Task.isCancelled, attempt === request else { return }
                     let failure = error as? PhoneError ?? .network
                     if failure == .network {
-                        if !manual { retry = invite }
+                        if !manual && !invite.code.hasPrefix("moki-") { retry = invite }
                         self.error = invite.code.count == 9 ?
                             "未连上电脑。请确认电脑的中继在线、邀请未过期，再试一次。" :
                             "未连上电脑。请连接同一网络，或在电脑选「跨网连接」重新扫码。"
+                    } else if failure == .expired && invite.code.hasPrefix("moki-") {
+                        self.error = "本次发现已结束，请在电脑重新允许发现或扫码。"
                     } else { self.error = failure.localizedDescription }
                     stop()
                 }

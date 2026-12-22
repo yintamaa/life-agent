@@ -224,14 +224,17 @@ try {
   // each confirmation without granting or switching any real devices.
   const ids = ["a".repeat(64), "b".repeat(64)];
   await page.route("**/api/this-node", async route => {
-    if (route.request().method() !== "GET") return route.fallback();
-    const response = await route.fetch();
+    const req = route.request();
+    if (req.method() !== "GET" && req.postDataJSON().Op !== "browse") return route.fallback();
+    const response = await context.request.get(req.url(), { headers:{"X-Lifeagent-Admin":"1"} });
     const data = await response.json();
+    data.Nearby = [{ ID:"moki-abcdef123456abcdef123456", Label:"ABCDEF", Path:"lan", Address:"https://192.168.1.8:32160" }];
     data.Peers = ids.map(ID => ({ID, Name: "工作电脑", Address: "https://relay.example.org", Relay: true}));
     return route.fulfill({ response, json: data });
   });
   await panel.locator("#node-tab").click();
   await panel.locator("#digits").waitFor();
+  await panel.locator("#found").getByText("小刺 ABCDEF · 局域网").waitFor();
   await panel.locator("#digits").fill("CODE");
   await drawer.locator(".language-toggle").click();
   assert.equal(await panel.locator("#digits").inputValue(), "CODE");

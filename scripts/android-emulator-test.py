@@ -63,6 +63,7 @@ component = package + "/.MainActivity"
 adb("install", "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
+find("刷新附近的 Hub")
 find("检查更新 · ", tap=True, match="contains")
 find("小刺 Moki · ", match="contains")
 find("关闭", tap=True)

@@ -15,6 +15,7 @@ import (
 )
 
 type Peer struct {
+	Verified            []pairing.Path `json:",omitempty"`
 	Routes              pairing.Routes `json:",omitzero"`
 	Path                pairing.Path   `json:",omitempty"`
 	Platform            string         `json:",omitempty"`
@@ -108,6 +109,7 @@ func (s *state) request(p Peer, verify string) Request {
 }
 
 type Action struct {
+	Discover                      bool
 	UseDefault                    bool
 	EnablePaths                   bool // explicit private access when setting up a relay
 	Single                        bool
@@ -116,8 +118,9 @@ type Action struct {
 	Relay                         bool
 }
 type View struct {
-	DefaultRelay                              string `json:",omitempty"`
-	Managed                                   bool   `json:",omitempty"`
+	Nearby                                    []pairing.Nearby `json:",omitempty"`
+	DefaultRelay                              string           `json:",omitempty"`
+	Managed                                   bool             `json:",omitempty"`
 	Checks                                    []pairing.Check
 	Auto                                      bool
 	Network                                   *Network

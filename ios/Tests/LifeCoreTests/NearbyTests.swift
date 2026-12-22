@@ -1,0 +1,35 @@
+import XCTest
+@testable import LifeCore
+
+final class NearbyTests: XCTestCase {
+    func testLanOnlyUpgradeAndVpnFailureHaveDifferentNextSteps() {
+        func report(_ state: Reach) -> LinkReport {
+            LinkReport(checks: [PathCheck(path: .lan, state: .online),
+                                PathCheck(path: .tailscale, state: state),
+                                PathCheck(path: .relay, state: .missing)], at: Date())
+        }
+        XCTAssertTrue(report(.missing).guidance.contains("启用两种直连"))
+        XCTAssertTrue(report(.offline).guidance.contains("暂时连不上"))
+        XCTAssertTrue(report(.online).guidance.contains("已就绪"))
+    }
+
+    func testPublicLabelsCannotBecomeTrustedInvites() throws {
+        let id = "moki-abcdef123456abcdef123456"
+        let lan = try XCTUnwrap(NearbyHub(name: id, host: "192.168.1.8", port: 32160, path: .lan))
+        XCTAssertEqual(lan.label, "ABCDEF")
+        XCTAssertEqual(lan.invite.origin.absoluteString, "https://192.168.1.8:32160")
+        XCTAssertNil(lan.invite.pin)
+        XCTAssertThrowsError(try Invite(id))
+        let bytes = Data("MOKI1 \(id) 32191".utf8)
+        XCTAssertEqual(NearbyHub.tail(bytes, host: "100.64.2.18")?.path, .tailscale)
+        XCTAssertNil(NearbyHub.tail(bytes, host: "192.168.1.8"))
+        XCTAssertNil(NearbyHub.tail(bytes + Data([0]), host: "100.64.2.18"))
+        XCTAssertNil(NearbyHub(name: id, host: "192.168.1.8", port: 80, path: .lan))
+        for host in ["8.8.8.8", "example.org", "192.168.1.8/path", "100.64.2.18"] {
+            XCTAssertNil(NearbyHub(name: id, host: host, port: 32160, path: .lan))
+        }
+        for bad in ["", "moki-", "moki-ABCDEF123456abcdef123456", id + " ", "G008B03NQK8N"] {
+            XCTAssertNil(NearbyHub(name: bad, host: "192.168.1.8", port: 32160, path: .lan))
+        }
+    }
+}

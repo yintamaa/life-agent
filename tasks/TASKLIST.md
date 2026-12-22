@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-160 | 电脑和手机发现可加入的 Hub，恢复 Tailscale 直连 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 检查现用线路，接入附近申请与手动配对回退 |
+| TASK-160 | 电脑和手机发现可加入的 Hub，恢复 Tailscale 直连 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 本机已启用两种直连，三端接入限时发现，跟进正式包和实机验收 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 隔离 Hub 与 Chrome 四入口、切换和草稿恢复通过，待正式 Hub 空闲切换复验 |
 | TASK-157 | 手机会话列表让出首屏空间，沿用原工作台动态样式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-157.md) | 本机页面已热更新。360 × 680 多项目样例首屏 3 条增至 5 条，待原生复验 |
 | TASK-156 | 小刺品牌区与会话图片预览 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-156.md) | 保留现有形象与首页，先改品牌区，再解决图片只显示路径的问题 |

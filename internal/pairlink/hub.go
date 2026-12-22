@@ -85,6 +85,11 @@ func (h *Hub) view() View {
 		}
 		if p.Mobile {
 			last := h.lan.lastUse[p.ID]
+			for _, path := range pairing.Paths() {
+				if time.Since(last.verified[path]) < 55*time.Second {
+					p.Verified = append(p.Verified, path)
+				}
+			}
 			p.Online = len(h.lan.requests[p.ID]) > 0 || time.Since(last.seen) < 55*time.Second
 			if last.path != "" {
 				p.Path = last.path
@@ -110,10 +115,24 @@ func (h *Hub) act(a Action) error {
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
 	case "invite":
+		if a.Discover && (a.Relay || a.Address == "" || len(h.pending) > 0) {
+			return errors.New("请先处理待确认的设备，再选择直连网络允许发现")
+		}
 		if a.Relay || a.Address == "" && len(privateIPs()) == 0 && h.data.Address != "" {
 			return h.relayInvite()
 		}
-		return h.invite(a.Address, !a.Single)
+		if err := h.invite(a.Address, !a.Single); err != nil {
+			return err
+		}
+		if a.Discover {
+			return h.publish()
+		}
+		return nil
+	case "show-nearby":
+		return h.publish()
+	case "hide-nearby":
+		h.hide()
+		return nil
 	case "paths":
 		if len(h.data.Peers) == 0 && h.lan.code == "" {
 			return errors.New("请先生成配对码")
@@ -436,7 +455,7 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 	if path == pairing.Relay && addr != h.data.Address {
 		return errors.New("中继已停用")
 	}
-	if v.Op == "pair" {
+	if v.Op == "pair" || v.Op == "nearby" {
 		h.prune()
 		if time.Since(h.last) < time.Second || len(h.pending) >= 10 {
 			return errors.New("请求频繁，请稍后重试")
@@ -448,6 +467,13 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 		}
 		limited := h.validInvite(v.Code) && (lan && !h.relayOnly() || path == pairing.Relay && h.relayOnly())
 		legacy := !lan && (path != pairing.Relay || !h.data.Managed) && v.Code == h.data.Code
+		if v.Op == "nearby" {
+			legacy = false
+			limited = lan && h.takeBeacon(v.Code, path)
+			if !limited {
+				return errors.New("本次发现已结束，请在目标电脑重新允许发现或输入配对码")
+			}
+		}
 		if (!limited && !legacy) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
 			return errors.New("匹配码或节点名无效")
 		}

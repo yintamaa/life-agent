@@ -20,9 +20,11 @@ import (
 const LocalHub = "http://127.0.0.1:7788"
 
 type Node struct {
-	local  *node.Node
-	attach func(bool)
-	self   string
+	browser *browser
+	host    *Hub
+	local   *node.Node
+	attach  func(bool)
+	self    string
 	*state
 	ctx                context.Context
 	cfg                node.Config
@@ -49,7 +51,11 @@ func (h *Hub) NewEmbedded(cfg node.Config, exe string, local *node.Node, attach 
 	h.embedded = true
 	h.localName = local.Name()
 	h.Unlock()
-	return newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID)
+	n, err := newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID)
+	if err == nil {
+		n.host = h
+	}
+	return n, err
 }
 
 func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local *node.Node, attach func(bool), self string) (*Node, error) {
@@ -112,6 +118,9 @@ func (n *Node) view() View {
 	defer n.Unlock()
 	n.prune()
 	v := View{Role: "node", DefaultRelay: n.defaultAddress, Name: n.cfg.Name, ShortID: n.id.ID[:10], Active: n.data.Active, Status: "未连接"}
+	if n.browser != nil {
+		v.Nearby = n.browser.list.Live(time.Now())
+	}
 	if n.running != nil {
 		v.Status = "连接中，离线时自动重试"
 		if n.running.Client == nil || n.running.Online() {
@@ -201,16 +210,31 @@ func (n *Node) act(a Action) error {
 	next := n.data
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
+	case "rescan":
+		if n.browser != nil {
+			n.browser.cancel()
+			n.browser = nil
+		}
+		fallthrough
+	case "browse":
+		n.browse()
+		return nil
 	case "check":
 		if n.running != nil && n.running.paths != nil {
 			n.running.paths.refresh()
 		}
 		return nil
-	case "pair":
+	case "pair", "nearby":
 		raw := strings.TrimSpace(a.Code)
 		code := strings.NewReplacer(" ", "", "-", "").Replace(raw)
 		p := Peer{Address: a.Address, Relay: a.Relay}
-		if a.Address == "" && !a.Relay && strings.HasPrefix(raw, pairing.RelayPrefix) {
+		if a.Op == "nearby" {
+			if n.browser == nil || !slices.ContainsFunc(n.browser.list.Live(time.Now()), func(c pairing.Nearby) bool { return c.ID == a.ID && c.Address == a.Address }) {
+				return errors.New("工作台已离开，请刷新或输入配对码")
+			}
+			p = Peer{Address: a.Address, LAN: true}
+			code = a.ID
+		} else if a.Address == "" && !a.Relay && strings.HasPrefix(raw, pairing.RelayPrefix) {
 			invite, err := pairing.ParseRelayInvite(raw)
 			if err != nil {
 				return err
@@ -232,7 +256,7 @@ func (n *Node) act(a Action) error {
 		} else if len(code) != 9 || !routePattern.MatchString(code) {
 			return errors.New("请输入九位匹配码")
 		}
-		ch, reply, err := n.connect(n.ctx, p, "pair", code)
+		ch, reply, err := n.connect(n.ctx, p, a.Op, code)
 		if err != nil {
 			return err
 		}
@@ -389,4 +413,12 @@ func (n *Node) stop() {
 		n.running = nil
 	}
 }
-func (n *Node) Close() { n.Lock(); defer n.Unlock(); n.stop() }
+func (n *Node) Close() {
+	n.Lock()
+	defer n.Unlock()
+	if n.browser != nil {
+		n.browser.cancel()
+		n.browser = nil
+	}
+	n.stop()
+}

@@ -21,6 +21,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(ready, app.alerts.firstMatch.exists ? app.alerts.firstMatch.label : "未进入配对页")
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
+        XCTAssertTrue(app.buttons["刷新附近的 Hub"].waitForExistence(timeout: 5))
         checkUpdateEntry(app)
         app.buttons["输入配对码或粘贴邀请"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]
