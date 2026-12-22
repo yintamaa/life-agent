@@ -220,6 +220,8 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 ## 节点配对
 
+[TASK-160](../../tasks/context/TASK-160.md) 的手机工作台在 React 挂载前调用 `web/src/packages/phone` 的 `resetPhoneMenuOnLoad()`。同一台 Hub 重新配对时，WebView 可能保留「更多」的历史状态，原生端却已清掉上一页。仅在已配对手机重新载入带此状态的文档时丢弃这条临时状态，保留当前网址。普通浏览器和同一文档内从手机设置返回的路径不变。
+
 独立包 `github.com/yintamaa/life-agent/pkg/pairing` 只用 Go 标准库。首次用 `seed := pairing.NewSeed()` 创建设备身份，宿主私密保存并在重启时复用。调用 `id, err := pairing.FromSeed(seed)`，检查错误后用 `ch, err := id.Connect(ctx, conn, server, pin)` 建立双向 TLS 1.3。宿主提供有超时的 `net.Conn`，处理错误并关闭连接。第一次没有 pin 时只能进入待核对流程。双方通过独立可信页面交叉核对 `ch.Verify` 的前后六位，核对成功才允许信任 `ch.Peer`。后续节点固定 Hub 身份，Hub 按客户端证书指纹和节点名核对授权。宿主实现过期、撤销、原子存储与重连。
 
 `internal/pairlink` 复用项目现有 WebSocket 依赖。宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。

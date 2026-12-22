@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {phoneMenu, phoneSettings, phoneTransport, pairedPhone, request, syncPhoneAppearance} from "../src/packages/phone/index.ts";
+import {phoneMenu, phoneSettings, phoneTransport, pairedPhone, request, resetPhoneMenuOnLoad, syncPhoneAppearance} from "../src/packages/phone/index.ts";
 import {fitKeyboard} from "../src/packages/phone/keyboard.ts";
 
 function install(t, name, value) {
@@ -11,6 +11,30 @@ function install(t, name, value) {
     else delete globalThis[name];
   });
 }
+
+test("re-pairing cannot strand a new phone document in More with no Back entry", t => {
+  const history = {
+    state: {morePages:true, workbenchTab:"sessions", sessionPicker:42},
+    replaceState(...args) {
+      assert.deepEqual(args, [null, ""]); // keep the URL, no extra Back entry
+      this.state = args[0];
+    },
+  };
+  install(t, "window", {history});
+  resetPhoneMenuOnLoad();
+  assert.equal(history.state.morePages, true);
+  for (const ios of [false, true]) {
+    window.LifeAgentPair = {ios};
+    history.state = {morePages:true, workbenchTab:"sessions", sessionPicker:42};
+    resetPhoneMenuOnLoad();
+    assert.equal(history.state, null);
+    resetPhoneMenuOnLoad();
+    const other = {settingsFrom:"#/today"};
+    history.state = other;
+    resetPhoneMenuOnLoad();
+    assert.equal(history.state, other);
+  }
+});
 
 test("only a paired shell with native actions receives appearance and menu readiness", t => {
   const ua = { userAgent: "Browser" };

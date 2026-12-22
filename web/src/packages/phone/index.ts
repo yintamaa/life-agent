@@ -9,6 +9,16 @@ interface Port {
 declare global { interface Window { LifeAgentPair?: Port } }
 export const pairedPhone = () => typeof window !== "undefined" && !!window.LifeAgentPair;
 
+// Re-pairing with the same Hub can reload its URL with the previous More
+// entry, even though the native shell cleared the rest of the back stack.
+// Start the new document on its route. Normal Settings returns and Back
+// inside the current document keep their history.
+export function resetPhoneMenuOnLoad() {
+  if (pairedPhone() && window.history.state?.morePages) {
+    window.history.replaceState(null, "");
+  }
+}
+
 export const phoneMenu = () => pairedPhone() && /\bLifeAgentMenu\/1\b/.test(navigator.userAgent);
 export const phoneSettings = () => typeof navigator !== "undefined" && /\bLifeAgentSettings\/1\b/.test(navigator.userAgent)
   ? "life-agent://phone/settings" : undefined;

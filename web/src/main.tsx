@@ -1,4 +1,4 @@
-import { pairedPhone } from "./packages/phone";
+import { pairedPhone, resetPhoneMenuOnLoad } from "./packages/phone";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
@@ -15,6 +15,7 @@ import { initAppearance } from "./packages/appearance";
 
 initLanguage(english);
 initAppearance();
+resetPhoneMenuOnLoad();
 
 // Service worker = Web Push only (approvals / task results on any device).
 if ("serviceWorker" in navigator && !pairedPhone()) {
