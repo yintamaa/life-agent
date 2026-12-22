@@ -22,3 +22,7 @@
 @media (max-width: 640px) {
   .activity-filters button { min-height: 44px; padding-inline: 7px; }
 }
+@media (pointer: coarse) {
+  .activity-filters button, .activity-controls .icon-btn { min-height: 48px; min-width: 48px; }
+  .activity-search input { min-height: 48px; }
+}

@@ -121,6 +121,10 @@ try {
     await click(button(picker,"会话动态"));
     await picker.locator(".activity-item").getByText("审批测试").waitFor();
     assert.equal(await picker.evaluate(el => el.scrollWidth <= el.clientWidth),true);
+    if (mobile) {
+      const controls = picker.locator(".session-tabs button, .activity-filters button, .activity-controls button");
+      assert(await controls.evaluateAll(nodes => nodes.every(b => b.offsetWidth >= 48 && b.offsetHeight >= 48)));
+    }
     await click(button(picker,"将本机筛选结果标为已读"));
     await click(button(picker,"未读"));
     await picker.getByText("本机已全部读完").waitFor();

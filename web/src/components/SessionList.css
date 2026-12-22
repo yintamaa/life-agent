@@ -120,7 +120,7 @@
 .session-search[open] > .session-tabs { flex-shrink: 0; }
 @media (max-width: 400px) {
   .app dialog.session-search .session-tabs { padding-inline: 6px; gap: 2px; }
-  .app dialog.session-search .session-tabs button { padding-inline: 5px; min-width: 44px; }
+  .app dialog.session-search .session-tabs button { padding-inline: 5px; }
 }
 .session-filters { padding: 8px 12px 3px; flex-wrap: wrap; }
 .session-results { overscroll-behavior: contain; max-height: 54dvh; }
