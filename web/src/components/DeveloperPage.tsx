@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GitPullRequest, Plus, Settings2 } from "lucide-react";
 import { api, newOpKey, postJSON, req } from "../api";
 import type { AgentPreset, Template } from "../types";
+import { checkRepo, chooseRepo, type RepoTarget } from "../packages/controls/repoTarget";
 import { Deliveries } from "./Deliveries";
 import { admin, stamp, StudioDialog } from "./Knowledge";
 
@@ -50,20 +51,40 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
   const [flows, templates] = useState<Template[]>([]);
   const [source, edit] = useState<Source>();
   const [secret, key] = useState("");
-  const [manual, input] = useState("");
+  const [manual, input] = useState<{ id: string; target: RepoTarget }>();
+  const repoField = useRef<HTMLSelectElement>(null);
+  const request = useRef(0);
+  const applied = useRef(0);
   const [tab, select] = useState(location.hash.includes("delivery=") ? "Meego 交付" : "事件");
   const [error, fail] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [busy, lock] = useState(false);
   const [rotate, reset] = useState(false);
   const [repo, filter] = useState("");
-  const reload = useCallback(() => req<{sources: Source[]; events: Dev[]}>("/api/dev").then(set).catch(e => fail(e.message)), []);
+  const reload = useCallback(async () => {
+    const version = ++request.current;
+    try {
+      const next = await req<{sources: Source[]; events: Dev[]}>("/api/dev");
+      if (version < applied.current) return;
+      applied.current = version;
+      setRefreshError("");
+      set(next);
+      input(draft => {
+        if (!draft) return draft;
+        const target = checkRepo(draft.target, next.sources || []);
+        return target === draft.target ? draft : { ...draft, target };
+      });
+    } catch (e) {
+      if (version === request.current) setRefreshError((e as Error).message);
+    }
+  }, []);
   useEffect(() => {
     reload();
     api.agents().then(a => presets(a.filter(p => p.runtime !== "agy"))).catch(() => {});
     api.templates().then(a => templates(a.filter(f => f.kind === "workflow"))).catch(() => {});
     const id = setInterval(reload, 8000); return () => clearInterval(id);
   }, [reload]);
-  const close = () => { edit(undefined); input(""); key(""); reset(false); fail(""); };
+  const close = () => { edit(undefined); input(undefined); key(""); reset(false); fail(""); };
   async function post(path: string, body: unknown) {
     if (busy) return;
     lock(true); fail("");
@@ -72,7 +93,10 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
       if (r.secret) key(r.secret);
       else { close(); if (path === "manual") { select("事件"); filter(""); } }
       await reload();
-    } catch (e) { fail((e as Error).message); } finally { lock(false); }
+    } catch (e) {
+      fail((e as Error).message);
+      if (path === "manual") await reload();
+    } finally { lock(false); }
   }
   const sources = data?.sources || [];
   const events = data?.events.filter(e => (tab === "归档") === (e.state === "archived") && (!repo || e.repo === repo));
@@ -84,6 +108,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
     </header>
     {tab === "Meego 交付" ? <Deliveries peek={onPeek} /> : <div className="studio-scroll"><div className="studio-grid">
       <section>
+        {refreshError && <p role="alert">刷新研发数据失败 · {refreshError}</p>}
         {error && <p role="alert">{error}</p>}
         {tab === "订阅" ? sources.map(d => <article key={d.repo} className="studio-card">
           <div className="studio-row"><h2>{d.repo}</h2><button className="btn btn-ghost" onClick={() => edit(d)}><Settings2 size={14}/>设置</button></div>
@@ -92,8 +117,10 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
           {d.poll && d.problem && <p role="alert">{d.problem}</p>}
         </article>) : <>
           {!!sources.length && <div className="studio-row studio-filter">
-            <select aria-label="筛选仓库" value={repo} onChange={e => filter(e.target.value)}><option value="">全部仓库</option>{sources.map(s => <option key={s.repo}>{s.repo}</option>)}</select>
-            <button className="btn btn-ghost" disabled={sources.every(d => d.paused)} onClick={() => input(newOpKey())}>录入事件</button>
+            <select aria-label="筛选仓库" value={repo} onChange={e => filter(e.target.value)}><option value="">全部仓库</option>
+              {repo && !sources.some(d => d.repo === repo) && <option disabled value={repo}>{repo} · 不可用</option>}
+              {sources.map(s => <option key={s.repo}>{s.repo}</option>)}</select>
+            <button className="btn btn-ghost" disabled={sources.every(d => d.paused)} onClick={() => input({ id: newOpKey(), target: chooseRepo(sources, repo) })}>录入事件</button>
           </div>}
           {events?.map(e => <EventRow e={e} key={e.id} agents={agents} flows={flows} peek={onPeek} act={(id, action, target) => post("events/" + id, { action, target })}/>)}
         </>}
@@ -129,15 +156,36 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
       </form>}
     </StudioDialog>}
     {manual && <StudioDialog title="录入研发事件" close={() => !busy && close()}>
-      <form onSubmit={e => { e.preventDefault();post("manual", { ...Object.fromEntries(new FormData(e.currentTarget)), id: manual }); }}>
-        <label>仓库与策略<select required name="repo" defaultValue={repo}>{sources.filter(d=>!d.paused).map(d=><option key={d.repo} value={d.repo}>{d.repo} · {modes[d.mode]}</option>)}</select></label>
-        <div className="studio-fields"><label>类型<select name="kind">{Object.entries(kinds).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>
-          <label>主题标识<input required name="thread" placeholder="#123 或告警编号"/></label></div>
-        <label>标题<input name="title" required maxLength={200}/></label>
-        <label>事件描述<textarea name="detail" rows={5} maxLength={3500}/></label>
-        <label>原文链接<input name="url" type="url" placeholder="https://"/></label>
+      <form noValidate={!manual.target.repo} onSubmit={e => {
+        e.preventDefault();
+        if (busy) return;
+        const target = checkRepo(manual.target, sources);
+        if (!target.repo || repoField.current?.value !== target.repo) {
+          repoField.current?.focus();
+          repoField.current?.scrollIntoView?.({ block: "center" });
+          return;
+        }
+        post("manual", { ...Object.fromEntries(new FormData(e.currentTarget)), repo: target.repo, id: manual.id });
+      }}>
+        <label>仓库与策略<select ref={repoField} name="repo" value={manual.target.repo} disabled={busy}
+          aria-required="true" aria-describedby="manual-target"
+          onChange={e => input({ ...manual, target: chooseRepo(sources, e.target.value) })}>
+          <option value="" disabled>请选择仓库与策略</option>
+          {sources.filter(d => !d.paused).map(d => <option key={d.repo} value={d.repo}>
+            {d.repo} · {modes[d.mode]}{d.agent && d.mode !== "notify" ? " · " + d.agent : ""}
+          </option>)}
+        </select></label>
+        <p id="manual-target" role="status">{busy ? "正在提交事件…" : !sources.some(d => !d.paused)
+          ? "暂无可用仓库。请在「订阅」启用仓库，或等待恢复后重新选择。"
+          : manual.target.warning || `${manual.target.repo} · ${modes[manual.target.mode as Source["mode"]]}`}</p>
+        <div className="studio-fields"><label>类型<select disabled={busy} name="kind">{Object.entries(kinds).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>
+          <label>主题标识<input readOnly={busy} required name="thread" placeholder="#123 或告警编号"/></label></div>
+        <label>标题<input readOnly={busy} name="title" required maxLength={200}/></label>
+        <label>事件描述<textarea readOnly={busy} name="detail" rows={5} maxLength={3500}/></label>
+        <label>原文链接<input readOnly={busy} name="url" type="url" placeholder="https://"/></label>
         {error && <p role="alert">{error}</p>}
-        <footer><button className="btn btn-primary" disabled={busy}>按订阅策略处理</button></footer>
+        {refreshError && <p role="alert">仓库信息刷新失败 · {refreshError}</p>}
+        <footer><button className="btn btn-primary" aria-disabled={busy || !manual.target.repo}>{busy ? "正在提交…" : manual.target.repo ? "按订阅策略处理" : "请先选择仓库"}</button></footer>
       </form>
     </StudioDialog>}
   </div>;
