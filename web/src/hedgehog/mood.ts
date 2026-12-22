@@ -5,6 +5,7 @@ export interface HubPulse {
   approvals: number;      // agent operations waiting for you
   plans?: number;         // team plans waiting for your go
   notes?: number;         // 小刺's notes waiting for you
+  outsideNeeds?: number;  // outside sessions waiting for your confirmation
   failed: number;         // tasks that failed and were not looked at
   running: number;        // tasks working right now
   needs: number;          // conversations in 需要看
@@ -30,8 +31,14 @@ export function readMood(p: HubPulse): MoodRead {
   const asks = p.approvals + p.needs;
   const plans = p.plans ?? 0;
   const notes = p.notes ?? 0;
-  if (p.approvals > 0 || plans > 0 || notes > 0) {
-    const what = [p.approvals ? `${p.approvals} 个操作` : "", plans ? `${plans} 个团队计划` : "", notes ? `${notes} 张便签` : ""].filter(Boolean).join("、");
+  const outsideNeeds = p.outsideNeeds ?? 0;
+  if (p.approvals > 0 || plans > 0 || notes > 0 || outsideNeeds > 0) {
+    const what = [
+      p.approvals ? `${p.approvals} 个操作` : "",
+      outsideNeeds ? `${outsideNeeds} 个原会话` : "",
+      plans ? `${plans} 个团队计划` : "",
+      notes ? `${notes} 张便签` : "",
+    ].filter(Boolean).join("、");
     return { mood: "waiting", label: "小刺在等你拍板", headline: `${what}等你拍板` + (p.needs ? `，还有 ${p.needs} 条消息要看` : "") };
   }
   if (p.failed > 0 || p.sourceErrors.length > 0) {

@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { classifyFailure } from "../packages/desk";
 import { richPreview } from "../packages/richtext";
 import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
@@ -25,11 +26,12 @@ export interface AgentItem {
 /** The turn is actually running (queued follow-ups still carry the previous turn's start). */
 export const inTurn = (status: string) => status === "running" || status === "waiting_approval";
 
-/** A team lead is judged by its phase: a plan or summary waiting for you is "needs", subtasks running is "working". */
+/** A team lead is judged by its phase: plan_ready waits for you, summary_pending auto-recovers in backend. */
 function leadState(t: Task): { state: AgentState; label: string } | null {
   const ph = t.team?.role === "lead" ? t.team.phase : undefined;
   if (!ph || t.status === "failed" || inTurn(t.status)) return null;
-  if (ph === "plan_ready" || ph === "summary_pending") return { state: "needs", label: TEAM_PHASE[ph].label };
+  if (ph === "plan_ready") return { state: "needs", label: TEAM_PHASE[ph].label };
+  if (ph === "summary_pending") return { state: "working", label: "等待汇总" };
   if (ph === "running" || ph === "planning" || ph === "summarizing") return { state: "working", label: TEAM_PHASE[ph].label };
   return { state: "done", label: TEAM_PHASE[ph].label };
 }
@@ -41,7 +43,7 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}): Age
     activity: lead ? lead.label : t.activity,
     meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", t.node].filter(Boolean).join(" · "),
     turnAt: t.turn_at, inTurn: inTurn(t.status), updatedAt: t.updated_at,
-    fallback: lead?.label ?? (t.status === "failed" ? t.error || undefined : undefined),
+    fallback: lead?.label ?? (t.status === "failed" ? classifyFailure(t.error) : undefined),
   };
 }
 

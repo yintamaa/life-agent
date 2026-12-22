@@ -1,6 +1,9 @@
-import { createContext, useContext, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type MutableRefObject, type ReactNode } from "react";
 import { Activity, QrCode, X } from "lucide-react";
 import "./desk.css";
+
+export * from "./decisions";
+export * from "./continuity";
 
 // Only the host knows whether this browser can manage local devices.
 export const PairingURL = createContext<string | undefined>(undefined);
@@ -14,13 +17,40 @@ export function PairingLink() {
   </a>;
 }
 
-export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+export function ActivityDrawer({ label, openRef, children }: {
+  label: string;
+  openRef?: MutableRefObject<((returnFocusTo?: HTMLElement | null) => void) | null>;
+  children: (close: () => void) => ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const returnToRef = useRef<HTMLElement | null>(null);
+
+  const open = (returnFocusTo?: HTMLElement | null) => {
+    returnToRef.current = returnFocusTo ?? triggerRef.current;
+    ref.current?.showModal();
+  };
+
+  useEffect(() => {
+    if (!openRef) return;
+    openRef.current = open;
+    return () => { openRef.current = null; };
+  }, [openRef]);
+
+  const restoreFocus = () => {
+    const target = returnToRef.current;
+    returnToRef.current = null;
+    if (target?.isConnected) {
+      requestAnimationFrame(() => target.focus({ preventScroll: true }));
+    }
+  };
+
   return <>
-    <button className="desk-trigger" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
+    <button ref={triggerRef} className="desk-trigger" aria-haspopup="dialog" onClick={() => open(triggerRef.current)}>
       <Activity size={16}/>{label}
     </button>
     <dialog className="desk-drawer" ref={ref} aria-label="运行概览"
+      onClose={restoreFocus}
       onClick={e => {
         if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left)
           ref.current?.close();

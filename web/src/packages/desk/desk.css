@@ -14,7 +14,7 @@
 .desk-drawer { box-sizing:border-box; width:min(100%,420px); max-width:100%; margin:0 0 0 auto; height:100dvh; max-height:100dvh; padding:20px; border:0; background:var(--surface,#fff); color:var(--text,#222); }
 .desk-drawer::backdrop { background:#20181145; }
 .desk-drawer header { font-size:18px; font-weight:650; justify-content:space-between; margin-bottom:22px; }
-.desk-drawer header button { justify-content:center; width:40px; height:40px; border-radius:50%; background:var(--surface-2,#eee); }
+.desk-drawer header button { justify-content:center; width:44px; height:44px; border-radius:50%; background:var(--surface-2,#eee); }
 @container (max-width:530px) {
   .desk-art { width:47%; }
   .desk-landscape h1 { font-size:21px; max-width:72%; }
@@ -28,3 +28,8 @@
 }
 .desk-pair:hover { border-color:currentColor; }
 .desk-pair:focus-visible { outline:2px solid var(--focus,currentColor); outline-offset:2px; }
+
+@media (max-width:760px), (pointer:coarse) {
+  .desk-trigger { min-height:44px; min-width:44px; }
+  .desk-pair { min-height:44px; }
+}

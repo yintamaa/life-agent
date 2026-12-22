@@ -107,7 +107,7 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
   );
 }
 
-function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
+function NoteCard({ n, targeted, onPeek, onChanged }: { n: Note; targeted?: boolean; onPeek: (id: string) => void; onChanged: () => void }) {
   const col = column(n);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
@@ -121,9 +121,14 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
   const checkOf = (c: string, i: number) =>
     n.checks.find((x) => x.criterion === c) ?? (n.checks.length === n.done_when.length ? n.checks[i] : undefined);
   return (
-    <li className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}`}>
+    <li data-note-id={n.id} className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}${targeted ? " is-targeted" : ""}`}>
+      {targeted && col === "closed" && (
+        <div className="note-target-status" role="status">
+          该便签已结束（{n.outcome === "accepted" ? "已验收" : "已取消"}），无需再操作。
+        </div>
+      )}
       <div className="note-head">
-        <span className="note-title">{n.title}</span>
+        <span className="note-title" tabIndex={targeted ? -1 : undefined}>{n.title}</span>
         {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
       </div>
       <div className="note-meta">
@@ -179,12 +184,56 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
   );
 }
 
-function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
+function Wall({ notes, loaded, targetNoteId, onPeek, onChanged }: { notes: Note[]; loaded: boolean; targetNoteId?: string | null; onPeek: (id: string) => void; onChanged: () => void }) {
   const [showClosed, setShowClosed] = useState(false);
+  const wallRef = useRef<HTMLDivElement>(null);
+  const focusedTarget = useRef<string | null>(null);
+  const targetNote = targetNoteId ? notes.find((n) => n.id === targetNoteId) : undefined;
+  const missingTarget = Boolean(targetNoteId && loaded && !targetNote);
+
+  useEffect(() => {
+    if (!targetNoteId || !loaded) return;
+    if (targetNote && column(targetNote) === "closed") setShowClosed(true);
+  }, [targetNoteId, loaded, targetNote]);
+
+  useEffect(() => {
+    if (!targetNoteId || !loaded) {
+      focusedTarget.current = null;
+      return;
+    }
+    if (focusedTarget.current === targetNoteId) return;
+    const frame = requestAnimationFrame(() => {
+      const root = wallRef.current;
+      if (!root) return;
+      if (targetNote) {
+        const card = Array.from(root.querySelectorAll<HTMLElement>("[data-note-id]")).find(
+          (el) => el.dataset.noteId === targetNoteId,
+        );
+        if (card) {
+          card.scrollIntoView({ block: "nearest" });
+          card.querySelector<HTMLElement>(".note-title")?.focus({ preventScroll: true });
+          focusedTarget.current = targetNoteId;
+        }
+      } else {
+        root.querySelector<HTMLElement>(".wall-target-notice")?.focus({ preventScroll: true });
+        focusedTarget.current = targetNoteId;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [targetNoteId, loaded, targetNote, showClosed]);
+
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
-  if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
+  if (!notes.length) {
+    return (
+      <div className="wall" ref={wallRef}>
+        {missingTarget && <div className="notice wall-target-notice" role="status" tabIndex={-1}>未找到对应便签，可能已归档或不属于当前对话。</div>}
+        <div className="wall-empty">小刺分派的任务会显示在这里。</div>
+      </div>
+    );
+  }
   return (
-    <div className="wall">
+    <div className="wall" ref={wallRef}>
+      {missingTarget && <div className="notice wall-target-notice" role="status" tabIndex={-1}>未找到对应便签，可能已归档或不属于当前对话。</div>}
       {groups.map(({ k, list }) => {
         if (!list.length) return null;
         const closed = k === "closed";
@@ -199,7 +248,7 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
               <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
-              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
+              {shown.map((n) => <NoteCard key={n.id} n={n} targeted={targetNoteId === n.id} onPeek={onPeek} onChanged={onChanged} />)}
             </ul>
           </section>
         );
@@ -344,8 +393,10 @@ async function readTopic(id: string) {
   }
 }
 
-export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialTab, targetNoteId }: {
   resume?: boolean;
+  initialTab?: string | null;
+  targetNoteId?: string | null;
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
@@ -372,7 +423,14 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
+  const [tab, setTab] = useState<"chat" | "wall" | "team">(() =>
+    targetNoteId || initialTab === "wall" ? "wall" : initialTab === "team" ? "team" : "chat",
+  );
+  useEffect(() => {
+    if (targetNoteId || initialTab === "wall") setTab("wall");
+    else if (initialTab === "team") setTab("team");
+    else if (initialTab === "chat") setTab("chat");
+  }, [initialTab, targetNoteId]);
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
@@ -562,7 +620,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           </div>
         </section>
         <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+          <Wall notes={notes} loaded={state !== null} targetNoteId={targetNoteId} onPeek={onPeek} onChanged={changed} />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
           <p>执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。</p>

@@ -221,11 +221,19 @@ export function SessionPicker({ initial, browseByTouch, position, remember, ...p
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<PickerPosition["scope"]>(position?.scope);
-  // Wait for showModal before restoring the list's scroll range.
+  // Wait for showModal and list layout before restoring a non-zero scroll position.
   useEffect(() => {
     if (!position?.top) return;
-    const frame = requestAnimationFrame(() => { if (list.current) list.current.scrollTop = position.top; });
-    return () => cancelAnimationFrame(frame);
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      if (list.current) list.current.scrollTop = position.top;
+      inner = requestAnimationFrame(() => {
+        if (list.current && Math.abs(list.current.scrollTop - position.top) > 1) {
+          list.current.scrollTop = position.top;
+        }
+      });
+    });
+    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
   }, [position]);
   function open(id: string) {
     remember({ query, filter, scope, limit, top: list.current?.scrollTop ?? 0 });

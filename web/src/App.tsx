@@ -1,4 +1,4 @@
-import { PairingLink, PairingURL } from "./packages/desk";
+import { PairingLink, PairingURL, buildDecisionQueue, readTodayToken, type FeedState } from "./packages/desk";
 import { isAndroidApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
 import { pairedPhone } from "./packages/phone";
@@ -22,11 +22,11 @@ import { MessagesPage } from "./components/MessagesPage";
 import type { PickerPosition } from "./components/SessionList";
 import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
-import { isLead } from "./lib/task";
+import { RUNTIME_LABEL, isLead } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { SessionFilter } from "./lib/sessionList";
-import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
+import type { Conversation, Counts, NodeStatus, Note, OutsideSession, Source, Task, Template } from "./types";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
@@ -77,23 +77,41 @@ export default function App() {
   const pairing = useLocalPairing();
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
+  const [todayToken, setTodayToken] = useState<string | undefined>(() => readTodayToken(history.state));
   const [search, setSearch] = useState<"消息" | SessionFilter | null>(() =>
     history.state?.sessionPicker ? "最近" : null);
   // Android WebView delegates system Back to browser history. Give the
   // full-screen picker its own entry without replacing the underlying route.
   // Keep only the latest return position in memory. Don't persist search terms in URLs or history.
   const [returnTo, setReturnTo] = useState<{ key: number; position: PickerPosition }>();
-  const browseSessions = () => {
-    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker)
-      history.pushState({ ...history.state, sessionPicker: Date.now() }, "");
-    setSearch("最近");
+  const returnToRef = useRef(returnTo);
+  returnToRef.current = returnTo;
+  const saveTodayBeforeLeave = useRef<(() => void) | null>(null);
+  const pushSessionPicker = (initial: SessionFilter = "最近") => {
+    saveTodayBeforeLeave.current?.();
+    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker) {
+      const base = history.state && typeof history.state === "object"
+        ? { ...(history.state as Record<string, unknown>) }
+        : {};
+      delete base.todayToken;
+      history.pushState({ ...base, sessionPicker: Date.now() }, "");
+      setTodayToken(undefined);
+    }
+    setSearch(initial);
   };
+  const browseSessions = () => pushSessionPicker("最近");
   const closeSearch = () => {
     if (history.state?.sessionPicker) history.back();
     else setSearch(null);
   };
   useEffect(() => {
-    const restore = () => setSearch(history.state?.sessionPicker ? "最近" : null);
+    const restore = () => {
+      setHash(parseHash());
+      const pickerKey = history.state?.sessionPicker;
+      const saved = returnToRef.current;
+      setSearch(pickerKey ? (saved && saved.key === pickerKey ? saved.position.filter : "最近") : null);
+      setTodayToken(readTodayToken(history.state));
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
@@ -176,7 +194,10 @@ export default function App() {
   }, [loadWork, refreshOutside, preferences.refreshSeconds]);
 
   useEffect(() => {
-    const onHash = () => setHash(parseHash());
+    const onHash = () => {
+      setHash(parseHash());
+      setTodayToken(readTodayToken(history.state));
+    };
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -217,12 +238,15 @@ export default function App() {
   // from a page we pushed ourselves; pasted deep links must stay in the app.
   const visit = (target: string) => {
     if (target === location.hash) return;
-    history.pushState({ sessionFrom: location.hash }, "", target);
+    const fromTodayToken = readTodayToken(history.state);
+    history.pushState({ sessionFrom: location.hash, fromTodayToken }, "", target);
     setHash(parseHash());
+    setTodayToken(undefined);
   };
   const openFull = (id: string) => visit(`#/session?id=${encodeURIComponent(id)}`);
   const closeDetail = useCallback(() => {
     const from = history.state?.sessionFrom;
+    const fromTodayToken = typeof history.state?.fromTodayToken === "string" ? history.state.fromTodayToken : undefined;
     const { route, params } = parseHash();
     const panel = params.has("agent");
     params.delete("agent");
@@ -231,8 +255,9 @@ export default function App() {
       return;
     }
     const base = panel ? `#/${route}${params.size ? "?" + params : ""}` : "#/today";
-    history.replaceState(null, "", base);
+    history.replaceState(fromTodayToken ? { todayToken: fromTodayToken } : null, "", base);
     setHash(parseHash());
+    setTodayToken(fromTodayToken);
   }, []);
   const openPreview = (id: string) => {
     if (id === session) {
@@ -251,17 +276,45 @@ export default function App() {
     else openFull(id);
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
+  const [knownNotes, setKnownNotes] = useState<Note[] | null>(null);
+  const [todayDecisions, setTodayDecisions] = useState<number | null>(null);
+  const onDecisionSync = useCallback((count: number, notes: Note[]) => {
+    setTodayDecisions(count);
+    setKnownNotes(notes);
+  }, []);
   const approvals = counts?.approvals ?? 0;
-  const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (deskPreview
-    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
-    : counts?.needs ?? 0);
+  const notesNeeds = knownNotes ? knownNotes.filter(n => n.state === "needs_user").length : (counts?.notes_needs ?? 0);
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
+  const outsideState: FeedState = outside === null && !outsideFailed ? "loading" : outsideFailed ? "error" : "ok";
+  const outsideNeeds = (outside ?? []).filter((o) => o.state === "needs").length;
+  const fallbackBadge = (() => {
+    if (knownNotes) {
+      return approvals + buildDecisionQueue({
+        approvals: [],
+        notes: knownNotes,
+        tasks: ts,
+        outside: outside ?? [],
+        runtimeLabels: RUNTIME_LABEL,
+      }).length;
+    }
+    const failedAll = ts.filter((t) => t.status === "failed").length;
+    const failedNotes = ts.filter((t) => t.status === "failed" && t.team?.role === "note").length;
+    const standaloneFailed = Math.max(0, failedAll - Math.min(notesNeeds, failedNotes));
+    const planReady = ts.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed").length;
+    return approvals + notesNeeds + outsideNeeds + standaloneFailed + planReady;
+  })();
+  const homeBadge = todayDecisions ?? fallbackBadge;
   const sessions = useSessions(ts, outside, agentTitles, nodes);
+  const openTodaySessions = (filter: SessionFilter) => {
+    sessions.setOrigin("manual");
+    pushSessionPicker(filter);
+  };
+  const openNote = (noteId: string) => visit(`#/xiaoci?tab=wall&note=${encodeURIComponent(noteId)}`);
   const mood = readMood({
     approvals,
     notes: notesNeeds,
+    outsideNeeds,
     plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
     failed: ts.filter((t) => t.status === "failed").length,
     running: ts.filter((t) => !t.automatic && (t.status === "running" || t.status === "queued") && t.team?.role !== "main").length
@@ -322,14 +375,21 @@ export default function App() {
           }} />
         ) : route === "today" ? (
           <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
-            onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork}
+            outside={outside ?? []} outsideState={outsideState} onRefreshOutside={refreshOutside}
+            sessions={sessions} onSessions={openTodaySessions}
+            onOpenTask={openFull} onOpenNote={openNote} onPeek={openRow} onNavigate={navigate}
+            peek={peek} searchOpen={!!search} todayToken={todayToken}
+            registerSaveBeforeLeave={(fn) => { saveTodayBeforeLeave.current = fn; }}
+            onDecisionSync={onDecisionSync} />
         ) : contentRoute === "personal" ? (
           <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"}
+            initialTab={hash.params.get("tab")} targetNoteId={hash.params.get("note")}
+            onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
