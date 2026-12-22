@@ -1,5 +1,6 @@
 import { Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { api } from "../api";
 import { PlatformMark } from "../platform";
 import { listTime } from "../lib/time";
@@ -45,44 +46,48 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
 
 function MessageSearch({ onPick }: { onPick: (h: SearchHit) => void }) {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [busy, setBusy] = useState(false);
+  const term = q.trim();
+  const query = useQueryRecovery(term || null, api.search, 200, () => 0);
+  const hits = query.data ?? [];
   const [cursor, setCursor] = useState(0);
-
-  useEffect(() => {
-    const t = q.trim();
-    if (!t) { setBusy(false); setHits([]); return; }
-    let live = true;
-    setBusy(true);
-    const h = setTimeout(() => {
-      api.search(t).then((r) => { if (live) { setHits(r); setCursor(0); } }).catch(() => live && setHits([])).finally(() => live && setBusy(false));
-    }, 200);
-    return () => { live = false; clearTimeout(h); };
-  }, [q]);
+  const results = useRef<HTMLUListElement>(null);
 
   return <>
     <div className="modal-input">
       <Search size={16} className="muted" />
       <input
-        autoFocus
+        autoFocus ref={query.input} aria-label="搜索消息"
         value={q}
         placeholder="搜索所有渠道的消息、联系人、群名…"
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setCursor(0);
+        }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(c + 1, hits.length - 1)); }
-          if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
-          if (e.key === "Enter" && hits[cursor]) onPick(hits[cursor]);
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (!e.repeat && hits[cursor]) onPick(hits[cursor]);
+          }
+          if (hits.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            const next = Math.max(0, Math.min(cursor + (e.key === "ArrowDown" ? 1 : -1), hits.length - 1));
+            setCursor(next);
+            results.current?.children[next]?.scrollIntoView({ block: "nearest" });
+          }
         }}
       />
       <kbd className="nav-kbd">Esc</kbd>
     </div>
-    <ul className="modal-results">
-      {!q.trim() && <li className="modal-hint">输入关键词，搜索所有渠道的消息</li>}
-      {q.trim() && !busy && hits.length === 0 && <li className="modal-hint">没有找到“{q}”</li>}
+    <ul ref={results} className="modal-results message-results">
+      {!term ? <li className="modal-hint">输入关键词，搜索所有渠道的消息</li>
+        : query.busy || query.error ? <li className="modal-hint">
+          <QueryFeedback query={query} label="消息搜索结果"/>
+        </li>
+        : !hits.length && <li className="modal-hint" role="status">没有找到“{term}”</li>}
       {hits.map((h, i) => (
         <li key={h.id}>
-          <button className={`hit${i === cursor ? " is-cursor" : ""}`} onMouseEnter={() => setCursor(i)} onClick={() => onPick(h)}>
+          <button className={`hit${i === cursor ? " is-cursor" : ""}`} onClick={() => onPick(h)}>
             <PlatformMark platform={h.platform} size={16} />
             <span className="hit-main">
               <span className="hit-line1"><b>{h.conversation_title}</b><span className="muted"> · {h.sender_name}</span></span>
