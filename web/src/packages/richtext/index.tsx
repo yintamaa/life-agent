@@ -1,4 +1,4 @@
-import { tr } from "@life-agent/language/locale";
+import { tr, useLanguage } from "@life-agent/language";
 import { CalendarDays, ChevronDown, Clock3, MapPin, Users } from "lucide-react";
 import { Lexer, type MarkedToken, type Token } from "marked";
 import { Fragment, memo, type ReactNode } from "react";
@@ -158,6 +158,7 @@ function content({ text, links, cards, fallback }: Props): ReactNode {
 }
 
 export const Md = memo(function Md(props: Props) {
+  useLanguage();
   try { return <>{content(props)}</>; }
   catch { return <>{props.fallback ?? <pre className="md-pre">{props.text}</pre>}</>; }
 });

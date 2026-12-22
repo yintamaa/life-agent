@@ -37,7 +37,7 @@
   }
 }
 @media (min-width:761px) {
-  .desk-v2:lang(en) .sidebar .rail-primary { padding-inline:4px; }
+  .app:lang(en) .sidebar .rail-primary { padding-inline:4px; }
 }
 @media (max-width:1000px) {
   .page-title-row:has(> .desk-actions) { gap:8px; }

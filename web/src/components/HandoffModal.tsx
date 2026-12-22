@@ -1,6 +1,5 @@
 import { tr } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { deskPreview } from "../lib/deskPreview";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/controls";
@@ -278,11 +277,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           }}>{tr("清空")}</button>
         </footer>
       </ActionDialog>}
-      {deskPreview && <div className="desk-intro">
+      <div className="desk-intro">
         <Hedgehog mood="idle" size={66}/>
         <h1>{instruction ? tr("继续写草稿") : tr("想从哪里开始？")}</h1>
         <p>{tr("发送第一条消息后创建会话")}</p>
-      </div>}
+      </div>
       <div className="first-message">
         {nodes && !ready && !verifying && <div role="status" className="workspace-notice">
           {loadErr || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
@@ -346,7 +345,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
             <div>
               <span role="status">{presetQuery.slow ? tr("读取预设时间较长，可重试或改用自定义") : presetQuery.busy ? tr("正在读取 Agent 预设…") :
                 presetQuery.data ? (presetQuery.data.length ? tr("预设已恢复，仍用自定义") : tr("暂无预设，仍用自定义")) :
-                tr("预设读取失败（第 {0} 次）{1}", presetQuery.failures, custom ? "，仍用自定义" : "")}</span>
+                tr("预设读取失败（第 {0} 次）{1}", presetQuery.failures, custom ? tr("，仍用自定义") : "")}</span>
               {(presetQuery.error || presetQuery.slow || collapsed) && <div>
                 {presetQuery.data ? <button type="button" className="btn btn-ghost" disabled={busy || !presetQuery.data.length}
                   onClick={() => setCollapsed(false)}>{tr("展开预设")}</button> :

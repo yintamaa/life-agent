@@ -46,6 +46,12 @@ final class PairingTests: XCTestCase {
         let notice = app.staticTexts["模拟器收到了新消息"]
         XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["关闭"].firstMatch.tap()
+        let overview = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "运行概览")).firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 20), web.debugDescription)
+        overview.tap()
+        let closeOverview = web.buttons["关闭概览"].firstMatch
+        XCTAssertTrue(closeOverview.waitForExistence(timeout: 10), web.debugDescription)
+        closeOverview.tap()
         // WebKit exposes this aria-haspopup="dialog" trigger as Other on some iOS versions.
         let more = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "更多页面")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)

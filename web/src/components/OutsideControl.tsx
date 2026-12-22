@@ -1,8 +1,10 @@
 import { tr } from "@life-agent/language/locale";
 import { composerKeyDown, deliveryState, composerHints, queueKey, retryDelay, type Delivery } from "../packages/composer";
+import { TurnStop } from "../packages/composer/TurnStop";
 import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ImagePlus, SendHorizontal, X } from "lucide-react";
 import { outsideDraftKey } from "../lib/agents";
 import { drafts } from "../lib/useSessionDraft";
 import { supports } from "../lib/outsideControl";
@@ -40,7 +42,15 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision }: { settingsRevision?: number; opened: { current: { manual: boolean; attempts: number; channel: string } }; sequence: number; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
+export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision, stopHost }: {
+  settingsRevision?: number;
+  opened: { current: { manual: boolean; attempts: number; channel: string } };
+  sequence: number;
+  queued?: number;
+  session: OutsideSession;
+  refreshOutside: () => Promise<void>;
+  stopHost: HTMLElement | null;
+}) {
   const c = o.control!;
   const box = forSession(outsideDraftKey(o));
   const draft = useSyncExternalStore(box.subscribe, box.snapshot);
@@ -182,8 +192,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const enterHint = unknown ? enterRetry ? tr("Enter 原号重试") : tr("请先处理下方回执") : tr("Enter 发送");
   const queueShortcut = active && queue && !unknown;
   const keyHint = queueShortcut ? composerHints(tr).liveKeys : enterHint + " " + tr("· Shift+Enter 换行");
-  const stopLabel = peer && !preciseStop ? tr("请求停止") : tr("中断");
-  const stop = () => send(preciseStop ? "abort" : "interrupt");
+  const stop = stopHost && c.lease && active ? () => send(preciseStop ? "abort" : "interrupt") : undefined;
   function enqueue() {
     if (!hasDraft) return;
     if (intent) cancel();
@@ -238,7 +247,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       void refreshOutside();
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
       if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? tr("已加入原生队列") : action === "owner" ? tr("Claude 已接收本人输入") :
-        action === "send" ? (peer ? tr("Claude 已收到转达消息") : terminal ? tr("已提交到原终端") : active ? tr("已追加到当前轮次") : tr("已发送到原会话")) : (action === "interrupt" || action === "abort") ? tr("已提交中断请求") : tr("操作已提交"));
+        action === "send" ? (peer ? tr("Claude 已收到转达消息") : terminal ? tr("已提交到原终端") : active ? tr("已追加到当前轮次") : tr("已发送到原会话")) : (action === "interrupt" || action === "abort") ? tr("已提交停止请求") : tr("操作已提交"));
     } catch (e) {
       setPending(null);
       if (action === "detach") join.manual = false;
@@ -284,11 +293,13 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     return () => clearTimeout(timer);
   }, [intent, target, input, canSend, manual, waiting, question]);
   return <div className="outside-controls" data-connection={c.lease ? "ready" : manual ? "off" : "waiting"}>
+    {stopHost && stop && createPortal(
+      <TurnStop kind={peer && !preciseStop ? "request" : "turn"} onStop={stop} disabled={busy || !!pending}
+        shortcut={!intent && !waiting && !question}/>, stopHost)}
     <div className="outside-actions">
       <span className="connection-label" role="status">{pending === "detach" ? tr("正在断开…") : c.lease ? (acp ? tr("已恢复 agy 原会话 · ACP") : terminal ? tr("已连接 agy 原终端") : tr("原会话已连接")) : c.reconnect ? tr("连接中断，正在自动重连") : pending ? tr("连接中，可先输入") : tr("原会话未连接")}</span>
       {!!queued && <span>{tr("排队中")} {queued >= 100 ? "100+" : queued}</span>}
       {peer && <span>{c.owner_input ? tr("本人输入可用") : tr("跨会话转达")}</span>}
-      {c.lease && active && <button className="btn btn-ghost btn-sm" disabled={busy || !!pending} onClick={stop} title={`${stopLabel}（Esc）`}><Square size={12} />{stopLabel}</button>}
       {c.lease || c.reconnect ? <button className="btn btn-quiet btn-sm disconnect" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? tr("停止重连") : tr("断开连接")}</button>
         : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { join.attempts = 0; void send("attach"); }}>{tr("重新连接")}</button>}
     </div>
@@ -323,7 +334,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             onKeyDown={event => composerKeyDown(event, {
               submit,
               queue: active ? enqueue : undefined,
-              stop: intent ? () => cancel(tr("已取消发送")) : c.lease && active ? stop : undefined,
+              stop: intent ? () => cancel(tr("已取消发送")) : stop,
             })} />
           {intent && <div className="delivery-wait" role="status">{tr("3 秒内恢复将发送 · 编辑即取消")}<button type="button" onClick={() => cancel(tr("已取消发送"))}>{tr("取消发送")}</button></div>}
           {c.lease && supports(c, "effort") && <OutsideEffort key={JSON.stringify([o.node, o.id, c.lease, c.turn_id, o.state])}

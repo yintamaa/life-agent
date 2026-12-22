@@ -19,7 +19,7 @@ export async function checkLanguagePosition(page, description) {
 export async function checkLanguage(context, origin) {
   const page = await context.newPage();
   const other = await context.newPage();
-  await page.goto(origin + "/?ui=2#/new");
+  await page.goto(origin + "/#/new");
   await other.goto(origin + "/#/today");
   await label(other, "Switch to English").waitFor();
   const text = "今天\n发送\n{0} · English";
@@ -39,13 +39,13 @@ export async function checkLanguage(context, origin) {
   assert.equal(await page.locator(".desk-pair").innerText(), "Pair device");
   await page.reload();
   assert.equal(await page.getByLabel("First message").inputValue(), text);
-  await page.goto(origin + "/?ui=2#/messages");
+  await page.goto(origin + "/#/messages");
   await label(page, "External").waitFor();
   await label(other, "切换到中文").click();
   await label(page, "外部消息").waitFor();
   assert.equal(await page.title(), "小刺 Moki");
   await other.close();
-  await page.goto(origin + "/?ui=2#/settings");
+  await page.goto(origin + "/#/settings");
   await page.getByRole("textbox", { name: "搜索设置" }).fill("静音");
   await page.locator(".pref-index a").filter({ hasText: "静音会话" }).click();
   await page.getByLabel("重要联系人", { exact: true }).fill("发送");
@@ -56,7 +56,7 @@ export async function checkLanguage(context, origin) {
   await page.close();
 
   const blocked = await context.newPage();
-  await blocked.goto(origin + "/?ui=2#/today");
+  await blocked.goto(origin + "/#/today");
   await blocked.evaluate(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {

@@ -83,17 +83,48 @@ test("only exact native matches are folded, with pending requests and original w
       assert.deepEqual(byOrigin(older, "manual"), []);
       assert.equal(older[0].automatic, true);
       assert.deepEqual(byOrigin(classified, "manual").map(row => row.id), ["remote", "other-tool", "new-window"]);
-      assert.deepEqual(byOrigin(classified, "automatic"), []);
-      assert.equal(byOrigin(classified, "all").length, windows.length);
+      // The failed child cannot stop a later turn running in the native window.
+      assert.deepEqual(byOrigin(classified, "automatic").map(row => row.id), ["sub-window"]);
+      assert.deepEqual(byOrigin(classified, "all").map(row => row.id), ["sub-window", "remote", "other-tool", "new-window"]);
+      assert.deepEqual(classified.map(row => row.managedBy), ["root", undefined, undefined, undefined, undefined]);
       assert.equal(byOrigin(classifyWindows([], windows), "manual").length, windows.length);
       const waiting = classifyWindows(tasks, [
         { ...native, state: "needs" }, { ...windows[1], control: { pending: [{ id: "approval" }] } },
       ]);
       assert.equal(byOrigin(waiting, "manual")[0].id, "native");
       assert.equal(byOrigin(waiting, "automatic")[0].id, "sub-window");
+      assert.equal(waiting[0].managedBy, root.id);
+      assert.deepEqual(byOrigin(waiting, "all"), waiting);
       const activity = workMessages([root, child], [classified[0], ...waiting]);
       assert.deepEqual(activity.map(row => row.kind), ["running", "failed", "question", "question"]);
       assert.deepEqual(activity.filter(row => row.automatic).map(row => row.id), ["child", "x:mac:sub-window"]);
     }
   } finally { await server.close(); }
+});
+
+test("only an unambiguous live owner can replace a native stop, including older team children", async t => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => server.close());
+  const { classifyWindows, byOrigin } = await server.ssrLoadModule("/src/packages/origin/index.tsx");
+  const task = { id: "task", node: "mac", runtime: "codex", session_id: "thread", status: "running" };
+  const native = { ...task, id: "native", state: "working" };
+  const parent = { ...task, id: "parent", session_id: "parent-thread", children: [task] };
+  for (const rows of [[task], [parent], [parent, task], [{ ...task, status: "waiting_approval" }]]) {
+    const windows = classifyWindows(rows, [native]);
+    assert.equal(windows[0].managedBy, task.id);
+    for (const origin of ["manual", "automatic", "all"]) assert.deepEqual(byOrigin(windows, origin), []);
+  }
+  for (const status of ["queued", "cancelled", "idle", "failed", "done"]) {
+    const [window] = classifyWindows([parent, { ...task, status }], [native]);
+    assert.equal(window.managedBy, undefined);
+    assert.equal(byOrigin([window], "all").length, 1);
+    assert.equal(byOrigin([window], "manual").length, 1);
+  }
+  const duplicate = classifyWindows([task, { ...task, id: "other" }], [native]);
+  assert.equal(duplicate[0].managedBy, undefined);
+  assert.equal(byOrigin(duplicate, "all").length, 1);
+  const past = classifyWindows([{ ...task, status: "idle" }], [{ ...native, state: "stopped" }]);
+  assert.equal(byOrigin(past, "all").length, 1);
+  assert.equal(byOrigin(past, "manual").length, 0);
 });

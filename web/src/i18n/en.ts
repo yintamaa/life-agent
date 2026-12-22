@@ -90,4 +90,8 @@ export const english = {
   "当天新增 {0} 条，未关闭便签 {1} 张": "Added today · {0} · Open notes · {1}",
   "· 上轮未结束，累计跳过 {0} 次": "· Skipped while busy · {0}",
   "{0} 项执行 · {1} 项复核 · 返工 {2} 次": "Execution · {0} · Review · {1} · Rework · {2}",
+  "停止本轮": "Stop turn",
+  "已提交停止请求": "Stop requested",
+  "本轮由工作台执行，点「查看任务」可停止本轮。": "This turn is running in the workspace. Open “View task” to stop it.",
+  "{0}（Esc）": "{0} (Esc)",
 };

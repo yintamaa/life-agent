@@ -442,7 +442,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
-  const { stop, button: stopButton, stopping } = useAssistantStop(live ? state?.main : null, sending, changed, setErr);
+  const { stop, button: stopButton, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
   const ready = !!models.available;
   const canSend = ready && text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {

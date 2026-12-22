@@ -253,7 +253,7 @@ class MainActivity : Activity() {
         errorView.visibility = View.GONE
         web.visibility = View.VISIBLE
         val hash = route.trimStart('/').takeIf { it.startsWith("#/") }.orEmpty()
-        web.loadUrl(origin() + "/?ui=2" + hash)
+        web.loadUrl(origin() + "/" + hash)
     }
 
     @Deprecated("Activity result callback")

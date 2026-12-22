@@ -35,6 +35,21 @@ try {
       if (response.status() >= 500) errors.push("服务器错误 " + response.status());
     });
     page.on("pageerror", error => errors.push(error.message));
+    // Existing bookmarks and installed clients may still supply the old query.
+    // All of them must show the same workbench without a redirect or a new task.
+    for (const entry of ["/#/new", "/?ui=2#/new", "/?ui=1#/new"]) {
+      await page.goto(origin + entry);
+      const first = page.getByLabel("第一条消息");
+      await first.waitFor();
+      assert.equal(await page.locator(".new-session .desk-intro").count(), 1, width + entry);
+      assert.equal(await first.inputValue(), "");
+      assert.equal(new URL(page.url()).hash, "#/new");
+      await page.goto(origin + entry.replace("#/new", "#/today"));
+      await page.locator(".home").waitFor();
+      assert.equal(await page.locator(".desk-landscape").count(), 1, width + entry);
+      assert.equal(await page.locator(".desk-dock").count(), 1, width + entry);
+      assert.equal(await page.locator(".desk-switch button").count(), 2, width + entry);
+    }
     if (width <= 760) {
       for (const entry of ["/", "/?ui=2"]) {
         await page.goto(origin + entry + "#/today");
@@ -67,7 +82,7 @@ try {
         await picker.waitFor({state:"detached"});
       }
     }
-    await page.goto(origin + "/?ui=2#/today");
+    await page.goto(origin + "/#/today");
     await page.locator(".desk-top").waitFor();
     const draft = page.getByLabel("让小刺去办");
     await draft.fill("对照草稿");

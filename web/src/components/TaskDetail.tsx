@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { browserAction, composerKeyDown, composerHints, queueKey, deliveryState, type Delivery } from "../packages/composer";
+import { TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
@@ -9,7 +10,7 @@ import { Contribute } from "./Knowledge";
 import { TurnUsage } from "../packages/usage";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
-  ShieldCheck, ShieldX, Square, Terminal, Users, Wrench, X,
+  ShieldCheck, ShieldX, Terminal, Users, Wrench, X,
 } from "lucide-react";
 import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +21,7 @@ import { Md } from "../lib/md";
 import { activityLine, elapsed, taskAgentState } from "../lib/agents";
 import { StatusMark } from "./StatusMark";
 import { inTurn } from "./AgentRow";
-import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, stopLabel } from "../lib/task";
+import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, taskStopKind } from "../lib/task";
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
 
@@ -484,9 +485,8 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           </span>
         </div>
         <div className="thread-actions">
-          {live && (
-            <button className="btn btn-ghost" disabled={busy} onClick={stop} title={`${stopLabel(task)}（Esc）`}><Square size={13} /> {stopLabel(task)}</button>
-          )}
+          {live && <TurnStop kind={taskStopKind(task)} onStop={stop} disabled={busy}
+            shortcut={!deferred && !task.id.startsWith("delivery-")}/>}
           {canContinue(task.status) && (
             <button className="btn btn-quiet task-close" aria-label={tr("关闭任务")} title={tr("关闭任务")} disabled={busy} onClick={confirmClose.show}><Ban size={16} /><span>{tr("关闭任务")}</span></button>
           )}

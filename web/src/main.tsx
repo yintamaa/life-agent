@@ -7,7 +7,6 @@ import "./workbench.css";
 import "./components/SessionList.css";
 import "./workspace.css";
 import "./packages/composer/composer.css";
-import "./desk-preview.css";
 import "./pairing.css";
 
 import { english } from "./i18n/en";

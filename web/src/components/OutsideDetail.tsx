@@ -4,6 +4,7 @@ import { Md } from "../lib/md";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supports } from "../lib/outsideControl";
+import type { SessionOrigin } from "../packages/origin";
 import { api, ApiError } from "../api";
 import { useTaskDraft } from "../lib/useTaskDraft";
 import { activityLine, AGENT_STATE, branchDraftKey, elapsed, type AgentState } from "../lib/agents";
@@ -46,7 +47,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   node: string;
   id: string;
   /** the latest listing (undefined once the session is gone) */
-  session?: OutsideSession;
+  session?: OutsideSession & SessionOrigin;
   /** the listing has loaded at least once (so a missing session has ended) */
   listed: boolean;
   version: number;
@@ -61,6 +62,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const key = `${node}:${id}`;
   const current = useRef(key);
   const scroller = useRef<HTMLDivElement>(null);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const stick = useRef(true);
   // Keep the header after the session ends.
   const [last, setLast] = useState<OutsideSession | undefined>(session);
@@ -138,12 +140,18 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const ended = session ? false : gone || listed;
   const st: AgentState = ended ? "stopped" : (o?.state ?? "idle");
   const live = st === "working" || st === "needs";
+  const owner = session?.managedBy;
+  // Old links and native approval cards still open the original transcript.
+  // Never join a mirror just to stop a task that the workbench already owns.
+  const control = session?.control;
+  const showControls = control && (!stopped || agyACP) &&
+    (!owner || !session.mirrored || control.lease || control.reconnect);
   const item = o ? outsideItem(o) : undefined;
   const now = useNow(live && !!o?.turn_at);
 
   return (
     <section className="task-detail" aria-label={o?.title ?? tr("外部会话")}>
-      <header className="thread-head task-head">
+      <header className="thread-head task-head task-conversation">
         <div className="thread-title">
           <span className="thread-name">{displayTitle ?? item?.title ?? id}</span>
           <span className="thread-meta task-meta">
@@ -152,6 +160,9 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
             {o && <span className="task-chip">{o.where}</span>}
             <span className="task-chip">{node}</span>
           </span>
+        </div>
+        <div className="thread-actions" ref={setActions}>
+          {owner && <button type="button" className="btn btn-ghost" onClick={() => onOpen(owner)}>{tr("查看任务")}</button>}
         </div>
       </header>
       {o?.cwd && (
@@ -180,9 +191,10 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           {o.turn_at && <span className="run-bar-time">{tr("已运行")} {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {session?.control && (!stopped || agyACP) && <OutsideControl settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
+      {showControls && <OutsideControl stopHost={owner ? null : actions} settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
-      {(!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
+      {owner && !showControls ? <div className="outside-foot">{tr("本轮由工作台执行，点「查看任务」可停止本轮。")}</div>
+        : (!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
           {ended ? tr("会话已移出列表或节点已离线。")

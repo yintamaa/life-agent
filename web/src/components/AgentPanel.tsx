@@ -4,6 +4,7 @@ import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
+import type { SessionOrigin } from "../packages/origin";
 import type { OutsideSession } from "../types";
 import { OutsideDetail } from "./OutsideDetail";
 import { TaskDetail } from "./TaskDetail";
@@ -24,7 +25,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
   onOpen: (id: string) => void;
   agentTitles?: Record<string, string>;
   /** sessions you run yourself (null until first loaded); a "x:<node>:<id>" key opens one of them */
-  outside?: OutsideSession[] | null;
+  outside?: (OutsideSession & SessionOrigin)[] | null;
 }) {
   const ext = parseOutsideKey(taskId);
   const [version, setVersion] = useState(0);
@@ -64,8 +65,8 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
             <button className="btn btn-quiet btn-sm" aria-label={tr("展开")} onClick={() => onOpenFull(taskId)} title={tr("在主区打开")}>
               <Maximize2 size={16}/><span>{tr("展开")}</span>
             </button>
+            <button className="icon-btn panel-close" onClick={onClose} title={tr("关闭（Esc）")} aria-label={tr("关闭")}><X size={16} /></button>
             <DeskActions/>
-            <button className="icon-btn" onClick={onClose} title={tr("关闭（Esc）")} aria-label={tr("关闭")}><X size={16} /></button>
           </div>
         )}
         {focusSeq ? (

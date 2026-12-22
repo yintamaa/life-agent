@@ -1,9 +1,7 @@
 import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
-import { deskPreview } from "../lib/deskPreview";
 import { ActivityDrawer, Overview, DeskActions } from "../packages/desk";
-import { Plus, Sun } from "lucide-react";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
@@ -13,7 +11,7 @@ import { AppearancePicker } from "../packages/appearance";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import { dailySummary, prepareDraft, type Brief, type Item } from "../packages/priority";
-import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
+import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Plus, Sun, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
@@ -34,11 +32,11 @@ const submission = assistantSubmissions.today;
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
- * 小刺的表情是全局状态的一句话总结；下面左列是需要你动手的事（审批、失败、要看的消息），
- * 右列是 Agent 正在做的事和各渠道的健康。
+ * 待处理和消息分开查看，运行概览按需展示 Agent 动态、消息渠道和设备通知。
  */
-export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConversation, onOpenTask, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
   emptyNodes: boolean;
+  peek?: string | null;
   onPreview: (id: string) => void;
   counts: Counts | null;
   /** Open tasks, fetched once by App (shared with the rail's mood). */
@@ -49,7 +47,6 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   onRefreshTasks: () => void;
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
-  onOpenTask: (id: string) => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
   onNavigate: (route: string) => void;
@@ -161,19 +158,19 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   };
 
   const [section, setSection] = useState<"decisions" | "messages">("decisions");
-  const activity = (close?: () => void) => (
+  const activity = (close: () => void) => (
     <aside className="home-col home-side">
       <section aria-labelledby="h-work">
         <div className="desk-section">
           <h2 className="home-h2" id="h-work"><Activity size={17}/>{tr("Agent 动态")} <span className="home-h2-count">{working.length}</span></h2>
-          {!agentOff && <button type="button" onClick={() => { close?.(); onNavigate("agents?tab=usage"); }}>{tr("用量统计")}<ChevronRight size={14}/></button>}
+          {!agentOff && <button type="button" onClick={() => { close(); onNavigate("agents?tab=usage"); }}>{tr("用量统计")}<ChevronRight size={14}/></button>}
         </div>
         {agentOff ? <div className="home-empty">{tr("还没有启用 Agent 协同")}</div>
           : workFailed && working.length === 0 ? <div className="home-empty is-error">{tr("任务列表没加载出来")}</div>
           : working.length === 0 && idleOutside.length === 0 ? <div className="home-empty">{tr("暂无正在运行的手动会话")}</div>
           : (
             <ul className="work-list">
-              {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close?.(); onPeek(id); }} /></li>)}
+              {working.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close(); onPeek(id); }} /></li>)}
               {working.length === 0 && <li className="home-empty">{tr("暂无正在运行的手动会话")}</li>}
               {idleOutside.length > 0 && (
                 <li>
@@ -182,10 +179,10 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                   </button>
                 </li>
               )}
-              {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close?.(); onPeek(id); }} /></li>)}
+              {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={id => { close(); onPeek(id); }} /></li>)}
             </ul>
           )}
-        {past > 0 && <button className="ask-more" onClick={() => { close?.(); onSessions("历史"); }}>{tr("历史会话 ·")} {past}<ChevronRight size={13}/></button>}
+        {past > 0 && <button className="ask-more" onClick={() => { close(); onSessions("历史"); }}>{tr("历史会话 ·")} {past}<ChevronRight size={13}/></button>}
       </section>
 
       <section aria-labelledby="h-src">
@@ -218,7 +215,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
     !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!assistant?.ticket;
-  const { stop, button: stopButton, stopping } = useAssistantStop(live ? assistant?.main : null, pending || asking, load, setNote);
+  const { stop, button: stopButton, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
   const queueButton = useRef<HTMLButtonElement>(null);
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const composer = agentOff || onboarding ? null : (
@@ -265,7 +262,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   );
   return (
     <div className="page home">
-      {deskPreview && <header className="desk-top">
+      <header className="desk-top">
         <Sun size={19}/><strong>{tr("今天")}</strong>
         <div className="desk-tools">
           <ActivityDrawer label={errors.length ? tr("{0} 个渠道异常", errors.length) : tr("运行概览")}>{activity}</ActivityDrawer>
@@ -273,9 +270,9 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
           <AppearancePicker/>
           <DeskActions/>
         </div>
-      </header>}
+      </header>
       <div className="home-scroll">
-        {deskPreview ? <Overview meta={<>{date} · {greeting(hour)}</>}
+        <Overview meta={<>{date} · {greeting(hour)}</>}
           mascot={<Hedgehog mood={read.mood} size={90}/>}
           title={!loaded ? tr("正在更新…") : summary || (askCount ? tr("有 {0} 件事等你处理", askCount) : loadFailed ? tr("部分数据未加载") : tr("暂无待决事项"))}>
           <div className="desk-summary">
@@ -283,26 +280,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
             <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} {tr("条消息待看")}</button>
             <span>·</span><span>{running} {tr("个任务进行中")}</span>
           </div>
-        </Overview> : (
-        <section className="home-stage" aria-live="polite">
-          <div className="meadow">
-            <svg viewBox="0 0 128 34" shapeRendering="crispEdges" aria-hidden="true">
-              <path fill="currentColor" d="M1 33h9v-1h5v-2h5v1h8v-2h14v2h6v2h12v-2h9v-2h21v2h12v1h8v-2h5v2h8v1h5v1H1z"/>
-              <path fill="#8c9a65" d="M15 32v-3h-2v-2h2v2h2v3zm8-2v-3h-2v-2h2v2h2v-6h1v7h2v-2h2v2h-2v2zm10-1v-2h-2v-2h2v2h2v-4h1v6zm60 2v-2h-2v-2h2v2h2v-5h1v7zm12 1v-3h-2v-2h2v2h1v-7h1v6h2v-2h2v2h-2v4z"/>
-              <path fill="#d78a49" d="M24 17h3v2h2v2h-2v2h-3v-2h-2v-2h2zm81 2h3v1h1v3h-1v1h-3v-1h-1v-3h1z"/>
-              <path fill="#ffce73" d="M25 19h1v2h-1zm81 2h1v1h-1zM40 9h1v2h2v1h-2v2h-1v-2h-2v-1h2zm46-6h1v2h2v1h-2v2h-1V6h-2V5h2z"/>
-            </svg>
-            <Hedgehog mood={read.mood} size={96} label={read.label} className="home-hh" />
-          </div>
-          <div className="home-stage-text">
-            <div className="home-greet">
-              <strong>{greeting(hour)}</strong><span>{date}</span>
-              <AppearancePicker />
-            </div>
-            <h1 className="home-headline">{!loaded ? tr("小刺正在看一圈…") : summary || (loadFailed && askCount === 0 ? tr("有些数据没拉下来，稍后再看") : read.headline)}</h1>
-          </div>
-        </section>
-        )}
+        </Overview>
         {onboarding && <StartHere links={{ agent: "#/settings?setup=agent",
           phone: isAndroidApp() || isIOSApp() ? "" : "#/settings?setup=phone", personal: "#/personal" }}/>}
         {highlights}
@@ -335,23 +313,17 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
             </footer>
           </form>
         </dialog>
-        {!deskPreview && composer}
         {accepted && <div className="notice home-note" role="status">{tr("已交给小刺，可在「小刺」查看进展。")}<button type="button" className="btn btn-quiet" onClick={submission.dismiss}>{tr("知道了")}</button></div>}
         {pending && <div className="notice home-note" role="status">{tr("正在交给小刺…")}</div>}
         {sendError && <div className="notice home-note" role="alert">{tr("发送未确认，草稿已保留。请先查看小刺对话再重试。")}{sendError}</div>}
         {note && <div className="notice home-note" role="status">{note}</div>}
 
-        {deskPreview && <div className="desk-switch">
+        <div className="desk-switch">
           <button aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount}</span></button>
           <button aria-pressed={section === "messages"} onClick={() => setSection("messages")}>{tr("消息")} <span>{counts?.needs ?? needs.length}</span></button>
-        </div>}
-        <div className="home-grid">
-          <section className="home-col" aria-label={deskPreview && section === "messages" ? tr("消息") : tr("待你决策")}>
-            <div hidden={deskPreview && section !== "decisions"}>
-            <div className="desk-section">
-              <h2 className="home-h2" id="h-asks"><Inbox size={17}/>{tr("待你决策")} <span className="home-h2-count">{askCount}</span></h2>
-              {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <span className="desk-alert">{tr("待审批")} {approvals.length || counts?.approvals}</span>}
-            </div>
+        </div>
+        <section className="home-col" aria-label={section === "messages" ? tr("消息") : tr("待你决策")}>
+          <div hidden={section !== "decisions"}>
             {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? tr("消息") : tr("Agent 任务")}{tr("没加载出来，下面的列表可能不全")}</div>}
             {askCount === 0 ? (
               !workFailed && <div className="home-empty">{loaded ? tr("暂无需要你决定的事项") : tr("加载中…")}</div>
@@ -363,16 +335,16 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                       <ShieldAlert size={15} className="ask-icon tone-warn" />
                       <span className="ask-title">
                         <b className="ask-kind">{a.tool}</b><span className="ask-kind">{tr("等你批准")}</span>
-                        {a.task_title && <button className="ask-link" onClick={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}> · {a.task_title}</button>}
+                        {a.task_title && <button className="ask-link" onClick={() => onPreview(a.task_id)}> · {a.task_title}</button>}
                       </span>
                       <span className="ask-time">{relTime(a.created_at)}</span>
                     </div>
-                    {deskPreview && <div className="desk-risk">{tr("允许后，Agent 将使用")} {a.tool} {tr("执行本次请求。")}{!a.input && tr("未提供具体参数，请先核对上下文。")}</div>}
+                    <div className="desk-risk">{tr("允许后，Agent 将使用")} {a.tool} {tr("执行本次请求。")}{!a.input && tr("未提供具体参数，请先核对上下文。")}</div>
                     {a.input && <code className="ask-code">{a.input}</code>}
                     <div className="ask-actions">
                       <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}>{tr("允许")}</button>
                       <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>{tr("拒绝")}</button>
-                      <button className="btn btn-quiet" onClick={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}>{tr("看上下文")} <ChevronRight size={13} /></button>
+                      <button className="btn btn-quiet" onClick={() => onPreview(a.task_id)}>{tr("看上下文")} <ChevronRight size={13} /></button>
                     </div>
                   </li>
                 ))}
@@ -390,7 +362,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                 ))}
                 {planReady.map((t) => (
                   <li key={t.id}>
-                    <button className="ask ask-row" onClick={() => (deskPreview ? onPreview : onOpenTask)(t.id)}>
+                    <button className="ask ask-row" onClick={() => onPreview(t.id)}>
                       <Users size={15} className="ask-icon tone-warn" />
                       <span className="ask-title"><b className="ask-kind">{tr("团队计划待确认")}</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
@@ -399,7 +371,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                 ))}
                 {failed.map((t) => (
                   <li key={t.id}>
-                    <button className="ask ask-row" onClick={() => (deskPreview ? onPreview : onOpenTask)(t.id)}>
+                    <button className="ask ask-row" onClick={() => onPreview(t.id)}>
                       <AlertTriangle size={15} className="ask-icon tone-err" />
                       <span className="ask-title"><b className="ask-kind">{tr("任务失败")}</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
@@ -408,41 +380,38 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                 ))}
               </ul>
             )}
-            </div>
-            <div hidden={deskPreview && section !== "messages"}>
-            {deskPreview && failedFeeds.needs && <div className="home-empty is-error" role="alert">{tr("消息未能刷新，列表可能不全")}</div>}
+          </div>
+          <div hidden={section !== "messages"}>
+            {failedFeeds.needs && <div className="home-empty is-error" role="alert">{tr("消息未能刷新，列表可能不全")}</div>}
             <div className="desk-section">
               <h2 className="home-h2">{tr("需要看的会话")}</h2>
               <button onClick={() => onNavigate("messages")}>{tr("全部消息")} <ArrowUpRight size={14}/></button>
             </div>
             {loaded && !failedFeeds.needs && !otherChats.length && !remaining && <div className="home-empty">{tr("暂无其他需要看的会话")}</div>}
             <ul className="ask-list">
-                {otherChats.slice(0, 8).map((c) => (
-                  <li key={c.id}>
-                    <button className="ask ask-row ask-conv" onClick={() => onOpenConversation(c)}>
-                      <Avatar title={c.title} src={c.avatar} platform={c.platform} size={36} />
-                      <span className="ask-main">
-                        <span className="ask-title">
-                          <b>{c.title}</b>
-                          {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />{tr("我")}</span>}
-                        </span>
-                        <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx")}</span>
+              {otherChats.slice(0, 8).map((c) => (
+                <li key={c.id}>
+                  <button className="ask ask-row ask-conv" onClick={() => onOpenConversation(c)}>
+                    <Avatar title={c.title} src={c.avatar} platform={c.platform} size={36} />
+                    <span className="ask-main">
+                      <span className="ask-title">
+                        <b>{c.title}</b>
+                        {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />{tr("我")}</span>}
                       </span>
-                      <span className="ask-time">{listTime(c.last_message_at)}</span>
-                    </button>
-                  </li>
-                ))}
-                {remaining > 0 && (
-                  <li><button className="ask-more" onClick={() => onNavigate("messages")}>{tr("还有")} {remaining} {tr("条，去消息里看")} <ChevronRight size={13} /></button></li>
-                )}
+                      <span className="ask-sub">{c.kind === "group" && c.last_sender ? `${c.last_sender}：` : ""}{messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx")}</span>
+                    </span>
+                    <span className="ask-time">{listTime(c.last_message_at)}</span>
+                  </button>
+                </li>
+              ))}
+              {remaining > 0 && (
+                <li><button className="ask-more" onClick={() => onNavigate("messages")}>{tr("还有")} {remaining} {tr("条，去消息里看")} <ChevronRight size={13} /></button></li>
+              )}
             </ul>
-            </div>
-          </section>
-
-          {!deskPreview && activity()}
-        </div>
+          </div>
+        </section>
       </div>
-      {deskPreview && composer && <footer className="desk-dock">{composer}</footer>}
+      {composer && <footer className="desk-dock">{composer}</footer>}
     </div>
   );
 }
