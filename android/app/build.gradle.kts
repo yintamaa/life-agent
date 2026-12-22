@@ -30,9 +30,12 @@ android {
         applicationId = "io.github.yintamaa.lifeagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
+        versionCode = 14
         versionName = "0.5.0"
         buildConfigField("String", "DEFAULT_RELAY", "\"$relayOrigin\"")
+        val certificate = rootProject.file("release-cert.sha256").readText().trim()
+        require(certificate.matches(Regex("[0-9a-f]{64}")))
+        buildConfigField("String", "RELEASE_CERT_SHA256", "\"$certificate\"")
     }
 
     signingConfigs {
@@ -77,7 +80,7 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    // Android 8 has no platform WebSocket client. Used only for the opaque relay tunnel.
+    // WebSocket relay (Android 8+) and a separate HTTPS client for public releases.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

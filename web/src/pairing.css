@@ -1,6 +1,6 @@
 /* Keep the link in the title row, outside each page's scrolling content. */
 .desk-top > h1 { margin:0; font-size:20px; }
-.desk-top > .desk-pair, .new-session header > .desk-pair { margin-left:auto; }
+.desk-top > .desk-pair, .new-session header:not(:has(.clear-draft)) > .desk-pair { margin-left:auto; }
 .studio .page-title-row:has(> .desk-pair) h1 { margin-right:auto; }
 .agents-page .page-head:has(.desk-pair) { padding-right:26px; }
 .new-session > header:has(.desk-pair) {
@@ -44,12 +44,15 @@
   .desk-pair { padding-inline:7px; gap:5px; }
   .desk-top:has(.desk-pair) { padding-inline:10px; }
   .desk-top:has(.desk-pair) strong { flex:none; }
-  .desk-tools:has(.desk-pair) .desk-trigger { white-space:nowrap; }
+  .desk-tools .desk-pair { min-height:44px; }
   .app .messages-page.has-detail .page-head:has(.desk-pair) { display:block; padding-block:6px; }
   .messages-page.has-detail .page-head:has(.desk-pair) > :not(.page-title-row),
   .messages-page.has-detail .page-head:has(.desk-pair) .page-title-actions { display:none; }
 
   .session-page > .desk-pair { right:12px; }
+}
+@container (max-width:380px) {
+  .desk-tools:has(.desk-pair) :is(.desk-trigger,.desk-pair) > svg { display:none; }
 }
 @media (max-width:480px) {
   .app:not(.has-panel) .page-title-row:has(> .desk-pair) {

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ import (
 
 // TestPhoneSimulator runs only in the isolated client test jobs. The paired
 // workbench and TLS handshake are real. Only the desktop confirmation, one
-// task and its model catalog are fixtures. Never serve a user's database or
+// task, model catalog and quota are fixtures. Never serve a user's database or
 // shell, and never bind this one-use test invitation to a network interface.
 func TestPhoneSimulator(t *testing.T) {
 	platform := os.Getenv("MOBILE_TEST_PLATFORM")
@@ -87,12 +88,26 @@ func TestPhoneSimulator(t *testing.T) {
 	// A cold Xcode runner can spend more than 15 minutes installing its
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
+	var quotaReads atomic.Uint32
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		if manager || r.Method != http.MethodGet {
 			http.Error(w, "read only", 403)
 			return
 		}
 		switch r.URL.Path {
+		case "/api/usage/quota":
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.URL.RawQuery == "":
+				fmt.Fprint(w, `[{"node":"simulator","runtime":"codex","status":"ready"}]`)
+			case r.URL.Query().Get("node") != "simulator" || r.URL.Query().Get("runtime") != "codex":
+				http.Error(w, "unknown tool", http.StatusBadRequest)
+			case quotaReads.Add(1) == 1:
+				fmt.Fprint(w, `{"runtime":"codex","status":"timeout"}`)
+			default:
+				fmt.Fprint(w, `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`)
+			}
 		case "/api/nodes":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `[{"name":"simulator","online":true,"info":{"name":"simulator","runtimes":[{"name":"codex","version":"sample"}],"workspaces":[{"name":"sample","path":"/sample"}]}}]`)

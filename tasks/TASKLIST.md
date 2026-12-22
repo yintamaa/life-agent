@@ -6,9 +6,12 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 本机 0f88ee1 已复现，按后续要求移除旧版，验证两个书签与三端入口 |
+| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
+| TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-146.md) | 欢迎页、断线页和设置共用入口。Android 模拟器已用测试签名覆盖安装，iOS 可查源码版本。待正式签名、设备和工作台上线复验 |
+| TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
 | TASK-144 | 默认发现终端 agy 等活跃会话并恢复本机显示 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-144.md) | 改项目首次启动配置，核对旧配置、原窗口只读及本机服务平滑接入 |
 | TASK-143 | 默认公网中继、免填地址配对与手机恢复 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-143.md) | 隔离中继已跑通 Android 扫码、短码、断网恢复和 Swift 核心。待批准正式中继地址，复验正式工作台与真机 |
+| TASK-142 | 新会话草稿提示与今天首页对齐 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-142.md) | 核对小刺、文案与首页在桌面及窄屏的实际位置 |
 | TASK-140 | 源码首次启动自动连接本机工作区与逐工具初检 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-140.md) | 本机 0f88ee1。Codex、Claude Code、agy 首发、追问和重启续聊通过，已拦截不支持的复核职责。T3、TRAE 和两端原生手机仍缺实测 |
 | TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | completed | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | GitHub main 已包含 9b07b02，三分支与主线回读通过。核实后台同步已卸载，写入当轮推送与验证要求 |
 | TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 本机 9b07b02 已上线，配置和原会话保留。主线 Web、Android 和 iOS 模拟器检查通过，待真机及真实模型回复复验 |

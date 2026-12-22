@@ -116,6 +116,7 @@ type Info struct {
 
 // RuntimeInfo describes one detected CLI.
 type RuntimeInfo struct {
+	Quota string `json:"quota,omitempty"` // ready, unsupported, or absent on old nodes
 	// Older T3/TRAE adapters accepted ordinary tasks but rejected Main.
 	MainTurns  bool     `json:"main_turns,omitempty"`
 	Name       string   `json:"name"`
@@ -195,12 +196,13 @@ type Node struct {
 
 	outside outsideScanner
 
-	models    modelCache
-	agyModels modelCache
-	infoMu    sync.Mutex
-	info      *Info
-	toolMu    sync.Mutex
-	scoped    map[string]scopedRuntime
+	quotaReads sync.Map // deduplicate simultaneous requests for the same adapter
+	models     modelCache
+	agyModels  modelCache
+	infoMu     sync.Mutex
+	info       *Info
+	toolMu     sync.Mutex
+	scoped     map[string]scopedRuntime
 }
 
 type session struct {

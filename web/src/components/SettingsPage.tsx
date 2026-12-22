@@ -124,7 +124,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const connection: SettingLink[] = [];
   if (mobile) connection.push({ title:"手机连接", icon:<Smartphone/>, href:sectionLink("device"),
     hint:!paired ? "旧版连接" : failed ? "暂时无法检查权限" : manager === undefined ? "正在检查…" :
-      manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳" });
+      manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 检查更新 升级 版本" });
   else if (pairing) connection.push({ title:"设备配对", icon:<QrCode/>, href:pairing, external:true,
     hint:"查看连接状态、配对设备或切换 Hub", keywords:"扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳" });
   else connection.push({ title:"连接状态", icon:<Wifi/>, href:sectionLink("paths"),
@@ -164,7 +164,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   ];
   if (rules.length) categories.push({ title:"工作台规则", links:rules });
   categories.push({ title:"使用帮助", compact:true, links:[
-    ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"安装与扫码步骤", keywords:"安卓 Android iPhone iOS 配对 安装 在手机上用" }] : []),
+    ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"安装、更新与扫码步骤", keywords:"安卓 Android iPhone iOS 配对 安装 检查更新 升级 版本 在手机上用" }] : []),
     { title:"查看历史对话", href:setupLinks.step("history"), icon:<History/>, hint:"在电脑上查看 T3 和 TRAE 历史" },
     { title:"配置说明", href:setupLinks.guide, icon:<BookOpen/>, external:true, hint:"查看完整使用指南" },
   ]});
@@ -233,9 +233,10 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
         </section>}
         {!guide && !preferences && phone && <section className="setup-check">
           <h2>已连接电脑工作台</h2>
-          <PhoneActions settingsLabel="查看连接状态"/>
-          <p>在「手机设置」中查看局域网、Tailscale 和公网中继状态，管理提醒或重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
-          {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>查看连接状态</a>}
+          <PhoneActions/>
+          {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>手机设置</a>}
+          <p>在「手机设置」中查看连接状态、管理提醒或重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
+          <p>点「手机设置 → 检查更新」。{isIOSApp() ? "iOS 0.2.2 起可检查源码版本，通过 Xcode 更新。" : "Android 0.4.2 起可在小刺内下载安装包。"}</p>
           {paired && (failed ? <p role="alert">暂时无法检查管理权限，正在重试。</p> :
             manager === undefined ? <p role="status">正在检查权限…</p> : manager ? <p>这台手机可以管理工作台。请在设置里选择要修改的规则。</p> :
             <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}

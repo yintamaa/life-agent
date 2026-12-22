@@ -277,7 +277,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         </footer>
       </ActionDialog>}
       <div className="desk-intro">
-        <Hedgehog mood="idle" size={66}/>
+        <Hedgehog mood="idle" size={64}/>
         <h1>{instruction ? "继续写草稿" : "想从哪里开始？"}</h1>
         <p>发送第一条消息后创建会话</p>
       </div>

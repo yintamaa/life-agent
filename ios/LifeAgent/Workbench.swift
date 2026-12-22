@@ -14,7 +14,10 @@ struct Workbench: View {
             if let session {
                 WorkbenchScreen(hub: hub, session: session, replace: replace, forget: forget)
             } else if failed {
-                Button("重新配对", action: replace)
+                VStack {
+                    Button("重新配对", action: replace)
+                    UpdateButton()
+                }
             } else {
                 ProgressView("正在连接电脑…")
             }
@@ -74,6 +77,7 @@ private struct WorkbenchScreen: View {
                             Button("重试") { session.load() }.buttonStyle(.borderedProminent)
                         }
                         Button("重新配对", action: replace).buttonStyle(.bordered)
+                        UpdateButton()
                     }.padding(24)
                 } else if session.loading {
                     ProgressView("正在打开工作台…")
@@ -106,6 +110,7 @@ private struct WorkbenchScreen: View {
                         Text(hub.name.isEmpty ? "小刺 Hub" : hub.name)
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
+                        UpdateButton()
                         Button("断开并移除本机配对", role: .destructive) { confirming = true }
                     }
                     Section {

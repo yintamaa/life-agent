@@ -12,7 +12,7 @@
 
 [![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
 
-Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
+Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [检查更新](docs/android.md#检查更新) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
 
 **连上电脑**　在电脑右上角打开「设备配对」。同一 Wi-Fi 下生成配对码，手机用 App 扫码或输入 12 位码。手机用流量时选「跨网连接」，中继可用后扫码或粘贴邀请。两端使用相同默认中继时也能只输 9 位。回电脑确认后即可使用。[查看局域网、Tailscale 和公网中继状态](docs/pairing.md#查看状态和换网)。
 

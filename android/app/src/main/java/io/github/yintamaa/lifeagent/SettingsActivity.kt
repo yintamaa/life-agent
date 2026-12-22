@@ -74,6 +74,11 @@ class SettingsActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), 0, dp(14), dp(32))
+            // Do not scroll past the connection and update actions to focus the first text field.
+            if (savedInstanceState == null) {
+                isFocusableInTouchMode = true
+                requestFocus()
+            }
         }
         setContentView(ScrollView(this).apply { addView(root) })
 
@@ -93,7 +98,7 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, WelcomeActivity::class.java)
                 .putExtra(WelcomeActivity.EXTRA_REVOKED, Status.rejected == prefs.hub))
         }
-        button("检查更新 · " + BuildConfig.VERSION_NAME, actions) { checkUpdates() }
+        button(updateLabel, actions) { checkUpdates(dark) }
 
         section("连接状态")
         if (hub.pin.isNotEmpty()) {

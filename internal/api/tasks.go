@@ -20,6 +20,7 @@ import (
 func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/nodes", s.nodes)
 	mux.HandleFunc("POST /api/nodes/tools", workbenchManagement(s.changeTool))
+	mux.HandleFunc("GET /api/usage/quota", s.usageQuota)
 	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !s.workOK(w) {
