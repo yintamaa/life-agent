@@ -52,3 +52,7 @@
 | 主会话派出多个 Agent | Orca [把子代理缩进到主会话下](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/docs/site/content/docs/agents/native-chat.mdx#L137-L139)，可进详情再返回原阅读位置。[Codex 来源判断](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/main/ai-vault/scanners/codex/session-scanner-codex-non-user-origin.ts#L27-L53)区分子代理与普通分支 | 主会话下显示子代理数量和待处理状态，点开看明细 |
 | 只记得一句报错 | Orca [会话历史](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/docs/site/content/docs/agents/session-history.mdx#L12-L26)支持按标题、目录和预览过滤。正文索引可按电脑开启，离线或未授权有提示 | 查找器内单独提供「搜正文」，按需查保存的对话或指定电脑，显示片段、位置、时间和读取失败提示 |
 | 暂时不看，稍后回来 | T3 Code [侧栏](https://github.com/pingdotgg/t3code/blob/c9e22e5ff422ebd20b99fe0c918eb138b5d1f1c7/apps/web/src/components/Sidebar.tsx#L210-L234)有置顶和稍后提醒 | 先用已有置顶和隐藏。只有明确需要按时回来时，才增加定时提醒 |
+
+### 本机连续调整项目栏
+
+优先让已验证的调整在正式入口生效。TASK-129 的本机切换脚本为新版进程设置 `LIFEAGENT_UX_PREVIEW` 指向主目录下的 `data/ux/live`。使用前核对运行进程与前端基线。纯页面调整按[预览发布顺序](../ux/README.md)先放带哈希的资源，最后原子替换入口并核对实际返回值。移走该目录的 index.html 可回退到内嵌页面。独立预览目录不用于正式页面。未启用覆盖或改动涉及后端时，需要安全重启，当前会话由 Hub 托管时在空闲后自动切换。
