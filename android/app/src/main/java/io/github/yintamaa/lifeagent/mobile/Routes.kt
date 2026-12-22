@@ -102,7 +102,11 @@ data class LinkReport(val checks: List<PathCheck>, val at: Long = 0) {
         active == Link.RELAY -> "正在使用公网中继。直连恢复后会优先尝试直连。"
         checks.any { it.path == Link.RELAY && it.state == Reach.ONLINE } -> "公网中继可用。直连中断时会自动尝试中继。"
         active == Link.TAILSCALE -> "跨网使用时请保持两端的 Tailscale 在线。"
-        else -> "离开 Wi-Fi 前，在电脑「设备配对」查看跨网连接，再用手机流量检测一次。"
+        checks.any { it.path == Link.TAILSCALE && it.state == Reach.ONLINE } ->
+            "局域网优先，Tailscale 已就绪。可切到手机流量后点「立即检测」。"
+        checks.any { it.path == Link.TAILSCALE && it.state == Reach.OFFLINE } ->
+            "Tailscale 暂时连不上。确认两端已连接同一 Tailscale 网络，电脑允许接入后点「立即检测」。"
+        else -> "若要用 Tailscale，请在电脑「设备配对」启用两种直连。先在当前 Wi-Fi 点「立即检测」，再切到手机流量复查。"
     }
 
     fun describe(): String = checks.joinToString("\n") {

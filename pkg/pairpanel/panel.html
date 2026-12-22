@@ -34,7 +34,7 @@
   <nav class="bar wrap" aria-label="工作台导航" data-en-aria-label="Workspace navigation">
     {{if .Desk}}
     <a id="back" href="{{.Desk}}" data-en="Back to workspace"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#arrow"/></svg>返回工作台</a>
-    <a id="brand" href="{{.Desk}}" aria-label="小刺工作台首页" title="小刺工作台首页" data-en-aria-label="Moki home" data-en-title="Moki home"><svg width="32" height="28" viewBox="0 0 52 46" aria-hidden="true"><use href="#mascot"/></svg><span data-en="Moki">小刺工作台</span></a>
+    <a id="brand" href="{{.Desk}}" aria-label="小刺 Moki 首页" title="小刺 Moki 首页" data-en-aria-label="Moki home" data-en-title="Moki home"><svg width="32" height="28" viewBox="0 0 52 46" aria-hidden="true"><use href="#mascot"/></svg><span data-en="Moki">小刺 Moki</span></a>
     {{if .Settings}}<a id="settings" href="{{.Settings}}" data-en="Settings"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#gear"/></svg>工作台设置</a>{{end}}
     {{end}}
     <button type="button" id="language" lang="en" aria-label="Switch to English" title="Switch to English">EN</button>
@@ -54,7 +54,7 @@
   </div>
   <nav id="tabs" hidden aria-label="配对方式" data-en-aria-label="Pairing method">
     <a id="host-tab" href="?" data-en="Add a device"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#devices"/></svg>连接新设备</a>
-    <a id="node-tab" href="?node=1" title="选择这台电脑的 Node 连接哪个 Hub" data-en-title="Choose a Hub for this node" data-en="Switch Hub"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>切换 Hub</a>
+    <a id="node-tab" href="?node=1" title="查看可加入的 Hub，选择这台电脑为谁接任务" data-en-title="Find available Hubs and choose where this node receives work" data-en="Switch Hub"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>切换 Hub</a>
   </nav>
   <div id="offline" role="alert" hidden><span></span><button id="retry" data-en="Retry">重试</button></div>
   <div id="notice" role="status" tabindex="-1"></div>
@@ -63,7 +63,10 @@
     <div id="requests" aria-label="待确认的设备" data-en-aria-label="Devices awaiting confirmation" aria-live="polite"></div>
     <section id="node" hidden>
       <h2 data-en="Add another Hub">添加其他 Hub</h2>
-      <p data-en="On the other computer, open Pair device. Generate a pairing code or copy a remote invitation.">在另一台电脑打开「设备配对」，生成配对码或复制跨网邀请。</p>
+      <p data-en="On the other computer, choose Pair devices → Allow discovery. Match the short label before sending a request.">在另一台电脑点「设备配对 → 允许附近设备发现」，核对标记后申请加入。</p>
+      <div class="row"><h3 data-en="Available Hubs">可加入的 Hub</h3><button type="button" id="rescan" data-en="Refresh">刷新</button></div>
+      <div id="found" aria-live="polite"></div>
+      <small data-en="Only changes where this node receives tasks. The current workspace stays open. You can also enter a code or paste an invitation.">只切换这台电脑接任务的来源，当前网页仍看本机数据。也可输码或粘贴邀请。</small>
       <form id="nearby">
         <label data-en="Hub pairing code">Hub 配对码<input id="digits" required placeholder="12 位直连码、9 位匹配码或跨网邀请" data-en-placeholder="12-character code, 9 digits or invitation" autocapitalize="off" autocomplete="off" maxlength="2049" spellcheck="false"></label>
         <button class="go" data-en="Request pairing">请求配对</button>
@@ -81,7 +84,11 @@
           </div>
           <div id="localIntro">
             <p id="directHint">连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。</p>
-            <label class="grant" id="autoLabel" data-en="Accept connections on both LAN and Tailscale"><input type="checkbox" id="auto" checked>同时在局域网和 Tailscale 上接收连接</label>
+            <label class="grant" id="autoLabel" data-en="Enable LAN for Wi-Fi and Tailscale for remote access"><input type="checkbox" id="auto" checked>同一 Wi-Fi 用局域网，离开后可用 Tailscale</label>
+          </div>
+          <div id="publish">
+            <button type="button" id="allowDiscovery" class="go" data-en="Allow discovery">允许附近设备发现</button>
+            <small id="visibility"></small>
           </div>
           <div id="crossIntro" hidden>
             <div class="meta"><b id="crossState" role="status"></b><span id="origin"></span></div>
@@ -132,6 +139,11 @@
           <p id="inviteHint">用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。</p>
           <div class="phrase"><strong id="phrase"></strong><button id="copyCode" data-en-title="Copy code" data-en-aria-label="Copy code" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
           <small id="expires"></small>
+          <div id="discovery" hidden>
+            <b id="marker" role="status"></b>
+            <small id="discoveryState"></small>
+            <button type="button" id="toggleDiscovery"></button>
+          </div>
           <textarea id="rawInvite" hidden readonly aria-label="完整跨网邀请" data-en-aria-label="Full remote invitation" rows="3" spellcheck="false" autocomplete="off"></textarea>
           <div class="actions"><button class="go" id="copyInvite" data-en="Copy invitation" hidden>复制邀请</button><button id="legacyQr" hidden>旧版二维码</button><button id="refreshCode" data-en="New code">换一个码</button><button id="cancelCode" data-en="Cancel pairing">取消配对</button></div>
         </div>

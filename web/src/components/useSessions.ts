@@ -68,6 +68,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       const a = taskItem(t, titles);
       a.meta = [RUNTIME_LABEL[t.runtime] ?? t.runtime, t.workspace, a.meta].filter(Boolean).join(" · ");
       const entry = organize(a, t.node, t.workdir || t.workspace, t.runtime, t.session_id, prefs[a.id]);
+      if (t.status === "idle" && a.state === "done" && !a.fallback) entry.reply = t.result;
       entry.automatic = isAutomaticSession(t);
       entry.parentId = t.parent_id;
       entry.subagents = native.get(nativeKey(t));

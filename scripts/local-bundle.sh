@@ -36,7 +36,8 @@ cat > "$dir/README.txt" <<TXT
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
 新工作台只读显示本机活跃的 agy、Claude Code 和 Codex 会话，已配对手机也能查看。
 在「会话」中按标题或工具名查找。若要关闭，设置 node.outside.disabled 为 true 后重启。
-在电脑工作台右上角点「设备配对 → 生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码，再回电脑确认。
+在电脑工作台右上角点「设备配对 → 允许附近设备发现」，用手机选择相同标记申请，回电脑核对数字。
+也可点「生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码。
 新版客户端自动尝试局域网、Tailscale 和已配置的公网中继。跨网也能输入 9 位匹配码和中继地址。
 电脑「设备配对」和 App「手机设置」可分别查看连接状态。
 Android 安装包见设备配对页。iPhone 需从 Xcode 安装，步骤见 https://github.com/yintamaa/life-agent/blob/main/docs/ios.md

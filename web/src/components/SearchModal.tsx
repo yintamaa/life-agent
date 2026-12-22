@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
-import { Plus, Search, X } from "lucide-react";
+import { PenLine, Plus, Search, X } from "lucide-react";
 import { useNewDrafts } from "../lib/useTaskDraft";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { api } from "../api";
 import { messageText } from "../packages/message-display";
@@ -41,23 +41,37 @@ export function SearchModal({ inline, position, remember, onNew, mode, setMode, 
     if (!browseByTouch) el.querySelector("input")?.focus();
     return () => el.close();
   }, [browseByTouch, inline]);
+  const createLabel = drafts.length ? tr("继续草稿") : tr("新建会话");
+  const header = (tools?: ReactNode, beforeActivity?: () => void) => <>
+    <div className="session-tabs">
+      <button aria-pressed={browsing} onClick={() => setMode("最近")}>{tr("会话")}</button>
+      <button aria-label={tr("会话动态")} aria-pressed={mode === "动态"} onClick={() => {
+        beforeActivity?.();
+        setMode("动态");
+      }}>
+        {inline ? tr("动态") : tr("会话动态")}
+      </button>
+      {(!inline || mode === "消息") && <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>{tr("消息")}</button>}
+      {tools}
+      <button className="picker-create" aria-label={createLabel} title={createLabel} onClick={() => onNew()}>
+        {inline && drafts.length ? <PenLine size={19}/> : <Plus size={inline ? 21 : 15}/>}
+        <span>{inline ? drafts.length ? tr("草稿") : tr("新建") : createLabel}</span>
+      </button>
+      <button aria-label={tr("关闭搜索")} title={tr("关闭 (Esc)")} onClick={onClose}><X size={inline ? 19 : 16}/></button>
+    </div>
+    {browsing && drafts.length > 1 && <nav className="draft-choices" aria-label={tr("未发送的新会话")}>
+      {drafts.map(item => <button key={item.href} onClick={() => onNew(item.href)}>{tr("草稿 ·")} {item.label}</button>)}
+    </nav>}
+  </>;
   return <dialog open={inline || undefined} className={inline ? "modal session-search tab-page" : "modal session-search"} ref={dialog} aria-label={tr("搜索会话与消息")}
     onKeyDown={e => {
       if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); }
     }}
     onCancel={onClose} onMouseDown={e => { if (!inline && e.target === e.currentTarget) onClose(); }}>
-    <div className="session-tabs">
-      <button aria-pressed={browsing} onClick={() => setMode("最近")}>{tr("会话")}</button>
-      <button aria-pressed={mode === "动态"} onClick={() => setMode("动态")}>{tr("会话动态")}</button>
-      <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>{tr("消息")}</button>
-      <button className="picker-create" onClick={() => onNew()}><Plus size={15}/>{drafts.length ? tr("继续草稿") : tr("新建会话")}</button>
-      <button aria-label={tr("关闭搜索")} title={tr("关闭 (Esc)")} onClick={onClose}><X size={16}/></button>
-    </div>
-    {browsing && drafts.length > 1 && <nav className="draft-choices" aria-label={tr("未发送的新会话")}>
-      {drafts.map(item => <button key={item.href} onClick={() => onNew(item.href)}>{tr("草稿 ·")} {item.label}</button>)}
-    </nav>}
+    {(!inline || !browsing) && header()}
     {mode === "消息" ? <MessageSearch onPick={onPick}/> : mode === "动态" ? <ActivityInbox {...activity}/> :
-      <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
+      <SessionPicker mobile={inline ? { header, messages: () => setMode("消息") } : undefined}
+        position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
   </dialog>;
 }
 

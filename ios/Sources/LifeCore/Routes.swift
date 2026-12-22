@@ -121,7 +121,13 @@ public struct LinkReport: Sendable {
             return "公网中继可用。直连中断时会自动尝试中继。"
         }
         if active == .tailscale { return "跨网使用时请保持两端的 Tailscale 在线。" }
-        return "离开 Wi-Fi 前，在电脑「设备配对」查看跨网连接，再用手机流量检测一次。"
+        if checks.contains(where: { $0.path == .tailscale && $0.state == .online }) {
+            return "局域网优先，Tailscale 已就绪。可切到手机流量后点「立即检测」。"
+        }
+        if checks.contains(where: { $0.path == .tailscale && $0.state == .offline }) {
+            return "Tailscale 暂时连不上。确认两端已连接同一 Tailscale 网络，电脑允许接入后点「立即检测」。"
+        }
+        return "若要用 Tailscale，请在电脑「设备配对」启用两种直连。先在当前 Wi-Fi 点「立即检测」，再切到手机流量复查。"
     }
 
     static func waiting(_ routes: Routes) -> Self {

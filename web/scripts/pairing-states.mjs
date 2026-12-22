@@ -27,6 +27,7 @@ export async function checkPairingStates(context, origin, original) {
     const request = route.request();
     if (request.method() === "POST") {
       const action = request.postDataJSON();
+      if (action.Op === "browse") return route.fulfill({ json:state });
       posts.push(action);
       switch (action.Op) {
         case "relay":

@@ -230,3 +230,115 @@
   /* Keep the row under the finger stable when the keyboard loses focus. */
   .session-search .session-target[data-inline=true] { display: none; }
 }
+
+/* The phone tab is a browser first. Search and display settings are opt-in. */
+.app dialog.session-search.tab-page .session-tabs {
+  display: flex; padding: 2px 8px; gap: 0; border-bottom: 1px solid var(--border);
+}
+.app dialog.session-search.tab-page .session-tabs button {
+  min-width: 48px; min-height: 48px; padding: 0 7px; font-size: 15px;
+  white-space: nowrap; margin-left: 0; gap: 3px;
+}
+.app .tab-page .session-tabs button[aria-pressed] {
+  position: relative; color: var(--text-2); background: transparent;
+}
+.app .tab-page .session-tabs button[aria-pressed=true] { color: var(--text); font-weight: 700; }
+.app .tab-page .session-tabs button[aria-pressed=true]::after {
+  content: ""; position: absolute; inset: auto 9px 0; height: 3px; border-radius: 3px; background: var(--accent);
+}
+.app dialog.session-search.tab-page .session-tabs :is(.picker-search, [aria-pressed] + .picker-create) { margin-left: auto; }
+.app .tab-page .session-tabs :is([aria-expanded=true], [data-active=true]) { color: var(--accent); background: var(--accent-soft); }
+.app .tab-page .picker-create { font-weight: 600; }
+.tab-page .picker-query[hidden], .tab-page .session-target[data-inline=true] { display: none; }
+.app .tab-page .picker-query { padding: 6px 10px; gap: 5px; }
+.app .tab-page .picker-query input {
+  background: var(--surface-2); padding: 0 12px; min-height: 48px; border-radius: 12px; font-size: 16px;
+}
+.tab-page .picker-query input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tab-page .picker-query button, .tab-page .picker-reset {
+  display: inline-flex; gap: 6px; justify-content: center; align-items: center;
+  min-width: 48px; min-height: 48px; padding-inline: 6px; font-size: 13px; color: var(--accent); font-weight: 600;
+}
+.tab-page .picker-reset { align-self: start; padding-inline: 16px; }
+.tab-page.session-search > .project-tabs {
+  margin: 0; padding: 0 8px; background: var(--surface); border-radius: 0; gap: 4px;
+}
+.tab-page.session-search .project-tabs :is(button,.project-menu) { min-height: 48px; border-radius: 0; }
+.tab-page.session-search .project-menu { flex-basis: 48px; }
+.tab-page.session-search .project-tabs button[aria-pressed=true] { box-shadow: none; background: transparent; }
+.tab-page.session-search .project-tabs button[aria-pressed=true]::before {
+  content: ""; position: absolute; inset: 7px 0; border-radius: 9px; background: var(--accent-soft);
+  z-index: -1;
+}
+.tab-page.session-search .project-tabs button { isolation: isolate; }
+.tab-page .session-results { padding: 0 12px 8px; }
+.tab-page .session-result-group { padding: 9px 4px 1px; color: var(--text-2); }
+.tab-page .session-results .session-row { border-bottom: 1px solid var(--border); border-radius: 0; }
+.app .tab-page .session-results .activity-item {
+  grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 3px 8px;
+  padding: 10px 4px; border: 0; line-height: 1.42; border-radius: 9px;
+}
+.tab-page .session-results .activity-kind { min-height: 22px; gap: 3px; font-weight: 550; }
+.tab-page:lang(zh) .session-results .activity-kind { min-width: calc(3em + 16px); }
+.tab-page .session-results .activity-kind > span { display: flex; }
+.tab-page .activity-kind[data-kind=working] { color: var(--run); }
+.tab-page .activity-kind[data-kind=needs] { color: var(--badge-fg); }
+.tab-page .activity-kind[data-kind=failed] { color: var(--err); }
+.tab-page .activity-kind[data-kind=done] { color: var(--ok); }
+.tab-page .activity-kind:is([data-kind=idle],[data-kind=stopped]) { color: var(--text-2); }
+.tab-page .session-results .activity-item strong {
+  display: flex; gap: 4px; grid-column: 2 / -1; min-width: 0; padding-right: 40px; align-items: baseline;
+}
+.tab-page .activity-item strong svg { flex: none; color: var(--accent); }
+.tab-page .activity-item .agent-row-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal;
+  overflow-wrap: anywhere; font-size: 15px; font-weight: 650; line-height: 1.45;
+}
+.tab-page .activity-item .activity-summary { padding-right: 39px; color: var(--text-2); }
+.tab-page .activity-item .activity-source, .tab-page .session-results .activity-item .agent-row-time {
+  font-size: 12px; color: var(--muted); padding: 0; align-self: end;
+}
+.app .tab-page .session-results .session-actions {
+  top: 0; right: -6px; padding: 0; width: 48px; height: 48px;
+}
+.app .tab-page .session-actions svg { width: 19px; height: 19px; }
+.app .tab-page .session-results .dense .session-actions { top: 50%; }
+.tab-page .session-results .ask-more, .tab-page .session-empty button { min-height: 48px; }
+@media (max-width: 420px) {
+  .app .tab-page:lang(en) .picker-create span { display: none; }
+}
+@media (max-width: 360px) {
+  .app dialog.session-search.tab-page .session-tabs { padding-inline: 3px; }
+  .app dialog.session-search.tab-page .session-tabs button { padding-inline: 4px; font-size: 14px; }
+  .app dialog.session-search.tab-page:lang(en) .session-tabs button[aria-pressed] { padding-inline: 3px; font-size: 13px; }
+}
+
+/* One scrollable sheet also works when the soft keyboard has just closed. */
+.action-dialog.picker-panel {
+  width: min(460px, calc(100vw - 16px)); margin: auto auto max(8px, env(safe-area-inset-bottom));
+  max-height: min(94dvh, var(--keyboard-height, 100dvh)); padding: 0 16px; overscroll-behavior: contain;
+}
+.picker-panel header, .picker-panel footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-block: 6px; background: var(--surface); position: sticky; z-index: 4;
+}
+.picker-panel header { top: 0; font-size: 17px; }
+.picker-panel footer { bottom: 0; border-top: 1px solid var(--border); }
+.picker-panel header button { display: grid; place-items: center; width: 48px; height: 48px; margin-right: -8px; }
+.action-dialog.picker-panel footer button { min-height: 48px; height: auto; font-size: 14px; white-space: normal; }
+.picker-panel footer button:disabled { opacity: .5; }
+.picker-panel .session-filters, .picker-panel .session-display-panel {
+  position: static; width: 100%; display: grid; padding: 0 0 10px; gap: 8px; font-size: 13px;
+  color: var(--text-2); border: 0; box-shadow: none;
+}
+.picker-panel .session-filters > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.picker-panel .session-filters > span:not(:first-child) { margin-top: 4px; }
+.app .picker-panel .session-filters button, .app .picker-panel .session-display-panel button {
+  font-size: 13px; padding-inline: 2px; min-height: 48px; white-space: normal; background: var(--surface-2);
+}
+.app .picker-panel .session-filters button[aria-pressed=true], .app .picker-panel .session-display-panel button[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1px currentColor; color: var(--accent); background: var(--accent-soft); font-weight: 600;
+}
+.picker-panel .session-filters .origin-switch { padding: 0; background: transparent; }
+.picker-panel .session-display-panel label { font-size: 14px; color: var(--text); }
+.picker-panel .session-display-panel input[type=checkbox] { width: 20px; height: 20px; }

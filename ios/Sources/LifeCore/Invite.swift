@@ -48,6 +48,13 @@ public struct Invite: Equatable, Sendable {
         return digits.utf8.count == 9 && digits.utf8.allSatisfy { (48...57).contains($0) } ? digits : nil
     }
 
+    init(nearby: String, origin: URL) {
+        self.code = nearby
+        self.origin = origin
+        pin = nil
+        advertised = nil
+    }
+
     // A typed code is consumed at approval. Poll and cancel using the
     // identity verified by the first TLS exchange, even after reconnect.
     init(verified invite: Invite, pin: String) {

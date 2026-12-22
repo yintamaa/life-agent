@@ -1,0 +1,140 @@
+//go:build darwin && cgo
+
+package pairlink
+
+// Use the system Bonjour daemon on macOS. A second raw multicast socket
+// cannot reliably see local registrations or the daemon's cached results.
+
+/*
+#include <dns_sd.h>
+#include <poll.h>
+#include <stdlib.h>
+#include <string.h>
+#include <arpa/inet.h>
+
+typedef struct {
+ DNSServiceRef ref;
+ uint32_t iface;
+ int added, port, ready;
+ char name[64], ip[INET_ADDRSTRLEN];
+} MokiService;
+
+static void browseResult(DNSServiceRef ref, DNSServiceFlags flags, uint32_t iface, DNSServiceErrorType err,
+ const char *name, const char *type, const char *domain, void *context) {
+ MokiService *s = context;
+ if (err || strlen(name) >= sizeof(s->name)) return;
+ strlcpy(s->name, name, sizeof(s->name));
+ s->iface = iface;
+ s->added = (flags & kDNSServiceFlagsAdd) != 0;
+ s->ready = 1;
+}
+
+static void resolveResult(DNSServiceRef ref, DNSServiceFlags flags, uint32_t iface, DNSServiceErrorType err,
+ const char *name, const char *host, uint16_t port, uint16_t len, const unsigned char *txt, void *context) {
+ MokiService *s = context;
+ if (err || s->iface != iface) return;
+ uint8_t size = 0;
+ const void *ip = TXTRecordGetValuePtr(len, txt, "ip", &size);
+ if (!ip || size == 0 || size >= sizeof(s->ip) || memchr(ip, 0, size)) return;
+ memcpy(s->ip, ip, size);
+ s->port = ntohs(port);
+ s->ready = 1;
+}
+
+static int startService(MokiService *s, const char *name, uint32_t iface) {
+ s->iface = iface;
+ if (!name) return DNSServiceBrowse(&s->ref, 0, iface, "_moki-hub._tcp", "local.", browseResult, s);
+ return DNSServiceResolve(&s->ref, 0, iface, name, "_moki-hub._tcp", "local.", resolveResult, s);
+}
+
+static int nextService(MokiService *s) {
+ struct pollfd fd = {DNSServiceRefSockFD(s->ref), POLLIN, 0};
+ int result = poll(&fd, 1, 250);
+ if (result <= 0) return result;
+ s->ready = 0;
+ if (DNSServiceProcessResult(s->ref)) return -1;
+ return s->ready;
+}
+*/
+import "C"
+
+import (
+	"context"
+	"net/netip"
+	"time"
+	"unsafe"
+
+	"github.com/yintamaa/life-agent/pkg/pairing"
+)
+
+func init() { nativeBrowse = browseBonjour }
+
+func browseBonjour(ctx context.Context, iface int, report func(pairing.Nearby, bool)) {
+	s := (*C.MokiService)(C.calloc(1, C.sizeof_MokiService))
+	if s == nil {
+		return
+	}
+	defer C.free(unsafe.Pointer(s))
+	if C.startService(s, nil, C.uint32_t(iface)) != 0 {
+		return
+	}
+	defer C.DNSServiceRefDeallocate(s.ref)
+	live := map[string]pairing.Nearby{}
+	refresh := time.Now()
+	for ctx.Err() == nil {
+		result := C.nextService(s)
+		if result < 0 {
+			return
+		}
+		if time.Since(refresh) > 3*time.Second {
+			for _, row := range live {
+				report(row, false)
+			}
+			refresh = time.Now()
+		}
+		if result == 0 {
+			continue
+		}
+		id := C.GoString(&s.name[0])
+		if pairing.BeaconLabel(id) == "" {
+			continue
+		}
+		if s.added == 0 {
+			if row, ok := live[id]; ok {
+				report(row, true)
+				delete(live, id)
+			}
+		} else if len(live) < 32 {
+			if row, ok := resolveBonjour(ctx, id, s.iface); ok {
+				live[id] = row
+				report(row, false)
+			}
+		}
+	}
+}
+
+func resolveBonjour(ctx context.Context, id string, iface C.uint32_t) (pairing.Nearby, bool) {
+	name := C.CString(id)
+	defer C.free(unsafe.Pointer(name))
+	s := (*C.MokiService)(C.calloc(1, C.sizeof_MokiService))
+	if s == nil {
+		return pairing.Nearby{}, false
+	}
+	defer C.free(unsafe.Pointer(s))
+	if C.startService(s, name, iface) != 0 {
+		return pairing.Nearby{}, false
+	}
+	defer C.DNSServiceRefDeallocate(s.ref)
+	for end := time.Now().Add(2 * time.Second); ctx.Err() == nil && time.Now().Before(end); {
+		if result := C.nextService(s); result < 0 {
+			break
+		} else if result > 0 {
+			ip, err := netip.ParseAddr(C.GoString(&s.ip[0]))
+			if err != nil {
+				break
+			}
+			return pairing.Candidate(id, netip.AddrPortFrom(ip, uint16(s.port)), pairing.LAN)
+		}
+	}
+	return pairing.Nearby{}, false
+}

@@ -3,6 +3,7 @@ import type { SessionOrigin } from "../packages/origin";
 import type { OutsideChild } from "../types";
 
 export interface SessionEntry extends AgentItem, SessionOrigin {
+  reply?: string;
   node: string;
   path: string;
   workspace?: string;

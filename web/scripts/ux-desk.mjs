@@ -102,25 +102,49 @@ try {
         await picker.waitFor();
         const browsing = () => picker.evaluate(d => !d.querySelector("input:focus") && d.scrollWidth <= d.clientWidth);
         assert(await browsing());
-        assert(await picker.locator(".session-tabs button, .session-filters button").evaluateAll(
+        const search = picker.getByLabel("查找会话", {exact:true});
+        assert(!await search.isVisible());
+        const list = picker.locator(".session-results");
+        await list.locator(".agent-row.activity-item").first().waitFor();
+        assert(await list.evaluate(el => el.getBoundingClientRect().top <= 110), "列表前最多一行工具和一行项目");
+        assert(await picker.locator(".session-tabs button, .session-actions").evaluateAll(
           buttons => buttons.length > 0 && buttons.every(b => b.offsetHeight >= 48 && b.offsetWidth >= 48)));
+        const options = picker.getByRole("button", {name:"筛选会话", exact:true});
+        await options.tap();
+        const panel = picker.getByRole("dialog", {name:"筛选会话", exact:true});
+        assert(await panel.locator("button").evaluateAll(buttons =>
+          buttons.length >= 13 && buttons.every(b => b.offsetHeight >= 48 && b.offsetWidth >= 48 && b.scrollWidth <= b.clientWidth + 1)));
+        await panel.getByRole("button", {name:"已隐藏", exact:true}).tap();
+        await panel.getByRole("button", {name:"恢复默认筛选"}).tap();
         await picker.getByRole("button", {name:"全部", exact:true}).tap();
+        await panel.getByRole("button", {name:/查看 .* 条会话/}).tap();
+        await panel.waitFor({state:"detached"});
         assert(await browsing());
         const row = picker.locator(".agent-row.is-idle").first();
         const term = (await row.locator(".agent-row-title").innerText()).slice(0, 3);
-        await picker.getByLabel("查找会话", {exact:true}).fill(term);
+        await picker.getByRole("button", {name:"搜索会话", exact:true}).tap();
+        assert(await search.evaluate(el => el === document.activeElement));
+        await search.fill(term);
         await row.tap();
         await page.locator(".session-page").waitFor();
         await page.goBack();
         await picker.waitFor();
-        assert.equal(await picker.getByLabel("查找会话", {exact:true}).inputValue(), term);
+        assert.equal(await search.inputValue(), term);
+        assert(await browsing());
+        await picker.getByRole("button", {name:"清除并收起搜索", exact:true}).tap();
+        await picker.getByRole("button", {name:"搜索会话", exact:true}).tap();
+        await picker.getByRole("button", {name:"搜索消息", exact:true}).tap();
+        await picker.getByRole("button", {name:"会话", exact:true}).tap();
+        assert.equal(await search.inputValue(), "");
         assert(await browsing());
         await page.goBack();
         await picker.waitFor({state:"detached"});
         assert.equal(new URL(page.url()).hash, "#/today");
         await tab.tap();
-        await picker.getByLabel("查找会话", {exact:true}).tap();
+        await picker.getByRole("button", {name:"搜索会话", exact:true}).tap();
         assert(await picker.evaluate(d => !!d.querySelector("input:focus")));
+        await picker.getByRole("button", {name:"收起搜索", exact:true}).tap();
+        assert(!await search.isVisible());
         await picker.getByLabel("关闭搜索").tap();
         await picker.waitFor({state:"detached"});
       }

@@ -1,0 +1,34 @@
+package io.github.yintamaa.lifeagent
+
+import io.github.yintamaa.lifeagent.mobile.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class NearbyTest {
+    @Test fun lanOnlyUpgradeAndVpnFailureHaveDifferentNextSteps() {
+        fun report(state: Reach) = LinkReport(listOf(PathCheck(Link.LAN, Reach.ONLINE),
+            PathCheck(Link.TAILSCALE, state), PathCheck(Link.RELAY, Reach.MISSING)))
+        assertTrue(report(Reach.MISSING).guidance().contains("启用两种直连"))
+        assertTrue(report(Reach.OFFLINE).guidance().contains("暂时连不上"))
+        assertTrue(report(Reach.ONLINE).guidance().contains("已就绪"))
+    }
+
+    @Test fun onlyLocalTypedCandidatesCanRequestEnrollment() {
+        val id = "moki-abcdef123456abcdef123456"
+        val lan = NearbyHub.from(id, "192.168.1.8", 32160, Link.LAN)!!
+        assertEquals("ABCDEF", lan.label)
+        assertEquals("https://192.168.1.8:32160", lan.invite.origin)
+        assertEquals("", lan.invite.pin)
+        assertNull(Invite.parse(id))
+        val msg = "MOKI1 $id 32191"
+        assertEquals(Link.TAILSCALE, NearbyHub.tail(msg, "100.64.2.18")?.path)
+        assertNull(NearbyHub.tail(msg, "192.168.1.1"))
+        assertNull(NearbyHub.tail(msg + "0", "100.64.2.18"))
+        assertNull(NearbyHub.from(id, "100.64.2.18", 32191, Link.LAN))
+        assertNull(NearbyHub.from(id, "192.168.1.8", 80, Link.LAN))
+        for (host in listOf("8.8.8.8", "127.0.0.1", "example.org", "192.168.1.1/path"))
+            assertNull(NearbyHub.from(id, host, 32160, Link.LAN))
+        for (bad in listOf("", "moki-", "moki-ABCDEF123456abcdef123456", id + " ", "G008B03NQK8N"))
+            assertNull(NearbyHub.from(bad, "192.168.1.1", 32160, Link.LAN))
+    }
+}

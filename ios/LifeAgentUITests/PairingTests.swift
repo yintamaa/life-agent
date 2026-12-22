@@ -21,6 +21,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(ready, app.alerts.firstMatch.exists ? app.alerts.firstMatch.label : "未进入配对页")
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
+        XCTAssertTrue(app.buttons["刷新附近的 Hub"].waitForExistence(timeout: 5))
         checkUpdateEntry(app)
         app.buttons["输入配对码或粘贴邀请"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]
@@ -74,6 +75,21 @@ final class PairingTests: XCTestCase {
         // WebKit can expose aria-pressed buttons as switches.
         let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch
         XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("示例任务已停止").waitForExistence(timeout: 10))
+        func exact(_ label: String) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        exact("筛选会话").tap()
+        XCTAssertTrue(exact("已隐藏").waitForExistence(timeout: 10))
+        exact("已隐藏").tap()
+        XCTAssertTrue(exact("查看 0 条会话").waitForExistence(timeout: 10))
+        exact("查看 0 条会话").tap()
+        XCTAssertTrue(control("没有匹配的会话").waitForExistence(timeout: 10))
+        control("清除筛选条件").tap()
+        exact("搜索会话").tap()
+        XCTAssertTrue(exact("搜正文").waitForExistence(timeout: 10))
+        exact("收起搜索").tap()
+        XCTAssertTrue(exact("搜索会话").waitForExistence(timeout: 10))
         let live = control("后台同步样例")
         XCTAssertTrue(live.waitForExistence(timeout: 10), web.debugDescription)
         live.tap()

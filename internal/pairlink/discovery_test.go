@@ -1,0 +1,170 @@
+package pairlink
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/pkg/pairing"
+)
+
+func TestDiscoveryAnnouncement(t *testing.T) {
+	id := pairing.NewBeacon()
+	ap := netip.MustParseAddrPort("192.168.1.3:32163")
+	for _, ttl := range []uint32{0, 10} {
+		raw, err := announcement(id, ap, ttl)
+		must(t, err)
+		n, gone, ok := readAnnouncement(raw, ap.Addr())
+		if !ok || gone != (ttl == 0) || n.ID != id || n.Address != "https://"+ap.String() {
+			t.Fatal("announcement did not round trip")
+		}
+		if _, _, ok := readAnnouncement(raw, netip.MustParseAddr("100.64.1.1")); ok {
+			t.Fatal("wrong interface")
+		}
+		if _, _, ok := readAnnouncement(raw[:20], ap.Addr()); ok {
+			t.Fatal("truncated")
+		}
+	}
+}
+
+func TestOnlyOwnOnlineTailscaleDevices(t *testing.T) {
+	raw := []byte(`{"BackendState":"Running","Self":{"Online":true,"UserID":1,"TailscaleIPs":["100.65.0.1"]},"Peer":{
+ "allowed":{"Online":true,"UserID":1,"TailscaleIPs":["fd00::1","100.65.0.2"]},
+ "tagged":{"Online":true,"UserID":1,"Tags":["tag:device"],"TailscaleIPs":["100.65.0.3"]},
+ "other":{"Online":true,"UserID":2,"TailscaleIPs":["100.65.0.4"]},
+ "offline":{"UserID":1,"TailscaleIPs":["100.65.0.5"]},
+ "bad":{"Online":true,"UserID":1,"TailscaleIPs":["127.0.0.1","192.168.1.2"]}}}`)
+	local := netip.MustParseAddr("100.65.0.1")
+	if got := ownPeers(raw, local); len(got) != 1 || got[0].String() != "100.65.0.2" {
+		t.Fatal(got)
+	}
+	if ownPeers(raw, local.Next()) != nil || ownPeers(bytes.ReplaceAll(raw, []byte("Running"), []byte("Stopped")), local) != nil {
+		t.Fatal("unverified Tailscale client")
+	}
+}
+
+func TestDiscoveryRequestIsSingleUseAndStillNeedsApproval(t *testing.T) {
+	h, err := NewHub(t.Context(), t.TempDir(), "test", nil)
+	must(t, err)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	defer ln.Close()
+	h.lan.links = map[pairing.Path]net.Listener{pairing.LAN: ln}
+	h.lan.listener = ln
+	h.lan.code = "G008B03NQK8N"
+	h.lan.until = time.Now().Add(time.Minute)
+	h.lan.lastUse = map[string]usage{}
+	h.lan.app = func(_ bool, w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }
+	var marker string
+	show := func() {
+		marker = pairing.NewBeacon()
+		h.lan.beacon = &publication{id: marker, cancel: func() {}, routes: h.routes()}
+	}
+	request := func(op, id string, via pairing.Path, want int) phoneReply {
+		t.Helper()
+		h.last = time.Time{}
+		body, _ := json.Marshal(phoneRequest{Op: op, Name: "phone", Code: id, ID: fmt.Sprintf("%x", sha256.Sum256([]byte("test-only")))})
+		r := httptest.NewRequest("POST", "/link/phone", bytes.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), transportKey{}, via))
+		w := httptest.NewRecorder()
+		h.enroll(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: want %d got %d", op, via, want, w.Code)
+		}
+		var out phoneReply
+		if want == 200 {
+			must(t, json.Unmarshal(w.Body.Bytes(), &out))
+		}
+		return out
+	}
+	request("nearby", pairing.NewBeacon(), pairing.LAN, 403)
+	show()
+	request("pair", marker, pairing.LAN, 403)
+	request("nearby", h.lan.code, pairing.LAN, 403)
+	request("nearby", marker, pairing.Relay, 403)
+	request("nearby", marker, pairing.Tailscale, 403)
+	q := request("nearby", marker, pairing.LAN, 200)
+	if q.State != "pending" || len(h.data.Peers) != 0 || h.lan.beacon != nil || !h.pending[q.Key].Limited {
+		t.Fatal("unexpected enrollment")
+	}
+	request("nearby", marker, pairing.LAN, 403)
+	must(t, h.act(Action{Op: "deny", ID: q.Key}))
+	request("nearby", marker, pairing.LAN, 403)
+	show()
+	q = request("nearby", marker, pairing.LAN, 200)
+	if h.act(Action{Op: "approve", ID: q.Key, Code: "wrong"}) == nil || len(h.data.Peers) != 0 {
+		t.Fatal("missing number check")
+	}
+	show()
+	q = request("nearby", marker, pairing.LAN, 200)
+	id := h.pending[q.Key].ID
+	must(t, h.act(Action{Op: "approve", ID: q.Key, Code: h.pending[q.Key].Verify}))
+	if len(h.data.Peers) != 1 || h.data.Peers[id].Manage || h.lan.code != "" {
+		t.Fatal("unexpected permissions")
+	}
+	h.markUse(id, pairing.LAN, true)
+	h.markUse(id, pairing.Tailscale, false)
+	p := h.view().Peers[0]
+	if p.Path != pairing.LAN || !slices.Equal(p.Verified, []pairing.Path{pairing.LAN, pairing.Tailscale}) {
+		t.Fatal("phone checks confused with active route")
+	}
+}
+
+func TestDiscoverAndJoinOnLAN(t *testing.T) {
+	if os.Getenv("MOKI_DISCOVERY_TEST") != "1" {
+		t.Skip("requires a private LAN and temporary advertisement")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h, err := NewHub(ctx, t.TempDir(), "test", nil)
+	must(t, err)
+	h.ConfigureNetwork(func(bool, http.ResponseWriter, *http.Request) {})
+	n, err := NewNode(ctx, node.Config{Name: "trial", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}, "/bin/true", "", "")
+	must(t, err)
+	defer n.Close()
+	must(t, n.act(Action{Op: "browse"}))
+	must(t, h.act(Action{Op: "invite", Address: privateIPs()[0], Single: true, Discover: true}))
+	defer h.act(Action{Op: "cancel-invite"})
+	marker := h.view().Network.Beacon
+	if marker == "" {
+		t.Fatal("missing marker")
+	}
+	var row pairing.Nearby
+	until(t, func() bool {
+		if h.view().Network.DiscoveryFailed {
+			t.Fatal("publication failed")
+		}
+		for _, v := range n.view().Nearby {
+			if v.Label == marker {
+				row = v
+				return true
+			}
+		}
+		return false
+	})
+	if n.act(Action{Op: "nearby", ID: row.ID, Address: "https://127.0.0.1:32160"}) == nil {
+		t.Fatal("address substitution")
+	}
+	must(t, n.act(Action{Op: "nearby", ID: row.ID, Address: row.Address}))
+	if len(h.view().Peers) != 0 || h.view().Network.Beacon != "" {
+		t.Fatal("auto approval or stale beacon")
+	}
+	req := h.view().Requests[0]
+	other := n.view().Requests[0]
+	must(t, h.act(Action{Op: "approve", ID: req.Key, Code: other.Verify}))
+	must(t, n.act(Action{Op: "confirm", ID: other.Key, Code: req.Verify}))
+	if len(n.view().Peers) != 1 || n.view().Active != "" {
+		t.Fatal("saved pairing should not switch the node")
+	}
+}

@@ -18,7 +18,8 @@
     <key>UIBackgroundModes</key><array><string>fetch</string></array>
     <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>io.github.yintamaa.lifeagent.heartbeat</string></array>
     <key>NSCameraUsageDescription</key><string>扫描你电脑上的配对码。也可以手动输入，无需相机权限。</string>
-    <key>NSLocalNetworkUsageDescription</key><string>连接所选电脑上的工作台，同步会话、消息和审批。</string>
+    <key>NSBonjourServices</key><array><string>_moki-hub._tcp</string></array>
+    <key>NSLocalNetworkUsageDescription</key><string>查找允许加入的附近工作台，确认配对后连接所选电脑。</string>
     <key>NSAppTransportSecurity</key><dict>
         <key>NSAllowsLocalNetworking</key><true/>
     </dict>

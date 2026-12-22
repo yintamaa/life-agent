@@ -124,6 +124,7 @@ export const shell = {
   "刷新": "Refresh",
   // SearchModal
   "搜索会话与消息": "Search sessions and messages",
+  "动态": "Activity",
   "关闭搜索": "Close search",
   "关闭 (Esc)": "Close (Esc)",
   "未发送的新会话": "Unsent sessions",
@@ -170,6 +171,14 @@ export const shell = {
   "管理已隐藏会话": "Manage hidden sessions",
   "对话正文": "Conversation text",
   "搜索会话": "Search sessions",
+  "收起搜索": "Close session search",
+  "清除并收起搜索": "Clear and close search",
+  "搜消息": "Messages",
+  "筛选会话": "Filter sessions",
+  "会话状态": "Session status",
+  "恢复默认筛选": "Reset filters",
+  "查看 {0} 条会话": "Show sessions ({0})",
+  "清除筛选条件": "Clear filters",
   "搜索标题、项目、路径或 Agent": "Search titles, projects, paths or agents",
   "搜索来源": "Search source",
   "按电脑搜索正文，范围独立于项目筛选": "Search on a computer, regardless of project filter",
@@ -182,8 +191,7 @@ export const shell = {
   "没有可选会话": "No sessions available",
   // Sidebar
   "等待审批": "Awaiting approval",
-  "小刺工作台首页": "Moki workspace home",
-  "小刺工作台": "Moki",
+  "小刺 Moki 首页": "Moki home",
   "搜索会话与消息 (⌘K)": "Search sessions and messages (⌘K)",
   // UsageShortcut
   "用量": "Usage",

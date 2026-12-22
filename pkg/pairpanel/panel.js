@@ -172,6 +172,10 @@ function statusLabel(status) {
     '中继暂时不可用，正在重试':'Relay unavailable, retrying',
     '无法连接中继，请检查网络和服务状态，正在重试':'Cannot reach the relay. Check your network and service. Retrying',
     '原网络不可用，正在重试。可选择其他网络。':'Previous network unavailable. Retrying. You can choose another network.',
+    '工作台已离开，请刷新或输入配对码':'This Hub is no longer available. Refresh or enter a pairing code.',
+    '本次发现已结束，请在目标电脑重新允许发现或输入配对码':'Discovery ended. Allow discovery again on the other computer or enter a code.',
+    '请先处理待确认的设备，再选择直连网络允许发现':'Review pending requests before allowing discovery.',
+    '请先处理待确认的设备，或重新生成直连码':'Review pending requests or generate a new direct code.',
     '网络已变化，请重新生成配对码。':'Network changed. Create a new code.',
   }
   return Object.prototype.hasOwnProperty.call(captions, status) ? captions[status] : status
@@ -209,6 +213,9 @@ function connectionStatus(v, hub) {
     : ui('优先使用局域网，其次是 Tailscale 和公网中继。连接正常时保留当前工作。', 'LAN is preferred, followed by Tailscale and the public relay. Work continues on the current connection while it is healthy.')
   el('pathHint').textContent = checks.some(c => c.State === 'revoked') ? ui('授权已失效，请重新配对。', 'Authorization expired. Pair again.')
     : statusLabel(warning) || (checks.some(c => c.State === 'offline') ? ui('请检查两端网络、Tailscale 登录和中继连接。后台会自动重试。', 'Check both networks, Tailscale sign-in and the relay. Retries run in the background.') : hint)
+  if (hub && !v.Auto && !v.Network?.Code && tailAddress(v) && v.Peers?.length && checks.some(c => c.Kind === 'tailscale' && c.State === 'idle')) {
+    el('pathHint').textContent = ui('Tailscale 已连接，小刺还没启用这条线路。点「启用两种直连」，让手机在同一 Wi-Fi 下先刷新一次，无需重新配对。', 'Tailscale is connected but not enabled in Moki. Enable both connections and refresh your phone on Wi-Fi first. No need to pair again.')
+  }
   const canChoose = hub && v.Network?.Interfaces?.length && v.Peers?.length && !v.Network.Code
   el('enablePaths').hidden = !canChoose || v.Auto
   el('singlePath').hidden = !canChoose || !v.Auto
@@ -222,7 +229,7 @@ function drawQR() {
   el('legacyQr').textContent = showLegacy ? ui('多线路二维码', 'Multi-network QR code') : ui('旧版二维码', 'Legacy QR code')
 }
 el('legacyQr').onclick = () => { showLegacy = !showLegacy; drawQR() }
-el('auto').onchange = () => { autoChanged = true }
+el('auto').onchange = () => { autoChanged = true; el('visibility').textContent = visibility(tailAddress(lastView)) }
 el('probe').onclick = () => update({Op:'check'})
 // Polls may change reachability. Keep the user's network choice and any
 // half-entered confirmation intact while a route is being checked.
@@ -257,7 +264,7 @@ el('useDefault').onclick = () => {
   update({Op:'relay', Address:lastView.DefaultRelay, UseDefault:true})
 }
 el('checkRelay').onclick = () => update({Op:'check'})
-el('enablePaths').onclick = () => update({Op:'paths', Address:el('network').value})
+el('enablePaths').onclick = () => update({Op:'paths', Address:boundHost || el('network').value})
 el('singlePath').onclick = () => confirm(ui('停止其他直连，正在使用这些线路的设备会断开。继续吗？', 'Stop other direct connections? Devices using them will disconnect.')) &&
   update({Op:'paths', Address:el('network').value, Single:true})
 
@@ -272,6 +279,10 @@ function choice(v, direct, online, check) {
   el('directHint').textContent = tail && el('network').value === tail
     ? ui('已选 Tailscale。两端接入同一 Tailscale 网络后，即使不在同一 Wi-Fi 也可扫码或输入 12 位码。', 'On the same Tailscale network, scan the QR code or enter 12 characters even on different Wi-Fi networks.')
     : ui('连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。', 'Use the same Wi-Fi or Tailscale network. Scan the code, then return here to confirm.')
+  el('publish').hidden = across || !direct
+  el('allowDiscovery').disabled = !!v.Requests?.length
+  el('generate').classList.toggle('go', !!across || !direct)
+  el('visibility').textContent = visibility(tail)
   el('crossIntro').hidden = !across
   el('autoLabel').hidden = !direct
   el('showRelay').hidden = across || !!v.Network.Code
@@ -305,6 +316,17 @@ function choice(v, direct, online, check) {
     : ui('正在检查这台电脑能否通过中继接收连接。检测通过后可以生成邀请。', 'Checking if the relay can reach this computer. Create an invitation once the check passes.')
 }
 
+function visibility(tail) {
+  const existing = lastView.Network.Code
+  const selected = existing ? boundHost : el('network').value
+  const both = existing ? lastView.Auto : el('auto').checked
+  const where = tail && (both || selected === tail)
+    ? (both && lastView.Network.Interfaces.some(ip => !ip.startsWith('100.'))
+      ? ui('同一局域网和同账号 Tailscale 设备', 'LAN and your Tailscale devices')
+      : ui('同账号 Tailscale 设备', 'Your Tailscale devices'))
+    : ui('同一局域网', 'LAN')
+  return where + ui('可见临时标记，最多 3 分钟。仍需你确认。', ' · visible for up to 3 minutes. Your approval is required.')
+}
 function network(v) {
   const n = v.Network
   el('networkPanel').hidden = el('netopts').hidden = !n
@@ -332,6 +354,13 @@ function network(v) {
   el('networkPanel').toggleAttribute('data-cross', across)
   el('before').hidden = !!n.Code
   el('invite').hidden = !n.Code
+  el('discovery').hidden = !n.Code || across
+  el('marker').textContent = n.Beacon ? ui('附近可见 · 小刺 ', 'Discoverable · Moki ') + n.Beacon : ''
+  el('discoveryState').textContent = n.DiscoveryFailed ? ui('部分网络无法发布。可换个码重试，或直接扫码。', 'Some networks could not announce. Try a new code or scan instead.')
+    : n.Beacon ? ui('在对方设备选择相同标记，申请后回这里确认。', 'Choose this label on the other device, then confirm here.')
+    : v.Requests?.length ? ui('请先处理上方申请。', 'Review the request above.') : visibility(tailAddress(v))
+  el('toggleDiscovery').textContent = n.Beacon ? ui('停止发现', 'Stop advertising') : ui('允许附近设备发现', 'Allow discovery')
+  el('toggleDiscovery').disabled = !n.Beacon && !!v.Requests?.length
   if (n.Code !== invitation) {
     if (invitation && !n.Code && expires <= Date.now()) notice(message('配对码已过期，可以重新生成。', 'Pairing code expired. Generate a new one.'))
     showLegacy = false
@@ -390,11 +419,12 @@ function countdown() {
   el('expires').textContent = left ? ui('仅限一台设备 · ' + left + '后失效', 'One device · Expires in ' + left) : ui('配对码已失效，请重新生成', 'Code expired. Generate a new one.')
 }
 setInterval(countdown, 1000)
-el('generate').onclick = el('refreshCode').onclick = () => {
+el('toggleDiscovery').onclick = () => update({ Op:lastView.Network.Beacon ? 'hide-nearby' : 'show-nearby' })
+el('generate').onclick = el('refreshCode').onclick = el('allowDiscovery').onclick = event => {
   if (across) return update({ Op:'invite', Relay:true })
   const Address = el('network').value
   if (boundHost && boundHost !== Address && !confirm(ui('更换网络会断开已连接的设备，继续吗？', 'Changing networks disconnects existing devices. Continue?'))) return
-  update({ Op:'invite', Address, Single:!el('auto').checked })
+  update({ Op:'invite', Address, Single:!el('auto').checked, Discover:event.currentTarget === el('allowDiscovery') })
 }
 el('cancelCode').onclick = () => update({ Op:'cancel-invite' })
 el('copyInvite').onclick = async () => {
@@ -559,6 +589,10 @@ function peerRow(p, v, hub) {
     if (hub && p.Online && names[p.Path]) meta.append(make('span', statusLabel(names[p.Path])))
     meta.append(make('span', kind + ' · ' + identity))
   } else if (p.ID === 'local') meta.append(make('span', ui('由这台电脑管理任务和会话', 'This computer manages tasks and sessions')))
+  if (hub && p.Verified?.length) {
+    const ways = p.Verified.map(k => statusLabel(names[k])).join(' · ')
+    meta.append(make('span', ui('近 55 秒手机已连通 ', 'Reached by phone in the past 55s · ') + ways))
+  }
   details.append(meta)
   left.append(icon(p.Mobile ? 'mobile' : 'laptop'), details)
   const actions = make('div', '', 'actions')
@@ -585,6 +619,30 @@ function peerRow(p, v, hub) {
   return row
 }
 
+let foundKey = '', searchStarted = Date.now()
+function nearbyHubs(v) {
+  const rows = v.Nearby || []
+  const waiting = Date.now() - searchStarted < 5000
+  const key = JSON.stringify([english, rows, waiting && !rows.length])
+  if (foundKey === key) return
+  foundKey = key
+  const found = el('found')
+  found.replaceChildren()
+  if (!rows.length) found.append(make('small', waiting ? ui('正在查找可加入的 Hub…', 'Looking for Hubs…') :
+    ui('暂未发现。请确认两台设备在同一局域网或 Tailscale 已连接，也可以直接输码。', 'None found. Check LAN or Tailscale, or enter a code.')))
+  for (const row of rows) {
+    const line = make('div', '', 'row')
+    const name = ui('小刺 ', 'Moki ') + row.Label
+    const join = button(ui('申请加入', 'Request to join'), () => update({Op:'nearby', ID:row.ID, Address:row.Address}), 'go')
+    join.setAttribute('aria-label', join.textContent + ' ' + name + ' ' + statusLabel(names[row.Path]))
+    line.append(make('b', name + ' · ' + statusLabel(names[row.Path])), join)
+    found.append(line)
+  }
+}
+el('rescan').onclick = () => {
+  searchStarted = Date.now()
+  update({Op:'rescan'})
+}
 let previous = '', initialized = false
 function paint(v) {
   lastView = v
@@ -626,7 +684,7 @@ function paint(v) {
     if (!hub) mode(stored('last') === 'relay')
     initialized = true
   }
-  if (!hub) nodeHint()
+  if (!hub) { nodeHint(); nearbyHubs(v) }
   requests(v.Requests || [], hub)
   countdown()
   const peers = (v.Peers || []).sort((a, b) => a.ID.localeCompare(b.ID))
@@ -666,7 +724,7 @@ async function readPanel(action) {
   if (r.status === 404 || (r.ok && !r.headers.get('content-type')?.includes('json'))) {
     throw Error(ui('本机未启用 Node。请返回工作台，在运行服务的电脑上检查设置。', 'Node is off on this computer. Return to the workspace and check settings on the host computer.'))
   }
-  if (!r.ok) throw Error((await r.text()).trim())
+  if (!r.ok) throw Error(statusLabel((await r.text()).trim()))
   return r.json()
 }
 
@@ -695,11 +753,12 @@ function completed(a, v, reminder) {
     relay:v.Address ? message('中继已启用。检测通过后可生成跨网邀请。', 'Relay enabled. Create an invitation once the connection check passes.') : message('已停用中继，保留已配对设备。', 'Relay disabled. Paired devices are saved.'),
     paths:v.Auto ? message('已启用局域网和 Tailscale，后台会自动检测。', 'LAN and Tailscale enabled. Checks run in the background.') : message('已保留所选直连。', 'Kept the selected direct connection.'),
     confirm:message('已保存。请在「我的 Hub」中选择要连接的电脑。', 'Saved. Choose a computer in My Hubs to connect.'),
+    nearby:message('已申请加入，请在两台电脑上核对数字。', 'Request sent. Verify the digits on both computers.'),
     pair:message('请求已发出，请在两台电脑上核对数字。', 'Request sent. Verify the digits on both computers.'),
     deny:message('已取消这次配对。', 'Pairing canceled.'), revoke:message('已撤销设备授权。', 'Device access revoked.'), forget:message('已移除这个 Hub。', 'Hub removed.'),
     manage:a.Manage ? message('已允许这台手机管理工作台。', 'This phone can now manage the workspace.') : message('已关闭这台手机的管理权限。', 'Management access removed for this phone.'),
   }[a.Op] || '')
-  if (a.Op === 'pair') el('requests').querySelector('input[inputmode]')?.focus()
+  if (a.Op === 'pair' || a.Op === 'nearby') el('requests').querySelector('input[inputmode]')?.focus()
   if (a.Op === 'invite') el(ready ? (share ? 'copyInvite' : 'copyCode') : 'cancelCode').focus({preventScroll:true})
   if (a.Op === 'cancel-invite') el(across ? 'across' : 'generate').focus({preventScroll:true})
 }
@@ -717,7 +776,8 @@ async function update(a) {
     el('notice').replaceChildren(caption('正在处理…', 'Working…'))
   }
   try {
-    const v = await readPanel(a)
+    const browsing = !a && (lastView?.Role === 'node' || !lastView && localNode) && !document.hidden
+    const v = await readPanel(browsing ? {Op:'browse'} : a)
     if (seq !== version) return
     if (a?.Op === 'check') requestedAt = Math.floor(Date.now() / 1000)
     if (a?.Op === 'paths' || a?.Op === 'invite') autoChanged = false
@@ -751,4 +811,5 @@ async function update(a) {
 }
 el('retry').onclick = () => update()
 update()
+document.addEventListener('visibilitychange', () => { if (!document.hidden) update() })
 setInterval(() => update(), 2000)

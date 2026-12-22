@@ -7,6 +7,13 @@ const label = (page, name) => page.getByRole("button", { name, exact: true });
 export async function checkLanguagePosition(page, description) {
   const button = toggle(page);
   assert.equal(await button.count(), 1, description);
+  const brand = page.locator(".rail-top .brand");
+  if (await brand.isVisible()) {
+    const en = await page.locator("html").getAttribute("lang") === "en";
+    assert.equal(await brand.innerText(), en ? "Moki" : "小刺 Moki", description);
+    assert.equal(await brand.getAttribute("aria-label"), en ? "Moki home" : "小刺 Moki 首页", description);
+    assert(await brand.locator(".brand-name").evaluate(node => node.scrollWidth <= node.clientWidth), description);
+  }
   const box = await button.evaluate(node => {
     const { x, y, width, height, right } = node.getBoundingClientRect();
     const edge = node.closest(".desk-bar") ? document.querySelector(".desk-landscape").getBoundingClientRect().right : innerWidth;
