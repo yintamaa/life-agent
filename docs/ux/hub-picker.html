@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>选择工作台 · 小刺 Moki 交互演示</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --paper:#f6f4ef; --bg:#fffefa; --ink:#242821; --muted:#62665f; --line:#e1e2d9;
+  --accent:#14634f; --fill:#e6f2e9; --strong:#105542; --btn:#fff; --warn:#91491a; --warm:#fff2df;
+  --shadow:0 16px 50px #463b2510,0 3px 6px #463b2506;
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+@media(prefers-color-scheme:dark) {
+  :root { --paper:#181b19; --bg:#212623; --ink:#faf6ed; --line:#3e4942; --muted:#b3bdb5;
+    --accent:#8edebe; --strong:#b1efd5; --fill:#203e35; --btn:#13271f; --warn:#ffc181; --warm:#463426; }
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink) }
+button, input, select, textarea { font:inherit; color:inherit }
+button, select { cursor:pointer; touch-action:manipulation }
+button { border:0; background:none; border-radius:10px; min-height:44px; padding:10px 15px;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; font-weight:550; text-align:center }
+button:active { transform:translateY(1px) }
+button:hover { background:var(--paper) }
+:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+[tabindex="-1"]:focus { outline:0 }
+h1,h2,p { margin:0; overflow-wrap:anywhere }
+h1 { font-size:clamp(23px,3.8vw,30px); line-height:1.3; letter-spacing:-.03em; font-weight:670 }
+h2 { font-size:16px; line-height:1.5 }
+p { color:var(--muted) }
+small,.sub { font-size:13px; color:var(--muted); font-weight:400; line-height:1.6 }
+svg { width:20px; height:20px; flex:none; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round }
+.shell { width:min(1060px,100%); padding:0 32px; margin:auto }
+header { display:flex; gap:16px; align-items:center; justify-content:space-between; padding:22px 0; border-bottom:1px solid var(--line) }
+.brand { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:670; letter-spacing:-.4px }
+.brand img { border-radius:12px; image-rendering:pixelated; width:44px; height:44px }
+.brand small { padding-left:13px; border-left:1px solid var(--line); margin-left:4px; letter-spacing:0 }
+nav { display:flex; gap:3px; font-size:14px }
+nav button { padding:8px 14px; color:var(--muted) }
+nav button[aria-pressed=true] { background:var(--bg); color:var(--strong); box-shadow:0 1px 4px #0001 }
+.layout { display:grid; grid-template-columns:minmax(0,1fr) 282px; align-items:start; gap:clamp(32px,6vw,78px); padding:clamp(32px,6vh,74px) 0 40px }
+main { border:1px solid var(--line); border-radius:24px; background:var(--bg); box-shadow:var(--shadow); overflow-wrap:anywhere; padding:clamp(22px,4.2vw,46px); min-width:0 }
+main.phone { max-width:414px; width:100%; border-radius:32px; margin:auto; padding:28px 25px; min-height:550px }
+.title { display:grid; gap:8px; margin-bottom:25px }
+.headrow, .bar, .actions { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.headrow { margin-bottom:20px }
+.actions { justify-content:flex-start; flex-wrap:wrap; margin-top:20px; gap:10px }
+.actions>* { flex:auto }
+.bar { margin:0 0 24px }
+.back { color:var(--muted); padding:6px 10px; margin:-8px 0 15px -10px; font-size:14px }
+.iconbox { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:var(--paper); color:var(--muted); flex:none }
+.iconbox svg { width:23px; height:23px }
+.rows { display:grid; gap:10px }
+.row { display:flex; align-items:center; gap:14px; text-align:left; width:100%; min-height:75px; padding:15px 16px; border:1px solid var(--line); border-radius:15px; background:var(--bg) }
+.row .label { flex:1; display:grid; gap:3px; min-width:0 }
+.row b { font-size:16px; line-height:1.35 }
+.row svg:last-child { color:var(--muted) }
+.row:hover, .outline:hover { background:var(--fill); border-color:var(--accent) }
+.row.lead { background:var(--fill); border:1px solid transparent; color:var(--strong) }
+.row.lead:hover { border-color:var(--accent) }
+.lead .iconbox { background:var(--accent) }
+.row.lead .iconbox svg { color:var(--btn) }
+.tag { color:var(--strong); font-size:13px; font-weight:600; display:inline-flex; gap:7px; align-items:center }
+.tag:before { content:""; display:inline-block; background:var(--accent); width:7px; height:7px; border-radius:50% }
+.primary, .outline { border:1px solid var(--accent); min-height:46px }
+.primary { background:var(--accent); color:var(--btn) }
+.primary:hover { background:var(--strong) }
+.outline { color:var(--strong); background:none; border-color:var(--line) }
+.link { color:var(--accent); font-size:14px; padding:8px 5px; min-width:44px }
+.headrow .link { flex-shrink:0 }
+.note { margin-top:20px; padding:14px 16px; font-size:14px; background:var(--paper); border-radius:12px; line-height:1.65 }
+.positive { color:var(--strong); background:var(--fill) }
+.warning { color:var(--warn); background:var(--warm) }
+.divider { height:1px; background:var(--line); margin:23px 0 }
+.group { font-size:13px; color:var(--muted); margin:23px 0 10px; font-weight:580 }
+.field { display:block; font-size:14px; font-weight:600; margin:19px 0 7px }
+input, select, textarea { width:100%; min-width:0; background:var(--bg); border:1px solid var(--line); border-radius:10px; min-height:46px; padding:10px 12px }
+textarea { resize:vertical; min-height:78px; font-size:16px; display:block }
+input { font:500 18px/1.4 ui-monospace,monospace; letter-spacing:.06em }
+input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; font-size:14px; letter-spacing:normal }
+form .link { text-align:left }
+.digits { letter-spacing:.1em; font:600 clamp(23px,4.5vw,32px)/1.3 ui-monospace,monospace; color:var(--strong); display:block; margin:16px 0; overflow-wrap:anywhere }
+.device { margin-top:22px; padding:18px; border-radius:14px; border:1.5px dashed var(--line) }
+.device p { font-size:14px; margin-top:6px }
+.device .actions { margin-top:12px }
+.task { display:flex; align-items:center; gap:10px; padding:10px 0; font-weight:500 }
+.task::before { content:""; width:7px; height:7px; border-radius:50%; margin:0 5px; background:var(--accent); flex:none }
+aside { padding-top:16px }
+aside h2 { display:flex; gap:8px; align-items:center }
+aside p { margin-top:9px; font-size:14px; line-height:1.7 }
+aside .bar { margin:0 }
+aside .link { font-size:13px }
+dl { margin:18px 0 24px; font-size:14px }
+dl div { display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); gap:10px }
+dd { margin:0; font-weight:600; color:var(--strong); text-align:right }
+dt { color:var(--muted) }
+aside select { background:var(--bg); font-size:14px; padding-right:4px }
+aside .outline { width:100%; margin-top:12px; background:var(--bg); font-size:14px }
+aside .outline:hover { background:var(--fill) }
+aside small { display:block; margin-top:16px; font-size:12px }
+.sr { position:absolute; overflow:hidden; width:1px; height:1px; clip-path:inset(50%) }
+[hidden] { display:none!important }
+@media(max-width:820px) {
+  .shell { width:min(624px,100%); padding:0 18px }
+  header { flex-wrap:wrap; gap:10px; padding:14px 0 }
+  nav { width:100%; justify-content:space-between }
+  nav button { flex:auto; padding:7px 4px; font-size:13px }
+  .brand img { width:34px; height:34px }
+  .layout { display:flex; flex-direction:column; align-items:stretch; padding-top:20px; gap:20px }
+  aside { padding:0 6px }
+  main.phone { min-height:0 }
+}
+@media(max-width:460px) {
+  .shell { padding:0 12px }
+  main,main.phone { border-radius:18px; padding:21px 16px }
+  header { padding:11px 0 7px }
+  .brand { font-size:16px; gap:7px }
+  .brand small { font-size:12px; margin-left:0; padding-left:8px }
+  .row { padding:13px 10px; gap:9px; border-radius:12px }
+  .row b { font-size:15px }
+  .row>.iconbox { width:35px; height:38px; border-radius:9px }
+  .row>svg { width:16px }
+  .title { margin-bottom:18px }
+  .actions { gap:8px }
+  .actions>button { padding:10px 12px }
+  .device { padding:13px }
+  .bar { gap:6px }
+  .tag { font-size:12px }
+  h1 { font-size:23px }
+  .headrow { gap:6px }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+<header>
+  <div class="brand"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAAE2klEQVR4nOzdP6tcRRjH8VUiWAkKEiwEJTYRrAKSShsNgtgKNhY2vgNRX4CK78DGwkawFUESG62CIAgBE0SxsLpYCEIKsbFbH2GHzOS3Z3fO3s+nOlzO3WzCl8nDzP65cPfszgbu14MbCAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiFzYnAMvv/jS9vrGt99slnTIP2sGViAiAiIiICLnYgaqemaUek81ev95YAUiIiAiAiKymhlodH+l3v/+W9e217d++nXnPVW9v/WY1WtXL22vn3v20s77R5/zWvaQrEBEBEREQERWuQ80uk/TUmedL766ec/7n7n4yPb69Vevbq/rXNXjlPaNrEBEBEREQERWOQP17NPUeWV0Rhm9v/W79Tm09qWqDz69vlkbKxARAREREJEpZqDkDKjOHPVM6vZvf+y8vvz04zt/d1Trd+ufVdXnVn+3np31mO28zApEREBEBERkun2g1jlR3VOp51Z1pqnqz1tzydJaz62qf5fWvtHMrEBEBEREQEQeuHt2Z3Ns9f/7ul/S0pppemaOGSTP/8ub/+0h2Qdi9QREREBEppiBqtF56DyYbe6prEBEBEREQEQOOgP1nO/U86CWtez3jOo5s/vl7K973nPIOckKRERARARE5GivB2p9pk7P65Rbr3Ge7Yys5/m0/i4trffk172iQ7ICEREQEQEROdpZ2L7OvOoM8cnnn+285+033txeL/Fa6dZjjj6fUTOckVmBiAiIiICITPG+sJ5ZpGfO+PvWzzt/t95T54/WjDKq9Zijz2eG97KNsgIRERARARE56AzU8/0VS9vX3LP0Y46eix3rc4OsQEQERERARBY/C+v5fORkBuo5e5rNvs7CWp+vWD9veul5yApEREBEBERk8X2g+n9w67ssepzqe8Faes7C6j31/WL2gVgNAREREJGDnoWNzkP7mnsefuLK9vqpi49tr+/8eGOzD0s8fs9rg44191RWICICIiIgIlO8Jnr0O9hHz7/qXLKE0cfveU10VX9ez79m+I5VKxARAREREJEpXhPd+v6v0fdG/XP9u50/39d+T0vr8VvP56FrL+z8ec/nCdV/q/pv6DXRrJKAiAiIyNH2geoeRj0LG/1cwT9/v729frQxW4y68vwrO3/+w/dfb0a0Zp36nKvW37H1b2IfiNUTEBEBEVnld6ZW5+19Yb4zlZMiICICIjLF64H25X97Qk9e3syktfezdlYgIgIiIiAiJ/W98XVP6KOP39teH2seqnPPu+98uL1e+95PZQUiIiAiAiIy3QxULTEPVfuajVp7PKc691RWICICIiIgIlPPQFWdh1pac1LPPLQvPXNPz3e8zzz3VFYgIgIiIiAiq5mBevTMSTNYy3zTwwpEREBEBETkpGYgDs8KRERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERORfAAAA//+v6DRjAAAABklEQVQDAKVymIm2XgXxAAAAAElFTkSuQmCC" alt="">小刺 Moki<small>交互演示 · 不联网</small></div>
+  <nav aria-label="模拟设备">
+    <button data-platform="pc" aria-pressed="true">本机 Web</button>
+    <button data-platform="web" aria-pressed="false">远程 Web</button>
+    <button data-platform="android" aria-pressed="false">Android</button>
+    <button data-platform="ios" aria-pressed="false">iOS</button>
+  </nav>
+</header>
+<div class="layout">
+  <main id="screen" aria-label="工作台演示"></main>
+  <aside aria-label="演示设置">
+    <div class="bar"><h2>连接状态</h2><button id="reset" class="link">重置演示</button></div>
+    <dl id="status"></dl>
+    <h2 id="hint"></h2>
+    <p id="tip"></p>
+    <div class="divider"></div>
+    <label class="field" for="scenario">换个场景试试</label>
+    <select id="scenario"></select>
+    <button id="reopen" class="outline">模拟重新打开</button>
+    <small>仅演示建议的交互，所有设备和数字都是示例。切换设备或场景会重置演示。请勿输入真实配对码。</small>
+  </aside>
+</div>
+<noscript>请在浏览器中允许这个文件运行 JavaScript，或阅读配套的选择工作台方案。</noscript>
+</div>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const icons = {
+  pc:'M3 4h18v13H3z M8 21h8 M12 17v4',
+  cloud:'M7 18h11a4.5 4.5 0 0 0 .7-9A7 7 0 0 0 5 10a4 4 0 0 0 2 8z',
+  key:'M3 5h18v14H3z M6 9h1m4 0h2m4 0h1M6 12h1m4 0h2m4 0h1M9 15h6',
+  arrow:'M9 6l6 6-6 6', back:'M20 12H4m7-7-7 7 7 7', down:'M6 9l6 6 6-6',
+  near:'M2 8a15 15 0 0 1 20 0M5 11a11 11 0 0 1 14 0M8 14a6 6 0 0 1 8 0M12 18v.5',
+  scan:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6 M3 12h18',
+  add:'M4 12h16M12 4v16',
+  link:'M11 7l2-2a5 5 0 0 1 7 7l-2 2m-5 3-2 2a5 5 0 0 1-7-7l2-2m3 5 6-6'
+}
+const icon = k => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`
+const button = (act,text,cls='outline') => `<button type="button" class="${cls}" data-do="${act}">${text}</button>`
+const row = (act,pic,text,sub,lead=false) => button(act,`<span class="iconbox">${icon(pic)}</span><span class="label"><b>${text}</b><small>${sub}</small></span>${icon('arrow')}`,lead?'row lead':'row')
+const rows = (...items) => `<div class="rows">${items.join('')}</div>`
+const title = (text,sub='') => `<div class="title"><h1 tabindex="-1">${text}</h1>${sub?`<p>${sub}</p>`:''}</div>`
+const note = (text,kind='') => `<div class="note ${kind}" role="status">${text}</div>`
+const actions = (...items) => `<div class="actions">${items.join('')}</div>`
+const back = (act='choose',label='返回') => button(act,icon('back')+label,'back')
+const section = text => `<h2 class="group">${text}</h2>`
+const divider = '<div class="divider"></div>'
+const names = {local:'本机工作台',study:'书房电脑',office:'办公室',site:'当前站点',replacement:'书房电脑'}
+const samples = {
+  local:['整理本周的照片','备份旅行清单'], study:['给书架做索引','校对读书笔记'],
+  replacement:['整理新书单','制作借阅登记表'],
+  office:['查看项目进展','准备周会材料'], site:['查收项目周报','确认评审时间']
+}
+const shortID = {local:'这台电脑',study:'标识 3D72',office:'标识 8B01',site:'已登录的工作台',replacement:'标识 7C30'}
+const issueLabels = {offline:'暂时离线',revoked:'需重新授权',changed:'身份不符'}
+const nodeID = {local:'这台电脑',study:'Hub 标识 51D9',office:'Hub 标识 72FA'}
+const labelFor = id => {
+  const sameName = (state.mode==='twins'&&['office','study'].includes(id))||
+    (state.mode==='changed'&&['study','replacement'].includes(id))
+  return names[id]+(sameName?' · '+shortID[id].slice(-4):'')
+}
+const nodeLabel = id => names[id]+(id==='local'?'':' · '+nodeID[id].slice(-4))
+let state, platform
+const pc = () => platform==='pc'
+const web = () => platform==='web'
+const phone = () => platform==='android' || platform==='ios'
+function setup(mode='first', device=platform) {
+  platform=device
+  names.office=mode==='twins'?'书房电脑':'办公室'
+  const scenarios={
+    first:web()?'从现有网址进入':'首次打开',
+    saved:'已保存多个工作台', offline:'上次的工作台离线', revoked:'授权已失效',
+    ...(!web()?{twins:'附近两台电脑同名',changed:'原地址换了另一台电脑',empty:'找不到附近的工作台',blocked:'本地网络不可用'}:{}),
+    ...(pc()?{busy:'本机有任务运行中'}:{}),
+    ...(platform==='android'?{uploads:'有内容待上传'}:{})
+  }
+  el('scenario').innerHTML=Object.entries(scenarios).map(([id,name])=>`<option value="${id}">${name}</option>`).join('')
+  el('scenario').value=mode
+  document.querySelectorAll('[data-platform]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.platform===device))
+  el('screen').className=phone()?'phone':''
+  const known=pc()?['local']:web()?['site']:[]
+  if(['saved','offline','revoked','changed','busy','uploads'].includes(mode)) known.push('study','office')
+  const current=known.includes('study')?'study':web()?'site':null
+  const pairedNodes=mode==='saved'?['local','study','office']:mode==='busy'?['local','study']:['local']
+  state={known,current,mode,node:'local',pairedNodes,drafts:{},busy:mode==='busy',queue:mode==='uploads',
+    issue:issueLabels[mode]?mode:'',target:'study',shown:'',msg:''}
+  if(current) state.drafts[current]='我想接着写这份提纲…'
+  if(mode==='twins'||mode==='empty'||mode==='blocked') show('add')
+  else if(mode==='busy') show('node')
+  else if(mode==='uploads') show('choose')
+  else reopen()
+}
+function reopen(){
+  state.visible=false
+  state.target=state.current||'study'
+  show(state.current==='study'&&state.issue?'problem':state.current?'desk':'choose')
+}
+function show(page,msg=''){
+  state.shown=page
+  state.msg=msg
+  render()
+  const header=el('screen').querySelector('h1')
+  header.focus({preventScroll:true})
+  if(el('screen').getBoundingClientRect().top<0) el('screen').scrollIntoView({block:'start'})
+}
+function go(id){
+  state.target=id
+  if(id==='study'&&state.issue) return show('problem')
+  if(state.queue&&state.current!==id) return show('uploads')
+  if(!state.known.includes(id)) state.known.push(id)
+  state.current=id
+  show('desk')
+}
+function choose(){
+  const s=state
+  const list=s.known.map(id=>{
+    const status=s.issue&&id==='study'?issueLabels[s.issue]+' · '+shortID[id]:s.current===id?'正在查看 · '+shortID[id]:id==='local'?'已在这台电脑上运行':shortID[id]
+    return row('go:'+id,id==='local'?'pc':'cloud',names[id],status,id===(s.current||'local'))
+  })
+  const first=!s.current
+  const heading=title('选择工作台',phone()?'连接运行小刺的电脑，在手机上继续工作。':web()?'每个站点独立验证身份。':'每个工作台都有自己的会话、待办和消息。')
+  const add=web()?row('url','link','打开其他工作台','使用对方提供的工作台网址'):
+    row('add','add','连接其他工作台','输入配对码，或查找附近的电脑')
+  if(phone()&&first) return addScreen(true)
+  return (first?'':back('return','返回'+labelFor(s.current)))+heading+
+    rows(...list,add)+
+    (pc()?nodeFooter():web()?note('浏览器无法代替电脑配对。只有配对码时，请打开本机小刺或手机 App。'):'')
+}
+function nodeFooter(){
+  const away=state.current==='local' && state.node!=='local'
+  return divider+`<div class="headrow" style="margin-bottom:0"><div><h2>这台电脑为谁接任务</h2><p class="sub">${nodeLabel(state.node)} · ${state.busy?'任务运行中':'已连接'}</p></div>${button('node','切换来源','link')}</div>`+
+    (away?note('本机工作台暂时没有执行电脑。你仍可以查看历史。','warning')+button('connect:local','切回本机','link'):'')
+}
+function addScreen(first=false){
+  const s=state
+  const heading=title(first?'连接工作台':'连接其他工作台','在目标电脑点「设备配对 → 生成配对码」。')
+  const hint=s.mode==='blocked'?'本地网络未获允许。可在系统设置中恢复，或改用已配置的中继。输入局域网配对码也需要本地网络。':
+    s.mode==='empty'?'没有找到正在接受配对的电脑。确认两端在同一网络，或直接输入配对码。':''
+  const candidates=s.known.includes('study')&&s.issue!=='revoked'?[]:[row('found:study','pc','书房电脑','临时标记 · 松果 42')]
+  if(!s.known.includes('office')) candidates.push(row('found:office','pc',names.office,'临时标记 · 海星 07'))
+  const near=hint?note(hint,'warning')+button('retry-near',s.mode==='blocked'?'模拟恢复本地网络权限':'模拟对方已开启附近发现','link'):
+    candidates.length?rows(...candidates):note('附近没有其他正在接受配对的电脑。')
+  return (first?'':back())+heading+rows(phone()?row('scan','scan','扫码连接','扫描电脑上的配对二维码',true):'',
+    row('code','key','输入配对码','12 位直连，或 9 位中继匹配码',pc()))+
+    section('附近的工作台')+near+(!hint&&candidates.length?`<p class="sub" style="margin-top:12px">核对电脑上显示的临时标记。选中后还要在电脑上确认。</p>`:'')
+}
+function desk(){
+  const s=state, id=s.current
+  return `<div class="bar">${button('choose',labelFor(id)+icon('down'))}<span class="tag">已连接</span></div>`+
+    title('今天',`${names[id]} · ${shortID[id]}`)+
+    samples[id].map(text=>`<div class="task">${text}</div>`).join('')+
+    `<label class="field" for="draft">本工作台的草稿</label><textarea id="draft" maxlength="320" placeholder="试着写一句话，再切换工作台"></textarea>`+
+    `<small>仅保留在本次演示中，不会发送。</small>`+
+    (pc()&&id==='local'?button('invite',icon('add')+'邀请其他设备','link'):'')+
+    (pc()?nodeFooter():platform==='android'&&s.queue?note('书房电脑还有 2 条内容待上传。','warning'):'')+
+    (s.msg?note(s.msg,'positive'):'')
+}
+function code(node=false){
+  const blocked=state.mode==='blocked'
+  const replace=state.shown==='new-code'
+  const intro=replace?'请在新电脑上生成邀请。新工作台单独保存，原工作台的草稿和授权不会转移。':
+    node?'要让本机接任务，请单独向目标电脑申请。工作台配对不能代替节点授权。':'请用下方示例填写。此演示不接收真实邀请。'
+  return back(replace?'problem':node?'node':'add')+title(replace?'输入新邀请':node?'添加任务来源':'输入配对码',intro)+
+    `<form id="join"><label for="invite" class="field">目标电脑的配对码</label>
+    <input id="invite" placeholder="输入 12 位或 9 位码" maxlength="18" autocomplete="off" spellcheck="false" autocapitalize="characters" required>
+    <div>${button('example','填入直连示例','link')} ${button('relay','填入中继示例','link')}</div>
+    <div id="relay" hidden><label class="field" for="address">中继 HTTPS 地址</label><input autocomplete="off" id="address" placeholder="https://relay.example.org"><small>中继示例可自动填入地址。</small></div>
+    <p id="error" class="note warning" role="alert" hidden></p>
+    <div class="actions"><button class="primary" type="submit">请求配对</button></div></form>`+
+    (blocked?note('当前无法使用本地网络，请试用中继示例。','warning'):'')+
+    `<p class="sub" style="margin-top:16px">12 位邀请有效期 3 分钟。9 位码需要已配置的中继。连接前仍需目标电脑允许。</p>`
+}
+function requestView() {
+  const s=state
+  const device=names[s.target]
+  const label=s.via==='near'?(s.target==='study'?'松果 42':'海星 07'):shortID[s.target]
+  return back('add','取消配对')+title('请在目标电脑上确认',`${device} · ${label}`)+
+    `<p>在目标电脑输入这 8 位数字</p><strong class="digits">2581 4063</strong>`+
+    `<p class="sub">确认后，这台设备可以查看会话、派发任务和处理审批。不会开放本机项目或管理权限。</p>`+
+    `<div class="device"><h2>模拟目标电脑 · ${device}</h2><p>仅允许你刚刚发起的请求。</p>
+      ${actions(button('deny','拒绝'),button('allow','核对并允许','primary'))}</div>`+
+    button('expired','模拟等待超时','link')
+}
+function node(){
+  const s=state
+  return back(s.current?'return':'choose','返回工作台')+title('这台电脑为谁接任务？','一次只能连接一个 Hub。这里的选择不改变你正在查看的工作台。')+
+    rows(...s.pairedNodes.map(id=>row(id===s.node?'node-current':'connect:'+id,'pc',names[id],
+    nodeID[id]+(id===s.node?' · 当前任务来源':' · 已保存，点此连接'),id===s.node)),
+    s.pairedNodes.includes('study')?'':row('node-code','add','添加其他 Hub','输入配对码，单独授权这台电脑'))+
+    (s.busy?note('本机有任务运行中，完成前无法切换。','warning')+button('idle','模拟任务完成','link'):'')+
+    (s.msg?note(s.msg,s.msg.includes('无法')||s.msg.includes('离线')?'warning':'positive'):'')
+}
+function view(){
+  const s=state
+  switch(s.shown){
+    case 'choose': return choose()
+    case 'add': return addScreen(phone()&&!s.current)
+    case 'desk': return desk()
+    case 'new-code':
+    case 'code': return code()
+    case 'node-code': return code(true)
+    case 'invite': return back('return','返回本机工作台')+title('邀请其他设备','请只将配对码交给你信任的人。配对前仍需在这里核对数字。')+
+      note('示例配对码<strong class="digits">ZZZZ 0000 MOK1</strong>限一台设备 · 3 分钟有效')+
+      (s.visible?note('已允许同一局域网的设备在本次邀请期间找到本机。临时标记为「松果 42」。','positive')+
+      actions(button('hide','停止附近发现'),button('accept-request','模拟收到申请','primary')):actions(button('advertise','本次允许附近设备发现我','primary')))+
+      actions(button('cancel-invite','取消邀请'))
+    case 'pending-host': return back('invite')+title('核对这次申请','模拟申请来自 Android 手机。请输入申请设备显示的确认数字。')+
+      note('模拟手机显示　2581 4063')+
+      actions(button('cancel-invite','拒绝并结束邀请'),button('allow-device','模拟核对并允许','primary'))
+    case 'scan': return back('add')+title('扫描工作台二维码','请扫码电脑上「设备配对」生成的邀请。演示不会打开相机。')+
+      actions(button('camera-denied','模拟相机被拒'),button('scanned','模拟扫码成功','primary'))
+    case 'found': return back('add')+title('核对临时标记','请看目标电脑的配对页，两端的标记应当相同。')+
+      note(s.target==='study'?'书房电脑 · 松果 42':(s.mode==='twins'?'书房电脑':'办公室')+' · 海星 07','positive')+
+      actions(button('add','不是这台'),button('request','申请连接','primary'))
+    case 'wait': return requestView()
+    case 'expired': return back('add')+title('请求已超时','两分钟内没有完成核对。请在目标电脑重新生成配对码，旧请求已作废。')+
+      actions(button('choose','选择工作台'),button('add','重新配对','primary'))
+    case 'denied': return back('add')+title('对方未允许配对','原有连接和草稿已保留。核实目标电脑后，再发起一次请求。')+
+      actions(button('choose','选择工作台'),button('add','重新配对','primary'))
+    case 'url': return back()+title('打开其他工作台','从对方提供的可信 HTTPS 网址进入，在目标站点单独登录。')+
+      note('演示网址　https://study.example.org')+actions(button('auth','打开示例站点','primary'))
+    case 'auth': return back('url')+title('书房电脑','请在目标站点验证身份。这里只模拟验证结果，原站点的登录信息不会传给它。')+
+      actions(button('choose','取消'),button('login','模拟登录成功','primary'))
+    case 'node': return node()
+    case 'pair-node': return back('node')+title('单独配对这台电脑','请核实书房电脑的 Hub 标识 51D9。先在对方电脑输入本机数字并允许，再回到本机输入对方的 6 位数字。')+
+      note('本机显示　420 103<br>书房电脑显示　571 208')+
+      actions(button('node','取消'),button('saved','模拟核对并保存','primary'))+
+      '<p class="sub" style="margin-top:12px">保存后需要另外点连接，才会切换任务来源。</p>'
+    case 'confirm-node': return back('node')+title('切换任务来源',nodeLabel(s.node)+' → '+nodeLabel(s.target))+
+      note(s.target==='local'?'断开远程节点连接，改由本机工作台安排任务。原来的远程授权仍保留。':
+        (s.node==='local'?'这是本机工作台唯一的执行电脑。切换后本机仍能看历史，暂时无法执行新任务。':'这台电脑将断开原任务来源。')+
+        names[s.target]+'可以访问开放的项目和工具。<br><br>本次共享　示例项目<br>外部会话　关闭','warning')+
+      actions(button('node','保留原连接'),button('switch-node','确认切换','primary'))
+    case 'problem': {
+      if(s.issue==='changed'){
+        const added=s.known.includes('replacement')
+        return title('书房电脑的身份不符','原地址上的工作台已改变。已停止连接，请在自己的电脑上核实。')+
+          note('原工作台 · 3D72<br>当前检测到 · 7C30<br>名称相同，无法沿用旧授权。','warning')+
+          actions(button('choose','选择其他工作台'),added?'':button('new-code','用新邀请单独添加','primary'))+
+          button('restore','模拟原电脑恢复','link')
+      }
+      const off=s.issue==='offline'
+      return title(off?'书房电脑暂时离线':'书房电脑的授权已失效',off?
+        '请检查电脑是否开机和网络连接。恢复后可以继续原草稿。':web()?'请在原工作台网址重新登录。':'请在书房电脑生成新邀请，重新核对身份。')+
+        actions(button('choose','选择其他工作台'),off?button('retry','重试','primary'):button(web()?'auth':'add',web()?'重新登录':'重新配对','primary'))+
+        (s.msg?note(s.msg,'warning'):'')+(off?button('restore','模拟恢复网络','link'):'')
+    }
+    case 'uploads': return back('return','返回书房电脑')+title('还有 2 条内容待上传','这些内容属于书房电脑。处理完成前，先留在这里。')+
+      actions(button('return','保留当前连接'),button('finish','模拟上传完成','primary'))
+  }
+}
+function render(){
+  const s=state
+  const status=[[web()?'当前站点':'正在查看',s.current===null?'尚未选择':s.issue&&s.current==='study'?'书房电脑 · '+issueLabels[s.issue]:labelFor(s.current)],
+    ...(pc()?[['本机任务来自',nodeLabel(s.node)]]:[]),['已保存',s.known.length+' 个工作台']]
+  el('status').innerHTML=status.map(([key,value])=>`<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')
+  const tips={
+    choose:pc()?['先选工作台','打开「书房电脑」后，留意上方两行。这里切换的是你看到的会话和待办，本机仍为原工作台接任务。']:
+      ['选择已保存的工作台','从名称可以切换回来，每台工作台各自保留草稿。'],
+    desk:pc()?['试着换个工作台','写一句草稿，点左上角的工作台名称切换。要让这台电脑接另一台 Hub 的任务，请单独点「切换来源」。']:
+      ['试着切换和返回','写一句草稿，然后点工作台名称。重开时恢复上次使用的工作台。'],
+    add:s.mode==='blocked'?['本地网络未获允许','直接输码也需要网络可达。可以模拟恢复权限，或试试中继示例。']:['附近只列邀请中的电脑','示例设备已允许本地网络访问。目标电脑需先开启临时发现，找不到时可以输码。'],
+    invite:['由你决定是否可见','不开启附近发现也能输码配对。开启后，同一网络内的其他设备能看到临时标记，看不到配对码。'],
+    'pending-host':['谁要连接你？','只允许自己发起的配对。一次确认只授权一台设备。'],
+    code:['试试输错再改','输入几位错误字符再提交。用示例码重试时，看看在哪一台设备上确认。'],
+    wait:['确认这次授权','下方虚线框代表另一台电脑。可以试试拒绝一次，检查原工作台是否还在。'],
+    node:s.pairedNodes.length>1?['一次只接一台的任务','选择已保存的目标，核对 Hub 标识和要共享的内容，再确认切换。工作台访问和接任务分别授权，标识也可能不同。']:['接任务需要单独授权','选择工作台和共享本机项目是两个决定。试着添加书房电脑，保存后再连接。'],
+    problem:s.issue==='changed'?['换电脑需要重新确认','请先确认目标电脑确实重装或更换过。想回到原工作台时，可模拟原电脑恢复。']:['断线不会切到其他 Hub','暂时离线可以重试。授权撤销后必须重新验证，不能靠更换线路恢复。'],
+    uploads:['避免数据发错地方','先处理旧队列，切换后采集仍然暂停。新工作台需要单独授权。']
+  }
+  const fallback=phone()?['手机连接电脑','手机没有内置 Hub。扫码、输码和附近发现都从同一处进入。']:
+    web()?['浏览器只切换站点','在远程网址打开时不展示本机节点管理。请在自己的电脑上管理项目授权。']:
+    ['两种授权分别确认','可以查看其他工作台，同时让这台电脑继续为本机工作台接任务。']
+  const tip=(web()&&['choose','desk'].includes(s.shown))?fallback:(phone()&&!s.current&&s.shown==='choose')?fallback:tips[s.shown]||fallback
+  el('hint').textContent=tip[0]
+  el('tip').textContent=tip[1]
+  el('screen').innerHTML=view()
+  if(el('draft')){
+    el('draft').value=s.drafts[s.current]||''
+    el('draft').oninput=e=>{s.drafts[s.current]=e.target.value}
+  }
+  if(el('join')) bindCode()
+}
+function bindCode(){
+  const field=el('invite'), problem=el('error')
+  const raw=()=>field.value.replace(/[\s-]/g,'').toUpperCase()
+  const fail=message=>{problem.textContent=message;problem.hidden=false;field.focus()}
+  if(state.msg) fail(state.msg)
+  field.oninput=()=>{
+    el('relay').hidden=!/^\d{9}$/.test(raw())
+    problem.hidden=true
+  }
+  el('address').oninput=()=>{problem.hidden=true}
+  el('join').onsubmit=e=>{
+    e.preventDefault()
+    if(raw()==='000000000'){
+      if(el('address').value.trim()!=='https://relay.example.org') return fail('9 位码还需要中继地址。请点「填入中继示例」。')
+    } else if(raw()==='ZZZZ0000MOK1'){
+      if(state.mode==='blocked') return fail('本地网络未获允许。请用中继示例，或在系统设置中允许访问。')
+    } else return fail('配对码无效或已过期，请使用下方示例。')
+    if(state.issue==='offline') return fail('书房电脑暂时离线。请恢复网络后重试，原连接未改变。')
+    if(state.shown==='node-code') return show('pair-node')
+    requestStudy('code')
+  }
+}
+function requestStudy(via){
+  if(state.issue==='offline')return go('study')
+  if(state.issue==='changed'&&state.shown!=='new-code')return go('study')
+  state.via=via
+  state.target=state.shown==='new-code'?'replacement':'study'
+  show('wait')
+}
+function handle(action){
+  const [what,id]=action.split(':'),s=state
+  switch(what){
+    case 'go': return go(id)
+    case 'return': return reopen()
+    case 'invite': s.visible=false;return show('invite')
+    case 'advertise': s.visible=true;return show('invite')
+    case 'hide': s.visible=false;return show('invite')
+    case 'accept-request': return show('pending-host')
+    case 'allow-device':
+    case 'cancel-invite': s.visible=false;return show('desk',what==='allow-device'?'已允许这台手机连接，附近发现已停止。':'邀请已取消，附近发现已停止。')
+    case 'example':
+    case 'relay':
+      el('invite').value=what==='relay'?'000 000 000':'ZZZZ 0000 MOK1'
+      el('invite').oninput()
+      el('address').value=what==='relay'?'https://relay.example.org':''
+      el('invite').focus()
+      return
+    case 'found': s.target=id;return show('found')
+    case 'request': s.via='near';return show('wait')
+    case 'scanned': return s.mode==='blocked'?show('code','此二维码要求局域网访问。请在系统设置中允许，或改用中继。'):requestStudy('scan')
+    case 'camera-denied': return show('code','相机未获允许，可以直接输入配对码。')
+    case 'retry-near': s.mode='first';el('scenario').value='first';return show('add')
+    case 'allow':
+    case 'login':
+      if(what==='login')s.target='study'
+      if(s.issue==='revoked'&&s.target==='study'){
+        delete s.drafts.study
+        s.issue=''
+      }
+      return go(s.target)
+    case 'deny': return show('denied')
+    case 'retry': return show('problem','仍然无法连接，请稍后重试。')
+    case 'restore': s.issue='';return go('study')
+    case 'finish': s.queue=false;return show('choose')
+    case 'idle': s.busy=false;return show('node')
+    case 'saved': s.pairedNodes.push('study');return show('node','已保存书房电脑。任务来源仍为'+names[s.node]+'。')
+    case 'node-current': return show('node','这台电脑正在为'+names[s.node]+'接任务。')
+    case 'connect':
+      if(s.busy) return show('node','暂时无法切换，请先等本机任务完成。')
+      s.target=id
+      if(id==='study'&&s.issue==='offline') return show('node','目标离线，任务来源未改变。')
+      return show('confirm-node')
+    case 'switch-node': s.node=s.target;return show('node','已连接'+names[s.node]+'。原工作台的会话和待办留在原处。')
+    default: return show(what)
+  }
+}
+el('screen').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-do]')
+  if(b) handle(b.dataset.do)
+})
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.isComposing)return
+  const item=el('screen').querySelector('.back')
+  if(item){e.preventDefault();item.click()}
+})
+for(const b of document.querySelectorAll('[data-platform]')) b.onclick=()=>{if(b.dataset.platform!==platform)setup('first',b.dataset.platform)}
+el('scenario').onchange=e=>setup(e.target.value)
+el('reopen').onclick=reopen
+el('reset').onclick=()=>setup('first')
+setup('first','pc')
+</script>
+</body>
+</html>
