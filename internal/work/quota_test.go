@@ -61,7 +61,13 @@ esac
 	if !slices.Contains(m.QuotaTargets(ctx), QuotaTarget{"remote", "codex", "ready"}) {
 		t.Fatal(m.QuotaTargets(ctx))
 	}
-	if q := m.Quota(ctx, "remote", "codex"); q.Status != "ok" || q.Runtime != "codex" ||
+	m.updateQuotas(ctx)
+	m.updateQuotas(ctx)
+	rows := m.QuotaSnapshots(ctx)
+	if len(rows) == 0 || rows[0].At == 0 || rows[0].Result == nil {
+		t.Fatal(rows)
+	}
+	if q := rows[0].Result; q.Status != "ok" || q.Runtime != "codex" ||
 		len(q.Windows) != 1 || q.Windows[0].Remaining == nil || *q.Windows[0].Remaining != 67 {
 		t.Fatal("wrong quota from remote", q)
 	}
@@ -73,12 +79,18 @@ esac
 	if got := m.QuotaTargets(t.Context()); !slices.Equal(got, []QuotaTarget{{Node: "remote", Status: "offline"}}) {
 		t.Fatal(got)
 	}
+	if offline := m.QuotaSnapshots(t.Context()); len(offline) != 1 || offline[0].Status != "offline" || offline[0].At != rows[0].At {
+		t.Fatal(offline)
+	}
 	if q := m.Quota(t.Context(), "remote", "codex"); q.Status != "offline" || len(q.Windows) != 0 {
 		t.Fatal("stale answer", q)
 	}
 	// An old node with the same name must not be asked for unsupported RPCs.
 	old := &remoteLink{name: "remote", info: node.Info{Runtimes: []node.RuntimeInfo{{Name: "codex"}}}}
 	m.Attach(old)
+	if m.QuotaSnapshots(t.Context())[0].Result != nil {
+		t.Fatal("reused stale quota")
+	}
 	if got := m.Quota(t.Context(), "remote", "codex"); got.Status != "upgrade" || old.seq.Load() != 0 {
 		t.Fatal("queried old node", got)
 	}

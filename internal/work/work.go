@@ -82,6 +82,7 @@ type Manager struct {
 	seen      map[string]time.Time
 	supervise *time.Timer // pending batched 督办 delivery (under mu)
 	outside   map[string]outsideSnap
+	quotas    map[QuotaTarget]quotaSnapshot
 
 	// teamMu serializes team state transitions (plan → dispatch → summary),
 	// so two subtasks finishing at once can't summarize a round twice.
@@ -127,6 +128,13 @@ func (m *Manager) register(l NodeLink) {
 	m.mu.Lock()
 	if old, ok := m.nodes[l.Name()]; ok && old != l {
 		delete(m.outside, l.Name())
+	}
+	if m.nodes[l.Name()] != l {
+		for k := range m.quotas {
+			if k.Node == l.Name() {
+				delete(m.quotas, k)
+			}
+		}
 	}
 	m.nodes[l.Name()] = l
 	m.seen[l.Name()] = time.Now()

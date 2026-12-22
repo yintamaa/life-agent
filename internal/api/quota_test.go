@@ -104,6 +104,12 @@ esac
 		if !strings.Contains(request(client, "GET", query, 200), `"status":"failed"`) {
 			t.Fatal(client)
 		}
+		if client != "web" {
+			cached := request(client, "GET", index, 200)
+			if !strings.Contains(cached, `"result":{"runtime":"codex"`) || !strings.Contains(cached, `"at":`) || !strings.Contains(cached, `"status":"failed"`) {
+				t.Fatal(cached)
+			}
+		}
 		if err := os.Remove(bin + ".fail"); err != nil {
 			t.Fatal(err)
 		}

@@ -25,7 +25,7 @@ func (s *Server) usageQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.RawQuery == "" {
-		writeJSON(w, s.Work.QuotaTargets(r.Context()))
+		writeJSON(w, s.Work.QuotaSnapshots(r.Context()))
 		return
 	}
 	params, err := url.ParseQuery(r.URL.RawQuery)

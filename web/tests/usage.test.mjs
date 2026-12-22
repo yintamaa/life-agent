@@ -94,6 +94,12 @@ test("套餐额度按电脑、模型组与周期分别显示，已过期和未�
       {group:"Claude and GPT models", minutes:10080, remaining_percent:100},
     ] }},
   ]);
+  const cached = render([{node:"one", runtime:"codex", status:"offline", at:1700000000000,
+    result:{runtime:"codex",status:"ok",windows:[{minutes:300, remaining_percent:42}, {minutes:1440, remaining_percent:13, resets_at:1}]}}]);
+  assert.match(cached, /电脑已离线/);
+  assert.match(cached, /仍显示上次结果/);
+  assert.match(cached, /剩余 42%/);
+  assert.doesNotMatch(cached, /剩余 13%/);
   assert.match(view, /Codex · one/);
   assert.match(view, /Codex · two/);
   assert.match(view, /Pro/);

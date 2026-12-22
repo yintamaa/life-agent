@@ -1,31 +1,32 @@
 import { isEnglish, locale, tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 
-export type QuotaTarget = { node: string; runtime?: string; status: string };
+export type QuotaTarget = { node: string; runtime?: string; status: string; result?: Quota; at?: number };
 type Window = { group?: string; minutes: number; remaining_percent?: number; remaining_count?: number; resets_at?: number };
 export type Quota = { runtime: string; status: string; plan?: string; blocked?: boolean; windows?: Window[] };
 export type QuotaSource = {
   list: (signal: AbortSignal) => Promise<QuotaTarget[]>;
   read: (node: string, runtime: string, signal: AbortSignal) => Promise<Quota>;
 };
-type Row = QuotaTarget & { result?: Quota; at?: number };
+type Row = QuotaTarget;
 
 function key(target: QuotaTarget) { return JSON.stringify([target.node, target.runtime]); }
 
-// List capabilities first. Each result belongs only to this open panel and
-// the current request. There is no polling or persisted account cache.
+// Opening and polling read Hub snapshots only. Explicit retries can invoke a tool.
 export function useQuota(source: QuotaSource | undefined) {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState("");
   const [listing, setListing] = useState(true);
   const [revision, reload] = useState(0);
   const controller = useRef<AbortController>();
+  const reads = useRef(0);
   const active = useRef(new Set<string>());
 
   async function read(target: QuotaTarget) {
     const signal = controller.current?.signal;
     const id = key(target);
     if (!source || !signal || signal.aborted || !target.runtime || active.current.has(id)) return;
+    reads.current++;
     active.current.add(id);
     const update = (row: Row) => {
       if (!signal.aborted) setRows(list => list.map(item => key(item) === id ? row : item));
@@ -34,11 +35,12 @@ export function useQuota(source: QuotaSource | undefined) {
     try {
       const result = await source.read(target.node, target.runtime, signal);
       if (result.runtime !== target.runtime) throw Error("Unexpected quota runtime");
-      update({ ...target, status: result.status, result, at: Date.now() });
+      update(["timeout", "failed"].includes(result.status) ? { ...target, status: result.status }
+        : { ...target, status: result.status, result, at: Date.now() });
     } catch {
-      update({ ...target, status: "failed", result: undefined });
+      update({ ...target, status: "failed" });
     } finally {
-      if (!signal.aborted) active.current.delete(id);
+      if (!signal.aborted) { reads.current++; active.current.delete(id); }
     }
   }
 
@@ -54,17 +56,27 @@ export function useQuota(source: QuotaSource | undefined) {
     active.current.clear();
     setListing(true);
     setError("");
-    setRows([]);
-    void source.list(request.signal).then(list => {
-      if (request.signal.aborted) return;
-      setRows(list);
-      for (const target of list) if (target.status === "ready") void read(target);
-    }).catch(failure => {
-      if (!request.signal.aborted) setError(failure?.status === 404 ? "当前工作台不支持查询套餐额度，请先更新 Hub。"
-        : failure?.status === 503 ? "尚未启用 Agent 协同，请先连接执行电脑。"
-        : "无法获取工具列表，请检查工作台连接后重试。");
-    }).finally(() => { if (!request.signal.aborted) setListing(false); });
-    return () => request.abort();
+    let timer: ReturnType<typeof setTimeout>;
+    async function sync() {
+      try {
+        const before = reads.current;
+        const list = await source!.list(request.signal);
+        if (request.signal.aborted) return;
+        if (!active.current.size && before === reads.current) setRows(list);
+        setError("");
+      } catch (failure: any) {
+        if (!request.signal.aborted) setError(failure?.status === 404 ? "当前工作台不支持查询套餐额度，请先更新 Hub。"
+          : failure?.status === 503 ? "尚未启用 Agent 协同，请先连接执行电脑。"
+          : "无法获取工具列表，请检查工作台连接后重试。");
+      } finally {
+        if (!request.signal.aborted) {
+          setListing(false);
+          timer = setTimeout(sync, 15000);
+        }
+      }
+    }
+    void sync();
+    return () => { request.abort(); clearTimeout(timer); };
   }, [source, revision]);
 
   return { rows, error, pending: listing || rows.some(t => t.status === "loading"),
@@ -98,7 +110,7 @@ function WindowRow({ window: w, now }: { window: Window; now: number }) {
   const text = valid ? percent(p) : count != null && Number.isSafeInteger(count) && count >= 0 ? tr("{0} 次", count.toLocaleString(locale())) : "";
   return <div className="quota-window">
     <span>{period(w.minutes)}</span>
-    <strong>{expired ? tr("请刷新") : text ? tr("剩余 {0}", text) : tr("未上报")}</strong>
+    <strong>{expired ? tr("等待更新") : text ? tr("剩余 {0}", text) : tr("未上报")}</strong>
     {valid && !expired && <span className="quota-meter" aria-hidden><i style={{ width: p + "%" }}/></span>}
     <span className="quota-reset">{expired ? tr("已到重置时间") : w.resets_at ? tr("{0} 重置", resetDate(w.resets_at)) : tr("未提供重置时间")}</span>
   </div>;
@@ -106,8 +118,9 @@ function WindowRow({ window: w, now }: { window: Window; now: number }) {
 
 function statusText({ runtime, status }: Row) {
   switch (status) {
-    case "ready": case "loading": return tr("正在查询套餐额度…");
-    case "offline": return tr("电脑已离线。重新连接后刷新。");
+    case "ready": return tr("等待后台首次更新…");
+    case "loading": return tr("正在查询套餐额度…");
+    case "offline": return tr("电脑已离线。重新连接后自动更新。");
     case "missing": return tr("未安装。安装后请在设置中重新检查工具。");
     case "wrong_cli": return tr("请检查执行电脑上的工具版本和命令路径。");
     case "disabled": return tr("已在执行电脑上停用。");
@@ -130,7 +143,8 @@ function groupTitle(group: string) {
 }
 
 export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<string,string>; retry: (row: Row) => void }) {
-  const [now, setNow] = useState(Date.now);
+  const [, setNow] = useState(Date.now);
+  const now = Date.now();
   useEffect(() => {
     const current = Date.now();
     const next = Math.min(...rows.flatMap(row => (row.result?.windows ?? []).map(w => (w.resets_at ?? 0) * 1000)).filter(t => t > now));
@@ -144,16 +158,17 @@ export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<s
   const render = (row: Row) => {
     const name = row.runtime ? names[row.runtime] || row.runtime : row.node;
     const result = row.result;
-    const windows = row.status === "ok" ? result?.windows ?? [] : [];
+    const windows = result?.windows ?? [];
     const retryable = ["failed", "timeout", "unreported"].includes(row.status);
     return <section className="quota-card" key={key(row)} aria-label={name + (row.runtime ? " · " + row.node : "")}
       aria-live="polite" aria-busy={row.status === "loading"}>
       <div className="usage-line">
         <h3>{name}{result?.plan && <span className="quota-plan">{result.plan}</span>}</h3>
         {row.runtime && <span className="quota-node">{row.node}</span>}
-        {row.at && row.status === "ok" && <span>{tr("{0} 读取", stamp(new Date(row.at)))}</span>}
+        {!!row.at && <span>{tr("{0} 读取", resetDate(row.at / 1000))}</span>}
         {retryable && <button type="button" aria-label={tr("重试查询") + " " + name + " · " + row.node} onClick={() => retry(row)}>{tr("重试")}</button>}
       </div>
+      {row.status !== "ok" && result?.status === "ok" && <p className="usage-note">{tr("仍显示上次结果。")}</p>}
       {row.status !== "ok" && <p className="usage-note">{statusText(row)}</p>}
       {result?.blocked && <p role="alert">{tr("服务商提示当前无法使用套餐内额度。")}</p>}
       {windows.map((w,i) => <div key={i}>
@@ -164,7 +179,7 @@ export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<s
   };
   if (!rows.length) return <p className="usage-note">{tr("还没有连接执行电脑。连接后刷新即可查看套餐额度。")}</p>;
   return <div className="quota-view">
-    <p className="usage-note">{tr("额度包含小刺以外的使用。同一账号在多台电脑上共享额度。重置时间按本机时区显示。")}</p>
+    <p className="usage-note">{tr("后台每 5 分钟自动更新。额度包含小刺以外的使用。同一账号在多台电脑上共享额度。重置时间按本机时区显示。")}</p>
     {rows.filter(row => !other(row)).map(render)}
     {inactive.length > 0 && <details className="quota-other" open={inactive.length === rows.length}>
       <summary>{tr("未启用的工具（{0}）", inactive.length)}</summary>{inactive.map(render)}

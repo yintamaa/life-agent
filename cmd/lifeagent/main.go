@@ -374,6 +374,7 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	}
 	go srv.Work.RunAssistant(ctx)
 	go srv.Work.RunAutomation(ctx)
+	go srv.Work.RunQuotaUpdates(ctx)
 	go srv.RunStudio(ctx)
 	defer func() {
 		stop()

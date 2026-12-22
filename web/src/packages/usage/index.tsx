@@ -218,8 +218,8 @@ export function UsagePanel({ load, quota, names, onClose }: UsageSource & { onCl
       </button>
       {onClose && <button type="button" aria-label={tr("关闭用量统计")} title={tr("关闭用量统计")} onClick={onClose}><X size={18} aria-hidden/></button>}
     </div>
-    {issue && <p role="alert">{tr(issue)}{!showQuota && report && " " + tr("仍显示上次结果。")}</p>}
-    {showQuota && !issue && (busy && !plans.rows.length
+    {issue && <p role="alert">{tr(issue)}{(showQuota ? plans.rows.length > 0 : report) && " " + tr("仍显示上次结果。")}</p>}
+    {showQuota && (!issue || plans.rows.length > 0) && (busy && !plans.rows.length
       ? <p className="usage-note" role="status">{tr("正在获取工具列表…")}</p>
       : <QuotaView rows={plans.rows} names={names} retry={plans.retry}/>)}
     {report && <div className="usage-token-body" hidden={showQuota}>

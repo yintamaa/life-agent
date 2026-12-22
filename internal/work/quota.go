@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
@@ -37,7 +38,7 @@ func (m *Manager) QuotaTargets(ctx context.Context) []QuotaTarget {
 	return out
 }
 
-func (m *Manager) Quota(ctx context.Context, name, runtime string) agent.Quota {
+func (m *Manager) Quota(ctx context.Context, name, runtime string) (result agent.Quota) {
 	q := agent.Quota{Runtime: runtime, Status: "offline"}
 	link, err := m.link(name)
 	if err != nil {
@@ -49,6 +50,30 @@ func (m *Manager) Quota(ctx context.Context, name, runtime string) agent.Quota {
 	if q.Status != "ready" {
 		return q
 	}
+	defer func() {
+		if ctx.Err() == context.Canceled {
+			return
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.nodes[name] != link {
+			return
+		}
+		if m.quotas == nil {
+			m.quotas = make(map[QuotaTarget]quotaSnapshot)
+		}
+		key := QuotaTarget{name, runtime, "ready"}
+		snap := quotaSnapshot{QuotaTarget: key, checked: time.Now()}
+		snap.Status = result.Status
+		if result.Status == "ok" {
+			snap.Result = &result
+			snap.At = snap.checked.UnixMilli()
+		} else if result.Status == "failed" || result.Status == "timeout" {
+			old := m.quotas[key]
+			snap.Result, snap.At = old.Result, old.At
+		}
+		m.quotas[key] = snap
+	}()
 	var answer agent.Quota
 	switch l := link.(type) {
 	case LocalLink:
@@ -74,4 +99,75 @@ func (m *Manager) Quota(ctx context.Context, name, runtime string) agent.Quota {
 		return q
 	}
 	return answer.Checked(time.Now())
+}
+
+// Keep only sanitized values for the current node connection in Hub memory.
+// A disconnected node can show its last reading until it registers again.
+type quotaSnapshot struct {
+	QuotaTarget
+	Result  *agent.Quota `json:"result,omitempty"`
+	At      int64        `json:"at,omitempty"`
+	checked time.Time
+}
+
+func (m *Manager) QuotaSnapshots(ctx context.Context) []quotaSnapshot {
+	targets := m.QuotaTargets(ctx)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rows := []quotaSnapshot{}
+	for _, t := range targets {
+		if t.Status == "offline" {
+			start := len(rows)
+			for _, tool := range firststart.Tools() {
+				s := m.quotas[QuotaTarget{t.Node, tool.Runtime, "ready"}]
+				if s.Result != nil {
+					s.Status = "offline"
+					rows = append(rows, s)
+				}
+			}
+			if len(rows) > start {
+				continue
+			}
+		}
+		if s, ok := m.quotas[t]; ok {
+			rows = append(rows, s)
+		} else {
+			rows = append(rows, quotaSnapshot{QuotaTarget: t})
+		}
+	}
+	return rows
+}
+
+func (m *Manager) RunQuotaUpdates(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		m.updateQuotas(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (m *Manager) updateQuotas(ctx context.Context) {
+	var wg sync.WaitGroup
+	for _, t := range m.QuotaTargets(ctx) {
+		m.mu.Lock()
+		key := QuotaTarget{t.Node, t.Runtime, "ready"}
+		if t.Status != "ready" {
+			delete(m.quotas, key)
+			m.mu.Unlock()
+			continue
+		}
+		last := m.quotas[key]
+		m.mu.Unlock()
+		if time.Since(last.checked) < 5*time.Minute {
+			continue
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); m.Quota(ctx, t.Node, t.Runtime) }()
+	}
+	wg.Wait()
 }

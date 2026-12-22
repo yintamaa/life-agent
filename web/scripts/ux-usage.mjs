@@ -26,14 +26,13 @@ function quotaFixture(platform) {
     if (!runtime) {
       if (!lists++) return Response.json({}, {status:404});
       return Response.json([
-        {node:"test", runtime:"codex", status:"ready"},
-        {node:"test", runtime:"agy", status:"ready"},
+        {node:"test", runtime:"codex", status:reads ? "ok" : "timeout", result:reads ? {windows:[{minutes:300,remaining_percent:0}]} : undefined},
+        {node:"test", runtime:"agy", status:"ok", result:{windows:[{minutes:300,remaining_percent:73}]}},
         {node:"test", runtime:"t3", status:"detected"},
         {node:"offline", status:"offline"},
       ]);
     }
-    if (runtime === "codex" && !reads++) return Response.json({runtime, status:"timeout"});
-    if (runtime === "agy") await new Promise(resolve => { window.finishSlow = resolve; });
+    reads++;
     return Response.json({runtime, status:"ok", windows:[{minutes:300, remaining_percent:runtime === "agy" ? 73 : 0}]});
   };
   if (platform !== "web") window.LifeAgentPair = {
@@ -84,15 +83,13 @@ try {
     await panel.getByText(/电脑已离线/).waitFor();
     await click(button("重试查询 Codex · test"));
     await panel.getByText("剩余 0%").waitFor();
-    assert.ok(await panel.getByText("正在查询套餐额度…").isVisible());
-    assert.deepEqual(await calls(), [null,null,"codex","agy","codex"].map(runtime => ["GET",runtime]));
+    assert.ok(await panel.getByText("剩余 73%").isVisible());
+    assert.deepEqual(await calls(), [null,null,"codex"].map(runtime => ["GET",runtime]));
     await click(button("Token 用量"));
     assert.equal(await panel.locator(".usage-ranges button").last().getAttribute("aria-pressed"), "true");
-    await page.evaluate(() => window.finishSlow());
     await click(button("套餐额度"));
     await panel.getByText("剩余 0%").waitFor();
-    assert.equal(await panel.getByText("剩余 73%").count(), 0);
-    await page.evaluate(() => window.finishSlow());
+    assert.deepEqual(await calls(), [null,null,"codex",null].map(runtime => ["GET",runtime]));
     await panel.getByText("剩余 73%").waitFor();
     assert.ok(await panel.evaluate(p => p.scrollWidth <= p.clientWidth));
     if (mobile) await page.goBack();
@@ -110,7 +107,6 @@ try {
     await click(toggle);
     await click(button("重试"));
     await panel.getByText(/工具响应超时/).waitFor();
-    await page.evaluate(() => window.finishSlow());
     await panel.getByText("剩余 73%").waitFor();
     const before = await calls();
     await click(toggle);
@@ -133,7 +129,6 @@ try {
       await panel.getByText(/工具响应超时/).waitFor();
       await click(button("重试查询 Codex · test"));
       await panel.getByText("剩余 0%").waitFor();
-      await page.evaluate(() => window.finishSlow());
       await panel.getByText("剩余 73%").waitFor();
       await click(button("关闭用量统计"));
       await panel.waitFor({state:"hidden"});

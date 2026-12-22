@@ -174,12 +174,12 @@ func TestPhoneSimulator(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch {
 			case r.URL.RawQuery == "":
-				fmt.Fprint(w, `[{"node":"simulator","runtime":"codex","status":"ready"}]`)
+				quotaReads.CompareAndSwap(0, 1)
+				fmt.Fprint(w, `[{"node":"simulator","runtime":"codex","status":"timeout"}]`)
 			case r.URL.Query().Get("node") != "simulator" || r.URL.Query().Get("runtime") != "codex":
 				http.Error(w, "unknown tool", http.StatusBadRequest)
-			case quotaReads.Add(1) == 1:
-				fmt.Fprint(w, `{"runtime":"codex","status":"timeout"}`)
 			default:
+				quotaReads.Add(1)
 				fmt.Fprint(w, `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`)
 			}
 		case "/api/nodes":
