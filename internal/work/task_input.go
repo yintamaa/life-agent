@@ -2,7 +2,9 @@ package work
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -64,6 +66,9 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 		m.inputMu.Lock()
 		defer m.inputMu.Unlock()
 		if value, ok := m.pendingInputs.Load(id); ok && value.(*PendingInput).ID == action.Ticket {
+			if err := m.store.SavePendingInput(ctx, id, nil); err != nil {
+				return err
+			}
 			m.pendingInputs.Delete(id)
 			return nil
 		}
@@ -90,6 +95,10 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 			m.pendingInputs.Delete(id)
 			return errors.New("会话状态已变化，请刷新后再发送")
 		}
+		if err := m.saveInput(ctx, id, pending); err != nil {
+			m.pendingInputs.Delete(id)
+			return err
+		}
 		return nil
 	}
 	if action.Mode != "steer" || action.Effort != nil || action.Ticket == "" {
@@ -100,13 +109,13 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 		return err
 	}
 	link, _ := m.link(task.Node)
-	local, ok := link.(LocalLink)
+	local, ok := localNode(link)
 	if !ok || m.TaskControls(ctx, task).Ticket != action.Ticket {
 		return errors.New("本轮已变化或无法插话，请核对后再发送")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := local.N.Steer(ctx, id, action.Ticket, text); err != nil {
+	if err := local.Steer(ctx, id, action.Ticket, text); err != nil {
 		return err
 	}
 	err = m.recordInput(context.WithoutCancel(ctx), task, map[string]any{"text": text, "mode": "steer", "runtime": task.Runtime, "model": task.Model, "effort": orName(task.Effort, task.WorkspaceEffort)})
@@ -137,12 +146,75 @@ func (m *Manager) finishInput(id string, pending *PendingInput, state string) {
 	if state == node.StateIdle && err == nil && task.Status == store.TaskIdle && ordinaryTask(task) {
 		if task.SessionID == "" {
 			failed.Error = "没有收到会话编号，未自动发送"
+		} else if err := m.claimInput(ctx, id, pending); err != nil {
+			failed.Error = "无法保存待发状态，未自动发送"
 		} else if err := m.continueLocked(ctx, id, pending.Text, pending.Text, nil, nil, pending.Effort, &pending.inherited); err == nil {
+			if err := m.store.SavePendingInput(context.WithoutCancel(ctx), id, nil); err != nil {
+				slog.Error("clear dispatched input", "task", id, "err", err)
+			}
 			m.pendingInputs.Delete(id)
 			return
 		} else {
 			failed.Error = err.Error()
 		}
 	}
+	if err := m.saveInput(context.WithoutCancel(ctx), id, &failed); err != nil {
+		slog.Error("save failed input", "task", id, "err", err)
+	}
 	m.pendingInputs.Store(id, &failed)
+}
+
+type savedInput struct {
+	PendingInput
+	Inherited string
+}
+
+func (m *Manager) saveInput(ctx context.Context, id string, pending *PendingInput) error {
+	data, err := json.Marshal(savedInput{*pending, pending.inherited})
+	if err != nil {
+		return err
+	}
+	return m.store.SavePendingInput(ctx, id, data)
+}
+
+// The next durable state is either sent (row removed), a specific failure,
+// or an ambiguous crash. Only a human can authorize another attempt then.
+func (m *Manager) claimInput(ctx context.Context, id string, pending *PendingInput) error {
+	claimed := *pending
+	claimed.Error = "待发消息的发送结果未确认，请先核对会话，避免重复发送"
+	return m.saveInput(ctx, id, &claimed)
+}
+
+// Restore before accepting connections, so even the first replayed terminal
+// event can deliver the pending turn. A prior Hub may have committed that
+// terminal event but exited before the follow-up goroutine ran.
+func (m *Manager) RestorePendingInputs(ctx context.Context) error {
+	rows, err := m.store.PendingInputs(ctx)
+	if err != nil {
+		return err
+	}
+	for id, data := range rows {
+		var s savedInput
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		s.inherited = s.Inherited
+		m.pendingInputs.Store(id, &s.PendingInput)
+	}
+	return nil
+}
+
+func (m *Manager) resumePendingInputs(name string) {
+	m.pendingInputs.Range(func(key, value any) bool {
+		pending := value.(*PendingInput)
+		if pending.Error != "" {
+			return true
+		}
+		id := key.(string)
+		t, err := m.store.GetTask(context.Background(), id)
+		if err == nil && t.Node == name && !busyStatus(t.Status) {
+			m.bg.Go(func() { m.finishInput(id, pending, t.Status) })
+		}
+		return true
+	})
 }

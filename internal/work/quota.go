@@ -171,3 +171,11 @@ func (m *Manager) updateQuotas(ctx context.Context) {
 	}
 	wg.Wait()
 }
+
+func (m *Manager) clearQuotaLocked(name string) {
+	for k := range m.quotas {
+		if k.Node == name {
+			delete(m.quotas, k)
+		}
+	}
+}

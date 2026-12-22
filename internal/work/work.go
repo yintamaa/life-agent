@@ -66,10 +66,13 @@ type Notice struct {
 
 // Manager implements node.Hub and the task API.
 type Manager struct {
-	store     *store.Store
-	Presets   []Preset
-	Team      TeamConfig
-	Assistant AssistantConfig
+	localName  string // reserved on every network connector, even while disconnected
+	localReady chan struct{}
+	localOnce  sync.Once
+	store      *store.Store
+	Presets    []Preset
+	Team       TeamConfig
+	Assistant  AssistantConfig
 	// OnNotice, if set, is called (async-safe, must not block) for events a
 	// person should hear about even when no page is open.
 	OnNotice func(Notice)
@@ -130,11 +133,7 @@ func (m *Manager) register(l NodeLink) {
 		delete(m.outside, l.Name())
 	}
 	if m.nodes[l.Name()] != l {
-		for k := range m.quotas {
-			if k.Node == l.Name() {
-				delete(m.quotas, k)
-			}
-		}
+		m.clearQuotaLocked(l.Name())
 	}
 	m.nodes[l.Name()] = l
 	m.seen[l.Name()] = time.Now()
@@ -190,11 +189,11 @@ func (m *Manager) ChangeTool(ctx context.Context, name, workspace, runtime, acti
 	if err != nil {
 		return node.Info{}, err
 	}
-	local, ok := link.(LocalLink)
+	local, ok := localNode(link)
 	if !ok {
 		return node.Info{}, errors.New("请在执行电脑上管理该节点的运行工具")
 	}
-	return local.N.ChangeTool(ctx, workspace, runtime, action, key)
+	return local.ChangeTool(ctx, workspace, runtime, action, key)
 }
 
 // Nodes lists known nodes.
@@ -215,7 +214,7 @@ func (m *Manager) Nodes(ctx context.Context) []NodeStatus {
 		if l, ok := links[name]; ok {
 			info := l.Info(ctx)
 			ns.Online, ns.Info = true, &info
-			_, ns.Local = l.(LocalLink)
+			_, ns.Local = localNode(l)
 		}
 		out = append(out, ns)
 	}
@@ -426,7 +425,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return store.Task{}, err
 	}
 	if req.deliveryDir != "" {
-		if _, ok := l.(LocalLink); !ok {
+		if _, ok := localNode(l); !ok {
 			return store.Task{}, errors.New("交付只能由本机节点执行")
 		}
 	}
@@ -460,8 +459,8 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return store.Task{}, fmt.Errorf("节点 %s 上没有工作区 %s", req.Node, req.Workspace)
 	}
 	if req.Runtime == "traecli" && !readOnly && req.mainGen == 0 {
-		if local, ok := l.(LocalLink); ok {
-			catalog, err := local.N.ProjectModels(ctx, req.Runtime, req.Workspace)
+		if local, ok := localNode(l); ok {
+			catalog, err := local.ProjectModels(ctx, req.Runtime, req.Workspace)
 			if err != nil {
 				return store.Task{}, err
 			}

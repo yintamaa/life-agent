@@ -24,6 +24,7 @@ type TaskReceipt struct {
 	Patch        *TaskPatch
 	Approval     *Approval
 	EndTurn      bool
+	Restart      []byte // private restart ticket, committed with its outbox cursor
 }
 
 // CommitReceipt never makes an event visible without its state transition
@@ -57,6 +58,11 @@ func (s *Store) CommitReceipt(ctx context.Context, r TaskReceipt) (bool, error) 
 		}
 		if !owned {
 			return false, errors.New("event task does not belong to the connected node")
+		}
+	}
+	if len(r.Restart) > 0 {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO task_restart(task_id,payload) VALUES (?,?)", r.TaskID, r.Restart); err != nil {
+			return false, err
 		}
 	}
 	if r.Approval != nil {

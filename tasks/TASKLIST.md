@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 核对本机特有能力、不中断升级与失败恢复 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 隔离 Hub 与 Chrome 四入口、切换和草稿恢复通过，待正式 Hub 空闲切换复验 |
 | TASK-156 | 小刺形象与今天页方向对比 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-156.md) | 三套桌面概念稿，待定方向 |
 | TASK-155 | Hub 更新重启后自动续跑未完成会话 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-155.md) | 隔离 Hub 实测 Codex、Claude Code、agy 原线程续跑，待首次切换、三端及受限工具核对 |

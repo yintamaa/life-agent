@@ -77,11 +77,11 @@ func (m *Manager) resumeInterrupted(ctx context.Context, t store.Task, data []by
 	if err != nil {
 		return err
 	}
-	local, ok := link.(LocalLink)
+	local, ok := localNode(link)
 	if !ok {
 		return errors.New("原内置节点未连接")
 	}
-	if err := local.N.CheckResumeDir(t.ID, t.Workspace, r.Dir); err != nil {
+	if err := local.CheckResumeDir(t.ID, t.Workspace, r.Dir); err != nil {
 		return err
 	}
 	restricted, err := m.store.IsReadOnlyTask(ctx, t.ID)
@@ -99,7 +99,7 @@ func (m *Manager) resumeInterrupted(ctx context.Context, t store.Task, data []by
 	if _, err = m.store.AppendTaskEvent(ctx, t.ID, "log", map[string]string{"text": "工作台重启，正在原会话继续上一轮"}, time.Now()); err != nil {
 		return err
 	}
-	return local.RunTurn(ctx, turn)
+	return link.RunTurn(ctx, turn)
 }
 
 func (m *Manager) recoverInterrupted(ctx context.Context, t store.Task) (bool, error) {
@@ -112,4 +112,28 @@ func (m *Manager) recoverInterrupted(ctx context.Context, t store.Task) (bool, e
 		err = m.SessionEvent(ctx, t.ID, agent.Event{Type: node.EvState, Text: node.StateFailed, Input: "工作台重启后无法自动继续，请核对原任务：" + err.Error(), At: time.Now()})
 	}
 	return true, err
+}
+
+// Only the dedicated local connection can provide this receipt, and only
+// after stopping the runtime. Never trust a remote restart assertion.
+func (m *Manager) stoppedReceipt(ctx context.Context, f node.Frame, cursor store.NodeCursor) error {
+	t, err := m.store.GetTask(ctx, f.TaskID)
+	if err != nil {
+		return err
+	}
+	ev := f.Event
+	if ev == nil || t.Node != cursor.Node || t.Runtime == "t3" || t.Status != store.TaskRunning ||
+		t.PendingApprovals != 0 || t.TurnAt == nil || t.SessionID == "" || t.Workdir == "" ||
+		t.Workdir != ev.Workdir || t.Runtime != ev.Runtime || t.Workspace != ev.Input {
+		// Account for the frame. Reconciliation will flag any missing turn.
+		return m.store.SetCursor(ctx, "node:"+cursor.Node, cursor.Key, fmt.Sprint(cursor.Seq))
+	}
+	data, err := json.Marshal(restartTicket{Node: t.Node, Workspace: t.Workspace, Runtime: t.Runtime, Session: t.SessionID,
+		Dir: t.Workdir, Turn: t.TurnAt.UnixMilli(), ReadOnly: f.ReadOnly})
+	if err != nil {
+		return err
+	}
+	_, err = m.store.CommitReceipt(ctx, store.TaskReceipt{TaskID: t.ID, Type: "log", At: ev.At,
+		Payload: map[string]string{"text": "本机执行器已正常停止，等待原线程恢复"}, Cursor: &cursor, Restart: data})
+	return err
 }

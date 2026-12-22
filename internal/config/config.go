@@ -48,7 +48,7 @@ type Config struct {
 	Mail     []mail.Account            `yaml:"mail"`
 	// Device accepts SMS and notifications reported by the Android app.
 	Device device.Config `yaml:"device"`
-	// Node runs agents on the hub machine itself (in-process node).
+	// Node runs agents in an independent process on the Hub machine.
 	Node NodeConfig `yaml:"node"`
 	// Agents are named presets (where / which CLI / standing instructions).
 	Deliveries []work.DeliveryProfile `yaml:"deliveries"`
@@ -66,7 +66,7 @@ type PushConfig struct {
 	Subject  string `yaml:"subject"` // VAPID contact (mailto: or https URL)
 }
 
-// NodeConfig enables the in-process node.
+// NodeConfig enables the managed local node.
 type NodeConfig struct {
 	Enabled     bool `yaml:"enabled"`
 	node.Config `yaml:",inline"`

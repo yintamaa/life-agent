@@ -22,7 +22,7 @@ import (
 type inboxModel struct {
 	mu           sync.Mutex
 	defaultModel string
-	local        *node.Node
+	local        func(context.Context, string) node.ModelCatalog
 	classify     func(context.Context, string, []triage.Input) (map[int]triage.Result, error)
 	cancel       context.CancelFunc
 	wake         chan struct{}
@@ -30,7 +30,7 @@ type inboxModel struct {
 
 // RunInboxTriage is restricted to the local node's configured Codex executable.
 // A single worker batches conversations; missing CLI or disabled setting is rules-only.
-func (s *Server) RunInboxTriage(ctx context.Context, local *node.Node, path, defaultModel string) {
+func (s *Server) RunInboxTriage(ctx context.Context, local func(context.Context, string) node.ModelCatalog, path, defaultModel string) {
 	if path == "" {
 		path = "codex"
 	}
@@ -96,7 +96,7 @@ func (s *Server) triagePreferences(ctx context.Context) (triagePreferences, erro
 func (s *Server) triageModels(w http.ResponseWriter, r *http.Request) {
 	var options []node.ModelOption
 	if s.inbox.local != nil {
-		options = s.inbox.local.Models(r.Context(), "codex").Models
+		options = s.inbox.local(r.Context(), "codex").Models
 	}
 	writeJSON(w, node.ModelCatalog{Models: options, Default: s.inbox.defaultModel})
 }

@@ -34,6 +34,10 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 // ServePairedNode binds the hello to the approved node name. Legacy
 // authenticated routes pass an empty name.
 func (m *Manager) ServePairedNode(expected string, w http.ResponseWriter, r *http.Request) {
+	m.serveNode(expected, false, w, r)
+}
+
+func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, r *http.Request) {
 	raw, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade already wrote the HTTP error
@@ -45,6 +49,10 @@ func (m *Manager) ServePairedNode(expected string, w http.ResponseWriter, r *htt
 	var hello node.Frame
 	if err := conn.ReadJSON(&hello); err != nil || hello.Type != "hello" || hello.Node == "" || hello.Info == nil {
 		_ = conn.close(4002, "expected hello")
+		return
+	}
+	if !local && hello.Node == m.localName || local && !hello.Recovery {
+		conn.close(4003, "reserved local identity")
 		return
 	}
 	if expected != "" {
@@ -60,7 +68,7 @@ func (m *Manager) ServePairedNode(expected string, w http.ResponseWriter, r *htt
 		}
 	}
 	ctx := context.Background()
-	link := &remoteLink{name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}
+	link := &remoteLink{local: local, name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}
 	old, err := m.openRemote(ctx, link, hello.OutboxID)
 	if err != nil {
 		_ = conn.close(1011, "handshake failed")
@@ -114,6 +122,12 @@ func (m *Manager) ServePairedNode(expected string, w http.ResponseWriter, r *htt
 		switch f.Type {
 		case "res":
 			link.resolve(f)
+		case "preview":
+			if local && f.Event != nil && f.TaskID != "" {
+				if current, _ := m.link(link.name); current == link {
+					m.preview(f.TaskID, f.Event.Text)
+				}
+			}
 		case "outside":
 			m.SetOutside(hello.Node, link, f.Outside)
 		case "synced", "event":
@@ -168,6 +182,7 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 		for _, id := range f.Active {
 			delete(link.pendingSync, id)
 		}
+		var interrupted []store.Task
 		for id := range link.pendingSync {
 			t, err := m.store.GetTask(ctx, id)
 			if err != nil {
@@ -176,20 +191,31 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 			if t.Node != link.name || !busyStatus(t.Status) {
 				continue
 			}
-			reason := "节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试"
-			if err := m.SessionEvent(ctx, id, agent.Event{Type: node.EvState, Text: node.StateFailed, Input: reason, IsError: true, At: time.Now()}); err != nil {
+			if link.local {
+				interrupted = append(interrupted, t)
+			} else if err := m.missingTurn(ctx, id); err != nil {
 				return err
 			}
 		}
+
 		link.pendingSync = nil
-		m.resumeTeams()
+		if link.local {
+			m.localSynced(link, interrupted)
+		} else {
+			m.resumePendingInputs(link.name)
+			m.resumeTeams()
+		}
 		return nil
 	}
 	if f.Seq <= link.acked {
 		return nil
 	}
 	cursor := store.NodeCursor{Node: link.name, Key: link.cursor, Seq: f.Seq}
-	if err := m.applyEvent(ctx, f, cursor); err != nil {
+	if f.Kind == "local_restart" && link.local {
+		if err := m.stoppedReceipt(ctx, f, cursor); err != nil {
+			return err
+		}
+	} else if err := m.applyEvent(ctx, f, cursor); err != nil {
 		return err
 	}
 	if f.Kind == "session_event" && f.Event.Type == node.EvState && f.Event.Text != node.StateRunning {
@@ -198,6 +224,11 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 	}
 	link.acked = f.Seq
 	return nil
+}
+
+func (m *Manager) missingTurn(ctx context.Context, id string) error {
+	reason := "节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试"
+	return m.SessionEvent(ctx, id, agent.Event{Type: node.EvState, Text: node.StateFailed, Input: reason, IsError: true, At: time.Now()})
 }
 
 func (m *Manager) applyEvent(ctx context.Context, f node.Frame, cursor store.NodeCursor) error {
@@ -221,6 +252,7 @@ func (m *Manager) applyEvent(ctx context.Context, f node.Frame, cursor store.Nod
 func (m *Manager) replace(l NodeLink) *remoteLink {
 	m.mu.Lock()
 	old, _ := m.nodes[l.Name()].(*remoteLink)
+	m.clearQuotaLocked(l.Name())
 	m.nodes[l.Name()] = l
 	delete(m.outside, l.Name()) // the old connection's report; the new one sends its own
 	m.seen[l.Name()] = time.Now()
@@ -256,6 +288,8 @@ func (c *rconn) close(code int, reason string) error {
 
 // remoteLink drives a node over its WebSocket.
 type remoteLink struct {
+	local       bool
+	changeMu    sync.Mutex
 	recovery    bool
 	cursor      string
 	acked       int64
@@ -271,7 +305,7 @@ type remoteLink struct {
 }
 
 func (l *remoteLink) Name() string                   { return l.name }
-func (l *remoteLink) Info(context.Context) node.Info { return l.info }
+func (l *remoteLink) Info(context.Context) node.Info { l.mu.Lock(); defer l.mu.Unlock(); return l.info }
 
 func (l *remoteLink) call(ctx context.Context, method string, params any) error {
 	_, err := l.callResult(ctx, method, params)
@@ -348,6 +382,9 @@ func (l *remoteLink) failPending() {
 }
 
 func (l *remoteLink) RunTurn(ctx context.Context, r node.TurnReq) error {
+	if l.local {
+		return l.call(ctx, "run_turn", node.LocalTurn{TurnReq: r, Interactive: r.Interactive, DeliveryDir: r.DeliveryDir, Preview: r.Preview != nil})
+	}
 	return l.call(ctx, "run_turn", r)
 }
 

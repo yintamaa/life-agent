@@ -66,7 +66,8 @@ func (n *Node) grant(workspace Workspace, name, path string) firststart.Grant {
 
 func (n *Node) discover(ctx context.Context, info *Info) {
 	pending := make(map[string]scopedRuntime)
-	_, remote := n.hub.(*Client)
+	c, remote := n.hub.(*Client)
+	remote = remote && !c.local
 	for _, tool := range firststart.Tools() {
 		name := tool.Runtime
 		if _, configured := n.runtimes[name]; configured {
@@ -187,7 +188,7 @@ func (n *Node) ProjectModels(ctx context.Context, name, workspace string) (Model
 func (n *Node) ChangeTool(ctx context.Context, workspace, name, action, key string) (Info, error) {
 	n.toolMu.Lock()
 	defer n.toolMu.Unlock()
-	if _, remote := n.hub.(*Client); remote {
+	if c, remote := n.hub.(*Client); remote && !c.local {
 		return Info{}, errors.New("远程节点的运行工具由执行电脑配置")
 	}
 	project, ok := n.workspace(workspace)

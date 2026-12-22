@@ -1,5 +1,4 @@
-// Command lifeagent runs the hub: all IM connectors, the store and the web UI
-// in one process (meant for the always-on Mac).
+// Command lifeagent supervises a replaceable Hub and a persistent local Node.
 package main
 
 import (
@@ -40,10 +39,24 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/hubupdate"
 	"github.com/yintamaa/life-agent/web"
 )
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == hubupdate.WorkerArg || os.Args[1] == "hub") {
+		var err error
+		if os.Args[1] == hubupdate.WorkerArg {
+			err = hubupdate.RunWorker(runWorker)
+		} else {
+			err = hubCommand(os.Args[2:])
+		}
+		if err != nil {
+			slog.Error("工作台", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "init" {
 		initLocal(os.Args[2:])
 		return
@@ -145,7 +158,7 @@ func main() {
 	debug := flag.Bool("debug", false, "verbose logging")
 	defaultUsage := flag.Usage
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "首次配置 · lifeagent init --help\nT3 Code 只读历史 · lifeagent t3 --help\nTRAE CLI 安装检查 · lifeagent trae doctor\nTRAE CLI 离线历史 · lifeagent trae --help")
+		fmt.Fprintln(flag.CommandLine.Output(), "首次配置 · lifeagent init --help\n热更新 · lifeagent hub status|upgrade|rollback [-config config.yaml]\nT3 Code 只读历史 · lifeagent t3 --help\nTRAE CLI 安装检查 · lifeagent trae doctor\nTRAE CLI 离线历史 · lifeagent trae --help")
 		defaultUsage()
 	}
 	flag.Parse()
@@ -171,7 +184,7 @@ func main() {
 		*cfgPath = path
 		slog.Info("独立项目工作台，原配置不变。下次使用相同命令继续", "agent", *agent, "config", path)
 	}
-	if err := run(*cfgPath, *openPage, *agent != ""); err != nil {
+	if err := run(*cfgPath, *openPage, *agent != "", *debug); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -191,24 +204,12 @@ func listenError(err error, address, cfgPath string, projectMode bool) error {
 	return fmt.Errorf("地址 %s 已被占用。%s %w", address, advice, err)
 }
 
-func run(cfgPath string, openPage, projectMode bool) error {
+func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config) error {
+	cfgPath, openPage, listener := worker.Config, worker.Open, worker.HTTP
 	githubToken := os.Getenv("LIFEAGENT_GITHUB_TOKEN")
 	if err := os.Unsetenv("LIFEAGENT_GITHUB_TOKEN"); err != nil {
 		return err
 	}
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return err
-	}
-	if projectMode && !cfg.Node.Outside.Disabled {
-		slog.Info("只读显示本机活跃的 agy、Claude Code 和 Codex 窗口")
-	}
-	// Acquire the address before opening the store or starting any jobs.
-	listener, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		return listenError(err, cfg.Listen, cfgPath, projectMode)
-	}
-	defer listener.Close()
 	tri, err := triage.New(cfg.Triage)
 	if err != nil {
 		return err
@@ -292,12 +293,15 @@ func run(cfgPath string, openPage, projectMode bool) error {
 		stats[id] = connector.NewStatus(c, func() { srv.Notify(id) })
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := context.WithCancel(parent)
+	srv.Draining = ctx.Done()
 	defer stop()
 
-	// Agent orchestration: the hub always has a task manager; remote nodes can
-	// attach later. The hub machine itself can also run agents (in-process node).
+	// Restore pending inputs before accepting replayed node receipts.
 	srv.Work = work.New(st)
+	if err := srv.Work.RestorePendingInputs(ctx); err != nil {
+		return err
+	}
 	srv.Work.SetReasoning(cfg.Reasoning)
 	srv.EditSettings = config.Editor(cfgPath, cfg, config.Live{Triage: st.SetTriage, Reasoning: srv.Work.SetReasoning})
 	if err := srv.Work.RecoverWorkflowReplies(ctx); err != nil {
@@ -324,53 +328,33 @@ func run(cfgPath string, openPage, projectMode bool) error {
 			ps.Notify(pn)        // browsers / PWA (Web Push)
 		}
 	}
+	var panel http.HandlerFunc
+	var localName string
+	if cfg.Node.Enabled {
+		status, tr, err := queryLocal(ctx, worker)
+		if err != nil {
+			return fmt.Errorf("本机执行器状态: %w", err)
+		}
+		defer tr.CloseIdleConnections()
+		localName = status.Info.Name
+		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, status.Info, cfg.Deliveries); err != nil {
+			return err
+		}
+		panel, err = connectLocal(ctx, worker, status, tr, srv.Work)
+		if err != nil {
+			return fmt.Errorf("本机执行器连接: %w", err)
+		}
+		if cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
+			srv.RunInboxTriage(ctx, srv.Work.LocalModels, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
+		}
+	}
 	name, _ := os.Hostname()
 	hub, err := pairlink.NewHub(ctx, cfg.DataDir, name, srv.Work.ServePairedNode)
 	if err != nil {
 		return err
 	}
-	var embedded *pairlink.Node
-	var localNode *node.Node
-	if cfg.Node.Enabled {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if cfg.Node.DataDir == "" {
-			cfg.Node.DataDir = filepath.Join(cfg.DataDir, "node")
-		}
-		n, err := node.New(cfg.Node.Config, srv.Work, exe)
-		if err != nil {
-			return fmt.Errorf("node: %w", err)
-		}
-		localNode = n
-		link := work.LocalLink{N: n}
-		initial := true
-		var recoverErr error
-		embedded, err = hub.NewEmbedded(cfg.Node.Config, exe, n, func(active bool) {
-			if active && initial {
-				recoverErr = srv.Work.AttachAfterRestart(ctx, link)
-			} else if active {
-				srv.Work.Attach(link)
-			} else {
-				srv.Work.Detach(link)
-			}
-		})
-		if err != nil {
-			return fmt.Errorf("本机节点连接: %w", err)
-		}
-		defer embedded.Close()
-		initial = false
-		if recoverErr != nil {
-			return fmt.Errorf("recover local automation: %w", recoverErr)
-		}
-
-		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, n.Info(ctx), cfg.Deliveries); err != nil {
-			return err
-		}
-		if cfg.Node.Codex.Enabled && byID[extension.LarkxSource] != nil {
-			srv.RunInboxTriage(ctx, n, cfg.Node.Codex.Path, cfg.Node.Codex.Model)
-		}
+	if localName != "" {
+		hub.ReserveLocal(localName)
 	}
 	go srv.Work.RunAssistant(ctx)
 	go srv.Work.RunAutomation(ctx)
@@ -414,8 +398,8 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	mux.HandleFunc("GET /link/direct", hub.Direct)
 	mux.HandleFunc("/pairing", api.LocalPanel(hub.Panel()))
 	mux.HandleFunc("/api/pairing", api.LocalPanel(hub.Panel()))
-	if embedded != nil {
-		mux.HandleFunc("/api/this-node", api.LocalPanel(embedded.Panel()))
+	if panel != nil {
+		mux.HandleFunc("/api/this-node", api.LocalPanel(panel))
 	}
 	mux.Handle("/", srv.Handler())
 	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -427,6 +411,9 @@ func run(cfgPath string, openPage, projectMode bool) error {
 		defer cancel()
 		_ = hs.Shutdown(sh)
 	}()
+	if err := worker.Ready(); err != nil {
+		return err
+	}
 	base := "http://" + listener.Addr().String()
 	slog.Info("listening", "url", base, "connectors", len(conns))
 	if openPage && listener.Addr().(*net.TCPAddr).IP.IsLoopback() {
@@ -444,13 +431,8 @@ func run(cfgPath string, openPage, projectMode bool) error {
 	if err := hs.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
-	if localNode != nil && ctx.Err() != nil {
+	if ctx.Err() != nil {
 		<-drained
-		pause, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		if err := srv.Work.PauseLocal(pause, localNode); err != nil {
-			return fmt.Errorf("pause local turns: %w", err)
-		}
 	}
 	return nil
 }

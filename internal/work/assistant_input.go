@@ -28,8 +28,8 @@ func (m *Manager) InputTicket(main store.Task) string {
 		return ""
 	}
 	l, _ := m.link(main.Node)
-	if local, ok := l.(LocalLink); ok {
-		return local.N.InputTicket(main.ID)
+	if local, ok := localNode(l); ok {
+		return local.InputTicket(main.ID)
 	}
 	return ""
 }
@@ -54,13 +54,13 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 	case "steer":
 		// Never hold the team lock across native I/O, never retry ambiguous input.
 		l, _ := m.link(main.Node)
-		local, ok := l.(LocalLink)
+		local, ok := localNode(l)
 		if !ok || in.Ticket == "" || in.Ticket != m.InputTicket(main) {
 			return main, errors.New("本轮无法追加，请选择排队或后台处理")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if err := local.N.Steer(ctx, main.ID, in.Ticket, text); err != nil {
+		if err := local.Steer(ctx, main.ID, in.Ticket, text); err != nil {
 			return main, err
 		}
 		c := main.Team.Selection

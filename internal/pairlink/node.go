@@ -45,10 +45,7 @@ func NewNode(ctx context.Context, cfg node.Config, exe, url, token string) (*Nod
 // NewEmbedded retains the in-process node and all its native capabilities
 // until an explicit switch. Remote work uses an isolated node and outbox.
 func (h *Hub) NewEmbedded(cfg node.Config, exe string, local *node.Node, attach func(bool)) (*Node, error) {
-	h.Lock()
-	h.embedded = true
-	h.localName = local.Name()
-	h.Unlock()
+	h.ReserveLocal(local.Name())
 	return newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID)
 }
 
@@ -390,3 +387,39 @@ func (n *Node) stop() {
 	}
 }
 func (n *Node) Close() { n.Lock(); defer n.Unlock(); n.stop() }
+
+// NewLocalNode runs the local selector in the independent execution process.
+// The local client and its outbox stay separate from every paired remote Hub.
+// Selecting a different Hub still passes through PauseForHubChange.
+func NewLocalNode(ctx context.Context, hubDir string, cfg node.Config, exe string, local *node.Node, client *node.Client) (*Node, error) {
+	h, err := open(hubDir, "hub")
+	if err != nil {
+		return nil, err
+	}
+	var cancel context.CancelFunc
+	var wg sync.WaitGroup
+	return newNode(ctx, cfg, exe, "", "", local, func(active bool) {
+		if !active {
+			cancel()
+			wg.Wait()
+			return
+		}
+		var linkCtx context.Context
+		linkCtx, cancel = context.WithCancel(ctx)
+		wg.Go(func() { _ = client.Run(linkCtx) })
+	}, h.id.ID)
+}
+
+func (n *Node) LocalActive() bool {
+	n.Lock()
+	defer n.Unlock()
+	return n.local != nil && n.data.Active == "local"
+}
+
+// ReserveLocal keeps the existing pairing panel and rejects duplicate names
+// even during a reconnect or while the executor is attached to another Hub.
+func (h *Hub) ReserveLocal(name string) {
+	h.Lock()
+	defer h.Unlock()
+	h.embedded, h.localName = true, name
+}

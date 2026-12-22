@@ -159,6 +159,8 @@ func (s *Server) deviceStream(w http.ResponseWriter, r *http.Request) {
 	defer ping.Stop()
 	for {
 		select {
+		case <-s.Draining:
+			return
 		case <-r.Context().Done():
 			return
 		case e, ok := <-ch:

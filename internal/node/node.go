@@ -143,7 +143,7 @@ type TurnReq struct {
 	Interactive bool         `json:"-"`
 	Chat        *agent.Chat  `json:"chat,omitempty"`
 	Preview     func(string) `json:"-"`
-	// Only set in-process for a server-generated, isolated delivery checkout.
+	// Only supplied by the local Hub for a server-generated delivery checkout.
 	DeliveryDir string `json:"-"`
 	ForkFrom    string `json:"fork_from,omitempty"`
 	TaskID      string `json:"task_id"`
@@ -468,11 +468,14 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	n.sessions[req.TaskID] = &session{agyID: agyID} // reserve
 	n.mu.Unlock()
 
-	release := sync.OnceFunc(func() {
-		n.mu.Lock()
-		delete(n.sessions, req.TaskID)
-		n.mu.Unlock()
-	})
+	var released sync.Once
+	release := func() {
+		released.Do(func() {
+			n.mu.Lock()
+			delete(n.sessions, req.TaskID)
+			n.mu.Unlock()
+		})
+	}
 	if req.DeliveryDir != "" {
 		ws.Path, ws.Worktree = req.DeliveryDir, false
 	}
@@ -577,6 +580,21 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			slog.Warn("report session event", "task", req.TaskID, "err", err)
 		}
 	}
+	finish := func(ev agent.Event) {
+		// Never let a reconnect see neither the session nor its terminal
+		// receipt. Direct callbacks can re-enter Node and must run unlocked.
+		if _, queued := n.hub.(*Client); queued {
+			released.Do(func() {
+				n.mu.Lock()
+				defer n.mu.Unlock()
+				emit(ev)
+				delete(n.sessions, req.TaskID)
+			})
+		} else {
+			release()
+			emit(ev)
+		}
+	}
 	// Over the concurrency cap the turn waits for a slot; until then the hub
 	// keeps the task queued, and Cancel drops it from the line.
 	pool := n.workers
@@ -594,11 +612,11 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		defer ticket.Release()
 		if !started {
 			if ticket.Wait(runCtx) != nil {
-				emit(agent.Event{Type: EvState, Text: StateCancelled})
+				finish(agent.Event{Type: EvState, Text: StateCancelled})
 				return
 			}
 			if n.runtimeFor(runCtx, req.Runtime, req.Workspace) == nil {
-				emit(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: "排队期间工具或授权已变化，请重新检测"})
+				finish(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: "排队期间工具或授权已变化，请重新检测"})
 				return
 			}
 			emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
@@ -606,13 +624,13 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		// The source may have resumed while the new task waited for a slot.
 		if !started && req.ForkFrom != "" {
 			if err := n.validateFork(runCtx, req, ws); err != nil {
-				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				finish(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
 				return
 			}
 		}
 		if agyID != "" {
 			if err := n.outside.validateAgyResume(runCtx, agyID, workdir); err != nil {
-				emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+				finish(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
 				return
 			}
 		}
@@ -625,11 +643,10 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		err := rt.Run(runCtx, spec, emit)
 		if stop, ok := context.Cause(runCtx).(*restartStop); ok {
 			if completed.Load() || err == nil {
-				release()
 				if err != nil && !errors.Is(err, context.Canceled) {
-					emit(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
+					finish(agent.Event{Type: EvState, Text: StateFailed, Input: err.Error()})
 				} else {
-					emit(agent.Event{Type: EvState, Text: StateIdle})
+					finish(agent.Event{Type: EvState, Text: StateIdle})
 				}
 				return
 			}
@@ -637,19 +654,17 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 			dir := n.sessions[req.TaskID].workdir
 			n.mu.Unlock()
 			if err := stop.save(req, dir); err != nil {
-				release()
-				emit(agent.Event{Type: EvState, Text: StateFailed, Input: "重启后无法自动继续：" + err.Error()})
+				finish(agent.Event{Type: EvState, Text: StateFailed, Input: "重启后无法自动继续：" + err.Error()})
 			}
 			return
 		}
-		release()
 		switch {
 		case errors.Is(err, context.Canceled) || errors.Is(runCtx.Err(), context.Canceled):
-			emit(agent.Event{Type: EvState, Text: StateCancelled})
+			finish(agent.Event{Type: EvState, Text: StateCancelled})
 		case err != nil:
-			emit(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: err.Error()})
+			finish(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: err.Error()})
 		default:
-			emit(agent.Event{Type: EvState, Text: StateIdle})
+			finish(agent.Event{Type: EvState, Text: StateIdle})
 		}
 	}()
 	return nil

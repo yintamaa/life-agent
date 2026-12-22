@@ -44,6 +44,7 @@ import (
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
+	Draining         <-chan struct{} // close long-lived streams without cancelling ordinary HTTP requests
 	ConnectionChecks func() []pairing.Check
 
 	EditSettings func(*configedit.Change) (configedit.Snapshot, error)
@@ -678,6 +679,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.Draining:
 			return
 		case <-sub.gone:
 			return

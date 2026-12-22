@@ -107,7 +107,7 @@ func (m *Manager) Outside() []OutsideSession {
 		}
 		for _, o := range s.list {
 			item := OutsideSession{OutsideSession: o, Node: name}
-			if _, local := s.link.(LocalLink); !local && o.Control != nil && o.Control.OwnerInput {
+			if _, local := localNode(s.link); !local && o.Control != nil && o.Control.OwnerInput {
 				c := *o.Control
 				c.OwnerInput = false
 				c.TurnID = ""
@@ -170,7 +170,7 @@ func (m *Manager) ControlOutside(ctx context.Context, name string, r node.Contro
 	l := m.nodes[name]
 	snap := m.outside[name]
 	m.mu.RUnlock()
-	if _, local := l.(LocalLink); (r.Action == "owner" || r.Action == "abort") && !local {
+	if _, local := localNode(l); (r.Action == "owner" || r.Action == "abort") && !local {
 		return errors.New("本人输入仅支持本机节点")
 	}
 	if l != nil && l == snap.link {

@@ -21,10 +21,7 @@ func (m *Manager) prepareAssistant(ctx context.Context, t store.Task, turn *node
 		return
 	}
 	turn.Preview = func(text string) {
-		m.previews.Store(t.ID, dialog.Visible(text))
-		if m.store.OnChange != nil {
-			m.store.OnChange("tasks")
-		}
+		m.preview(t.ID, text)
 	}
 	tm := t.Team
 	if t.SessionID != "" || tm.Briefing != "" {
@@ -97,4 +94,11 @@ func dialogueText(events []store.TaskEvent, limit int) string {
 		}
 	}
 	return b.String()
+}
+
+func (m *Manager) preview(id, text string) {
+	m.previews.Store(id, dialog.Visible(text))
+	if m.store.OnChange != nil {
+		m.store.OnChange("tasks")
+	}
 }

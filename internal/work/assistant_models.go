@@ -105,7 +105,7 @@ func (m *Manager) AssistantTools(ctx context.Context) (string, []string, *ToolTa
 		return p.Runtime, nil, nil
 	}
 	info := l.Info(ctx)
-	_, local := l.(LocalLink)
+	_, local := localNode(l)
 	return p.Runtime, assistantRuntimes(info, p.Workspace), &ToolTarget{
 		Node: p.Node, Workspace: p.Workspace, Local: local, Tools: info.Tools, Runtimes: info.Runtimes,
 	}
@@ -137,8 +137,8 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 	if out.CanEffort {
 		out.WorkspaceEffort = m.reasoningDefaults()[p.Runtime]
 	}
-	if local, ok := l.(LocalLink); ok {
-		out.ModelCatalog, err = local.N.ProjectModels(ctx, p.Runtime, p.Workspace)
+	if local, ok := localNode(l); ok {
+		out.ModelCatalog, err = local.ProjectModels(ctx, p.Runtime, p.Workspace)
 		if err != nil {
 			return AssistantModels{}, err
 		}
@@ -201,7 +201,7 @@ func (m *Manager) validateChoice(ctx context.Context, c store.ModelChoice, p Pre
 	if err != nil {
 		return err
 	}
-	if local, ok := l.(LocalLink); ok && p.Runtime == "codex" && !local.N.SupportsCodexEffort(orName(c.Model, p.Model), c.Effort) {
+	if local, ok := localNode(l); ok && p.Runtime == "codex" && !local.SupportsCodexEffort(orName(c.Model, p.Model), c.Effort) {
 		return errors.New("所选模型不支持此推理强度，请重新选择")
 	}
 	if !l.Info(ctx).Effort {

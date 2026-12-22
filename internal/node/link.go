@@ -39,6 +39,7 @@ import (
 // reports the node offline. Outside-session snapshots are not queued either:
 // only the latest matters, and it is sent again on every reconnect.
 type Frame struct {
+	ReadOnly bool             `json:"read_only,omitempty"`
 	Recovery bool             `json:"recovery,omitempty"`
 	Active   []string         `json:"active,omitempty"`
 	OutboxID string           `json:"outbox_id,omitempty"`
@@ -74,6 +75,7 @@ type CancelParams struct {
 
 // Client connects a Node to a remote hub. It implements Hub for the node.
 type Client struct {
+	local bool
 	// Tunnel is set before Run for paired links. The returned connection is
 	// already encrypted and peer-authenticated. Never send a legacy token on it.
 	Tunnel  func(context.Context) (net.Conn, error)
@@ -191,10 +193,13 @@ func (c *Client) Run(ctx context.Context) error {
 	for {
 		start := time.Now()
 		err := c.session(ctx)
+		if c.local {
+			backoff = 100 * time.Millisecond
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if time.Since(start) > time.Minute {
+		if !c.local && time.Since(start) > time.Minute {
 			backoff = time.Second // was healthy for a while
 		}
 		slog.Warn("hub link down, reconnecting", "err", err, "in", backoff)
@@ -352,11 +357,11 @@ func (c *Client) writer(ctx context.Context, conn *wsConn, after int64) error {
 		}
 		for _, it := range batch {
 			// Inject the outbox seq into the stored frame.
-			var f map[string]any
+			var f map[string]json.RawMessage
 			if err := json.Unmarshal([]byte(it.frame), &f); err != nil {
 				return err
 			}
-			f["seq"] = it.seq
+			f["seq"], _ = json.Marshal(it.seq)
 			b, _ := json.Marshal(f)
 			if err := conn.sendRaw(b); err != nil {
 				return err
@@ -433,6 +438,18 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 	}
 	switch f.Method {
 	case "run_turn":
+		if c.local {
+			var params LocalTurn
+			if err := json.Unmarshal(f.Params, &params); err != nil {
+				return nil, err
+			}
+			r := params.TurnReq
+			r.Interactive, r.DeliveryDir = params.Interactive, params.DeliveryDir
+			if params.Preview {
+				r.Preview = func(text string) { c.preview(r.TaskID, text) }
+			}
+			return nil, c.node.RunTurn(ctx, r)
+		}
 		var r TurnReq
 		if err := json.Unmarshal(f.Params, &r); err != nil {
 			return nil, err
@@ -473,7 +490,7 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 		if err := json.Unmarshal(f.Params, &r); err != nil {
 			return nil, err
 		}
-		if r.Action == "owner" || r.Action == "abort" {
+		if !c.local && (r.Action == "owner" || r.Action == "abort") {
 			return nil, errors.New("本人输入仅允许本机提交")
 		}
 		return nil, c.node.ControlOutside(ctx, r)
@@ -493,6 +510,9 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			evs = []OutsideEvent{}
 		}
 		return evs, err
+	}
+	if c.local {
+		return c.handleLocal(ctx, f)
 	}
 	return nil, errors.New("unknown method " + f.Method)
 }

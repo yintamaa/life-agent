@@ -1,0 +1,157 @@
+package hubupdate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// Exercise the installed process boundary and descriptor handoff. A failed
+// candidate must exit before rollback starts, even if it got past preflight.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == WorkerArg {
+		if err := RunWorker(func(ctx context.Context, w *Worker) error {
+			if w.Role == Check {
+				if _, err := os.Stat(w.Config + ".invalid"); err == nil {
+					return errors.New("incompatible")
+				}
+				return w.Ready()
+			}
+			if w.Role == Hub {
+				if os.Remove(w.Config+".fail") == nil {
+					return errors.New("failed after preflight")
+				}
+				server := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { fmt.Fprint(rw, os.Getpid()) })}
+				go server.Serve(w.HTTP)
+				defer server.Close()
+			}
+			if err := w.Ready(); err != nil {
+				return err
+			}
+			<-ctx.Done()
+			return nil
+		}); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestSwapKeepsNodeAndSocket(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dir := t.TempDir()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, "config")
+	done := make(chan error, 1)
+	go func() {
+		done <- Supervise(ctx, ln.(*net.TCPListener), Options{Executable: exe, DataDir: dir, Config: cfg, NodeEnabled: true})
+	}()
+	get := func() Status {
+		t.Helper()
+		end := time.Now().Add(15 * time.Second)
+		for time.Now().Before(end) {
+			select {
+			case err := <-done:
+				t.Fatalf("supervisor exited: %v", err)
+			default:
+			}
+			if st, err := Command(ctx, dir, "status"); err == nil && st.Hub != nil {
+				return st
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("not ready")
+		return Status{}
+	}
+	first := get()
+	if first.Node == nil || first.Hub.PID == first.Node.PID || first.Supervisor == first.Hub.PID {
+		t.Fatal(first)
+	}
+	check := func(st Status) {
+		t.Helper()
+		if st.Node == nil || st.Hub == nil || *st.Node != *first.Node || st.Address != first.Address {
+			t.Fatal(st)
+		}
+		cl := http.Client{Timeout: 3 * time.Second}
+		resp, err := cl.Get("http://" + first.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || string(body) != strconv.Itoa(st.Hub.PID) {
+			t.Fatal(string(body), err)
+		}
+	}
+	check(first)
+	if err := os.WriteFile(cfg+".invalid", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := Command(ctx, dir, "upgrade")
+	if err == nil || failed.Hub == nil || *failed.Hub != *first.Hub {
+		t.Fatal(failed, err)
+	}
+	check(failed)
+	os.Remove(cfg + ".invalid")
+	if err := os.WriteFile(cfg+".fail", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := Command(ctx, dir, "upgrade")
+	if err == nil || recovered.Hub == nil || *recovered.Hub == *first.Hub {
+		t.Fatal(recovered, err)
+	}
+	check(recovered)
+	for _, op := range []string{"upgrade", "rollback"} {
+		next, err := Command(ctx, dir, op)
+		if err != nil || !next.Rollback || *next.Hub == *recovered.Hub {
+			t.Fatal(op, next, err)
+		}
+		check(next)
+		recovered = next
+	}
+	if err := syscall.Kill(recovered.Hub.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(12 * time.Second); ; {
+		next := get()
+		if next.Hub.PID != recovered.Hub.PID {
+			check(next)
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("did not recover crashed hub")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(12 * time.Second):
+		t.Fatal("shutdown timeout")
+	}
+	if _, err := Command(t.Context(), dir, "status"); err == nil {
+		t.Fatal("retained control socket")
+	}
+}
