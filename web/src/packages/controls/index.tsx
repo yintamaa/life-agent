@@ -43,6 +43,13 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+export { activeLibraryChips, createKnowledgeFilterStore, type FilterChip, type KnowledgeFilterState, type KnowledgeFilterStore } from "./knowledgeFilter";
+export {
+  createKnowledgeDrafts, createLinkDraftStore, findKnowledgeMatches, isConflictSaveError, isKnowledgeDraftDirty,
+  isLinkDraftDirty, isUncertainSaveError, knowledgeDraftKey, parseLinkLines,
+  type KnowledgeConflictLatest, type KnowledgeDraftFields, type KnowledgeDraftRecord, type KnowledgeDraftStore,
+  type KnowledgeMatch, type LinkDraftState, type LinkDraftStore, type LinkFailure,
+} from "./knowledgeDraft";
 
 export function QueryField({ input, label, placeholder, value, onChange, className }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;
