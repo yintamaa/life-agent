@@ -29,7 +29,7 @@ function modelDraft() {
     },
   };
 }
-const selections = { today: modelDraft(), chat: modelDraft() };
+const selections = { today: modelDraft(), chatCurrent: modelDraft(), chatNew: modelDraft() };
 
 export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections, fresh = false) {
   const active = state?.main?.runtime || state?.runtime;
@@ -44,6 +44,11 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const switching = !!state?.main && runtime !== active;
   const parked = state?.main?.team?.sessions?.[runtime ?? ""] ?? state?.main?.team?.parked;
   const saved = runtime === active ? state?.choice : parked?.runtime === runtime ? parked?.choice : undefined;
+  const hasCustomChoice = !!selected && (
+    (!!target && target !== active) ||
+    typing ||
+    (draft !== undefined && (draft.model !== (saved?.model ?? "") || draft.effort !== (saved?.effort ?? "")))
+  );
   const locked = !!state?.busy || !!state?.queued;
   const [loaded, setCatalog] = useState<Catalog>();
   const catalog = loaded?.runtime === runtime ? loaded : undefined;
@@ -103,8 +108,8 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     {switching && !catalog?.verification_required && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" : fresh ? "新话题将使用 " + RUNTIME_LABEL[runtime!] :
       "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和未完成任务。切回可继续原会话。"}</small>}
   </div>;
-  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
-    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode: fresh && !mode && !question ? "new_topic" : mode, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
+  return { picker, incomplete, available, switching, hasCustomChoice, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
+    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode: fresh && !!state?.main?.id && !mode && !question ? "new_topic" : mode, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
       store.set();
       return task;
     }) };

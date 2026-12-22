@@ -21,13 +21,20 @@ type SpeechSession = {
   onend: () => void;
 };
 
-export function VoiceDraft({ append, error }: { append: (text: string) => void; error: (message: string) => void }) {
+export function VoiceDraft({ append, error, scope }: { append: (text: string) => void; error: (message: string) => void; scope?: string }) {
   const browser = window as Window & { SpeechRecognition?: new () => SpeechSession; webkitSpeechRecognition?: new () => SpeechSession };
   const Engine = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
   const current = useRef<SpeechSession>();
   const latest = useRef(append);
   latest.current = append;
   const [recording, setRecording] = useState(false);
+  useEffect(() => {
+    const session = current.current;
+    if (!session) return;
+    current.current = undefined;
+    setRecording(false);
+    session.abort();
+  }, [scope]);
   useEffect(() => () => {
     const session = current.current;
     current.current = undefined;

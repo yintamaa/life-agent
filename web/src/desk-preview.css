@@ -40,7 +40,7 @@
 .desk-tools > button { display:grid; place-items:center; min-width:36px; min-height:36px; }
 .desk-tools .desk-trigger { display:flex; }
 .desk-v2 .home-scroll { padding:26px var(--desk-pad); }
-.desk-v2 .home-scroll > :is(.desk-landscape,.home-grid,.desk-switch,.notice),.desk-v2 .home-ask {
+.desk-v2 .home-scroll > :is(.desk-landscape,.home-grid,.desk-switch,.notice),.desk-v2 .home-ask,.desk-v2 .desk-dock .home-intent-alert {
   max-width:var(--desk-width); margin-inline:auto;
 }
 .desk-v2 .desk-landscape { background:linear-gradient(110deg,#fbf1e3 32%,#fae1bc); }

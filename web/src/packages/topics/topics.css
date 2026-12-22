@@ -5,11 +5,21 @@
 .topic-history::backdrop { background:#15121050; }
 .topic-history[open] { display:flex; flex-direction:column; }
 .topic-history header { display:flex; align-items:center; padding:8px 14px; gap:8px; border-bottom:1px solid var(--border,#ddd); }
-.topic-history strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.topic-history strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .topic-history section { overflow:auto; padding:12px; overflow-wrap:anywhere; }
-.topic-history section > button { display:flex; width:100%; flex-direction:column; gap:6px; text-align:left; align-items:start; padding:12px; }
-.topic-history button { min-height:40px; min-width:40px; border-radius:10px; color:inherit; }
+.topic-history .topic-group { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+.topic-history .topic-group:last-child { margin-bottom:0; }
+.topic-history .topic-group h3 { margin:2px 6px 4px; font-size:12px; font-weight:650; color:var(--text-2,#555); }
+.topic-history .topic-group > button { display:flex; width:100%; flex-direction:column; gap:6px; text-align:left; align-items:start; padding:12px; }
+.topic-history .topic-readonly {
+  margin:0 0 12px; padding:10px 12px; border-radius:10px; font-size:13px; line-height:1.5;
+  background:var(--surface-2,#f3f1ed); color:var(--text-2,#555); border:1px solid var(--border,#ddd);
+}
+.topic-history .topic-error { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.topic-history .topic-error button { padding:0 12px; border:1px solid var(--border,#ddd); }
+.topic-history button { min-height:44px; min-width:44px; border-radius:10px; color:inherit; }
 .topic-history button:hover { background:var(--hover,#eee); }
+.topic-history button:focus-visible { outline:2px solid var(--focus,currentColor); outline-offset:2px; }
 .topic-history small,.topic-history article b { color:var(--text-2,#555); }
 .topic-history article { padding:8px; }
 .topic-history p { white-space:pre-wrap; line-height:1.65; margin:6px; }
