@@ -4,6 +4,35 @@ import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("看图返回保留搜索或列表打开的聊天，只有跨过详情记录才回到列表或恢复聊天", async t => {
+  const vite = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null},
+    optimizeDeps:{noDiscovery:true}, esbuild:{jsx:"automatic"}, appType:"custom"});
+  t.after(() => vite.close());
+  const { inboxHistory } = await vite.ssrLoadModule("/src/packages/inbox/index.tsx");
+  const entries = [{ from: "search" }];
+  const stack = { get state() { return entries.at(-1); }, pushState(value) { entries.push(value); } };
+  const detail = inboxHistory(stack);
+  const changes = [];
+  const restore = () => detail.restore(id => changes.push(id));
+  function viewAndClose() {
+    stack.pushState({ ...stack.state, imageViewer: "picture" });
+    entries.pop();
+    restore();
+  }
+  viewAndClose();
+  detail.push("thread");
+  detail.push("thread");
+  assert.deepEqual(entries,[{ from: "search" },{ from: "search", inboxDetail: "thread" }]);
+  viewAndClose();
+  assert.deepEqual(changes,[]);
+  const saved = entries.pop();
+  restore();
+  entries.push(saved);
+  restore();
+  viewAndClose();
+  assert.deepEqual(changes,[undefined, "thread"]);
+});
+
 test("消息筛选保留旧链接和九个视图，角标只合计所选来源", async t => {
   const vite = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null},
     optimizeDeps:{noDiscovery:true}, esbuild:{jsx:"automatic"}, appType:"custom"});

@@ -4,7 +4,7 @@ import { phoneSettings } from "../packages/phone";
 import { awaitingFirstMessage, ReceiverHelp, ReceiverSummary, type Receiver } from "../packages/inbox/receiver";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { InboxTriage } from "./InboxTriage";
-import { InboxFilters, parseView } from "../packages/inbox";
+import { InboxFilters, inboxHistory, parseView } from "../packages/inbox";
 import { hasLocalChats } from "../packages/inbox/channels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, req, subscribe } from "../api";
@@ -50,6 +50,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const [starting, setStarting] = useState(false);
   const listSeq = useRef(0);
   const jumpSeq = useRef(0);
+  const [details] = useState(() => inboxHistory(history));
   const [more, setMore] = useState(false);
   const [listError, setListError] = useState(false);
   const pages = useRef(1);
@@ -218,20 +219,21 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   useEffect(() => {
     function restoreDetail() {
       if (!location.hash.startsWith("#/messages")) return;
-      const id = history.state?.inboxDetail;
-      const seq = ++jumpSeq.current;
-      if (!id) { setSelected(null); return; }
-      api.conversation(id).then(c => { if (seq === jumpSeq.current) open(c); })
-        .catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法恢复此聊天，请从列表重试")); });
+      details.restore(id => {
+        const seq = ++jumpSeq.current;
+        if (!id) { setSelected(null); return; }
+        api.conversation(id).then(c => { if (seq === jumpSeq.current) open(c); })
+          .catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法恢复此聊天，请从列表重试")); });
+      });
     }
     window.addEventListener("popstate", restoreDetail);
     return () => window.removeEventListener("popstate", restoreDetail);
-  }, []);
+  }, [details]);
   const open = (c: Conversation, manual = false) => {
     jumpSeq.current++;
     setLoginFor(undefined);
-    if (manual && matchMedia("(max-width: 760px), (pointer: coarse)").matches && !history.state?.inboxDetail) {
-      history.pushState({ ...history.state, inboxDetail: c.id }, "");
+    if (manual && matchMedia("(max-width: 760px), (pointer: coarse)").matches) {
+      details.push(c.id);
     }
     setReceipt(manual && receipts && c.source === "extension:larkx:larkx"
       ? { at: Date.parse(c.last_message_at) } : undefined);

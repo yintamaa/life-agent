@@ -331,4 +331,8 @@ test("a long data image never exposes its base64 payload in a clipped conversati
   const src = "![报告](data:image/png;base64," + "A".repeat(800) + ")";
   assert.equal(richPreview(src), "[图片] 报告");
   assert.equal(richPreview(src.slice(0, 80)), "[图片] 报告");
+  assert.equal(messagePreview(src, false, "text"), "[图片] 报告");
+  assert.equal(messagePreview("[富文本] " + src, true, "text"), "[图片] 报告");
+  assert.equal(messagePreview("![外部图片](https://example.invalid/test.png)", false, "text"), "[图片] 外部图片");
+  assert.equal(messagePreview("[图片] image_key=sample", true, "image"), "[图片]");
 });

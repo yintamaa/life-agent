@@ -4,7 +4,7 @@ import { useNewDrafts } from "../lib/useTaskDraft";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { api } from "../api";
-import { messageText } from "../packages/message-display";
+import { messagePreview } from "./FeishuContent";
 import { PlatformMark } from "../platform";
 import { listTime } from "../lib/time";
 import type { SearchHit } from "../types";
@@ -122,7 +122,7 @@ function MessageSearch({ onPick }: { onPick: (h: SearchHit) => void }) {
             <PlatformMark platform={h.platform} size={16} />
             <span className="hit-main">
               <span className="hit-line1"><b>{h.conversation_title}</b><span className="muted"> · {h.sender_name}</span></span>
-              <span className="hit-text">{h.subject ? `${h.subject} — ` : ""}{h.platform === "feishu" || h.conversation_id.startsWith("extension:larkx:") ? messageText(h.text, h.type) : h.text}</span>
+              <span className="hit-text">{h.subject ? `${h.subject} — ` : ""}{messagePreview(h.text, h.platform === "feishu" || h.conversation_id.startsWith("extension:larkx:"), h.type)}</span>
             </span>
             <span className="conv-time">{listTime(h.sent_at)}</span>
           </button>

@@ -14,6 +14,25 @@ export function parseView(value: string | null): InboxView {
   return value && Object.prototype.hasOwnProperty.call(labels, value) ? value as InboxView : "all";
 }
 
+// A search result or deep link may show a thread without an inbox entry.
+// Closing a picture changes the history stack, but not the inbox entry.
+export function inboxHistory(stack: Pick<History, "state" | "pushState">) {
+  let detail: string | undefined = stack.state?.inboxDetail;
+  return {
+    push(id: string) {
+      if (stack.state?.inboxDetail) return;
+      stack.pushState({ ...stack.state, inboxDetail: id }, "");
+      detail = id;
+    },
+    restore(change: (id?: string) => void) {
+      const next = stack.state?.inboxDetail;
+      if (detail === next) return;
+      detail = next;
+      change(next);
+    },
+  };
+}
+
 type Totals = Partial<Record<InboxView, number>>;
 export function InboxFilters({ value, onChange, counts, sources, selected }: {
   value: InboxView; onChange: (view: InboxView) => void;

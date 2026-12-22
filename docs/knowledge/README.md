@@ -2,6 +2,8 @@
 
 项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)为「小刺 Moki」（英文为「Moki」），与「小刺」助理会话区分。`life-agent`、`lifeagent` 和 `LifeAgent` 仍用于仓库、命令、工程、应用标识、存储和协议，避免破坏升级与配对。见 [TASK-128](../../tasks/context/TASK-128.md)。
 
+[同名项目核对](../../tasks/context/TASK-156.md#github-命名建议)后建议沿用「小刺 Moki」双语名。未来仓库名可考虑 `xiaoci-moki`，本次仍用 `life-agent`。
+
 仓库改名需单独迁移。Android 0.5.0 和 0.6.0 的 [更新入口](../../android/app/src/main/java/io/github/yintamaa/lifeagent/UpdateActivity.kt)将仓库地址传给 [AppUpdates](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)，逐字比较两个附件下载地址。[下载站](../../site/downloads/__init__.py)也核对地址。[GitHub 改名规则](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)不包含 Pages 项目站点的跳转。改名前先准备兼容旧地址的过渡版和独立下载入口，验证旧安装包、二维码、iOS 版本检查与发布流程，不因更换展示名称改变软件包身份。
 
 最近整理：2026-12-23

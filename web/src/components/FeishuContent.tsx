@@ -103,11 +103,11 @@ export function feishuPreview(text: string, type?: string) {
   return inlineEmotions(messageText(text, type));
 }
 
-export function messagePreview(text: string, feishu: boolean) {
+export function messagePreview(text: string, feishu: boolean, type?: string) {
   const body = feishu ? text.replace(/^\[(?:富文本|卡片)\]\s*/, "") : text;
   const event = feishu && calendarEvent(body);
   if (event) return `[${event.label}] ${event.title}`;
-  return richPreview(body) ?? (feishu ? inlineEmotions(messageSummary(text)) : text);
+  return richPreview(body) ?? (feishu ? inlineEmotions(messageSummary(text, type)) : text);
 }
 
 function cardLine(line: string, links: boolean) {
