@@ -91,9 +91,11 @@ func (cfg *RuntimeConfig) UnmarshalYAML(unmarshal func(any) error) error {
 
 // Workspace is a directory agents may work in.
 type Workspace struct {
-	Name     string `yaml:"name"`
-	Path     string `yaml:"path"`
-	Worktree bool   `yaml:"worktree"` // each task gets its own git worktree + branch
+	// LocalTools pins CLI identities for this checkout on its own hub only.
+	LocalTools map[string]string `yaml:"local_tools,omitempty" json:"-"`
+	Name       string            `yaml:"name"`
+	Path       string            `yaml:"path"`
+	Worktree   bool              `yaml:"worktree"` // each task gets its own git worktree + branch
 }
 
 // Info is what the node advertises to the hub.
@@ -333,14 +335,7 @@ func (n *Node) Info(ctx context.Context) Info {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		rt := n.runtimes[name]
-		ri := RuntimeInfo{Name: name, MainTurns: name == "t3" || name == "traecli"}
-		if v, err := rt.Detect(ctx); err != nil {
-			ri.Error = err.Error()
-		} else {
-			ri.Version = v
-		}
-		info.Runtimes = append(info.Runtimes, ri)
+		info.Runtimes = append(info.Runtimes, RuntimeInfo{Name: name, MainTurns: name == "t3" || name == "traecli"})
 	}
 	var projects sessionproject.Resolver
 	for _, ws := range n.cfg.Workspaces {

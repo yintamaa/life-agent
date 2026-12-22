@@ -44,6 +44,8 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 type Grant struct {
 	Node, Workspace, Root, Runtime, Executable string
 	Worktree                                   bool
+	// LocalKey is excluded from the identity it is compared with.
+	LocalKey string `json:"-"`
 }
 
 func (grant Grant) Key() (string, error) {
@@ -53,6 +55,12 @@ func (grant Grant) Key() (string, error) {
 	}
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return "", errors.New("工作区目录不可用")
+	}
+	if !filepath.IsAbs(grant.Executable) {
+		return "", errors.New("请使用工具的绝对路径")
+	}
+	if rel, err := filepath.Rel(root, grant.Executable); err == nil && filepath.IsLocal(rel) {
+		return "", errors.New("不能从项目目录启用工具")
 	}
 	real, err := filepath.EvalSymlinks(grant.Executable)
 	if err != nil || !filepath.IsAbs(real) {
@@ -73,12 +81,16 @@ func (grant Grant) Key() (string, error) {
 }
 
 func (grant Grant) Allowed(dir string) bool {
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return false
-	}
 	key, err := grant.Key()
 	if err != nil {
 		return false
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return grant.LocalKey == key && errors.Is(err, os.ErrNotExist)
+	}
+	if grant.LocalKey == key {
+		_, err := os.Lstat(filepath.Join(dir, key+".disabled"))
+		return errors.Is(err, os.ErrNotExist)
 	}
 	info, err := os.Lstat(filepath.Join(dir, key))
 	return err == nil && info.Mode().IsRegular() && info.Size() == 0
@@ -99,15 +111,22 @@ func (grant Grant) Set(dir, expected string, enable bool) error {
 	if err != nil || !info.IsDir() {
 		return errors.New("工具授权目录不可用")
 	}
+	// A pinned tool is on by default. Store its opt-out in the same
+	// project-specific directory as explicit opt-ins for later installations.
+	marker := key
+	if grant.LocalKey == key {
+		marker += ".disabled"
+		enable = !enable
+	}
 	if !enable {
-		err := os.Remove(filepath.Join(dir, key))
+		err := os.Remove(filepath.Join(dir, marker))
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(dir, key), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if errors.Is(err, os.ErrExist) && grant.Allowed(dir) {
+	file, err := os.OpenFile(filepath.Join(dir, marker), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) && grant.Allowed(dir) == (grant.LocalKey != key) {
 		return nil
 	}
 	if err != nil {

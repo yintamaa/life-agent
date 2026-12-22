@@ -16,6 +16,7 @@ import (
 
 func initLocal(args []string) {
 	fs := flag.NewFlagSet("lifeagent init", flag.ExitOnError)
+	source := fs.Bool("source", false, "源码启动，自动连接当前 Git 仓库并验证本机工具")
 	agent := fs.String("agent", "", "启用已登录的本机命令行工具 codex、claude、agy、t3 或 traecli")
 	model := fs.String("t3-model", "", "T3 中的 Codex 模型 ID")
 	project := fs.String("project", "", "可信 Git 项目根目录，默认为当前目录")
@@ -24,24 +25,24 @@ func initLocal(args []string) {
 		fs.Usage()
 		os.Exit(2)
 	}
-	if err := prepareWithModel(*agent, *project, *model); err != nil {
+	if err := prepareLocal(*agent, *project, *model, *source); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func prepare(agent, project string) error {
-	return prepareWithModel(agent, project, "")
+	return prepareLocal(agent, project, "", false)
 }
 
-func prepareWithModel(agent, project, model string) error {
-	if model != "" && agent != "t3" {
+func prepareLocal(toolName, project, model string, source bool) error {
+	if model != "" && toolName != "t3" {
 		return errors.New("-t3-model 仅用于 t3")
 	}
 	const target = "config.yaml"
 	if _, err := os.Lstat(target); err == nil {
-		if agent != "" || project != "" {
-			tool, err := firststart.Select(agent)
+		if toolName != "" || project != "" {
+			tool, err := firststart.Select(toolName)
 			if err != nil {
 				return err
 			}
@@ -54,23 +55,34 @@ func prepareWithModel(agent, project, model string) error {
 	}
 	var data []byte
 	var err error
-	if agent == "" {
+	if source && toolName == "" {
+		root, e := projectRoot(project)
+		if e != nil {
+			return e
+		}
+		data, err = firststart.SourceConfig(root, func(tool firststart.Tool) (string, error) {
+			return tool.Find("", agent.PublicTraeCandidate)
+		})
+	} else if toolName == "" {
 		if project != "" {
 			return errors.New("指定 PROJECT 时请同时选择 AGENT")
 		}
 		data, err = os.ReadFile("config.example.yaml")
 	} else {
-		root, path, e := projectPaths(agent, project)
+		root, path, e := projectPaths(toolName, project)
 		if e != nil {
 			return e
 		}
-		data, err = firststart.ConfigWithModel(agent, root, path, model)
+		data, err = firststart.ConfigWithModel(toolName, root, path, model)
 	}
 	if err != nil {
 		return err
 	}
 	if err := createConfig(target, data); err != nil {
 		return err
+	}
+	if source && toolName == "" {
+		fmt.Println("已连接当前 Git 项目。仅在本机工作区启用通过检查的工具，可在「设置 → AI 工具与项目」停用。")
 	}
 	fmt.Println("已创建 config.yaml。启动后打开 http://127.0.0.1:7788/?ui=2#/today")
 	return nil
@@ -111,37 +123,42 @@ func projectPaths(command, project string) (string, string, error) {
 	if e != nil {
 		return "", "", fmt.Errorf("找不到 %s，请先安装并在终端登录，再重试，或用原命令打开工作台", tool.Command)
 	}
+	root, err := projectRoot(project)
+	return root, path, err
+}
+
+func projectRoot(project string) (string, error) {
 	if project == "" {
 		project = "."
 	}
 	root, e := exec.Command("git", "-C", project, "rev-parse", "--show-toplevel").Output()
 	if e != nil {
-		return "", "", errors.New("PROJECT 需要是已提交过的 Git 项目根目录")
+		return "", errors.New("PROJECT 需要是已提交过的 Git 项目根目录")
 	}
 	clean, e := filepath.Abs(project)
 	if e != nil {
-		return "", "", e
+		return "", e
 	}
 	clean, e = filepath.EvalSymlinks(clean)
 	if e != nil {
-		return "", "", e
+		return "", e
 	}
 	home, e := os.UserHomeDir()
 	if e != nil {
-		return "", "", e
+		return "", e
 	}
 	home, e = filepath.EvalSymlinks(home)
 	if e != nil {
-		return "", "", e
+		return "", e
 	}
-	if clean == home || clean != strings.TrimSuffix(string(root), "\n") {
-		return "", "", errors.New("请明确选择可信 Git 项目的根目录，不可选择主目录或项目子目录")
+	if filepath.Dir(clean) == clean || clean == home || clean != strings.TrimSuffix(string(root), "\n") {
+		return "", errors.New("请明确选择可信 Git 项目的根目录，不可选择主目录或项目子目录")
 	}
-	if e = exec.Command("git", "-C", clean, "rev-parse", "--verify", "HEAD").Run(); e != nil {
-		return "", "", errors.New("请选择已有提交的可信 Git 项目根目录后重试")
+	if e = exec.Command("git", "-C", clean, "rev-parse", "--verify", "HEAD^{commit}").Run(); e != nil {
+		return "", errors.New("请选择已有提交的可信 Git 项目根目录后重试")
 	}
 
-	return clean, path, nil
+	return clean, nil
 }
 
 func profilePath(agent, project string) (string, error) {

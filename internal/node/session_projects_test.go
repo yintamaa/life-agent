@@ -3,6 +3,7 @@ package node
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -76,7 +77,7 @@ func TestSessionProjectsDirectoryAliases(t *testing.T) {
 	if len(info.Workspaces) != 2 || info.Workspaces[0].ProjectRoot != repo || info.Workspaces[1].ProjectRoot != repo {
 		t.Fatalf("workspace aliases were not grouped: %+v", info.Workspaces)
 	}
-	if ws, ok := n.workspace("site"); !ok || ws != configured || info.Workspaces[0].Path != configured.Path {
+	if ws, ok := n.workspace("site"); !ok || !reflect.DeepEqual(ws, configured) || info.Workspaces[0].Path != configured.Path {
 		t.Fatal("display grouping changed the configured workspace")
 	}
 	rows := []OutsideSession{

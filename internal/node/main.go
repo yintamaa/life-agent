@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
@@ -36,9 +35,6 @@ func (n *Node) Steer(ctx context.Context, taskID, ticket, text string) error {
 	return send(ctx, text)
 }
 
-var agyRow = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:/+-]*)(?:\t+| {2,})(\S.*)$`)
-var agyColor = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-
 func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
 	cache := &n.agyModels
 	cache.Lock()
@@ -62,14 +58,8 @@ func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
 	out := ModelCatalog{Default: n.cfg.Agy.Model}
 	// Do not surface CLI output on error: account verification URLs may include tokens.
 	if err == nil {
-		seen := map[string]bool{"id": true, "name": true, "model": true}
-		for _, line := range strings.Split(agyColor.ReplaceAllString(string(raw), ""), "\n") {
-			m := agyRow.FindStringSubmatch(strings.TrimSpace(line))
-			if m == nil || seen[strings.ToLower(m[1])] || strings.HasSuffix(m[1], ":") || strings.Contains(m[2], "://") {
-				continue
-			}
-			seen[strings.ToLower(m[1])] = true
-			out.Models = append(out.Models, ModelOption{ID: m[1], Name: m[2]})
+		for _, model := range agent.AgyModels(string(raw)) {
+			out.Models = append(out.Models, ModelOption{ID: model[0], Name: model[1]})
 		}
 	}
 	if ctx.Err() != nil {

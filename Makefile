@@ -26,14 +26,13 @@ test-packages:
 start: export LIFEAGENT_FIRST_TOOL := $(if $(findstring command line,$(origin AGENT)),$(AGENT))
 start: export LIFEAGENT_FIRST_PROJECT := $(if $(findstring command line,$(origin PROJECT)),$(PROJECT))
 start: build        ## first run, optionally AGENT=codex PROJECT=/absolute/git/root
-	./bin/lifeagent init -agent "$$LIFEAGENT_FIRST_TOOL" -project "$$LIFEAGENT_FIRST_PROJECT"
+	./bin/lifeagent init -source -agent "$$LIFEAGENT_FIRST_TOOL" -project "$$LIFEAGENT_FIRST_PROJECT"
 	./bin/lifeagent -config config.yaml
 
 bundle: build       ## zip for this OS and architecture
 	sh scripts/local-bundle.sh
 
-run: build            ## run with ./config.yaml
-	./bin/lifeagent -config config.yaml
+run: start            ## same local startup, reusing ./config.yaml when present
 
 dev:                  ## backend only; run `cd web && pnpm dev` in another shell
 	$(GO) run ./cmd/lifeagent -config config.yaml -debug

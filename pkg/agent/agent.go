@@ -153,9 +153,12 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 func version(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "--version").Output()
-	if err != nil {
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.WaitDelay = 250 * time.Millisecond
+	var out strings.Builder
+	cmd.Stdout = &limitedWriter{w: &out, n: 4096}
+	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("%s 不可用：%w", path, err)
 	}
-	return strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0]), nil
+	return strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0]), nil
 }

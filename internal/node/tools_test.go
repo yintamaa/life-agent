@@ -33,6 +33,7 @@ func TestDiscoverProjectTool(t *testing.T) {
 	path := filepath.Join(bin, "t3")
 	t.Setenv("CALLS", marker)
 	if err := os.WriteFile(path, []byte(`#!/bin/sh
+if [ "$*" = "thread start --help" ]; then echo "--json --wait"; exit; fi
 echo "$*" >> "$CALLS"
 case "$1 $2" in
   "--version ") echo 't3 v0.1.11';;
@@ -192,7 +193,7 @@ func TestPublicTraeRecovery(t *testing.T) {
 func TestQueuedToolRevocation(t *testing.T) {
 	bin := t.TempDir()
 	path := filepath.Join(bin, "t3")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 't3 v1'; else echo started > \"$0.ran\"; fi\n"), 0700); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 't3 v1.0.0'; elif [ \"$*\" = \"thread start --help\" ]; then echo '--json --wait'; else echo started > \"$0.ran\"; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{Name: "local", MaxConcurrent: 1, DataDir: t.TempDir(), T3: RuntimeConfig{Path: path},

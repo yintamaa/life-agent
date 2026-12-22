@@ -27,8 +27,15 @@ func TestWorkbenchRuntimeAccess(t *testing.T) {
 			for _, tool := range []string{"codex", "claude", "agy", "t3", "traecli"} {
 				if err := os.WriteFile(filepath.Join(dir, tool), []byte(`#!/bin/sh
 case "$*" in
-  --version) echo "${0##*/} v1";;
-  "login status") exit 0;;
+  --version) case "${0##*/}" in
+    claude) echo "2.1.322 (Claude Code)";;
+    codex) echo "codex-cli 0.179.0";;
+    *) echo "${0##*/} v1.0.0";;
+  esac;;
+  "login status"|"login --status") exit 0;;
+  "auth status --json") echo '{"loggedIn":true}';;
+  "models") echo 'test-id  Test model';;
+  "thread start --help") echo '--json --wait';;
   *) exit 1;;
 esac
 `), 0700); err != nil {

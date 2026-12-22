@@ -154,3 +154,21 @@ func ParseAgyTranscript(line []byte) TranscriptLine {
 	}
 	return l
 }
+
+var agyRow = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:/+-]*)(?:\t+| {2,})(\S.*)$`)
+var agyColor = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// AgyModels parses the CLI table without exposing arbitrary output or login URLs.
+func AgyModels(raw string) [][2]string {
+	var models [][2]string
+	seen := map[string]bool{"id": true, "name": true, "model": true}
+	for _, line := range strings.Split(agyColor.ReplaceAllString(raw, ""), "\n") {
+		m := agyRow.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil || seen[strings.ToLower(m[1])] || strings.HasSuffix(m[1], ":") || strings.Contains(m[2], "://") {
+			continue
+		}
+		seen[strings.ToLower(m[1])] = true
+		models = append(models, [2]string{m[1], m[2]})
+	}
+	return models
+}

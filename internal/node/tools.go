@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/firststart"
@@ -60,11 +61,11 @@ func (n *Node) grantDirectory() string {
 
 func (n *Node) grant(workspace Workspace, name, path string) firststart.Grant {
 	return firststart.Grant{Node: n.cfg.Name, Workspace: workspace.Name, Root: workspace.Path,
-		Worktree: workspace.Worktree, Runtime: name, Executable: path}
+		Worktree: workspace.Worktree, Runtime: name, Executable: path, LocalKey: workspace.LocalTools[name]}
 }
 
 func (n *Node) discover(ctx context.Context, info *Info) {
-	n.scoped = make(map[string]scopedRuntime)
+	pending := make(map[string]scopedRuntime)
 	_, remote := n.hub.(*Client)
 	for _, tool := range firststart.Tools() {
 		name := tool.Runtime
@@ -101,19 +102,38 @@ func (n *Node) discover(ctx context.Context, info *Info) {
 					}
 				}
 				if len(available.Workspaces) > 0 {
-					version, err := scoped.runner.Detect(ctx)
-					if err != nil {
-						available.Error = "工具检测失败，请重新检测"
-					} else {
-						available.Version = version
-						n.scoped[name] = scoped
-					}
+					pending[name] = scoped
 					info.Runtimes = append(info.Runtimes, available)
 				}
 			}
 		}
 		info.Tools = append(info.Tools, entry)
 	}
+
+	// The list is complete before probing, so a slow CLI cannot hold up
+	// checks of the others or change their order. Publish only after all finish.
+	var checks sync.WaitGroup
+	for i := range info.Runtimes {
+		entry := &info.Runtimes[i]
+		runner := n.runtimes[entry.Name]
+		if runner == nil {
+			runner = pending[entry.Name].runner
+		}
+		checks.Go(func() {
+			version, err := agent.Verify(ctx, runner)
+			entry.Version = version
+			if err != nil {
+				entry.Error = err.Error()
+			}
+		})
+	}
+	checks.Wait()
+	for _, entry := range info.Runtimes {
+		if entry.Error != "" {
+			delete(pending, entry.Name)
+		}
+	}
+	n.scoped = pending
 }
 
 func (n *Node) activeRuntime(name string) agent.Runtime {
@@ -126,14 +146,17 @@ func (n *Node) activeRuntime(name string) agent.Runtime {
 }
 
 func (n *Node) runtimeFor(ctx context.Context, name, workspace string) agent.Runtime {
+	info := n.Info(ctx)
+	if !slices.ContainsFunc(info.Runtimes, func(rt RuntimeInfo) bool {
+		return rt.Name == name && rt.Available(workspace)
+	}) {
+		return nil
+	}
 	n.infoMu.Lock()
-	configured := n.runtimes[name]
-	n.infoMu.Unlock()
-	if configured != nil {
+	if configured := n.runtimes[name]; configured != nil {
+		n.infoMu.Unlock()
 		return configured
 	}
-	n.Info(ctx)
-	n.infoMu.Lock()
 	scoped := n.scoped[name]
 	n.infoMu.Unlock()
 	project, ok := n.workspace(workspace)
@@ -184,12 +207,8 @@ func (n *Node) ChangeTool(ctx context.Context, workspace, name, action, key stri
 		}
 		if action == "enable" {
 			runner := n.adapter(name, path)
-			if cli, ok := runner.(*agent.Trae); ok {
-				if err := cli.CheckLogin(ctx); err != nil {
-					return Info{}, err
-				}
-			} else if version, err := runner.Detect(ctx); err != nil || version == "" {
-				return Info{}, errors.New("无法确认工具版本，请检查安装后重新检测")
+			if _, err := agent.Verify(ctx, runner); err != nil {
+				return Info{}, err
 			}
 		}
 		if err := ctx.Err(); err != nil {
@@ -200,22 +219,7 @@ func (n *Node) ChangeTool(ctx context.Context, workspace, name, action, key stri
 		}
 	}
 	n.infoMu.Lock()
-	if n.info != nil && !cfg.Enabled {
-		info := *n.info
-		info.Tools = nil
-		info.Runtimes = slices.DeleteFunc(slices.Clone(info.Runtimes), func(runtime RuntimeInfo) bool {
-			return len(runtime.Workspaces) > 0
-		})
-		n.discover(ctx, &info)
-		n.info = &info
-	} else {
-		n.info = nil
-	}
-	if ctx.Err() != nil {
-		n.info = nil
-		n.infoMu.Unlock()
-		return Info{}, ctx.Err()
-	}
+	n.info = nil
 	n.infoMu.Unlock()
 	info := n.Info(ctx)
 	if action == "enable" && !slices.ContainsFunc(info.Runtimes, func(runtime RuntimeInfo) bool {
