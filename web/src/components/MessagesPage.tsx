@@ -212,7 +212,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       setFilters([]);
       setView(c.is_alert ? "alert" : jumpTo ? (c.needs_attention ? "needs" : "all") : initialView);
       open(c);
-    }).catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法打开此会话")); });
+    }).catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法打开此聊天")); });
   }, [jumpTo?.nonce]);
 
   useEffect(() => {
@@ -222,7 +222,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       const seq = ++jumpSeq.current;
       if (!id) { setSelected(null); return; }
       api.conversation(id).then(c => { if (seq === jumpSeq.current) open(c); })
-        .catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法恢复此会话，请从列表重试")); });
+        .catch(() => { if (seq === jumpSeq.current) setNotice(tr("无法恢复此聊天，请从列表重试")); });
     }
     window.addEventListener("popstate", restoreDetail);
     return () => window.removeEventListener("popstate", restoreDetail);
@@ -242,7 +242,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
         setConvs(list => list.map(x => x.id === c.id && x.last_message_at === c.last_message_at
           ? { ...x, unread: 0, mentions: 0 } : x));
         loadCounts(); loadSources();
-      }).catch(() => setNotice(tr("未能保存已读状态，重新打开会话可重试")));
+      }).catch(() => setNotice(tr("未能保存已读状态，重新打开聊天可重试")));
     }
   };
 
@@ -253,7 +253,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       loadCounts(); loadSources();
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 409) {
-        setNotice(tr("处理期间有新消息，已保留会话"));
+        setNotice(tr("处理期间有新消息，已保留聊天"));
         refreshAll.current();
       } else {
         setNotice(tr("操作失败：{0}", (e as Error).message));
@@ -300,11 +300,11 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
             const active = filters.includes(s.id);
             const unread = s.counts?.unread ?? 0;
             return <button key={s.id} aria-pressed={active}
-              title={tr("{0} · {1} · {2} · {3} 个未读会话", s.name, s.can_login ? tr("待登录") : STATE_LABEL[s.state], s.can_send ? tr("已开启发送，实际投递未验证") : tr("只读"), unread)}
+              title={tr("{0} · {1} · {2} · {3} 个未读聊天", s.name, s.can_login ? tr("待登录") : STATE_LABEL[s.state], s.can_send ? tr("已开启发送，实际投递未验证") : tr("只读"), unread)}
               onClick={() => filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id])}>
               <PlatformMark platform={s.platform} />{s.name}
               {(s.can_login || s.can_start) && <span className="source-signin">{s.can_start ? tr("已停用") : tr("待登录")}</span>}
-              {unread > 0 && <b aria-label={tr("{0} 个未读会话", unread)}>{unread}</b>}
+              {unread > 0 && <b aria-label={tr("{0} 个未读聊天", unread)}>{unread}</b>}
               {s.state === "error" && !s.can_login && <span className="source-fault" aria-label={tr("连接异常")}>!</span>}
             </button>;
           })}
@@ -361,9 +361,9 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
                 onExpand={() => setView("needs")} onChat={id => {
                   const token = ++jumpSeq.current;
                   api.conversation(id).then(chat => { if (token === jumpSeq.current) open(chat); })
-                    .catch(() => { if (token === jumpSeq.current) setNotice(tr("无法打开会话，原文仍在事项中")); });
+                    .catch(() => { if (token === jumpSeq.current) setNotice(tr("无法打开聊天，原文仍在事项中")); });
                 }} />}
-            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? tr("会话加载失败") : tr(EMPTY[view])}
+            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? tr("聊天列表加载失败") : tr(EMPTY[view])}
               emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
             {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
               if (!listError) pages.current++;

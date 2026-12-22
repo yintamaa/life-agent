@@ -18,7 +18,7 @@ function setup(platform) {
     const history = mode === "history" || mode === "login-history" || mode === "readonly-history";
     const login = mode === "login" || mode === "login-history" || mode === "login-before-source";
     const paused = mode === "paused" || mode === "history" || mode === "readonly-history";
-    const connected = mode === "connected";
+    const connected = mode === "connected" || mode === "connected-error";
     const chat = { id: "saved", title: "本地群聊", platform: "feishu", kind: "group", source: id,
       last_preview: "已保存的内容", last_message_at: date, unread: 0, mentions: 0, can_send: false };
     const source = { id, name: "飞书（LarkAgentX）", platform:"feishu", counts: {all: history || connected ? 1 : 0},
@@ -47,7 +47,8 @@ function setup(platform) {
         [{...source, enabled:!paused, version:"1", login:login ? "available" : connected ? "signed_in" : ""}] : []);
     }
     if (pathname === "/api/conversations") {
-      if (mode === "list-error") return error();
+      if (mode === "list-error" || mode === "connected-error") return error();
+      if (history && searchParams.get("source") === id) chat.title = "飞书历史群聊";
       return Response.json((history || connected) && searchParams.get("view") === "all" ? [chat] : []);
     }
     if (pathname === "/api/conversations/saved") return Response.json(chat);
@@ -100,6 +101,13 @@ try {
       assert.equal(await main.locator(".inbox-tabs, .activity-inbox, .activity-item").count(),0);
       assert.doesNotMatch(await main.innerText(), /审批测试|任务记录|查看工作台消息/);
       assert.equal(await main.evaluate(el => el.scrollWidth <= el.clientWidth),true);
+    };
+    const showHistory = async () => {
+      await click(button(dialog,"查看本地历史"));
+      // Wait for the filtered response, not the previous unfiltered rows.
+      await main.getByRole("listbox", {name:"聊天列表"}).getByText("飞书历史群聊").waitFor();
+      await main.getByRole("group", {name:"聊天筛选"}).waitFor();
+      assert.deepEqual(await posts(),[]);
     };
     const checkActivity = async picker => {
       await picker.locator(".activity-item").getByText("审批测试").waitFor();
@@ -171,6 +179,13 @@ try {
       await click(button(main,retry));
       await empty.waitFor();
     }
+    await go("connected-error");
+    await main.getByText("聊天列表加载失败",{exact:true}).waitFor();
+    await checkInbox();
+    await change("connected");
+    await click(button(main,"重新加载"));
+    await main.getByRole("listbox",{name:"聊天列表"}).getByText("本地群聊").waitFor();
+    assert.deepEqual(await posts(),[]);
     await go("plugin-error","messages?channels=1");
     await dialog.getByText(/插件状态读取失败/).waitFor();
     assert.equal(await dialog.locator(".feishu-recovery").count(),0);
@@ -205,21 +220,20 @@ try {
     await click(page.getByRole("link",{name:"渠道管理"}));
     await dialog.getByText(/此设备只能查看渠道/).waitFor();
     assert.equal(await dialog.locator(".connection-actions").count(),0);
-    await click(button(dialog,"查看本地历史"));
-    await main.locator(".conv-row").waitFor();
-    assert.deepEqual(await posts(),[]);
+    await showHistory();
     await go("history","messages?channels=1");
     await dialog.getByText("仅本地历史").waitFor();
     assert.equal(await dialog.locator("h3").count(),0);
-    await click(button(dialog,"查看本地历史"));
-    await main.locator(".conv-row").waitFor();
+    await showHistory();
     await checkInbox();
+    await click(button(main,"Switch to English"));
+    await main.getByRole("listbox",{name:"Chat list"}).getByText("飞书历史群聊").waitFor();
+    await main.getByRole("group",{name:"Filter chats"}).waitFor();
+    await click(button(main,"切换到中文"));
     assert.deepEqual(await posts(),[]);
     await go("login-history","messages?channels=1");
-    await click(button(dialog,"查看本地历史"));
-    await main.locator(".conv-row").waitFor();
+    await showHistory();
     assert.equal(await main.locator(".feishu-login").count(),0);
-    assert.deepEqual(await posts(),[]);
     await go("paused","messages?channels=1");
     await dialog.getByText("已停用",{exact:true}).waitFor();
     assert.equal(await dialog.locator(".connection-card").count(),1);

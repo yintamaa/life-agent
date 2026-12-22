@@ -257,7 +257,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
       onPersonal={id => onNavigate(`personal?item=${encodeURIComponent(id)}`)}
       sourceStatus={!loaded ? tr("正在检查消息连接…") : failedFeeds.sources ? tr("消息连接状态未知，显示已保存事项") : undefined}
       onChat={id => {
-        api.conversation(id).then(onOpenConversation).catch(() => setNote(tr("无法打开会话，原文仍在事项中")));
+        api.conversation(id).then(onOpenConversation).catch(() => setNote(tr("无法打开聊天，原文仍在事项中")));
       }} />
   );
   return (
