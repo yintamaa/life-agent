@@ -253,11 +253,14 @@ export default function App() {
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (deskPreview
-    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
-    : counts?.needs ?? 0);
-  // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
+  const [homeDecisionCount, setHomeDecisionCount] = useState<number | null>(null);
   const ts = taskFeed.tasks;
+  const fallbackDecisionCount = approvals + notesNeeds
+    + (outside ?? []).filter(o => o.state === "needs").length
+    + ts.filter(t => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed").length
+    + ts.filter(t => t.status === "failed" && !(notesNeeds > 0 && t.team?.role === "note")).length;
+  const homeBadge = homeDecisionCount ?? fallbackDecisionCount;
+  // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const sessions = useSessions(ts, outside, agentTitles, nodes);
   const mood = readMood({
     approvals,
@@ -323,13 +326,20 @@ export default function App() {
         ) : route === "today" ? (
           <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
+            outside={outside} outsideFailed={outsideFailed} agentTitles={agentTitles} peek={peek}
+            onDecisionCount={setHomeDecisionCount}
+            onOpenNote={noteId => visit(`#/xiaoci?tab=wall&note=${encodeURIComponent(noteId)}`)}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
           <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"}
+            initialTab={hash.params.get("tab") === "wall" || hash.params.get("tab") === "team" || hash.params.get("tab") === "chat" ? hash.params.get("tab") as "chat" | "wall" | "team" : undefined}
+            focusNote={hash.params.get("note")}
+            onBack={typeof history.state?.sessionFrom === "string" && history.state.sessionFrom.startsWith("#/today") ? closeDetail : undefined}
+            onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,

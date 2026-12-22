@@ -1,6 +1,28 @@
-import { createContext, useContext, useRef, type ReactNode } from "react";
+import { createContext, useContext, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { Activity, QrCode, X } from "lucide-react";
 import "./desk.css";
+
+export {
+  buildDecisionQueue,
+  clearHomeReturn,
+  externalActionHint,
+  firstErrorLine,
+  inspectApproval,
+  markHomeRestored,
+  readHomeReturn,
+  resolveReturnTarget,
+  saveHomeReturn,
+  type ApprovalInput,
+  type ApprovalInspection,
+  type DecisionItem,
+  type DecisionQueueInput,
+  type ExternalNeedInput,
+  type FailedTaskInput,
+  type HomeReturnState,
+  type HomeSection,
+  type NoteNeedInput,
+  type PlanTaskInput,
+} from "./decisions";
 
 // Only the host knows whether this browser can manage local devices.
 export const PairingURL = createContext<string | undefined>(undefined);
@@ -14,19 +36,49 @@ export function PairingLink() {
   </a>;
 }
 
-export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+export interface ActivityDrawerHandle {
+  open: () => void;
+  close: () => void;
+}
+
+export function ActivityDrawer({ label, drawerRef, children }: {
+  label: string;
+  drawerRef?: Ref<ActivityDrawerHandle>;
+  children: (close: () => void) => ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const openDrawer = () => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : trigger.current;
+    if (!ref.current?.open) ref.current?.showModal();
+  };
+  const closeDrawer = (restoreFocus = true) => {
+    ref.current?.close();
+    if (restoreFocus && !window.matchMedia?.("(pointer: coarse)").matches) {
+      const target = opener.current?.isConnected ? opener.current : trigger.current;
+      requestAnimationFrame(() => target?.focus({ preventScroll: true }));
+    }
+  };
+  useImperativeHandle(drawerRef, () => ({
+    open: openDrawer,
+    close: () => closeDrawer(false),
+  }));
   return <>
-    <button className="desk-trigger" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
+    <button ref={trigger} className="desk-trigger" aria-haspopup="dialog" onClick={openDrawer}>
       <Activity size={16}/>{label}
     </button>
     <dialog className="desk-drawer" ref={ref} aria-label="运行概览"
+      onCancel={e => {
+        e.preventDefault();
+        closeDrawer(true);
+      }}
       onClick={e => {
         if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left)
-          ref.current?.close();
+          closeDrawer(true);
       }}>
-      <header>运行概览<button aria-label="关闭概览" onClick={() => ref.current?.close()}><X size={18}/></button></header>
-      {children(() => ref.current?.close())}
+      <header>运行概览<button aria-label="关闭概览" onClick={() => closeDrawer(true)}><X size={18}/></button></header>
+      {children(() => closeDrawer(false))}
     </dialog>
   </>;
 }

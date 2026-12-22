@@ -31,6 +31,7 @@
   .desk-v2 .rail-top .brand { padding-inline:0; }
   .desk-v2 .desk-tools > button,.desk-v2 .desk-tools > .appearance { display:none; }
   .desk-v2 .desk-tools > .desk-trigger { display:flex; }
+  .desk-v2 .desk-switch .desk-tab-running { display:none; }
 }
 .desk-top,.desk-tools,.desk-summary,.desk-switch,.desk-switch button { display:flex; align-items:center; gap:10px; }
 .desk-top { padding:10px 26px; border-bottom:1px solid var(--border); min-height:64px; }
@@ -45,15 +46,22 @@
 }
 .desk-v2 .desk-landscape { background:linear-gradient(110deg,#fbf1e3 32%,#fae1bc); }
 :root[data-mode=dark] .desk-v2 .desk-landscape { background:linear-gradient(110deg,#342d27 32%,#654632); }
-.desk-summary { color:var(--text-2); font-size:13px; }
-.desk-summary button:hover { text-decoration:underline; }
+.desk-summary { color:var(--text-2); font-size:13px; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.desk-summary button {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-height:40px; padding:4px 12px; border-radius:99px; font-size:13px; font-weight:550;
+  color:var(--text); background:var(--surface);
+  border:1px solid var(--border-strong);
+}
+.desk-summary button:hover { border-color:var(--accent); color:var(--accent); }
 .desk-v2 .home-grid { display:block; }
-.desk-switch { margin-block:20px 16px; border-bottom:1px solid var(--border); gap:28px; }
-.desk-switch button { padding:12px 1px; color:var(--text-2); font-size:15px; font-weight:550; border-bottom:2px solid transparent; }
+.desk-switch { margin-block:20px 16px; border-bottom:1px solid var(--border); gap:24px; }
+.desk-switch button { min-height:44px; padding:10px 2px; color:var(--text-2); font-size:15px; font-weight:550; border-bottom:2px solid transparent; white-space:nowrap; }
 .desk-switch button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:700; }
 .desk-switch span { font-size:12px; padding:1px 7px; border-radius:9px; background:var(--surface-2); }
 .desk-switch [aria-pressed=true] span { background:var(--accent-soft); }
 .desk-v2 .home-grid .desk-section:has(#h-asks) { display:none; }
+.desk-v2 .desk-running-panel .desk-section { margin-bottom:8px; }
 .desk-v2 .home-grid .ask-list { border:0; box-shadow:none; overflow:visible; background:transparent; }
 .desk-v2 .ask-approval { background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--desk-radius); padding:20px 22px; gap:12px; margin-bottom:10px; box-shadow:0 3px 12px #4c34100a; }
 .desk-v2 .ask-approval + li { border-top:0; }
@@ -79,14 +87,17 @@
 @container (max-width:620px) {
   .desk-v2 .home-scroll { padding:16px 14px; }
   .desk-v2 .desk-landscape { padding:19px 16px; }
-  .desk-top { padding:6px 14px; min-height:54px; gap:6px; }
-  .desk-tools { gap:2px; }
-  .desk-tools .desk-trigger { padding:0 7px; font-size:12px; gap:5px; }
-  .desk-v2 .desk-meta,.desk-summary { font-size:12px; gap:5px; }
-  .desk-switch { margin-block:8px 12px; }
+  .desk-top { padding:6px 10px; min-height:56px; gap:6px; }
+  .desk-tools { gap:4px; }
+  .desk-tools > button, .desk-tools .appearance-open { min-width:44px; min-height:44px; }
+  .desk-tools .desk-trigger { min-height:44px; padding:0 10px; font-size:12px; gap:5px; }
+  .desk-v2 .desk-meta { font-size:12px; gap:5px; }
+  .desk-summary { gap:6px; }
+  .desk-summary button { min-height:44px; padding:6px 11px; font-size:12.5px; }
+  .desk-switch { margin-block:8px 12px; gap:16px; }
   .desk-v2 .ask-approval { padding:14px; gap:10px; }
-  .desk-v2 .ask-actions .btn { padding-inline:10px; min-height:40px; }
-  .desk-v2 .ask-row { padding:14px 2px; gap:8px; }
+  .desk-v2 .ask-actions .btn { padding-inline:12px; min-height:44px; }
+  .desk-v2 .ask-row { padding:14px 4px; gap:10px; }
   .desk-dock { padding:6px 12px 12px; }
   .desk-v2 .desk-art { width:44%; }
 }
@@ -99,11 +110,16 @@
 .desk-v2 .session-page .composer { border-radius:var(--desk-radius); background:var(--surface); }
 .desk-v2 .session-page .task-head { border-bottom:1px solid var(--border); }
 .desk-v2 .agent-panel { box-shadow:-12px 0 40px #30271810; }
-@container (max-width:350px) {
+@container (max-width:370px) {
   .desk-top > svg { display:none; }
+  .desk-top { padding-inline:8px; gap:4px; }
+  .desk-tools { gap:2px; }
+  .desk-tools .desk-trigger { padding:0 8px; }
   .desk-v2 .desk-art { width:37%; }
-  .desk-v2 .desk-summary { font-size:11px; }
-  .desk-v2 .ask-actions .btn { padding-inline:7px; }
+  .desk-v2 .desk-summary button { font-size:12px; padding:6px 9px; }
+  .desk-switch { gap:12px; }
+  .desk-switch button { font-size:14px; }
+  .desk-v2 .ask-actions .btn { padding-inline:8px; }
 }
 
 /* With the mobile keyboard open, leave room for the actual target and send

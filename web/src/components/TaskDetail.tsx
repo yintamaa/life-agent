@@ -305,7 +305,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   return (
     <div className="reply-card">
       <div className="reply-card-head"><Reply size={14} /> {target ? `发回 ${PLATFORM[target.platform]?.label ?? target.source} · ${target.title}` : "回复草稿"} <span className="muted">· 确认后发送</span></div>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
+      <textarea aria-label="回复草稿内容" value={text} onChange={(e) => setText(e.target.value)} disabled={state === "sent"} rows={3} />
       <div className="reply-card-actions">
         {state === "sent" ? (
           <span className="reply-sent"><Check size={14} /> 已发送</span>

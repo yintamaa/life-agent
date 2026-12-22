@@ -9,12 +9,15 @@
 .desk-art > svg:first-child { display:block; width:100%; }
 .desk-art > :last-child { position:absolute; bottom:6%; left:53%; width:21% !important; height:auto !important; }
 .desk-trigger,.desk-drawer header,.desk-drawer header button { display:flex; align-items:center; gap:8px; }
-.desk-trigger { min-height:36px; font-size:13px; padding:0 12px; border-radius:10px; background:var(--surface,#fff); border:1px solid var(--border,#ddd); }
+.desk-trigger { min-height:40px; font-size:13px; padding:0 12px; border-radius:10px; background:var(--surface,#fff); border:1px solid var(--border,#ddd); white-space:nowrap; }
 .desk-trigger:hover { color:var(--accent,#83472c); }
-.desk-drawer { box-sizing:border-box; width:min(100%,420px); max-width:100%; margin:0 0 0 auto; height:100dvh; max-height:100dvh; padding:20px; border:0; background:var(--surface,#fff); color:var(--text,#222); }
+.desk-drawer { box-sizing:border-box; width:min(100%,420px); max-width:100%; margin:0 0 0 auto; height:100dvh; max-height:100dvh; padding:20px; border:0; background:var(--surface,#fff); color:var(--text,#222); overflow-y:auto; }
 .desk-drawer::backdrop { background:#20181145; }
 .desk-drawer header { font-size:18px; font-weight:650; justify-content:space-between; margin-bottom:22px; }
-.desk-drawer header button { justify-content:center; width:40px; height:40px; border-radius:50%; background:var(--surface-2,#eee); }
+.desk-drawer header button { justify-content:center; width:44px; height:44px; border-radius:50%; background:var(--surface-2,#eee); }
+@media (max-width:760px) {
+  .desk-trigger, .desk-pair { min-height:44px; }
+}
 @container (max-width:530px) {
   .desk-art { width:47%; }
   .desk-landscape h1 { font-size:21px; max-width:72%; }

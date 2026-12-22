@@ -8,7 +8,7 @@ import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isMock, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -104,7 +104,7 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
   );
 }
 
-function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
+function NoteCard({ n, focused, onPeek, onChanged }: { n: Note; focused?: boolean; onPeek: (id: string) => void; onChanged: () => void }) {
   const col = column(n);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
@@ -118,7 +118,7 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
   const checkOf = (c: string, i: number) =>
     n.checks.find((x) => x.criterion === c) ?? (n.checks.length === n.done_when.length ? n.checks[i] : undefined);
   return (
-    <li className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}`}>
+    <li data-note-id={n.id} tabIndex={focused ? -1 : undefined} className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}${focused ? " is-focused-note" : ""}`}>
       <div className="note-head">
         <span className="note-title">{n.title}</span>
         {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
@@ -176,9 +176,23 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
   );
 }
 
-function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
+function Wall({ notes, focusNote, onPeek, onChanged }: { notes: Note[]; focusNote?: string | null; onPeek: (id: string) => void; onChanged: () => void }) {
   const [showClosed, setShowClosed] = useState(false);
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
+  const targetInClosed = !!focusNote && groups.find(g => g.k === "closed")?.list.some(n => n.id === focusNote);
+  useEffect(() => {
+    if (targetInClosed) setShowClosed(true);
+  }, [targetInClosed]);
+  useEffect(() => {
+    if (!focusNote) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`.wall [data-note-id="${CSS.escape(focusNote)}"]`);
+      if (!target) return;
+      target.scrollIntoView({ block: "nearest" });
+      if (!window.matchMedia?.("(pointer: coarse)").matches) target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusNote, notes.length, showClosed]);
   if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
   return (
     <div className="wall">
@@ -196,7 +210,7 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
               <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
-              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
+              {shown.map((n) => <NoteCard key={n.id} n={n} focused={focusNote === n.id} onPeek={onPeek} onChanged={onChanged} />)}
             </ul>
           </section>
         );
@@ -341,8 +355,11 @@ async function readTopic(id: string) {
   }
 }
 
-export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialTab, focusNote, onBack }: {
   resume?: boolean;
+  initialTab?: "chat" | "wall" | "team";
+  focusNote?: string | null;
+  onBack?: () => void;
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
@@ -369,7 +386,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
+  const [tab, setTab] = useState<"chat" | "wall" | "team">(initialTab ?? "chat");
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab, focusNote]);
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
@@ -466,6 +486,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     <div className="page assistant">
       <header className="page-head assistant-head">
         <div className="page-title-row">
+          {onBack && <button className="btn btn-quiet assistant-back" onClick={onBack} aria-label="返回今天"><ArrowLeft size={16}/><span>返回</span></button>}
           <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
           <div className="assistant-title">
             <h1>小刺
@@ -559,7 +580,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           </div>
         </section>
         <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+          <Wall notes={notes} focusNote={focusNote} onPeek={onPeek} onChanged={changed} />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
           <div className="role-board">
