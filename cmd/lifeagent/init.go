@@ -102,7 +102,7 @@ func prepareLocal(toolName, project, model string, source bool) error {
 		fmt.Println("已添加 Git 工作区。启动后仅在此项目启用通过检查的本机工具，可在「设置 → AI 工具与项目」停用。")
 	}
 	fmt.Println("已创建 config.yaml。默认只读显示本机活跃的 agy、Claude Code 和 Codex 窗口。要关闭，请在启动前将 node.outside.disabled 设为 true。")
-	fmt.Println("启动后打开 http://127.0.0.1:7788/?ui=2#/today")
+	fmt.Println("启动后打开 http://127.0.0.1:7788/#/today")
 	return nil
 }
 

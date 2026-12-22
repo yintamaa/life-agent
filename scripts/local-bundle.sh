@@ -32,7 +32,7 @@ fi
 cat > "$dir/README.txt" <<TXT
 解压至自己的可写目录。首次启动前请确认本机没有其他 Hub 占用 7788 端口。
 在终端进入本目录并运行 ./$launch ，Mac 也可以双击 Start.command。
-未自动打开时，请在浏览器打开 http://127.0.0.1:7788/?ui=2#/today
+未自动打开时，请在浏览器打开 http://127.0.0.1:7788/#/today
 默认只监听本机，不连接外部账号。首次运行会创建 config.yaml，后续沿用配置。
 新工作台只读显示本机活跃的 agy、Claude Code 和 Codex 会话，已配对手机也能查看。
 在「会话」中按标题或工具名查找。若要关闭，设置 node.outside.disabled 为 true 后重启。

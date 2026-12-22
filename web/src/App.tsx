@@ -7,7 +7,6 @@ import { PhoneActions } from "./components/PhoneActions";
 import { useDraftWarning } from "./lib/useSessionDraft";
 import { useNewDrafts } from "./lib/useTaskDraft";
 import { inspectAgent } from "./packages/onboarding/checks";
-import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
 import { classifyWindows } from "./packages/origin";
 import { WorkdayReminder } from "./components/InboxPriorities";
@@ -296,9 +295,8 @@ export default function App() {
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
   const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + (deskPreview
-    ? taskFeed.tasks.filter(t => t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length
-    : counts?.needs ?? 0);
+  const homeBadge = approvals + notesNeeds + taskFeed.tasks.filter(t =>
+    t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length;
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
   const windows = useMemo(() => classifyWindows(ts, outside ?? []), [ts, outside]);
@@ -333,12 +331,10 @@ export default function App() {
   };
   const newSession = () => openDraft();
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
-  // These pages normally put their titles inside the scrolling content.
-  const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
-    : route === "personal" ? currentExtra?.label : undefined);
+  const fixedTitle = pairing && route === "personal" ? currentExtra?.label : undefined;
   return (
     <PairingURL.Provider value={pairing}>
-    <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}
+    <div className={peek ? "app has-panel" : "app"}
       onClick={event => {
         // Inline setup links need the same return path as the sidebar.
         if (route === "settings" || event.defaultPrevented || event.button ||
@@ -373,7 +369,7 @@ export default function App() {
         ) : route === "today" ? (
           <HomePage emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
-            onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
+            onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
           <PersonalPage showTitle={!fixedTitle} target={hash.params.get("item")} delegate={item => setHandoff({ personalID: item.id,
             instruction: item.capture || item.conversation || item.advice ? prepareDraft(item.title, item.advice) : item.title })}

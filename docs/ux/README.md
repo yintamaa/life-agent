@@ -43,7 +43,7 @@
 见[实验记录和复现方法](rsi.md)。运行 `node web/scripts/ux-history.mjs` 查看原始自动合入与后续采纳。每轮读取 history.json 与两份 overview.jpg，详细验收仍查原图和流程。只收到搭档回复不能等同于最终补丁已通过复核。
 
 
-### 新版与巡检收尾（TASK-097）
+### 工作台巡检（TASK-097、TASK-145）
 
-- 检查 overview 中的 desk-today、desk-chat 和 desk-team，以及 inventory、flows、measures 的对应条目。新版以 `?ui=2` 进入，记录整个工作台，覆盖运行概览、主导航、团队分工、任务进度和返回对话后的草稿。旧称和团队常驻检查只反映已知问题是否复发。文案是否易懂、新设计是否便于完成任务需另行验证。
+- 检查 overview 中的 desk-today、desk-chat 和 desk-team，以及 inventory、flows、measures 的对应条目。从 `/#/today` 进入，记录整个工作台，覆盖运行概览、主导航、团队分工、任务进度和返回对话后的草稿。旧称和团队常驻检查只反映已知问题是否复发。文案是否易懂、新设计是否便于完成任务需另行验证。用 `node web/scripts/ux-desk.mjs` 检查带旧参数的书签与无参数入口是否仍显示相同的首页和新建页。
 - 本机工作台服务与巡检调度分开运行。先检查 launchd 作业、最后日志、review.json、对应团队状态和 decision 文件。团队结束后可以沿用原团队环境运行 `node web/scripts/ux-review.mjs --no-dispatch`。该参数禁止派发下一轮，仍按原规则处理已完成任务的验收和合入。部署新版、重启 hub 不会自动恢复巡检。

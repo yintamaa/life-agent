@@ -413,7 +413,7 @@ func run(cfgPath string, openPage, projectMode bool) error {
 			if runtime.GOOS == "darwin" {
 				opener = "/usr/bin/open"
 			}
-			page := base + "/?ui=2#/today"
+			page := base + "/#/today"
 			if err := exec.CommandContext(ctx, opener, page).Run(); err != nil && ctx.Err() == nil {
 				slog.Warn("请手动打开工作台", "url", page)
 			}

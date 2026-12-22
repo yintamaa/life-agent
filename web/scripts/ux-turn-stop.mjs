@@ -95,7 +95,7 @@ try {
     });
     await page.addInitScript({ content: `(${installFixtures})({interceptPages:true});(${setup})("${platform}");` });
     let sample = 0;
-    const go = (mode, hash = "session?id=x:test:ext") => page.goto(origin + "/?ui=2&case=" + (++sample) + "&sample=" + mode + "#/" + hash);
+    const go = (mode, hash = "session?id=x:test:ext") => page.goto(origin + "/?case=" + (++sample) + "&sample=" + mode + "#/" + hash);
     const button = name => page.getByRole("button", { name, exact: true });
     const click = element => mobile ? element.tap() : element.click();
     const posts = () => page.evaluate(() => window.posts);
