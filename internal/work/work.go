@@ -45,7 +45,7 @@ type Preset struct {
 	SingleReview  bool   `yaml:"single_review" json:"-"`  // limit automatic fixed teams to one review round
 	ImplementLead bool   `yaml:"implement_lead" json:"-"` // opt in to implementing explicitly assigned work in isolated automatic teams
 	Name          string `yaml:"name" json:"name"`        // slug, e.g. "client-dev"
-	Title         string `yaml:"title" json:"title"`      // display, e.g. "客户端 开发"
+	Title         string `yaml:"title" json:"title"`      // display, e.g. "客户端开发"
 	Node          string `yaml:"node" json:"node"`
 	Workspace     string `yaml:"workspace" json:"workspace"`
 	Runtime       string `yaml:"runtime" json:"runtime"`

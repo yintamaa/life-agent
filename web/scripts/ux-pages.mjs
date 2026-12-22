@@ -81,8 +81,8 @@ export async function auditPages(page, origin, out, width, failures) {
   }
   await visit("today", ".home", async () => {
     await page.evaluate(async () => {
-      const { api, isMock } = await import("/src/api.ts");
-      if (!isMock()) throw Error("新会话只允许模拟测试");
+      const { api } = await import("/src/api.ts");
+      if (!window.uxFixtures) throw Error("新会话只允许模拟测试");
       const original = api.createTask;
       window.restoreFirst = () => { api.createTask = original; };
       window.firstMessages = [];
@@ -134,9 +134,8 @@ export async function auditPages(page, origin, out, width, failures) {
   });
   await visit("today", ".home", async () => {
     await page.evaluate(async () => {
-      const { mock } = await import("/src/mock.ts");
       const { api } = await import("/src/api.ts");
-      const original = mock.outside();
+      const original = window.uxFixtures.outside;
       const items = ["A", "B"].map((id, i) => ({ ...original[0], id: "cursor-" + id,
         title: "定位样本" + id, state: "idle", updated_at: new Date(Date.now() - i * 1000).toISOString() }));
       window.replaceRows = n => {
@@ -163,8 +162,7 @@ export async function auditPages(page, origin, out, width, failures) {
   }, "search-refresh");
   await page.evaluate(async () => {
     const { api } = await import("/src/api.ts");
-    const { mock } = await import("/src/mock.ts");
-    api.outside = async () => structuredClone(mock.outside());
+    api.outside = async () => structuredClone(window.uxFixtures.outside);
     window.dispatchEvent(new Event("audit-refresh"));
   });
   await visit("xiaoci", ".assistant", async () => {
@@ -315,9 +313,8 @@ export async function auditPages(page, origin, out, width, failures) {
       throw Error("任务回车未提交");
   }, "session");
   const outside = await page.evaluate(async () => {
-    const { mock } = await import("/src/mock.ts");
     const { api } = await import("/src/api.ts");
-    const o = mock.outside()[0];
+    const o = window.uxFixtures.outside[0];
     o.control = { channel: "peer", lease: "mock", owner_input: true };
     window.sends = [];
     api.outsideControl = async (_, __, body) => { window.sends.push(body); };
@@ -336,10 +333,9 @@ export async function auditPages(page, origin, out, width, failures) {
     if (!await page.evaluate(() => window.sends.length === 1 && window.sends[0].action === "owner" &&
         window.sends[0].text === "第一行\nabc")) throw Error("原会话回车与主按钮行为不一致");
     await page.evaluate(async () => {
-      const { mock } = await import("/src/mock.ts");
       const { api } = await import("/src/api.ts");
-      const o = mock.outside()[0];
-      api.outside = async () => structuredClone(mock.outside());
+      const o = window.uxFixtures.outside[0];
+      api.outside = async () => structuredClone(window.uxFixtures.outside);
       window.connection = async (lease, reconnect, change = {}) => {
         o.control = { channel: "peer", lease, reconnect, owner_input: true, ...change };
         window.dispatchEvent(new Event("online"));
@@ -390,12 +386,11 @@ export async function auditPages(page, origin, out, width, failures) {
       throw Error("主动断开后重连或重复发送");
   }, "native");
   const codex = await page.evaluate(async () => {
-    const { mock } = await import("/src/mock.ts");
     const { api } = await import("/src/api.ts");
-    const source = mock.outside()[0];
+    const source = window.uxFixtures.outside[0];
     const o = { ...source, runtime: "codex", state: "idle", title: "模拟代码会话",
       id: "codex:mock-session", control: { channel: "app-server", lease: "sample" } };
-    mock.outside().push(o);
+    window.uxFixtures.outside.push(o);
     window.postKeys = [];
     api.outsideNative = async () => ({ revision: 1 });
     api.outsideControl = async (_, __, body, key) => {
@@ -445,11 +440,10 @@ export async function auditPages(page, origin, out, width, failures) {
     await record("draft-after-ack", ".native-composer");
     await page.evaluate(async () => {
       const { api } = await import("/src/api.ts");
-      const { mock } = await import("/src/mock.ts");
       window.lostPosts = 0;
       api.outsideControl = async () => { window.lostPosts++; throw Error("模拟回执丢失"); };
       window.changeTurn = () => {
-        mock.outside().find(o => o.id === "codex:mock-session").state = "working";
+        window.uxFixtures.outside.find(o => o.id === "codex:mock-session").state = "working";
         window.dispatchEvent(new Event("online"));
       };
     });

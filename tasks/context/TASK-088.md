@@ -6,7 +6,7 @@
 
 从 web/src/packages/preferences 导入 readPreferences 和 PreferenceFields，依赖 React、浏览器存储与包内 CSS。宿主提供非空 pages（key、label，首项为默认），用 useState(() => readPreferences(pages)) 初始化，渲染 <PreferenceFields pages={pages} value={value} onChange={setValue} />。宿主处理路由、侧栏分页和后台轮询。显式链接优先。默认今天、8 条、30 秒。实时事件、独立会话轮询和各业务页面的请求节奏不变。
 
-复现用 VITE_MOCK=1 启动 Vite，Chrome 1366 浅色、390 和 320 深色，同一示例首页改前无设置入口，改后点设置，选择任务、4 条、60 秒，刷新再打开站点根路径进入任务。外观和分拣弹窗可退出，接入渠道直达管理弹窗，返回设置，模拟存储写入失败显示保留原值。设置页与底栏均未横向溢出。浏览器存储按站点隔离。独立 tsc、pnpm build、node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs 通过。独立前端连接本机服务只读验证，未改真实账户设置，未重启主服务。
+当时通过旧测试模式启动 Vite（现已移除），Chrome 1366 浅色、390 和 320 深色，同一示例首页改前无设置入口，改后点设置，选择任务、4 条、60 秒，刷新再打开站点根路径进入任务。外观和分拣弹窗可退出，接入渠道直达管理弹窗，返回设置，模拟存储写入失败显示保留原值。设置页与底栏均未横向溢出。浏览器存储按站点隔离。独立 tsc、pnpm build、node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs 通过。独立前端连接本机服务只读验证，未改真实账户设置，未重启主服务。
 
 ## 2026-12-18 主入口与分类
 

@@ -1,3 +1,4 @@
+import { installFixtures } from "./ux-fixtures.mjs";
 // Test-only server with no API proxy. No approvals or sends.
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
@@ -7,7 +8,7 @@ import assert from "node:assert/strict";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({ channel: "chrome" });
 const server = await createServer({
-  root: fileURLToPath(new URL("../", import.meta.url)), mode: "test",
+  root: fileURLToPath(new URL("../", import.meta.url)),
   configFile: false, envFile: false, esbuild: { jsx: "automatic" },
   server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
 });
@@ -25,9 +26,10 @@ try {
       return url.origin === origin && !url.pathname.startsWith("/api/") && route.request().method() === "GET"
         ? route.continue() : route.abort();
     });
+    await page.addInitScript(installFixtures, { interceptPages: true });
     page.setDefaultTimeout(4000);
     page.on("request", request => {
-      if (new URL(request.url()).pathname.startsWith("/api/")) errors.push("示例访问了后端 " + request.method());
+      if (new URL(request.url()).pathname.startsWith("/api/")) errors.push("测试访问了后端 " + request.method());
     });
     page.on("response", response => {
       if (response.status() >= 500) errors.push("服务器错误 " + response.status());
@@ -66,7 +68,7 @@ try {
       }
     }
     await page.goto(origin + "/?ui=2#/today");
-    await page.locator(".desk-top .mock-tag").waitFor();
+    await page.locator(".desk-top").waitFor();
     const draft = page.getByLabel("让小刺去办");
     await draft.fill("对照草稿");
     await page.locator(".desk-trigger").click();
@@ -108,7 +110,7 @@ try {
       }
       await page.setViewportSize(original);
     }
-    await page.locator(".new-session header button").click();
+    await page.locator(".new-session header button[aria-label=返回]").click();
     await draft.waitFor();
     assert.equal(await draft.inputValue(), "对照草稿");
     const visit = route => page.evaluate(r => { location.hash = "/" + r; }, route);

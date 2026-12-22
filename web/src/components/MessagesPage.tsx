@@ -114,7 +114,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
     } catch {
       if (seq === listSeq.current) setListError(true);
     } finally {
-      if (seq === listSeq.current) { setLoading(false); }
+      if (seq === listSeq.current) setLoading(false);
     }
   }, [view, filters]);
 

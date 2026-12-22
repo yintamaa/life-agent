@@ -7,8 +7,8 @@ export async function checkHandoff(page, width, entry, failures, record, measure
   const goal = dialog.getByLabel(fresh ? "第一条消息" : "任务目标");
   const submit = dialog.locator(fresh ? ".first-tools .btn-primary" : ".handoff-foot .btn-primary");
   const mock = await page.evaluate(async () => {
-    const { api, isMock } = await import("/src/api.ts");
-    if (!isMock()) return false;
+    const { api } = await import("/src/api.ts");
+    if (!window.uxFixtures) return false;
     const original = api.createTask;
     window.restoreCreate = () => { api.createTask = original; };
     window.submissions = [];
@@ -18,7 +18,7 @@ export async function checkHandoff(page, width, entry, failures, record, measure
     });
     return true;
   });
-  if (!mock) throw Error("派活验证要求示例环境");
+  if (!mock) throw Error("派活验证要求隔离测试环境");
   const fail = message => failures.push(width + " " + entry + " " + message);
   try {
     if (entry === "new") {
@@ -74,7 +74,7 @@ export async function checkHandoff(page, width, entry, failures, record, measure
     await record("handoff-" + entry + "-pending", pending);
     async function reject() {
       await page.evaluate(() => window.rejectCreate());
-      await dialog.getByRole("alert").filter({ hasText: "模拟派活中断" }).waitFor();
+      await dialog.getByRole("alert").filter({ hasText: fresh ? "发送未确认，草稿已保留" : "模拟派活中断" }).waitFor();
     }
     await reject();
     const lost = !await dialog.evaluate(el => el.contains(document.activeElement));

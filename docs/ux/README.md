@@ -11,7 +11,7 @@
 
 从仓库根目录运行。使用已安装的 web 依赖、Chrome、Node 22 和已有的 playwright-core。环境变量 PLAYWRIGHT_CORE 可指定该模块绝对路径，不引入生产依赖。仅用于可信本地仓库。
 
-- `web/scripts/ux-check.mjs` 导出 `capture(out)`。示例调用为 `node --input-type=module -e "import {capture} from './web/scripts/ux-check.mjs'; process.exitCode = (await capture('data/ux/manual')).length ? 1 : 0"`。独立 Vite 仅监听回环，使用示例数据，阻止浏览器请求业务 API 和外站。覆盖桌面浅色、手机深色、今天页、主题预览与存储失败、常驻列表、团队派活、慢网重复提交和焦点返回。另由 ux-pages.mjs 遍历主导航、标签和独立会话，检查来源切换、便签墙、待办增改与完成恢复、渠道深链和原会话发送。真实登录、外发、审批、配置写入和系统输入法需单独验证。
+- `web/scripts/ux-check.mjs` 导出 `capture(out)`。示例调用为 `node --input-type=module -e "import {capture} from './web/scripts/ux-check.mjs'; process.exitCode = (await capture('data/ux/manual')).length ? 1 : 0"`。独立 Vite 仅监听回环，无业务代理。Playwright 仅在隔离浏览器内注入测试响应并拦截其余业务请求和外站访问。应用本身没有演示开关。覆盖桌面浅色、手机深色、今天页、主题预览与存储失败、常驻列表、团队派活、慢网重复提交和焦点返回。另由 ux-pages.mjs 遍历主导航、标签和独立会话，检查来源切换、便签墙、待办增改与完成恢复、渠道深链和原会话发送。真实登录、外发、审批、配置写入和系统输入法需单独验证。
 - `web/scripts/ux-review.mjs` 使用 UX_TEAM_ID 指定固定团队。本机 launchd 每分钟检查状态并收集完成的候选。距上次派发至少一小时且前轮已结束，才允许从 main 导出快照、走查并派发。新提交和中断重试也遵守相同间隔。工作区有改动、团队离线或模型不匹配时推迟。团队会消耗模型额度，生成工作树和本地截图。
 - 自动固定团队仅给 Gemini 主持预设开启 `implement_lead: true` 和 `single_review: true`，每次派发限一轮一个 Codex 子任务。先读通用 [ux-design](../../.agents/skills/ux-design/SKILL.md)，再用 [workbench-ux](../../.agents/skills/workbench-ux/SKILL.md) 补充产品语境。移植时可单独复制 ux-design 整个目录，无需脚本或仓库。
 - 从根目录用 `node web/scripts/ux-review.mjs --preview-plan` 预演下轮任务。假定巡检通过，跳过时间和模型可用性检查，不收尾、不派发。实际自动任务读取 [ux-policy.mjs](../../web/scripts/ux-policy.mjs)，不需要更新常驻预设。先处理走查失败，再复核紧邻的新候选。旧提案积压时距上次设计满三轮优先新设计，其余时间处理最早的候选。没有积压时可连续设计。

@@ -472,8 +472,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         <div className="page-title-row">
           <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
           <div className="assistant-title">
-            <h1>小刺
-              </h1>
+            <h1>小刺</h1>
             <div className={`assistant-line${state && !state.main && !disabled ? " introduction" : ""}`}>{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
@@ -536,10 +535,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               </button>
             </div>)}
           </div>}
-          {<div className="goal-tools goal-row">
+          <div className="goal-tools goal-row">
             {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
-          </div>}
+          </div>
           <div className="composer assistant-composer">
             <textarea ref={draft} aria-label="给小刺的消息" rows={1} value={text} readOnly={sending || !state} title={keys}
               placeholder={!state ? "正在连接小刺…" : !ready ? "可以先写草稿…" : replyTo ? "回答选中的问题，其他工作继续执行" : steer ? "补充本轮要求…" : live ? "当前无法插话，可以排队" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}

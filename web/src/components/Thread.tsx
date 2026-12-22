@@ -39,7 +39,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
   const [rulesOpen, setRulesOpen] = useState(false);
-  const destination = JSON.stringify([false, conv.source, conv.id]);
+  const destination = JSON.stringify([conv.source, conv.id]);
   const store = useMemo(() => replyDraft(destination), [destination]);
   const { quote, text, busy, error, outgoing } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [confirmed, setConfirmed] = useState<Message>();

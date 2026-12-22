@@ -1,3 +1,4 @@
+import { installFixtures } from "./ux-fixtures.mjs";
 // Run from the repository root. Use a clean browser and mock data only.
 import { auditPages } from "./ux-pages.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -10,7 +11,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
   await mkdir(out, { recursive: true });
   const server = await createServer({
     root: source, cacheDir, configFile: false, envFile: false,
-    mode: "test", esbuild: { jsx: "automatic" }, define: { "import.meta.env.VITE_UX_TEST_TRANSPORT": "true" },
+    esbuild: { jsx: "automatic" },
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
   });
   let browser;
@@ -22,6 +23,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
     browser = await chromium.launch({ channel: "chrome", headless: true });
     await Promise.all([[1366, 900, "light"], [390, 844, "dark"]].map(async ([width, height, colorScheme]) => {
       const page = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
+      await page.addInitScript(installFixtures);
       page.setDefaultTimeout(8000);
       let attemptsForSetup = 0;
       await page.route("**/*", route => {
@@ -55,7 +57,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
       const shot = name => page.screenshot({ path: resolve(out, width + "-" + name + ".png"), animations: "disabled" });
       try {
         await page.goto(origin + "/#/today");
-        await page.locator(".mock-tag").first().waitFor({ state: "attached" });
+        await page.waitForFunction(() => !!window.uxFixtures);
         await page.locator(".home-headline").filter({ hasNotText: "正在看一圈" }).waitFor();
         await shot("today");
         const initial = await page.evaluate(() => document.documentElement.dataset.palette);
@@ -142,11 +144,10 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
         }
         // Populate the mock in memory. Never send setup requests to a hub.
         await page.evaluate(async () => {
-          const { mock } = await import("/src/mock.ts");
-          const presets = mock.agents();
+          const { agents: presets, templates } = window.uxFixtures;
           presets.push({ ...presets[0], name: "ux-agy", title: "交互设计", runtime: "agy" });
-          mock.saveTemplate({ name: "UX 设计师", kind: "resident", agent: presets[0].name, notes: "复核桌面与手机的关键操作，记录改动前后的差异。" });
-          mock.saveTemplate({ name: "UX 体验团队", kind: "team", agent: presets[0].name, members: ["ux-agy"] });
+          templates.push({ id: String(templates.length + 1), name: "UX 设计师", kind: "resident", agent: presets[0].name, notes: "复核桌面与手机的关键操作，记录改动前后的差异。" });
+          templates.push({ id: String(templates.length + 1), name: "UX 体验团队", kind: "team", agent: presets[0].name, members: ["ux-agy"] });
         });
         await page.goto(origin + "/#/agents?tab=resident");
         await page.locator(".agent-library .library-hint").waitFor();
@@ -220,6 +221,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
       }
       // Do not reuse the injected failures or mock mutations from the previous checks.
       const audit = await browser.newPage({ viewport: { width, height }, colorScheme, serviceWorkers: "block", hasTouch: width < 760 });
+      await audit.addInitScript(installFixtures);
       audit.setDefaultTimeout(3000);
       // Drive the normal periodic refresh deterministically in the mock browser.
       await audit.addInitScript(() => {

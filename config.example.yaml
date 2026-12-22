@@ -168,7 +168,7 @@ agents:                       # Agent 预设：手机上派活只需选一个名
     runtime: codex          # 省略 runtime 时也使用 Codex
     goal_models: { routine: "", complex: "" }
   # - name: client-dev
-  #   title: 客户端 开发
+  #   title: 客户端开发
   #   node: work-laptop       # 公司代码只在工作电脑上读写
   #   workspace: client
   #   runtime: codex
