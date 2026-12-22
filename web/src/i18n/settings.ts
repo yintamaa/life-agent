@@ -333,7 +333,7 @@ export const settings = {
   "同一网络下，在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。": "On the same network, generate a code on your computer. Scan it in the app or enter the 12-character code to connect directly.",
   "用手机流量时，在电脑选「跨网连接」。中继可用后生成邀请，手机扫码或粘贴完整邀请。两端使用同一默认中继时，也可只输 9 位匹配码。": "On mobile data, choose Remote access on the computer. When the relay is ready, create an invitation and scan it or paste the full invitation. If both devices use the same default relay, enter just the 9 digits.",
   "在电脑输入手机显示的 8 位数字，点「允许配对」。进入工作台后可在「手机设置 → 连接状态」检测线路。": "Enter the 8 digits shown on your phone on the computer and click Allow pairing. Check your connection in Phone settings → Connection status.",
-  "打开设备配对 ↗": "Pair a device ↗",
+  "打开设备配对": "Pair a device",
   "请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。": "On the host computer, open the workspace locally and select Pair device at the top right.",
   "手机浏览器和通知": "Mobile browser and notifications",
   "浏览器访问已授权的工作台": "Open the authorized workspace on your phone",

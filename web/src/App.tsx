@@ -1,5 +1,5 @@
-import { DeskActions, PairingURL } from "./packages/desk";
-import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
+import { DeskActions, PairingAction } from "./packages/desk";
+import { LanguageButton, LanguageNotice, useLanguage, tr } from "@life-agent/language";
 import { isAndroidApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
 import { pairedPhone, syncPhoneAppearance } from "./packages/phone";
@@ -77,11 +77,17 @@ function useLocalPairing() {
     void check();
     return () => { active = false; clearTimeout(retry); };
   }, []);
-  return available ? "/pairing?from=desk" : undefined;
+  return available ? "/pairing?from=panel" : undefined;
 }
 
 export default function App() {
   const pairing = useLocalPairing();
+  const pairDialog = useRef<HTMLDialogElement>(null);
+  const [pairOpen, setPairOpen] = useState(false);
+  const pairAction = useMemo(() => pairing ? { href: pairing, open() {
+    pairDialog.current?.showModal();
+    setPairOpen(true);
+  }} : undefined, [pairing]);
   const { language } = useLanguage();
   useLayoutEffect(() => {
     document.documentElement.lang = language;
@@ -243,7 +249,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
+        if (pairDialog.current?.open || handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
         if (history.state?.sessionPicker || history.state?.workbenchTab) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
@@ -359,7 +365,26 @@ export default function App() {
   const activeTab = tabPage || (session || route === "new" ? "sessions" : currentExtra ? "more" : route);
   const fixedTitle = route === "personal" ? currentExtra?.label : undefined;
   return (
-    <PairingURL.Provider value={pairing}>
+    <PairingAction.Provider value={pairAction}>
+    <dialog className="pair-dialog" ref={pairDialog} aria-label={tr("设备配对")}
+      onClick={event => {
+        if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left)
+          event.currentTarget.close();
+      }}
+      onClose={() => setPairOpen(false)}>
+      <div className="pair-toolbar">
+        {pairOpen && <LanguageButton/>}
+        <button className="pair-close" type="button" aria-label={tr("关闭")} onClick={() => pairDialog.current?.close()}>×</button>
+      </div>
+      {pairOpen && pairing && <iframe title={tr("设备配对")} src={pairing}
+        onLoad={event => {
+          // Escape inside a child document does not reach the modal dialog.
+          event.currentTarget.contentDocument?.addEventListener("keydown", key => {
+            if (key.key === "Escape" && !key.isComposing && !key.defaultPrevented)
+              pairDialog.current?.close();
+          });
+        }}/>}
+    </dialog>
     <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
         // Inline setup links need the same return path as the sidebar.
@@ -507,6 +532,6 @@ export default function App() {
           }} />
       )}
     </div>
-    </PairingURL.Provider>
+    </PairingAction.Provider>
   );
 }

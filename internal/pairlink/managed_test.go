@@ -340,3 +340,25 @@ func TestPrivateListenerScopeWithRelayInvitation(t *testing.T) {
 		t.Fatal("revocation left private listener open or cancelled relay invitation")
 	}
 }
+
+func TestWorkbenchPairingPanel(t *testing.T) {
+	for _, tc := range []struct {
+		workbench                  bool
+		url, site, dest, ancestors string
+	}{
+		{true, "/pairing?from=panel", "same-origin", "iframe", "'self'"},
+		{false, "/pairing?from=panel", "same-origin", "iframe", "'none'"},
+		{true, "/pairing", "same-origin", "iframe", "'none'"},
+		{true, "/pairing?from=panel", "cross-site", "iframe", "'none'"},
+		{true, "/pairing?from=panel", "same-origin", "document", "'none'"},
+	} {
+		req := httptest.NewRequest("GET", tc.url, nil)
+		req.Header.Set("Sec-Fetch-Site", tc.site)
+		req.Header.Set("Sec-Fetch-Dest", tc.dest)
+		w := httptest.NewRecorder()
+		management(nil, tc.workbench)(w, req)
+		if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors "+tc.ancestors+";") {
+			t.Errorf("%+v: %d %v", tc, w.Code, w.Header())
+		}
+	}
+}
