@@ -7,6 +7,8 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-160 | 电脑和手机发现可加入的 Hub，恢复 Tailscale 直连 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 检查现用线路，接入附近申请与手动配对回退 |
+| TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 隔离 Hub 与 Chrome 四入口、切换和草稿恢复通过，待正式 Hub 空闲切换复验 |
+| TASK-156 | 小刺形象与今天页方向对比 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-156.md) | 三套桌面概念稿，待定方向 |
 | TASK-155 | Hub 更新重启后自动续跑未完成会话 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-155.md) | 隔离 Hub 实测 Codex、Claude Code、agy 原线程续跑，待首次切换、三端及受限工具核对 |
 | TASK-154 | 长任务离开会话后继续同步 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-154.md) | 本机 f176c1b 已上线。真实任务离开后自动同步，返回时拦住全部新请求仍见新增操作。Android、iOS 模拟器通过切页和重进，待真机挂起恢复 |
 | TASK-153 | 手机底栏连续切换与会话图标 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-153.md) | 本机 Hub 已更新，会话和用量可直接切换，搜索与会话图标分开。待设备复验 |

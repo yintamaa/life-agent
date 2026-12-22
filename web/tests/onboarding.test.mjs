@@ -39,7 +39,7 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.doesNotMatch(paths,/使用中|允许配对/);
     const {Setup,StartHere} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
     const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
-    const screen = (selected, phone = "/pairing?from=desk") =>
+    const screen = (selected, phone = "/pairing?from=panel") =>
       renderToStaticMarkup(createElement(Setup,{selected,links:{...links,phone,pair:phone},probes:{}}));
     const phoneHome = renderToStaticMarkup(createElement(StartHere,{links:{agent:"#/agent",phone:"",personal:"#/personal"}}));
     assert.doesNotMatch(phoneHome, /在手机上用/);
@@ -63,7 +63,7 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.match(first, /8 位数字.*允许配对/);
     assert.match(first, /手机设置 → 连接状态/);
     assert.match(first, /打开设备配对/);
-    assert.match(first, /href="\/pairing\?from=desk" target="_blank" rel="noopener noreferrer"/);
+    assert.match(first, /href="\/pairing\?from=panel">/);
     const remote = screen("phone", "");
     assert.doesNotMatch(remote, /href="\/pairing|打开设备配对/);
     assert.match(remote, /运行工作台的电脑/);

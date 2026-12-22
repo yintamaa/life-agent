@@ -144,7 +144,12 @@ func management(c controller, workbench bool) http.HandlerFunc {
 	panel := pairpanel.Page(routes)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+		ancestors := "'none'"
+		if workbench && r.Method == "GET" && r.URL.Path == "/pairing" && r.URL.Query().Get("from") == "panel" &&
+			r.Header.Get("Sec-Fetch-Dest") == "iframe" && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+			ancestors = "'self'"
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors "+ancestors+"; base-uri 'none'")
 		if r.URL.Path == "/pairing" && r.Method == "GET" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(panel)

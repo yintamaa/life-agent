@@ -3,7 +3,9 @@ const el = id => document.getElementById(id)
 const routes = document.body.dataset
 const params = new URLSearchParams(location.search)
 const localNode = routes.nodeApi && params.get('node') === '1'
-const fromDesk = params.get('from') === 'desk'
+const embedded = window !== window.top && params.get('from') === 'panel'
+const fromDesk = embedded || params.get('from') === 'desk'
+if (embedded) document.querySelector('header').hidden = true
 const endpoint = localNode ? routes.nodeApi : routes.api
 
 // This standalone page has no React or workspace runtime. It shares only the
@@ -116,7 +118,7 @@ function primaryClick(e) {
 for (const id of ['host-tab', 'node-tab']) {
   const link = el(id)
   const url = new URL(link.href)
-  if (fromDesk) url.searchParams.set('from', 'desk')
+  if (fromDesk) url.searchParams.set('from', embedded ? 'panel' : 'desk')
   link.href = url.href
   link.onclick = e => {
     if (!primaryClick(e)) return
@@ -124,13 +126,13 @@ for (const id of ['host-tab', 'node-tab']) {
       e.preventDefault()
       window.scrollTo(0, 0)
     } else if (fromDesk) {
-      // Keep the isolated, opener-free tab closable across role switches.
+      // Role switches must not add browser history entries.
       e.preventDefault()
       location.replace(link.href)
     }
   }
 }
-if (fromDesk && el('back')) {
+if (fromDesk && !embedded && el('back')) {
   el('back').onclick = e => {
     if (!primaryClick(e)) return
     e.preventDefault()
