@@ -11,7 +11,7 @@
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-149.md) | 远端主线已含记忆优化。本机升级、回退和忙时保护演练通过。正式切换结果见本机回执，待原生 iOS、真机及其余运行时验证 |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
 | TASK-147 | 工作台右上角中英切换 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-147.md) | 已合入本机主线并安装，Web、Android 模拟器双向切换与草稿恢复通过，待 Hub 空闲启用和 iOS 整机验证 |
-| TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-146.md) | Android 0.4.2 模拟器应用内升级保留配对，iOS 0.2.2 源码版本检查、Web 指南通过隔离验证。已装盘，待正式签名、真机及正式工作台切换 |
+| TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-146.md) | Android 0.5.0 已正式发布，旧版接口和签名通过。修复下载页限流，待设备覆盖升级、iOS 与工作台复验 |
 | TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
 | TASK-144 | 默认发现终端 agy 等活跃会话并恢复本机显示 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-144.md) | 默认发现已合入并安装。本机 agy 1.6.2 已在原工作台显示。运行版仍有任务，用只读节点衔接，待内置节点接管与真机复核 |
 | TASK-143 | 默认公网中继、免填地址配对与手机恢复 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-143.md) | 本机已装，安卓模拟器三种入口与 Swift 核心通过。缺公网部署授权、在用工作台切版和手机真机验收 |

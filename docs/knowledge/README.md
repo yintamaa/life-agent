@@ -2,7 +2,9 @@
 
 项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。首页入口为「小刺工作台」，与「小刺」助理会话区分。`life-agent`、`lifeagent` 和 `LifeAgent` 仍用于仓库、命令、工程、应用标识、存储和协议，避免破坏升级与配对。见 [TASK-128](../../tasks/context/TASK-128.md)。
 
-最近整理：2026-12-22
+最近整理：2026-12-23
+
+[Android 默认发布](../../AGENTS.md#实现任务的完成标准)（[TASK-146](../../tasks/context/TASK-146.md)，2026-12-23 核对）。手机检查更新读取 GitHub Releases。合并主线后由交付负责人按[发布步骤](../android.md#发布-android-安装包)推送版本标签，触发 [Android APK](../../.github/workflows/android-release.yml)，成功后 [Downloads](../../.github/workflows/downloads.yml) 刷新官网。排查版本滞后时依次核对正式附件、更新接口和下载页。
 
 [TASK-068](../../tasks/context/TASK-068.md) 记录了 2026-12-17 本机主目录沿用旧预览数据和兼容链接、飞书同步正常的状态。[TASK-150](../../tasks/context/TASK-150.md) 复查时，当前工作台已无飞书连接配置。排查时以实际进程、配置与数据目录为准。保留仍在使用的路径和链接，参照[找回飞书](../extensions.md#找回飞书)核对原插件、系统用户和归档。
 

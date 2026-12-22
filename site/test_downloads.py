@@ -48,3 +48,20 @@ class DownloadTest(unittest.TestCase):
         guidance = page.split('<details id="update">', 1)[1].split("</details>", 1)[0]
         for step in ("未配对", "欢迎页", "手机设置", "检查更新", "下载并安装", "旧版", "签名", "Xcode"):
             self.assertIn(step, guidance)
+
+    def test_ci_release_list_skips_api_and_keeps_validation(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from build import build
+
+        with TemporaryDirectory() as root, patch("build.fetch") as fetch:
+            source = Path(root) / "releases.json"
+            out = Path(root) / "public"
+            source.write_text("[]")
+            with self.assertRaisesRegex(ValueError, "no stable Android release"):
+                build(out, source)
+            source.write_bytes(b" " * ((4 << 20) + 1))
+            with self.assertRaisesRegex(ValueError, "release list too large"):
+                build(out, source)
+            fetch.assert_not_called()
+            self.assertFalse(out.exists())

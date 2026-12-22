@@ -1,4 +1,4 @@
-"""Build the allowlisted public files only. Run with python3 site/build.py OUTPUT."""
+"""Build the allowlisted public files only. Run with python3 site/build.py OUTPUT [RELEASES_JSON]."""
 import html
 import json
 from pathlib import Path
@@ -20,8 +20,16 @@ def fetch(url, limit):
         return data
 
 
-def build(out):
-    rows = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases?per_page=100", 4 << 20))
+def build(out, releases_file=None):
+    limit = 4 << 20
+    if releases_file is None:
+        data = fetch(f"https://api.github.com/repos/{REPO}/releases?per_page=100", limit)
+    else:
+        with releases_file.open("rb") as source:
+            data = source.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("release list too large")
+    rows = json.loads(data)
     cert = (ROOT / "android/release-cert.sha256").read_text().strip()
     releases = catalogue(rows, REPO, cert, fetch)
     latest = releases[0]
@@ -40,4 +48,4 @@ def build(out):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    build(*map(Path, sys.argv[1:]))
