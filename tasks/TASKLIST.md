@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-150 | 消息与会话分开、飞书渠道状态与恢复入口 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-150.md) | 消息与会话已分开，飞书未登记。本机已装 b00bd4b，运行 0f88ee1。待空闲切换、原归档核对、飞书真实恢复和 iOS 原生验证 |
-| TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-149.md) | 承接 TASK-141，为日常协作减少逐条确认，验证自动学习、隔离和回退 |
+| TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-149.md) | 本机已装 331ce19，运行 0f88ee1。三种运行时、Android 模拟器和 iOS 核心已复测。待空闲切换、原生 iOS、真机及其余运行时验证 |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
 | TASK-147 | 工作台右上角中英切换 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-147.md) | 已合入本机主线并安装，Web、Android 模拟器双向切换与草稿恢复通过，待 Hub 空闲启用和 iOS 整机验证 |
 | TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-146.md) | Android 0.4.2 模拟器应用内升级保留配对，iOS 0.2.2 源码版本检查、Web 指南通过隔离验证。已装盘，待正式签名、真机及正式工作台切换 |
