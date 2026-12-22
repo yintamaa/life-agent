@@ -58,7 +58,16 @@ test("project shortcuts stay put on refresh, and a menu choice survives returnin
     assert.match(markup, /aria-pressed="true"[^>]*><bdi>手册/);
     const named = { key: "manual", name: "手册 · 家", detail: "手册 · 家 · /work/手册" };
     const picker = renderToStaticMarkup(createElement(ProjectTabs, { choices: [named, archive], tabs: [named] }));
-    assert.match(picker, /<option value="manual">手册 · 家 · \/work\/手册<\/option>/);
+    assert.doesNotMatch(markup, /<select/);
+    assert.doesNotMatch(picker, /<option value="manual"|<option[^>]*>全部项目/);
+    const renderTabs = (choices, tabs, value) => renderToStaticMarkup(createElement(ProjectTabs, { choices, tabs, value }));
+    assert.doesNotMatch(renderTabs(initial, initial), /project-menu/);
+    const overflow = html => [...html.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(overflow(renderTabs(choices, initial)), ["手册"]);
+    assert.deepEqual(overflow(renderTabs(choices, tabs, choices[2])), ["官网"]);
+    const fromArchive = renderTabs([...initial, archive, named], [initial[0], archive], archive);
+    assert.deepEqual(overflow(fromArchive), ["官网", "manual"]);
+    assert.ok(fromArchive.includes("手册 · 家 · /work/手册"));
     const { SessionRail } = await server.ssrLoadModule("/src/components/SessionList.tsx");
     const entry = { id: "guide", title: "文档勘误", state: "idle", updatedAt: new Date().toISOString() };
     const past = { ...entry, id: "past", title: "其他目录的记录", state: "stopped", hidden: false, node: "dev" };
@@ -116,7 +125,7 @@ test("workspace, child tasks and outside windows share one project without losin
     }
     const online = inspect([{ name: "dev", info: { workspaces: [ws] } }], windows);
     assert.equal(online.projects.choices.length, 3);
-    assert.equal(online.markup.match(/<option /g).length, 4); // All + three distinct projects.
+    assert.equal(online.markup.match(/<option value="[^"]+"/g).length, 1); // Two other projects are tabs.
     const group = sessionProjects(online.allEntries).groups.get(JSON.stringify(["dev", root]));
     assert.deepEqual(group.items.map(row => row.id).sort(), [...tasks.map(t => t.id), "child", "x:dev:one", "x:dev:two"].sort());
     assert.equal(group.items.find(row => row.id === "x:dev:one").path, outside.cwd);

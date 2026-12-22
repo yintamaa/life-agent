@@ -42,18 +42,18 @@ export function ProjectTabs({ choices, tabs, value, onChange }: {
   onChange: (choice?: ProjectChoice) => void;
 }) {
   const [showOlder, setShowOlder] = useState(false);
-  const recent = choices.filter(choice => !choice.menuOnly || choice.key === value?.key);
   if (!value && choices.length < 2) return null;
-  const missing = value && !choices.some(choice => choice.key === value.key);
+  const remaining = choices.filter(choice => !tabs.some(tab => tab.key === choice.key));
+  const recent = remaining.filter(choice => !choice.menuOnly);
   return <div className="project-tabs" role="group" aria-label="按项目筛选">
     <button type="button" aria-pressed={!value} onClick={() => onChange()}>全部项目</button>
     {tabs.map(tab => <button type="button" key={tab.key} aria-pressed={tab.key === value?.key}
       title={tab.detail || tab.name} onClick={() => onChange(tab)}>
       <bdi>{tab.name}</bdi>
     </button>)}
-    <label className="project-menu" title="选择项目">
+    {remaining.length > 0 && <label className="project-menu" title="选择项目">
       <ChevronDown size={16} aria-hidden/>
-      <select aria-label="选择项目" value={value?.key ?? ""}
+      <select aria-label="选择项目" value=""
         onChange={event => {
           if (event.target.value === "toggle-older") {
             setShowOlder(!showOlder);
@@ -62,15 +62,14 @@ export function ProjectTabs({ choices, tabs, value, onChange }: {
           setShowOlder(false);
           onChange(choices.find(choice => choice.key === event.target.value));
         }}>
-        <option value="">全部项目</option>
-        {missing && <option value={value.key}>{value.detail || value.name}</option>}
-        {(showOlder ? choices : recent).map(choice => <option key={choice.key} value={choice.key}>
+        <option value="" hidden disabled>选择项目</option>
+        {(showOlder ? remaining : recent).map(choice => <option key={choice.key} value={choice.key}>
           {choice.detail || choice.name}
         </option>)}
-        {recent.length < choices.length && <option value="toggle-older">
-          {showOlder ? "收起更早项目" : `显示更早项目（${choices.length - recent.length}）`}
+        {recent.length < remaining.length && <option value="toggle-older">
+          {showOlder ? "收起更早项目" : `显示更早项目（${remaining.length - recent.length}）`}
         </option>}
       </select>
-    </label>
+    </label>}
   </div>;
 }
