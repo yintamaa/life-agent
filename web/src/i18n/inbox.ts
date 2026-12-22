@@ -329,7 +329,7 @@ export const inbox = {
   "自动任务": "Automated",
   "工作台消息": "Workspace",
   "搜索工作台消息": "Search workspace messages",
-  "搜索会话和回复": "Search sessions and replies",
+  "搜索会话和回复": "Search activity",
   "刷新工作台消息": "Refresh workspace messages",
   "将本机筛选结果标为已读": "Mark local matches as read",
   "工作台消息筛选": "Filter workspace messages",
