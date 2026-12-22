@@ -1,9 +1,10 @@
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
+import { emptyFallbackState, fallbackSummary, reconcileFallbacks } from "../packages/controls/searchFallback";
 import { useStableCursor } from "../packages/controls/useStableCursor";
 import { OriginSwitch, originLabels } from "../packages/origin";
-import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
+import { canHide, filters, filterSessions, groupSessions, sessionFallbacks, sessionView, type SessionEntry, type SessionFallbackTarget, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import { AgentRow } from "./AgentRow";
@@ -15,7 +16,12 @@ interface ListProps {
   open: (id: string) => void;
 }
 
-function SessionRow({ sessions, item, selected, open, compact }: ListProps & { item: SessionEntry; compact?: boolean }) {
+function SessionRow({ sessions, item, selected, open, compact, onRemoved, unpinRemoves }: ListProps & {
+  item: SessionEntry;
+  compact?: boolean;
+  onRemoved?: () => void;
+  unpinRemoves?: boolean;
+}) {
   const [actions, setActions] = useState<"menu" | "name" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
@@ -23,8 +29,12 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   const location = [project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
   const meta = [item.meta, item.path].filter(Boolean).join(" · ");
-  function close() {
+  function close(removed = false) {
     setActions(null);
+    if (removed && onRemoved) {
+      onRemoved();
+      return;
+    }
     trigger.current?.focus({ preventScroll: true });
   }
   return <div className={"session-row" + (compact ? " compact" : "")}
@@ -47,13 +57,13 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
       {actions ? <X size={15}/> : <Ellipsis size={16}/>}
     </button>
     {actions === "menu" && <div className="session-controls">
-      {item.hidden ? <button onClick={() => { sessions.update(item.id, { hiddenAt: undefined }); close(); }}><Eye size={13}/>恢复显示</button> : <>
-        <button onClick={() => { sessions.update(item.id, { pinned: !item.pinned }); close(); }}>
+      {item.hidden ? <button onClick={() => { sessions.update(item.id, { hiddenAt: undefined }); close(true); }}><Eye size={13}/>恢复显示</button> : <>
+        <button onClick={() => { sessions.update(item.id, { pinned: !item.pinned }); close(item.pinned && !!unpinRemoves); }}>
           {item.pinned ? <><PinOff size={13}/>取消置顶</> : <><Pin size={13}/>置顶</>}
         </button>
         <button onClick={() => setActions("name")}><Pencil size={13}/>改名</button>
         {canHide(item) && <button title="在此浏览器隐藏，有新活动时重新显示"
-          onClick={() => { sessions.update(item.id, { hiddenAt: item.updatedAt, pinned: false }); close(); }}>
+          onClick={() => { sessions.update(item.id, { hiddenAt: item.updatedAt, pinned: false }); close(true); }}>
           <EyeOff size={13}/>隐藏</button>}
       </>}
     </div>}
@@ -146,8 +156,9 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const [limit, setLimit] = useState(30);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<Pick<SessionGroup, "key" | "name">>();
-  const { entries, view } = props.sessions;
+  const { entries, allEntries, view } = props.sessions;
   const now = useNow(view === "recent", 60000);
   const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "projects", true), [entries, filter]);
   const selectedGroup = groups.find(g => g.key === scope?.key);
@@ -163,6 +174,23 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const cursor = useStableCursor(matches);
   const current = cursor.index;
   const target = matches[current];
+  const fallbackKey = JSON.stringify([props.sessions.origin, filter, scope?.key ?? "", query.trim().toLowerCase()]);
+  const fallbackCandidates = useMemo(
+    () => sessionFallbacks(allEntries, { origin: props.sessions.origin, filter, scopeKey: scope?.key, query }),
+    [allEntries, props.sessions.origin, filter, scope?.key, query],
+  );
+  const [fallbackState, setFallbackState] = useState(() => emptyFallbackState<SessionFallbackTarget>());
+  const fallbacks = reconcileFallbacks(fallbackState, fallbackKey, matches.length > 0, fallbackCandidates);
+  useLayoutEffect(() => {
+    if (
+      fallbackState.contextKey !== fallbacks.contextKey ||
+      fallbackState.pinned !== fallbacks.pinned ||
+      fallbackState.actions.length !== fallbacks.actions.length ||
+      fallbackState.actions.some((a, i) => a.id !== fallbacks.actions[i]?.id || a.count !== fallbacks.actions[i]?.count)
+    ) {
+      setFallbackState(fallbacks);
+    }
+  }, [fallbackState, fallbacks]);
   function locate() {
     input.current?.focus({ preventScroll: true });
     scrollRequested.current = true;
@@ -172,12 +200,19 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
     cursor.reset(); setLimit(30);
     if (list.current) list.current.scrollTop = 0;
   }
+  function applyFallback(next: SessionFallbackTarget) {
+    if (next.origin && next.origin !== props.sessions.origin) props.sessions.setOrigin(next.origin);
+    if (next.clearScope) setScope(undefined);
+    if (next.filter) setFilter(next.filter);
+    reset();
+    input.current?.focus({ preventScroll: true });
+  }
   // Background updates must not pull the list away from a touch reader.
   useLayoutEffect(() => {
     if (!scrollRequested.current) return;
     scrollRequested.current = false;
     if (current < 0 || current >= limit) return;
-    list.current?.children[current]?.scrollIntoView({ block: "nearest" });
+    rowsRef.current?.children[current]?.scrollIntoView({ block: "nearest" });
   });
   return <>
     <div className="modal-input">
@@ -197,7 +232,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
           if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (e.key === "Enter") {
             e.preventDefault();
-            if (target) props.open(target.id);
+            if (!e.repeat && target) props.open(target.id);
           }
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -208,13 +243,17 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
               : Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
             if (next >= limit) setLimit(limit + 30);
             if (next === current) {
-              list.current?.children[current]?.scrollIntoView({ block: "nearest" });
+              rowsRef.current?.children[current]?.scrollIntoView({ block: "nearest" });
               return;
             }
             scrollRequested.current = true;
             cursor.select(matches[next].id);
           }
         }}/>
+      {query && <button type="button" className="query-clear" aria-label="清除搜索" title="清除搜索"
+        onClick={() => { setQuery(""); reset(); input.current?.focus({ preventScroll: true }); }}>
+        <X size={16} aria-hidden="true"/>
+      </button>}
     </div>
     <div className="session-filters">
       <OriginSwitch label="搜索来源" value={props.sessions.origin} onChange={next => {
@@ -237,15 +276,37 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         </>}
       </>}
       <span role="status">{!target && (cursor.lost
-        ? matches.length ? "原会话已移出结果，请按 ↓ 或点选会话" : "原会话已移出结果，请调整搜索条件"
-        : "没有可选会话")}</span>
+        ? matches.length ? "原会话已移出结果，请按 ↓ 或点选会话" : (fallbackSummary(fallbacks.actions) || "原会话已移出结果，请调整搜索条件")
+        : (fallbackSummary(fallbacks.actions) || "没有可选会话"))}</span>
     </div>
     {props.sessions.temporary && <small>偏好仅在本标签页生效</small>}
     <div className="modal-results session-results" ref={list}>
-      {matches.slice(0, limit).map((item, i) => <div key={item.id} className={current === i ? "is-cursor" : ""}>
-        {headings.has(item.id) && <h3 className="session-result-group">{headings.get(item.id)}</h3>}
-        <SessionRow {...props} item={item} />
-      </div>)}
+      {fallbacks.pinned && fallbacks.actions.length > 0 && (
+        <div className="session-fallbacks" role="region" aria-label="其他范围匹配">
+          <div className="session-fallback-actions">
+            {fallbacks.actions.map(action => (
+              <button type="button" key={action.id} className="btn btn-ghost session-fallback-btn"
+                onClick={() => applyFallback(action.target)}>
+                {action.label}（{action.count} 条）
+              </button>
+            ))}
+          </div>
+          <p className="session-fallback-note">
+            {matches.length > 0
+              ? "当前范围已出现新结果（排在下方）"
+              : fallbacks.actions.some(a => a.shared)
+                ? "切换来源会同步侧栏筛选"
+                : "点击切到对应范围，保留当前搜索词"}
+          </p>
+        </div>
+      )}
+      <div ref={rowsRef}>
+        {matches.slice(0, limit).map((item, i) => <div key={item.id} className={current === i ? "is-cursor" : ""}>
+          {headings.has(item.id) && <h3 className="session-result-group">{headings.get(item.id)}</h3>}
+          <SessionRow {...props} item={item} unpinRemoves={filter === "置顶"}
+            onRemoved={() => input.current?.focus({ preventScroll: true })} />
+        </div>)}
+      </div>
       {!matches.length && <div className="modal-hint">{query ? "没有匹配的会话" : "暂无相关会话"}</div>}
       {matches.length > limit && <button className="ask-more" onClick={() => setLimit(limit + 30)}>再显示 {Math.min(30, matches.length - limit)} 条</button>}
     </div>

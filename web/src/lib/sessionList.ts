@@ -131,3 +131,101 @@ export function groupSessions(entries: SessionEntry[], view: SessionView, forPic
   }
   return result;
 }
+
+export type SessionOrigin = "manual" | "automatic" | "all";
+
+export interface SessionFallbackTarget {
+  origin?: SessionOrigin;
+  filter?: SessionFilter;
+  clearScope?: boolean;
+}
+
+export interface SessionFallbackItem {
+  id: string;
+  label: string;
+  count: number;
+  target: SessionFallbackTarget;
+  shared?: boolean;
+}
+
+const originNames: Record<SessionOrigin, string> = { manual: "人工触发", automatic: "平台派生", all: "全部" };
+const partitionFilters: readonly SessionFilter[] = ["最近", "历史", "已隐藏"];
+
+export function sessionFallbacks(
+  allEntries: readonly SessionEntry[],
+  current: { origin: SessionOrigin; filter: SessionFilter; scopeKey?: string; query: string },
+): SessionFallbackItem[] {
+  const { origin, filter, scopeKey, query } = current;
+  const trimmed = query.trim();
+  if (!trimmed && !scopeKey) return [];
+
+  const inOrigin = (o: SessionOrigin) =>
+    o === "all" ? [...allEntries] : allEntries.filter(row => !!row.automatic === (o === "automatic"));
+  const scopedItems = (rows: SessionEntry[], f: SessionFilter) => {
+    if (!scopeKey) return rows;
+    return groupSessions(filterSessions(rows, f, ""), "projects", true).find(g => g.key === scopeKey)?.items ?? [];
+  };
+
+  const candidates: SessionFallbackItem[] = [];
+  const sameOrigin = inOrigin(origin);
+
+  // 1. Smallest expansion: clear project scope within the same origin and filter.
+  if (scopeKey) {
+    const allProjectsCount = filterSessions(sameOrigin, filter, query).length;
+    if (allProjectsCount > 0) {
+      candidates.push({
+        id: "scope:all",
+        label: "切到「所有项目」",
+        count: allProjectsCount,
+        target: { clearScope: true },
+      });
+    }
+  }
+
+  // 2. Same origin, other disjoint status partitions (最近 / 历史 / 已隐藏).
+  for (const nextFilter of partitionFilters) {
+    if (nextFilter === filter) continue;
+    const withinScope = scopeKey ? filterSessions(scopedItems(sameOrigin, nextFilter), nextFilter, query).length : 0;
+    if (withinScope > 0) {
+      candidates.push({
+        id: `filter:${nextFilter}`,
+        label: `切到「${nextFilter}」`,
+        count: withinScope,
+        target: { filter: nextFilter },
+      });
+      continue;
+    }
+    const acrossOrigin = filterSessions(sameOrigin, nextFilter, query).length;
+    if (acrossOrigin > 0) {
+      candidates.push({
+        id: scopeKey ? `filter-all:${nextFilter}` : `filter:${nextFilter}`,
+        label: scopeKey ? `切到「所有项目 · ${nextFilter}」` : `切到「${nextFilter}」`,
+        count: acrossOrigin,
+        target: scopeKey ? { filter: nextFilter, clearScope: true } : { filter: nextFilter },
+      });
+    }
+  }
+
+  // 3. Cross-origin recovery when the user actively typed a search keyword.
+  if (trimmed && origin !== "all") {
+    const otherOrigin: SessionOrigin = origin === "manual" ? "automatic" : "manual";
+    const otherEntries = inOrigin(otherOrigin);
+    const orderedBuckets: SessionFilter[] = partitionFilters.includes(filter)
+      ? [filter, ...partitionFilters.filter(f => f !== filter)]
+      : [...partitionFilters];
+    for (const nextFilter of orderedBuckets) {
+      const count = filterSessions(otherEntries, nextFilter, query).length;
+      if (count > 0) {
+        candidates.push({
+          id: `origin:${otherOrigin}:${nextFilter}`,
+          label: `切到「${originNames[otherOrigin]} · ${nextFilter}」`,
+          count,
+          shared: true,
+          target: { origin: otherOrigin, filter: nextFilter, clearScope: true },
+        });
+      }
+    }
+  }
+
+  return candidates;
+}

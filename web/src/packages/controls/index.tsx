@@ -43,6 +43,14 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+export {
+  emptyFallbackState,
+  fallbackSummary,
+  reconcileFallbacks,
+  selectFallbacks,
+  type FallbackCandidate,
+  type FallbackState,
+} from "./searchFallback";
 
 export function QueryField({ input, label, placeholder, value, onChange, className }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;
