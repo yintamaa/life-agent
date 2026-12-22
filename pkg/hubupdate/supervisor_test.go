@@ -20,7 +20,11 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == WorkerArg {
 		if err := RunWorker(func(ctx context.Context, w *Worker) error {
+			w.Entry = "test-entry"
 			if w.Role == Check {
+				if os.Remove(w.Config+".missing") == nil {
+					w.Entry = ""
+				}
 				if _, err := os.Stat(w.Config + ".invalid"); err == nil {
 					return errors.New("incompatible")
 				}
@@ -118,6 +122,14 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 	}
 	check(failed)
 	os.Remove(cfg + ".invalid")
+	if err := os.WriteFile(cfg+".missing", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	incomplete, err := Command(ctx, dir, "upgrade")
+	if err == nil || incomplete.Hub == nil || *incomplete.Hub != *first.Hub {
+		t.Fatal(incomplete, err)
+	}
+	check(incomplete)
 	if err := os.WriteFile(cfg+".busy", nil, 0600); err != nil {
 		t.Fatal(err)
 	}

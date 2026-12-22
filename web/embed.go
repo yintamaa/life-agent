@@ -5,6 +5,7 @@ import (
 	"embed"
 	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -41,4 +42,33 @@ func (p preview) Open(name string) (fs.File, error) {
 		}
 	}
 	return p.base.Open(name)
+}
+
+// Entry identifies the current Vite build. A plain backend build made from
+// a fresh checkout may contain only dist/.gitkeep. Never replace a working
+// frontend with an incomplete bundle during a Hub handover.
+func Entry(files fs.FS) string {
+	data, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		return ""
+	}
+	var script string
+	style := false
+	assets := regexp.MustCompile(`(?:href|src)="(?:\.)?/(assets/index-[a-zA-Z0-9_-]+\.(?:js|css))"`)
+	for _, match := range assets.FindAllSubmatch(data, -1) {
+		path := string(match[1])
+		info, err := fs.Stat(files, path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return ""
+		}
+		if strings.HasSuffix(path, ".js") {
+			script = path
+		} else {
+			style = true
+		}
+	}
+	if !style {
+		return ""
+	}
+	return script
 }

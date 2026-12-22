@@ -2,7 +2,7 @@
 
 项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)为「小刺 Moki」（英文为「Moki」），与「小刺」助理会话区分。`life-agent`、`lifeagent` 和 `LifeAgent` 仍用于仓库、命令、工程、应用标识、存储和协议，避免破坏升级与配对。见 [TASK-128](../../tasks/context/TASK-128.md)。
 
-仓库改名需单独迁移。Android 0.5.0 的 [更新入口](../../android/app/src/main/java/io/github/yintamaa/lifeagent/UpdateActivity.kt)将仓库地址传给 [AppUpdates](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)，逐字比较两个附件下载地址。[下载站](../../site/downloads/__init__.py)也核对地址。[GitHub 改名规则](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)不包含 Pages 项目站点的跳转。改名前先准备兼容旧地址的过渡版和独立下载入口，验证旧安装包、二维码、iOS 版本检查与发布流程，不因更换展示名称改变软件包身份。
+仓库改名需单独迁移。Android 0.5.0 和 0.6.0 的 [更新入口](../../android/app/src/main/java/io/github/yintamaa/lifeagent/UpdateActivity.kt)将仓库地址传给 [AppUpdates](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)，逐字比较两个附件下载地址。[下载站](../../site/downloads/__init__.py)也核对地址。[GitHub 改名规则](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)不包含 Pages 项目站点的跳转。改名前先准备兼容旧地址的过渡版和独立下载入口，验证旧安装包、二维码、iOS 版本检查与发布流程，不因更换展示名称改变软件包身份。
 
 最近整理：2026-12-23
 
@@ -12,7 +12,7 @@
 
 [工作台默认思考等级](../../tasks/context/TASK-138.md) 在「设置 → 工作台规则」里按工具保存，会话单独选择优先，空值恢复工具默认。生效顺序、排队与原窗口边界见[协同设计](../design-agents.md#工作台默认思考等级)。
 
-本机改动通过验证后及时更新工作台。Hub 默认把 `web/dist` 嵌入程序，替换 `bin/lifeagent` 后已启动的进程仍会提供旧页面和旧接口。发布前将运行版本、磁盘版本和待发功能逐项核对，保留实际运行版供回退。等任务、排队、审批和配对空闲后切换，在原入口复查服务资源、接口、节点和会话。仅替换文件或刷新浏览器不能证明上线。各次切换脚本只适用于对应的前后版本，见[合并上线记录](../../tasks/context/TASK-132.md)。
+本机改动通过验证后及时更新工作台。Hub 默认把 `web/dist` 嵌入程序，替换 `bin/lifeagent` 后已启动的进程仍会提供旧页面和旧接口。发布前将运行版本、磁盘版本和待发功能逐项核对，保留实际运行版供回退。从单进程首次迁移或更换 Node 时，先清空在跑任务、排队、待发、审批和临时配对。分离后按[更新工作台](../guide.md#更新工作台)只热换 Hub，可保留在跑任务。用 `make hub-status` 对照切换前后 Hub 与 Node 的进程号、版本及页面入口，再在原入口复查资源、接口、节点和会话。进程交接和失败恢复见 [TASK-161](../../tasks/context/TASK-161.md)。仅替换文件或刷新浏览器不能证明上线。各次切换脚本只适用于对应的前后版本，见[合并上线记录](../../tasks/context/TASK-132.md)。
 
 后台同步按同名分支备份，无法保证任务分支的运行版本进入主线。先核对运行进程映射的文件，再用 `go version -m bin/lifeagent` 查构建提交及工作区是否干净。执行 `git fetch origin main` 后用 `git merge-base --is-ancestor <构建提交> FETCH_HEAD` 检查远端是否包含该提交。若构建时有未提交改动，还需独立重建并比对实际资源。见 [TASK-139](../../tasks/context/TASK-139.md)。
 

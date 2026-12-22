@@ -307,6 +307,16 @@ func TestHubOnlyStepsBlockPlannedSwap(t *testing.T) {
 	m := New(nil)
 	m.delivery.active = map[string]context.CancelFunc{"verify": func() {}}
 	ok := func() error { return nil }
+	m.inputMu.Lock()
+	if m.PrepareHubUpgrade(ok) == nil || m.updating {
+		t.Fatal("interrupted an input dispatch")
+	}
+	m.inputMu.Unlock()
+	m.automationMu.Lock()
+	if m.PrepareHubUpgrade(ok) == nil || m.updating {
+		t.Fatal("interrupted the scheduler")
+	}
+	m.automationMu.Unlock()
 	if m.PrepareHubUpgrade(ok) == nil || m.updating {
 		t.Fatal("interrupted delivery")
 	}
@@ -324,4 +334,38 @@ func TestHubOnlyStepsBlockPlannedSwap(t *testing.T) {
 	}
 	m.queueDelivery(t.Context(), store.WorkflowRun{ID: "late"})
 	m.queuePack(t.Context(), store.WorkflowRun{ID: "late"})
+}
+
+func TestLocalInputAtHandover(t *testing.T) {
+	ctx := t.Context()
+	rt := &liveLocalRuntime{started: make(chan agent.Spec, 4)}
+	r := newLocalRig(t, rt)
+	task, err := r.m.Create(ctx, CreateReq{Node: "desktop", Workspace: "repo", Runtime: "codex", Instruction: "original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, r.m.store, task.ID, store.TaskIdle)
+	// The terminal event is durable, but the dispatch has not acquired
+	// inputMu when the old Hub agrees to stop.
+	p := &PendingInput{ID: "scheduled", Text: "one follow-up"}
+	if err := r.m.saveInput(ctx, task.ID, p); err != nil {
+		t.Fatal(err)
+	}
+	r.m.pendingInputs.Store(task.ID, p)
+	if err := r.m.PrepareHubUpgrade(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	r.m.finishInput(task.ID, p, node.StateIdle)
+	r.close()
+	if len(rt.started) != 1 {
+		t.Fatal("old Hub started the next turn")
+	}
+	r.open()
+	waitFor(t, "follow-up dispatched", func() bool { return len(rt.started) == 2 })
+	waitStatus(t, r.m.store, task.ID, store.TaskIdle)
+	r.close()
+	r.open()
+	if len(rt.started) != 2 || r.m.TaskControls(ctx, task).Pending != nil {
+		t.Fatal("follow-up lost or duplicated")
+	}
 }

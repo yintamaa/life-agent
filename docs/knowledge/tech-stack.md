@@ -2,6 +2,8 @@
 
 ## 能力包的移植与验收
 
+**Hub 进程交接**由 [pkg/hubupdate](../../pkg/hubupdate) 提供，仅需 Go 标准库，适用于 macOS 和 Linux。宿主主程序遇到 `hubupdate.WorkerArg` 时调用 `hubupdate.RunWorker(runWorker)`，正常启动调用 `hubupdate.Supervise(ctx, tcp, hubupdate.Options{DataDir: dir, Config: cfg, Executable: exe, NodeEnabled: true})`。本机管理端调用 `hubupdate.Command(ctx, dir, "status")` 或传入 `upgrade`、`rollback`。包负责监听句柄、私有控制通道、程序快照、就绪握手、单实例和失败回退。宿主提供配置检查和子进程环境，分别实现 Check、Node、Hub，接入 `Worker.HTTP`、`Worker.Link`，设置页面标识 `Entry`、交接前检查 `BeforeUpgrade`，对账完成后调用 `Ready()`。跨版本须兼容已有存储和节点协议。见 [宿主入口](../../cmd/lifeagent/workers.go) 和 [交接约束](../design-agents.md#运行中热更新-hub)。独立验证用 `make test-packages`，集成验证用 `go test ./cmd/lifeagent -run TestHotUpgrade`。
+
 **界面语言**由 [@life-agent/language](../../web/src/packages/language/index.tsx) 提供。React 18 及以上和 lucide-react 沿用宿主依赖。宿主启动前调用 `initLanguage({ "今天": "Today" })`，根组件订阅 `useLanguage()` 并设置文档语言和标题，标题栏放 `<LanguageButton/>`，全局放一次 `<LanguageNotice/>`。文案通过 `tr("今天")` 或 `tr("剩余 {0}", value)` 在渲染时取值。无 React 的入口为 `@life-agent/language/locale`。宿主注入 [英文文案](../../web/src/i18n/en.ts)，传入的消息、设备名等值不作翻译。无脚本框架的 `pkg/pairpanel` 用显式标记维护自己的界面文字。两者共享同源本地存储键 `life-agent.language.v1`，取值 `zh-CN` 或 `en`。无需外部翻译服务。在 `web/` 运行 `node --experimental-strip-types --test tests/language.test.mjs tests/capabilities.test.mjs` 检查本地存储、文案参数和独立打包。
 
 **用量统计**沿用标准库包 `pkg/agent`。调用 `report := agent.NewUsageReport(now)`，在 `[report.Since(), now]` 内对每条已去重的 `result` 或 `usage` 调用 `report.Add(at, node, workspace, agent.ReadUsage(payload, runtime))`。宿主负责鉴权、回执持久化、远端重放去重和选择时区。只读 `GET /api/usage` 按 Hub 自然日、小时、工具、模型、工作区和节点合并，不返回正文、路径或会话 ID。旧小刺可切换运行时，无法确认的归属留空。新节点记录本轮运行时及可获知的模型，缺少工具回传时采用本轮配置。

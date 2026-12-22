@@ -26,9 +26,14 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/hubupdate"
+	"github.com/yintamaa/life-agent/web"
 )
 
 func hubCommand(args []string) error {
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		fmt.Fprintln(os.Stdout, "lifeagent hub status|upgrade|rollback [-config config.yaml]\nstatus    查看当前启动器、Hub 和本机 Node\nupgrade   从启动时的安装路径热换 Hub，执行任务继续\nrollback  切回本次运行保留的上一版 Hub，磁盘文件保持不变")
+		return nil
+	}
 	if len(args) == 0 {
 		return errors.New("lifeagent hub status|upgrade|rollback [-config config.yaml]")
 	}
@@ -116,6 +121,7 @@ func runWorker(ctx context.Context, w *hubupdate.Worker) error {
 	case hubupdate.Node:
 		return runLocalNode(ctx, w, cfg)
 	case hubupdate.Check:
+		w.Entry = web.Entry(web.Dist())
 		if _, err := triage.New(cfg.Triage); err != nil {
 			return err
 		}

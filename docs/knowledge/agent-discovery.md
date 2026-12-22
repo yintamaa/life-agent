@@ -4,7 +4,7 @@
 
 ## 源码首次启动
 
-从新 clone 执行 `make start` 或 `make run` 时，`lifeagent init -source` 会创建配置，Hub 在同一个进程启动本机 Node。在已提交的 Git 根目录上自动建立一个启用 worktree 的工作区，名称用实际目录名。首次可用 `PROJECT` 另选 Git 根目录。仅监听回环，默认只读发现本机活跃的外部会话，关闭原窗口控制与消息来源。已有配置原样保留。解压测试包没有可信 Git 项目，使用空白初始化和单独选项目的流程。
+从新 clone 执行 `make start` 或 `make run` 时，`lifeagent init -source` 会创建配置，同一启动器分别启动 Hub 和本机 Node。两者经本机专用连接通信，[热更新 Hub](../guide.md#更新工作台)保留 Node 和已运行的工具。在已提交的 Git 根目录上自动建立一个启用 worktree 的工作区，名称用实际目录名。首次可用 `PROJECT` 另选 Git 根目录。仅监听回环，默认只读发现本机活跃的外部会话，关闭原窗口控制与消息来源。已有配置原样保留。解压测试包没有可信 Git 项目，使用空白初始化和单独选项目的流程。
 
 [原窗口发现](../guide.md#外部会话)与工具初检相互独立。内置节点使用 `node.outside` 的 `disabled: false`、`live_only: true`、`control: false` 和 `local_only: true`。首次启动无需选工具或添加外部窗口所在项目。控制、回溯已停记录和向其他 Hub 分享需另行配置。切回本机时复用内置节点。旧配置未写 `local_only` 时保持原来的分享范围。
 

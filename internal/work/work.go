@@ -95,7 +95,7 @@ type Manager struct {
 	remoteMu sync.Mutex
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
 	automationMu sync.Mutex
-	updating     bool // guarded by automationMu
+	updating     bool // write under both automationMu and inputMu, read under either
 	packs        packRegistry
 	devMu        sync.Mutex
 	delivery     deliveryRunner

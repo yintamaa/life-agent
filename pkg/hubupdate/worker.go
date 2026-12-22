@@ -33,6 +33,8 @@ type Worker struct {
 	NodeEnabled, Open, Debug bool
 	Protocol                 int
 	HTTP, Link               net.Listener `json:"-"`
+	// Entry is a host-provided marker for the frontend supplied by this build.
+	Entry string `json:"-"`
 	// BeforeUpgrade runs only for a planned handover, never for a full
 	// shutdown. A refusal keeps the old Hub and its listeners intact.
 	BeforeUpgrade func() error `json:"-"`
@@ -41,6 +43,7 @@ type Worker struct {
 }
 
 type Identity struct {
+	Entry    string `json:"entry,omitempty"`
 	Role     string `json:"role"`
 	PID      int    `json:"pid"`
 	Version  string `json:"version"`
@@ -49,7 +52,7 @@ type Identity struct {
 
 // Ready must be called after the host has initialized its resources.
 func (w *Worker) Ready() error {
-	id := Identity{Role: w.Role, PID: os.Getpid(), Version: "dev", Protocol: protocol}
+	id := Identity{Entry: w.Entry, Role: w.Role, PID: os.Getpid(), Version: "dev", Protocol: protocol}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
 			switch s.Key {

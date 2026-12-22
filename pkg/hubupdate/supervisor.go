@@ -120,6 +120,9 @@ func (s *supervisor) command(op string) error {
 	}
 	old := s.hub
 	if old != nil {
+		if old.Entry != "" && check.Entry == "" {
+			return errors.New("候选版本缺少工作台页面，请完整构建后重试")
+		}
 		if err := old.prepare(); err != nil {
 			return fmt.Errorf("尚未切换 Hub: %w", err)
 		}

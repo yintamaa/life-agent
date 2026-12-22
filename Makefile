@@ -8,10 +8,22 @@ endif
 endif
 GO ?= go
 
-.PHONY: bundle start build web test test-packages run dev clean android android-test ios-test ios-source
+.PHONY: bundle start build hub-status upgrade rollback web test test-packages run dev clean android android-test ios-test ios-source
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
+
+HUB_CONFIG ?= config.yaml
+
+hub-status:           ## show supervisor, Hub and local Node versions
+	./bin/lifeagent hub status -config "$(HUB_CONFIG)"
+
+upgrade: hub-status   ## update the running Hub, keep all Node processes
+	$(MAKE) build
+	./bin/lifeagent hub upgrade -config "$(HUB_CONFIG)"
+
+rollback:             ## switch this running Hub back to the previous image
+	./bin/lifeagent hub rollback -config "$(HUB_CONFIG)"
 
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm build

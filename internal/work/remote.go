@@ -78,6 +78,7 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 		_ = old.conn.close(4001, "replaced by a newer connection")
 	}
 	if !link.recovery {
+		m.resumePendingInputs(link.name)
 		m.resumeTeams()
 	}
 	defer m.Detach(link)

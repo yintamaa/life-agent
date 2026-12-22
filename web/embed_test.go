@@ -19,3 +19,19 @@ func TestPreviewOverlay(t *testing.T) {
 		t.Fatal("unrelated path exposed")
 	}
 }
+
+func TestEntryRejectsIncompleteBundle(t *testing.T) {
+	files := fstest.MapFS{"index.html": {Data: []byte(`<script src="/assets/index-run.js"></script><link href="./assets/index-theme.css">`)}}
+	if Entry(files) != "" {
+		t.Fatal("missing files")
+	}
+	files["assets/index-run.js"] = &fstest.MapFile{Data: []byte("ok")}
+	files["assets/index-theme.css"] = &fstest.MapFile{}
+	if Entry(files) != "" {
+		t.Fatal("empty stylesheet")
+	}
+	files["assets/index-theme.css"].Data = []byte("ok")
+	if got := Entry(files); got != "assets/index-run.js" {
+		t.Fatal(got)
+	}
+}

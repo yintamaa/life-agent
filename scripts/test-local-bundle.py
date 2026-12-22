@@ -70,6 +70,22 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                         assert "本机接入状态" in panel_html and "仅用于电脑节点" not in panel_html
                 else:
                     assert state["Active"] == "local" and state["Status"] == "已连接"
+        def control(op):
+            raw = subprocess.check_output([exe, "hub", op], cwd=root, env=env, timeout=30)
+            return json.loads(raw)
+
+        before = control("status")
+        assert before["supervisor"] == proc.pid and before["hub"]["entry"].endswith(".js")
+        assert before["node"]["pid"] != before["hub"]["pid"]
+        for op in ("upgrade", "rollback"):
+            after = control(op)
+            assert after["node"] == before["node"] and after["supervisor"] == proc.pid
+            assert after["hub"]["pid"] != before["hub"]["pid"] and after["rollback_available"]
+            with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=3) as response:
+                assert json.load(response)[0]["local"]
+            with http.open(f"http://127.0.0.1:{port}/", timeout=3) as response:
+                assert after["hub"]["entry"] in response.read().decode()
+            before = after
         assert cfg.read_text() == saved
     finally:
         proc.terminate()
