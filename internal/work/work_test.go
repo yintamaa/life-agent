@@ -246,8 +246,16 @@ func TestPresetsAndNotices(t *testing.T) {
 	}
 	waitStatus(t, st, task.ID, store.TaskWaiting)
 	pend, _ := st.ListApprovals(ctx, task.ID, true)
-	_, _ = m.Decide(ctx, pend[0].ID, true, "phone")
+	if _, err := m.Decide(ctx, pend[0].ID, true, "phone"); err != nil {
+		t.Fatal(err)
+	}
 	waitStatus(t, st, task.ID, store.TaskIdle)
+	// The durable state change precedes the task_done callback.
+	waitFor(t, "completion notice", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(notices) >= 2
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	if len(notices) != 2 || notices[0].Kind != "approval" || notices[0].ID != pend[0].ID || notices[1].Kind != "task_done" || notices[1].TaskID != task.ID {

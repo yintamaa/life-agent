@@ -34,7 +34,8 @@ type Worker struct {
 	Protocol                 int
 	HTTP, Link               net.Listener `json:"-"`
 	// Entry is a host-provided marker for the frontend supplied by this build.
-	Entry string `json:"-"`
+	Entry   string `json:"-"`
+	Preview bool   `json:"-"`
 	// BeforeUpgrade runs only for a planned handover, never for a full
 	// shutdown. A refusal keeps the old Hub and its listeners intact.
 	BeforeUpgrade func() error `json:"-"`
@@ -44,15 +45,23 @@ type Worker struct {
 
 type Identity struct {
 	Entry    string `json:"entry,omitempty"`
+	Preview  bool   `json:"preview,omitempty"`
 	Role     string `json:"role"`
 	PID      int    `json:"pid"`
 	Version  string `json:"version"`
 	Protocol int    `json:"protocol"`
 }
 
+// Older workers send only the embedded fields. A rejected candidate can
+// return its diagnostic over the same local pipe without simulating readiness.
+type startupReply struct {
+	Identity
+	Error string `json:"error,omitempty"`
+}
+
 // Ready must be called after the host has initialized its resources.
 func (w *Worker) Ready() error {
-	id := Identity{Entry: w.Entry, Role: w.Role, PID: os.Getpid(), Version: "dev", Protocol: protocol}
+	id := Identity{Entry: w.Entry, Preview: w.Preview, Role: w.Role, PID: os.Getpid(), Version: "dev", Protocol: protocol}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
 			switch s.Key {
@@ -133,7 +142,15 @@ func RunWorker(run func(context.Context, *Worker) error) error {
 			}
 		}
 	}()
-	return run(ctx, &w)
+	err := run(ctx, &w)
+	if err != nil {
+		select {
+		case <-w.initialized:
+		default:
+			_ = json.NewEncoder(w.ready).Encode(startupReply{Error: err.Error()})
+		}
+	}
+	return err
 }
 
 type child struct {
@@ -232,9 +249,14 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 	if err = r.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
 		return abort(err)
 	}
-	if err = json.NewDecoder(r).Decode(&c.Identity); err != nil {
+	var reply startupReply
+	if err = json.NewDecoder(r).Decode(&reply); err != nil {
 		return abort(err)
 	}
+	if reply.Error != "" {
+		return abort(errors.New(reply.Error))
+	}
+	c.Identity = reply.Identity
 	if c.Protocol != protocol || c.Role != role || c.PID != cmd.Process.Pid {
 		return abort(errors.New("进程协议不兼容"))
 	}

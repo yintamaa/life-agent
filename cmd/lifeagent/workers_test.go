@@ -35,6 +35,7 @@ func TestHotUpgrade(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("LIFEAGENT_FEISHU_PERSONAL_TOKEN", "test")
 	t.Setenv("LIFEAGENT_GITHUB_TOKEN", "test")
+	t.Setenv("LIFEAGENT_UX_PREVIEW", t.TempDir())
 	write := func(path, data string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(data), 0700); err != nil {
@@ -63,7 +64,7 @@ func TestHotUpgrade(t *testing.T) {
 	}
 	db.Close()
 	write("agy", `#!/bin/sh
-test -z "$LIFEAGENT_FEISHU_PERSONAL_TOKEN$LIFEAGENT_GITHUB_TOKEN" || exit 9
+test -z "$LIFEAGENT_FEISHU_PERSONAL_TOKEN$LIFEAGENT_GITHUB_TOKEN$LIFEAGENT_UX_PREVIEW" || exit 9
 case "$1" in
 --version) echo 'agy 1.6.2';;
 login) exit 0;;
@@ -121,7 +122,7 @@ node:
 	}
 	var first hubupdate.Status
 	wait("waiting for processes", func() bool { var err error; first, err = hubupdate.Command(ctx, dir, "status"); return err == nil })
-	if first.Node == nil || first.Hub == nil || first.Node.PID == first.Hub.PID {
+	if first.Node == nil || first.Hub == nil || first.Node.PID == first.Hub.PID || !first.Hub.Preview || first.Node.Preview {
 		t.Fatal(first)
 	}
 	client := http.Client{Timeout: 10 * time.Second}
@@ -183,13 +184,18 @@ node:
 	if err == nil || rejected.Hub.PID != first.Hub.PID {
 		t.Fatal("accepted a node identity change")
 	}
+	write("config.yaml", cfg+"extensions:\n  - {enabled: true, dir: missing-extension}\n")
+	rejected, err = hubupdate.Command(ctx, dir, "upgrade")
+	if err == nil || !strings.Contains(err.Error(), "扩展配置无效") || rejected.Hub == nil || *rejected.Hub != *first.Hub {
+		t.Fatal("a missing extension must fail before stopping the old Hub", rejected, err)
+	}
 	write("config.yaml", cfg)
 	for _, op := range []string{"upgrade", "rollback"} {
 		after, err := hubupdate.Command(ctx, dir, op)
 		if err != nil || after.Hub.PID == first.Hub.PID || after.Node.PID != first.Node.PID {
 			t.Fatal(after, err)
 		}
-		for _, ua := range []string{"", "LifeAgentAndroid/0.5.0", "LifeAgentIOS/0.3.0"} {
+		for _, ua := range []string{"", "LifeAgentAndroid/0.5.0", "LifeAgentIOS/0.3.0", "LifeAgentAndroid/0.6.0", "LifeAgentIOS/0.4.0"} {
 			cur := read(ua)
 			if cur.Status != store.TaskRunning || cur.SessionID != task.SessionID || cur.Controls.Pending == nil || cur.Controls.Pending.ID != held.ID {
 				t.Fatal("lost turn or pending input", ua)

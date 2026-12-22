@@ -6,6 +6,8 @@
 
 「更多」顶部显示小刺 Moki。已配对的工作台可直接[查看回复配图](guide.md#查看回复里的图片)，点图片放大，点右上角关闭回到原会话。图片沿用已配对的工作台连接，无需授予照片权限。
 
+[主线检查](../.github/workflows/task-delivery.yml) 默认用 Apple Silicon。若托管执行机未分配，可单独重试 iOS 作业。第二次尝试用 Intel 的 macOS 15，第三次回到 Apple Silicon。两者运行同一份构建、单测和模拟器验收。排查架构相关问题时应在原架构复验，记录运行环境。参见 [GitHub 托管执行机](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
+
 ## 检查更新
 
 iOS 0.2.2 起，首次打开和重新配对时点欢迎页的「检查更新 · 版本号」。已连接时点「更多 → 手机设置 → 检查更新」，断线时可从错误页检查。手机会对照公开主线工程的版本号和构建号，无需配对或相机授权。网络异常可重试，关闭后可继续配对。

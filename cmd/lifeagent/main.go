@@ -281,6 +281,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	stats := map[string]*connector.Status{}
 	files := web.Dist()
 	worker.Entry = web.Entry(files)
+	worker.Preview = web.PreviewEnabled(files)
 	srv := api.NewServer(st, byID, stats, files)
 	srv.GitHubToken = githubToken
 	srv.Auth = api.NewAuthenticator(cfg.Auth)

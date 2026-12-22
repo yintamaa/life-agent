@@ -21,6 +21,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/config"
 	"github.com/yintamaa/life-agent/internal/connector/feishu"
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/pairlink"
 	"github.com/yintamaa/life-agent/internal/triage"
@@ -54,6 +55,9 @@ func hubCommand(args []string) error {
 	status, err := hubupdate.Command(ctx, cfg.DataDir, args[0])
 	if status.Supervisor != 0 {
 		_ = json.NewEncoder(os.Stdout).Encode(status)
+		if status.Hub != nil && status.Hub.Preview {
+			fmt.Fprintln(os.Stderr, "工作台已启用 LIFEAGENT_UX_PREVIEW，本机预览文件会覆盖程序内的页面。请核对实际页面资源。")
+		}
 	}
 	return err
 }
@@ -86,7 +90,8 @@ func launch(ctx context.Context, cfgPath string, openPage, projectMode, debug bo
 		return err
 	}
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, "LIFEAGENT_GITHUB_TOKEN=") || strings.HasPrefix(kv, feishu.PersonalTokenEnv+"=")
+		return strings.HasPrefix(kv, "LIFEAGENT_GITHUB_TOKEN=") || strings.HasPrefix(kv, feishu.PersonalTokenEnv+"=") ||
+			strings.HasPrefix(kv, "LIFEAGENT_UX_PREVIEW=")
 	})
 	return hubupdate.Supervise(ctx, listener.(*net.TCPListener), hubupdate.Options{
 		DataDir: cfg.DataDir, Config: cfgPath, Executable: exe, Open: openPage, Debug: debug, NodeEnabled: cfg.Node.Enabled, NodeEnv: env,
@@ -121,9 +126,14 @@ func runWorker(ctx context.Context, w *hubupdate.Worker) error {
 	case hubupdate.Node:
 		return runLocalNode(ctx, w, cfg)
 	case hubupdate.Check:
-		w.Entry = web.Entry(web.Dist())
+		w.Entry = web.Entry(web.Embedded())
 		if _, err := triage.New(cfg.Triage); err != nil {
 			return err
+		}
+		// Load validates manifests and executable paths without starting
+		// connectors or opening the application database.
+		if _, err := extension.Load(cfg.Extensions, filepath.Dir(w.Config), cfg.DataDir); err != nil {
+			return fmt.Errorf("扩展配置无效: %w", err)
 		}
 		m := work.New(nil)
 		m.Presets = cfg.Agents

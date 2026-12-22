@@ -47,9 +47,13 @@ func TestPackExampleCancelDuringRead(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("plugin did not receive the request")
+			current, err := manager.store.WorkflowRun(ctx, run.ID)
+			t.Fatalf("plugin did not receive the request: state=%s reason=%q lookup=%v", current.State, current.Error, err)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if manager.PrepareHubUpgrade(func() error { return nil }) == nil {
+		t.Fatal("Hub accepted a handover during a running plugin read")
 	}
 	stopped, err := manager.WorkflowAction(ctx, run.ID, "cancel", run.Revision)
 	if err != nil {
@@ -59,5 +63,8 @@ func TestPackExampleCancelDuringRead(t *testing.T) {
 	current, err := manager.store.WorkflowRun(ctx, run.ID)
 	if err != nil || current.State != "cancelled" || current.Revision != stopped.Revision || current.Pack.Result != "" || time.Now().After(deadline) {
 		t.Fatal("cancel did not interrupt the active read", current, err)
+	}
+	if err := manager.PrepareHubUpgrade(func() error { return nil }); err != nil {
+		t.Fatal("cancelled plugin still blocks a handover", err)
 	}
 }

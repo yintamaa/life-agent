@@ -12,18 +12,30 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// Dist returns the built frontend, rooted at dist/.
-func Dist() fs.FS {
+// Embedded returns only the files shipped in this executable.
+func Embedded() fs.FS {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {
 		panic(err)
 	}
+	return sub
+}
+
+// Dist returns the frontend served by the Hub, including any local preview.
+func Dist() fs.FS {
+	sub := Embedded()
 	if path := os.Getenv("LIFEAGENT_UX_PREVIEW"); path != "" {
 		if root, err := os.OpenRoot(path); err == nil {
 			return preview{base: sub, dir: root.FS()}
 		}
 	}
 	return sub
+}
+
+// PreviewEnabled reports whether a local directory can override the bundle.
+func PreviewEnabled(files fs.FS) bool {
+	_, ok := files.(preview)
+	return ok
 }
 
 // Local preview can publish a verified bundle without restarting running agents.

@@ -2,9 +2,29 @@ package web
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 )
+
+func TestPreviewIsSeparateFromInstalledBundle(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LIFEAGENT_UX_PREVIEW", dir)
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("local-only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := Dist()
+	got, err := fs.ReadFile(files, "index.html")
+	if err != nil || string(got) != "local-only" || !PreviewEnabled(files) {
+		t.Fatal("expected a local preview", err)
+	}
+	embedded := Embedded()
+	got, _ = fs.ReadFile(embedded, "index.html")
+	if string(got) == "local-only" || PreviewEnabled(embedded) {
+		t.Fatal("preview masked the installed bundle")
+	}
+}
 
 func TestPreviewOverlay(t *testing.T) {
 	p := preview{base: fstest.MapFS{"assets/index-old.js": {Data: []byte("old")}}, dir: fstest.MapFS{

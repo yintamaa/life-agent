@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -117,7 +118,7 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	failed, err := Command(ctx, dir, "upgrade")
-	if err == nil || failed.Hub == nil || *failed.Hub != *first.Hub {
+	if err == nil || !strings.Contains(err.Error(), "incompatible") || failed.Hub == nil || *failed.Hub != *first.Hub {
 		t.Fatal(failed, err)
 	}
 	check(failed)
