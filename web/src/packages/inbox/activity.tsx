@@ -1,5 +1,5 @@
 import { tr, locale } from "@life-agent/language/locale";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, CheckCheck, RefreshCw, Search } from "lucide-react";
 import "./activity.css";
 
@@ -50,6 +50,21 @@ export interface ActivityProps {
   onRefresh: () => Promise<void>;
   onCreate: () => void;
 }
+
+// The parent owns navigation, read markers and any secondary actions.
+export function ActivityContent({ status, title, trailing, summary, source, time }: {
+  status: ReactNode; title: ReactNode; trailing?: ReactNode; summary?: string; source: string; time: ReactNode;
+}) {
+  return <>
+    {status}
+    <strong>{title}</strong>
+    {trailing}
+    {summary && <span className="activity-summary">{summary}</span>}
+    <span className="activity-source">{source}</span>
+    {time}
+  </>;
+}
+
 export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: ActivityProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, search] = useState("");
@@ -97,12 +112,11 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
         const isNew = !seen.has(marker(row));
         return <div role="listitem" key={row.id}>
           <button className="activity-item" type="button" onClick={() => { mark([row]); onOpen(row.id); }}>
-            <span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label={tr("本机未读")}/>}{tr(titles[row.kind])}</span>
-            <strong>{row.title}</strong>
-            <ArrowUpRight size={16}/>
-            {row.summary && <span className="activity-summary">{row.preview ?? row.summary}</span>}
-            <span className="activity-source">{row.automatic && tr("自动任务 ·") + " "}{row.source}</span>
-            {Number.isFinite(+date) && <time dateTime={row.time}>{date.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}
+            <ActivityContent
+              status={<span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label={tr("本机未读")}/>}{tr(titles[row.kind])}</span>}
+              title={row.title} trailing={<ArrowUpRight size={16}/>} summary={row.summary ? row.preview ?? row.summary : undefined}
+              source={(row.automatic ? tr("自动任务 ·") + " " : "") + row.source}
+              time={Number.isFinite(+date) && <time dateTime={row.time}>{date.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}/>
           </button>
         </div>;
       })}
