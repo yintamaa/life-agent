@@ -17,28 +17,48 @@ export async function collect(id: string, text: string, conversation: string, so
   return result?.notice ?? "已加入待办";
 }
 
+function normalize(rows: Entry[]): Entry[] {
+  return rows.map((row) => ({
+    ...row,
+    tasks: row.tasks.map((task) => ({
+      ...task,
+      status: STATUS[task.status as TaskStatus]?.label ?? task.status,
+    })),
+  }));
+}
+
 function usePersonal() {
   const [items, setItems] = useState<Entry[]>();
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const seq = useRef(0);
-  const load = useCallback(async () => {
+  const fetchItems = useCallback(async () => {
     const ticket = ++seq.current;
+    setLoading(true);
     try {
-      const rows = await req<Entry[]>(path);
-      if (ticket !== seq.current) return;
-      setItems(rows.map(row => ({ ...row, tasks: row.tasks.map(task => ({
-        ...task, status: STATUS[task.status as TaskStatus]?.label ?? task.status,
-      })) })));
-      setError("");
-    } catch (e) { if (ticket === seq.current) setError((e as Error).message); }
+      const rows = normalize(await req<Entry[]>(path));
+      if (ticket === seq.current) {
+        setItems(rows);
+        setError("");
+      }
+      return rows;
+    } catch (e) {
+      if (ticket === seq.current) setError((e as Error).message);
+      throw e;
+    } finally {
+      if (ticket === seq.current) setLoading(false);
+    }
   }, []);
+  const load = useCallback(async () => {
+    try { await fetchItems(); } catch { /* surfaced via error state */ }
+  }, [fetchItems]);
   useEffect(() => {
     void load();
     const timer = setInterval(() => { if (!document.hidden) void load(); }, 15000);
     window.addEventListener("focus", load);
     return () => { clearInterval(timer); window.removeEventListener("focus", load); };
   }, [load]);
-  return { items, error, load };
+  return { items, error, loading, load, fetchItems };
 }
 
 export function DueToday({ open }: { open: () => void }) {
@@ -56,11 +76,12 @@ export function DueToday({ open }: { open: () => void }) {
 export function PersonalPage({ delegate, openTask, openChat }: {
   delegate: (item: Entry) => void; openTask: (id: string) => void; openChat: (id: string) => void;
 }) {
-  const { items, error, load } = usePersonal();
+  const { items, error, loading, load, fetchItems } = usePersonal();
   return <div style={{ overflowY: "auto", flex: 1 }}>
-    {error && <p role="alert" className="notice">待办刷新失败 · {error} <button onClick={load}>重试</button></p>}
+    {error && <p role="alert" className="notice">待办刷新失败 · {error} <button type="button" aria-disabled={loading || undefined} onClick={() => { if (!loading) void load(); }}>{loading ? "重试中…" : "重试"}</button></p>}
     {!items && !error && <p className="muted">正在读取待办…</p>}
     {items && <Checklist {...{ items, delegate, openTask, openChat }} today={date(new Date())} newID={newOpKey}
-      save={async change => { try { await write(change); } finally { await load(); } }} />}
+      reload={fetchItems}
+      save={async change => { try { return await write(change); } finally { await load(); } }} />}
   </div>;
 }

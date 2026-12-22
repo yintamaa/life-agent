@@ -14,6 +14,18 @@ type Attempt = { intent: string; key: string };
 // Tab memory only. Do not mix message, personal or changed team contexts.
 const teamDrafts = new Map<string, { text: string; attempt: Attempt | null }>();
 const CUSTOM = "\u0000custom";
+const EMPTY_NODES: NodeStatus[] = [];
+
+async function readNodes() {
+  try {
+    return await api.nodes();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 503) {
+      throw new Error("未启用 Agent 协同（config.yaml 里配置 node）");
+    }
+    throw e;
+  }
+}
 
 /**
  * Create a task. With `conv`: "交给 Agent" from a conversation (recent history
@@ -34,7 +46,10 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const [selectedID, setSelectedID] = useState(template?.id || "");
   const selected = saved.find((s) => s.id === selectedID);
   const flow = selected?.kind === "workflow";
-  const [nodes, setNodes] = useState<NodeStatus[] | null>(null);
+  const nodeQuery = useQueryRecovery("nodes", readNodes, 0, () => 0);
+  const nodes: NodeStatus[] | null = nodeQuery.data ?? (nodeQuery.error ? EMPTY_NODES : null);
+  const loadErr = nodeQuery.error ?? "";
+  const nodeWaiting = nodeQuery.busy && !nodeQuery.slow;
   const presetQuery = useQueryRecovery(newSession ? null : "agents", api.agents, 0, () => 0);
   // A late retry must not insert target cards above a workspace being touched.
   const [collapsed, setCollapsed] = useState(false);
@@ -42,7 +57,8 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const goal = useRef<HTMLTextAreaElement>(null);
   const workspaceSelect = useRef<HTMLSelectElement>(null);
   const presetList = useRef<HTMLDivElement>(null);
-  const [loadErr, setLoadErr] = useState("");
+  const nodeRetryButton = useRef<HTMLButtonElement>(null);
+  const wasNodeRecovering = useRef(false);
   const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
     ? JSON.stringify([template.id, template.agent, template.members]) : "";
   const draft = teamDrafts.get(draftKey);
@@ -79,14 +95,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     onClose();
   }
 
-  function loadNodes() {
-    setLoadErr("");
-    setNodes(null);
-    const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "未启用 Agent 协同（config.yaml 里配置 node）" : (e as Error).message);
-    api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
-  }
   useEffect(() => {
-    loadNodes();
     if (!newSession && (!template || template.kind === "workflow")) {
       api.templates().then((items) => setSaved(personalID ? items.filter(item => item.kind === "team") : template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
     }
@@ -130,6 +139,23 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const effRuntime = custom ? runtime : preset?.runtime;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const ready = selected ? !wrongSource : custom ? !!chosen && runtimes.some(r => r.name === runtime) : !!preset?.available;
+  const showNewNodeBanner = !!(nodeQuery.error || nodeQuery.slow || (nodeQuery.retrying && nodeQuery.busy) || (nodes && !ready));
+  const showDialogNodeBanner = !!(nodeQuery.error || nodeQuery.slow || (nodeQuery.retrying && nodeQuery.busy));
+
+  useLayoutEffect(() => {
+    const recovering = newSession ? showNewNodeBanner : showDialogNodeBanner;
+    if (recovering) {
+      wasNodeRecovering.current = true;
+      return;
+    }
+    if (!wasNodeRecovering.current) return;
+    wasNodeRecovering.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === nodeRetryButton.current) {
+      if (newSession) goal.current?.focus();
+      else (custom && workspaceSelect.current && !workspaceSelect.current.disabled ? workspaceSelect.current : goal.current)?.focus();
+    }
+  }, [newSession, showNewNodeBanner, showDialogNodeBanner, custom]);
 
   // Background preset/node loading can change hidden controls during a retry.
   // Only the submitted payload identifies the operation.
@@ -198,8 +224,26 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     <section className="new-session" aria-label="新建会话" aria-busy={busy}>
       <header><button className="btn btn-quiet" disabled={busy} onClick={onClose} aria-label="返回"><ArrowLeft size={18}/></button>新会话</header>
       <div className="first-message">
-        {nodes && !ready && <div role="status">{loadErr || (noNode ? "没有在线工作区" : "当前工作区暂无可用工具")}
-          <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button></div>}
+        {showNewNodeBanner && (
+          <div role="status" className="new-session-node">
+            <span>
+              {nodeWaiting ? "正在连接工作区…"
+                : nodeQuery.slow ? "连接工作区时间较长，可中止并重试"
+                : loadErr ? `${loadErr}${nodeQuery.failures && nodeQuery.failures > 1 ? `（第 ${nodeQuery.failures} 次失败）` : ""}`
+                : noNode ? "没有在线工作区" : "当前工作区暂无可用工具"}
+            </span>
+            <button
+              ref={nodeRetryButton}
+              type="button"
+              className="btn btn-quiet"
+              disabled={busy}
+              aria-disabled={nodeWaiting || undefined}
+              onClick={() => { if (!nodeWaiting) void nodeQuery.retry(); }}
+            >
+              {nodeWaiting ? "重连中…" : nodeQuery.slow ? "中止并重试" : "重新连接"}
+            </button>
+          </div>
+        )}
         {err && <div role="alert" className="composer-err">{err}</div>}
         <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
           rows={2} value={instruction} onChange={e => setInstruction(e.target.value)}
@@ -343,7 +387,25 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
               : "有副作用的操作会推送审批；只读工具、工作区内改文件、白名单命令自动放行。"}
             {conv ? flow ? " 最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。" : " 会话内容会作为上下文发给模型。" : ""}
           </p>
-          {loadErr && <div role="status" className="composer-err handoff-err">{loadErr}</div>}
+          {showDialogNodeBanner && (
+            <div role="status" className="composer-err handoff-err handoff-node-retry">
+              <span>
+                {nodeWaiting ? "正在重新读取节点…"
+                  : nodeQuery.slow ? "读取节点时间较长，可中止并重试"
+                  : `${loadErr}${nodeQuery.failures && nodeQuery.failures > 1 ? `（第 ${nodeQuery.failures} 次失败）` : ""}`}
+              </span>
+              <button
+                ref={nodeRetryButton}
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                aria-disabled={nodeWaiting || undefined}
+                onClick={() => { if (!nodeWaiting) void nodeQuery.retry(); }}
+              >
+                {nodeWaiting ? "重试中…" : nodeQuery.slow ? "中止并重试" : "重试节点"}
+              </button>
+            </div>
+          )}
           {err && <div role="alert" className="composer-err handoff-err">{err}</div>}
         </div>
         <div className="handoff-foot">

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { MoreHorizontal, Search, X } from "lucide-react";
+import { restoreFocusSafely, type FocusableElement } from "./focusRestore";
 import "./controls.css";
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
@@ -25,15 +26,29 @@ export function ActionMenu({ label, children }: { label: string; children: React
   </details>;
 }
 
-export function ActionDialog({ title, busy, onDismiss, children, className = "" }: {
+export function ActionDialog({ title, busy, onDismiss, children, className = "", fallbackFocus }: {
   title: string; busy: boolean; onDismiss: () => void; children: ReactNode; className?: string;
+  fallbackFocus?: () => FocusableElement | null | undefined;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const fallbackRef = useRef(fallbackFocus);
+  fallbackRef.current = fallbackFocus;
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      queueMicrotask(() => {
+        restoreFocusSafely(
+          opener,
+          dialog,
+          () => fallbackRef.current?.()
+            ?? document.querySelector<HTMLElement>('main button[aria-pressed="true"], main button[aria-selected="true"], nav button[aria-current="page"]'),
+        );
+      });
+    };
   }, []);
   return <dialog className={"action-dialog " + className} ref={ref} aria-label={title} aria-busy={busy}
     onKeyDown={e => e.stopPropagation()}
@@ -43,6 +58,7 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+export { canReceiveFocus, restoreFocusSafely } from "./focusRestore";
 
 export function QueryField({ input, label, placeholder, value, onChange, className }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;
