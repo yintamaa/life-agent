@@ -115,7 +115,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
       </div>
     </header>
     {kind === "usage" ? <div className="agent-library" key={kind}>
-      <UsagePanel load={api.usage} names={RUNTIME_LABEL}/>
+      <UsagePanel load={api.usage} quota={api.quota} names={RUNTIME_LABEL}/>
     </div> : <div className="agent-library" key={kind + runID}>
       {(loadError || error) && <div role="alert" className="notice">{loadError || error} <button className="btn btn-ghost" onClick={() => { setError(""); load(); }}>{tr("刷新")}</button></div>}
       {!data && !loadError && <p>{tr("加载中…")}</p>}

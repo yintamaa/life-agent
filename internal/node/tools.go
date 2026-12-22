@@ -119,6 +119,10 @@ func (n *Node) discover(ctx context.Context, info *Info) {
 		if runner == nil {
 			runner = pending[entry.Name].runner
 		}
+		entry.Quota = "unsupported"
+		if agent.SupportsQuota(runner) {
+			entry.Quota = "ready"
+		}
 		checks.Go(func() {
 			version, err := agent.Verify(ctx, runner)
 			entry.Version = version

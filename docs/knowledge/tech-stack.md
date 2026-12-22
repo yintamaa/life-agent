@@ -8,6 +8,10 @@
 
 前端从 `web/src/packages/usage` 导入 `<UsageButton load={load} names={runtimeLabels}/>`、独立页面的 `UsagePanel` 和单轮 `<TurnUsage usage={usage} cost_usd={cost}/>`，依赖 React、lucide-react 和局部样式。按钮打开时才读取数据。宿主按 `AbortSignal` 获取 `UsageReport` 并提供工具名称映射。`UsageShortcut` 通过 `renderDialog` 把浮层挂在页面根部，避免在横竖屏切换时跟随侧栏或底栏隐藏。详见[用量统计](../guide.md#用量统计)。
 
+**套餐额度**也在 `pkg/agent`。宿主核对当前工具、登录状态和项目授权后，调用 `agent.SupportsQuota(rt)` 和 `snapshot := agent.ReadQuota(ctx, rt)`。适配器用已配置的本机 CLI 读取账号周期，返回受限的 `agent.Quota`。比例为 0 到 100，重置时间为 Unix 秒，未报数值留空。接收远端结果先检查工具名、连接归属，再调用 `snapshot.Checked(time.Now())`。不要记录原始响应、诊断输出或账号标识。无需额外依赖、外部服务插件或数据表。
+
+在 `UsageButton` 或 `UsagePanel` 传入稳定的 `quota={api.quota}` 引用。省略时只提供历史统计。宿主实现 `QuotaSource` 的 `list(signal)` 与 `read(node, runtime, signal)`，负责鉴权和取消。工作台对应 `GET /api/usage/quota` 与 `GET /api/usage/quota?node=…&runtime=…`，只请求标为 `ready` 的项。手机沿用配对通道。切走即取消等待，不写入后台同步、对话回执、浏览器存储或 HTTP 缓存。
+
 **流程包**沿用 `pkg/workflow`，调用 `plan, err := pack.Resolve(binding, authorize)`，用 `run.Arguments(completed)` 解析每步输入，`run` 为 `workflow.PackRun`。宿主提供授权回调、存储、派发和恢复时校验。前端从 `web/src/packages/workflow-packs` 引入 `PackLauncher`，依赖 React 和 lucide-react，注入 `list`、`preview`、`start`、`newKey` 与 `onRun`。配置与进程协议见[工作流插件](../workflow-plugins.md)。
 
 2026-12-17 起按 `AGENTS.md` 的 package 约束交付。先确定最小可复用单元和依赖方向，再编写宿主适配。可以直接复制整个目录或从公开入口导入，无需先建独立仓库、发布包或引入框架。
@@ -71,6 +75,8 @@ patch, changed := current.AfterTurn("idle", "")
 ```
 
 宿主保留任务和便签之间的关联、锁、权限检查、通知与持久化。回合结束先写督办再保存变更，取消运行中的任务先确认节点已接收停止请求。`Decision.User` 只由已验证的用户操作设置，角色验收传入 `RequireEvidence` 和真实的 `Successful`，返工上限通过 `MaxRework` 传入。`internal/store/notes.go` 保留类型别名和原有 JSON、SQLite 字段。
+
+**原窗口默认值**由标准库包 `pkg/firststart` 的 `SourceConfig(root, find)`、`ConfigWithModel` 和 `ProfileWithModel` 共用。宿主加载配置、处理切换 Hub 和扫描。旧项目用 `MatchesProfile` 精确校验，旧纯任务配置通过 `UpgradeProfile(name, current, generated)` 取得保留原可见范围的助手模板。同步核对 `config.example.yaml` 与 `node.example.yaml`，独立节点以已选择的 Hub 为目标。验证见 [TASK-144](../../tasks/context/TASK-144.md)。
 
 **任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。新安装模板、独立节点示例和 `firststart.ConfigWithModel`、`firststart.ProfileWithModel` 默认 20。手写 YAML 省略该字段仍不限。调整模板时要核对 `firststart.CheckBlank` 对原版模板的识别和 `firststart.MatchesProfile` 对旧项目的逐字节校验，保留已有配置。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
 

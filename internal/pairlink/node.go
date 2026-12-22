@@ -316,6 +316,11 @@ func (n *Node) prepare(p Peer) (*runtime, error) {
 	}
 	cfg := n.cfg
 	cfg.Workspaces = slices.Clone(cfg.Workspaces)
+	// The embedded local path returned above. A different Hub must not
+	// inherit access to windows that were visible on this computer only.
+	if cfg.Outside.LocalOnly {
+		cfg.Outside.Disabled = true
+	}
 	url, token := n.legacy, n.token
 	if p.ID != "legacy" {
 		cfg.DataDir = filepath.Join(cfg.DataDir, "hubs", p.ID)
@@ -346,7 +351,6 @@ func (n *Node) start(rt *runtime) {
 			cancel()
 		}
 	})
-	rt.wg.Go(func() { rt.n.WatchOutside(ctx) })
 	if rt.Client == nil {
 		n.local.ResumeLocal()
 		n.attach(true)
@@ -356,6 +360,9 @@ func (n *Node) start(rt *runtime) {
 		}
 		rt.wg.Go(func() { rt.Run(ctx) })
 	}
+	// Register the local link before its first snapshot. Otherwise a fast
+	// scan can be discarded and only reappear on the next heartbeat.
+	rt.wg.Go(func() { rt.n.WatchOutside(ctx) })
 }
 func (n *Node) stop() {
 	if r := n.running; r != nil {

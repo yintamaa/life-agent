@@ -88,7 +88,7 @@ func TestProfileRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.DataDir != filepath.Dir(path) || !cfg.Node.Enabled || !cfg.Node.Codex.Enabled ||
-		cfg.Node.Claude.Enabled || cfg.Node.Agy.Enabled || !cfg.Node.Outside.Disabled || cfg.Node.Outside.Control ||
+		cfg.Node.Claude.Enabled || cfg.Node.Agy.Enabled || !activeWindowsOnly(cfg.Node.Outside) ||
 		len(cfg.Node.Workspaces) != 1 || !cfg.Node.Workspaces[0].Worktree || cfg.Listen != "127.0.0.1:7791" {
 		t.Fatal("unexpected scope")
 	}
@@ -239,7 +239,7 @@ func TestProfilePortRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "127.0.0.1:7790" || !cfg.Node.Codex.Enabled || cfg.Node.Workspaces[0].Path != root || !cfg.Node.Outside.Disabled || cfg.Node.Outside.Control {
+	if cfg.Listen != "127.0.0.1:7790" || !cfg.Node.Codex.Enabled || cfg.Node.Workspaces[0].Path != root || !activeWindowsOnly(cfg.Node.Outside) {
 		t.Fatal("wrong recovery scope")
 	}
 	if b, err := os.ReadFile("config.yaml"); err != nil || !bytes.Equal(b, original) {
@@ -264,7 +264,7 @@ func TestNativeMainProfiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := config.Load(path)
-		if err != nil || len(c.Agents) != 1 || c.Agents[0].Runtime != tc.tool || c.Assistant.Agent != "xiaoci" || !c.Node.Outside.Disabled || !c.Node.Workspaces[0].Worktree ||
+		if err != nil || len(c.Agents) != 1 || c.Agents[0].Runtime != tc.tool || c.Assistant.Agent != "xiaoci" || !activeWindowsOnly(c.Node.Outside) || !c.Node.Workspaces[0].Worktree ||
 			c.Node.T3.Enabled != (tc.tool == "t3") || c.Node.Trae.Enabled != (tc.tool == "traecli") || c.Node.T3.Model != tc.model {
 			t.Fatal("unexpected profile", err)
 		}

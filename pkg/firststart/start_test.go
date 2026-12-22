@@ -25,6 +25,9 @@ func TestBackgroundLimit(t *testing.T) {
 			if !bytes.Contains(generated, []byte("\n  max_concurrent: 20\n")) {
 				t.Fatalf("%s missing default limit", tool)
 			}
+			if bytes.Count(generated, []byte(defaultOutside)) != 1 {
+				t.Fatalf("missing live discovery for %s", tool)
+			}
 		}
 		old := bytes.Replace(profile, []byte("max_concurrent: 20\n"), []byte("max_concurrent: 2\n"), 1)
 		if !MatchesProfile(old, profile) || MatchesProfile(append(bytes.Clone(old), '#'), profile) {
@@ -33,6 +36,31 @@ func TestBackgroundLimit(t *testing.T) {
 		prefix, _, _ := bytes.Cut(old, []byte("agents:\n"))
 		if PreviousProfile(tool, prefix, profile) != (tool == "t3" || tool == "traecli") {
 			t.Fatalf("unexpected task-only profile recognition for %s", tool)
+		}
+	}
+}
+
+func TestPreservePreviousDiscoveryChoice(t *testing.T) {
+	for _, tool := range Tools() {
+		model := ""
+		if tool.Command == "t3" {
+			model = "chosen"
+		}
+		_, fresh, err := ProfileWithModel(tool.Command, "/repo", "/bin/tool", model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := bytes.Replace(fresh, []byte(localHeader), []byte("# 本机首次启动。消息、外部会话扫描和控制默认关闭。\n"), 1)
+		old = bytes.Replace(old, []byte(defaultOutside), []byte("  outside: {disabled: true, control: false}\n"), 1)
+		for _, previous := range [][]byte{old, bytes.Replace(old, []byte(defaultLimit), []byte("  max_concurrent: 2\n"), 1)} {
+			if !MatchesProfile(previous, fresh) || MatchesProfile(bytes.Replace(previous, []byte("control: false"), []byte("control: true"), 1), fresh) {
+				t.Fatalf("unexpected legacy match for %s", tool.Command)
+			}
+			base, _, _ := bytes.Cut(previous, []byte("agents:\n"))
+			updated, ok := UpgradeProfile(tool.Command, base, fresh)
+			if ok != (tool.Command == "t3" || tool.Command == "traecli") || ok && !bytes.Equal(updated, old) {
+				t.Fatalf("unexpected profile upgrade for %s", tool.Command)
+			}
 		}
 	}
 }
@@ -59,7 +87,7 @@ func TestProfile(t *testing.T) {
 	for _, pair := range [][2]string{{"codex", "/repo"}, {"claude", "/repo"}, {"agy", "/repo"}, {"codex", "/other"}} {
 		dir, b, err := Profile(pair[0], pair[1], "/bin/tool")
 		again, _, _ := Profile(pair[0], pair[1], "/another/tool")
-		if err != nil || seen[dir] || again != dir || !strings.HasPrefix(dir, "data/local-") || !strings.Contains(string(b), "data_dir: "+dir+"\n") || !strings.Contains(string(b), "disabled: true, control: false") {
+		if err != nil || seen[dir] || again != dir || !strings.HasPrefix(dir, "data/local-") || !strings.Contains(string(b), "data_dir: "+dir+"\n") || !strings.Contains(string(b), defaultOutside) {
 			t.Fatalf("profile %s: %v", dir, err)
 		}
 		seen[dir] = true
@@ -92,7 +120,7 @@ func TestSourceConfigNoToolsOrUnsafePaths(t *testing.T) {
 	})
 	if err != nil || called != len(Tools()) || bytes.Count(data, []byte("\nlisten:")) != 1 ||
 		!bytes.Contains(data, []byte("local_tools: {}")) || !bytes.Contains(data, []byte("worktree: true")) ||
-		!bytes.Contains(data, []byte("disabled: true, control: false")) {
+		!bytes.Contains(data, []byte(defaultOutside)) {
 		t.Fatalf("unsafe source configuration %s: %v", data, err)
 	}
 }
