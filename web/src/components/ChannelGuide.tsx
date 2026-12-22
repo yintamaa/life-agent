@@ -1,7 +1,8 @@
 import { tr } from "@life-agent/language/locale";
 import { Power, Settings2, QrCode, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type Connection, type LoginPrompt } from "../api";
+import { api, ApiError, type Connection, type LoginPrompt } from "../api";
+import { channelGroups, FeishuRecovery as Recovery, hasLocalChats } from "../packages/inbox/channels";
 import { PlatformMark, STATE_LABEL } from "../platform";
 import { waitingForPhone } from "./SourceStrip";
 import { FeishuSettings } from "./FeishuContent";
@@ -12,10 +13,14 @@ type GuideProps = {
   sourceState: "loading" | "ready" | "error";
   refresh: () => void;
   loginID?: string;
-  showLogin: (id: string) => void;
+  showSource: (id: string, action: "login" | "history") => void;
 };
 
-export function ChannelGuide({ initiallyOpen, sources, sourceState, refresh, loginID, showLogin }: GuideProps & { initiallyOpen?: boolean }) {
+export function FeishuRecovery({ history }: { history?: boolean }) {
+  return <Recovery icon={<PlatformMark platform="feishu" size={22}/>} history={history}/>;
+}
+
+export function ChannelGuide({ initiallyOpen, sources, sourceState, refresh, loginID, showSource }: GuideProps & { initiallyOpen?: boolean }) {
   const [opened, setOpened] = useState(!!initiallyOpen);
   useEffect(() => { if (initiallyOpen) setOpened(true); }, [initiallyOpen]);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -29,82 +34,96 @@ export function ChannelGuide({ initiallyOpen, sources, sourceState, refresh, log
     }
     requestAnimationFrame(() => { if (!document.querySelector("dialog[open]")) trigger.current?.focus(); });
   }
-  const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
+  const feishu = sourceState === "ready" && sources.find((s) => s.platform === "feishu" && s.state !== "disabled" && s.can_login);
   return <>
-    {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
+    {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showSource(feishu.id, "login")}>
       <QrCode size={15} />{tr("飞书扫码登录")}
     </button>}
-    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label={tr("渠道管理")} title={tr("查看已配置的消息渠道")}><Settings2 size={15} />{tr("渠道管理")}</button>
+    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label={tr("渠道管理")} title={tr("查看渠道状态与恢复方法")}><Settings2 size={15} />{tr("渠道管理")}</button>
     {opened && <Connections sourceState={sourceState} sources={sources} refresh={refresh} loginID={loginID}
-      showLogin={showLogin} close={dismiss} />}
+      showSource={showSource} close={dismiss} />}
   </>;
 }
 
-function ConfiguredSource({ source }: { source: Source }) {
+function ConfiguredSource({ source, readOnly, onHistory }: { source: Source; readOnly?: boolean; onHistory?: () => void }) {
   return <section className="connection-card">
     <div className="channel-guide-status">
       <PlatformMark platform={source.platform} size={22} />
       <strong>{source.name}</strong>
       <span className="task-pill">{waitingForPhone(source) ? tr("等待首次上报") : STATE_LABEL[source.state]}</span>
     </div>
-    <p className="handoff-hint">{source.send_blocked || (source.can_send ? tr("已开启发送，实际投递未验证") : tr("只读"))}
-      {source.platform === "sms" || source.platform === "notification" ? " " + tr("· 在「设置 → 手机消息接收」中管理") : " " + tr("· 在 config.yaml 中管理")}</p>
+    {!readOnly && <p className="handoff-hint">{source.send_blocked || (source.can_send ? tr("已开启发送，实际投递未验证") : tr("只读"))}
+      {source.platform === "sms" || source.platform === "notification" ? " " + tr("· 在「设置 → 手机消息接收」中管理") : " " + tr("· 在 config.yaml 中管理")}</p>}
     {source.state === "error" && source.error && <p className="notice">{source.error}</p>}
+    {onHistory && <button className="btn btn-ghost" onClick={onHistory}>{tr("查看本地历史")}</button>}
   </section>;
 }
 
-function Connections({ sources, sourceState, refresh, close, loginID, showLogin }: GuideProps & { close: () => void }) {
+function Connections({ sources, sourceState, refresh, close, loginID, showSource }: GuideProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [loadError, setLoadError] = useState("");
+  const [readOnly, setReadOnly] = useState(false);
   const [rows, setRows] = useState<Connection[]>();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const seq = useRef(0);
+  const loading = useRef(false);
 
   const load = async () => {
     const ticket = ++seq.current;
+    loading.current = true;
     try {
       const data = await api.connections();
       if (ticket !== seq.current) return;
       setLoadError("");
+      setReadOnly(false);
       setRows(data);
-    } catch (e) { if (ticket === seq.current) setLoadError((e as Error).message); }
+    } catch (e) {
+      if (ticket !== seq.current) return;
+      setRows(undefined);
+      setReadOnly(e instanceof ApiError && e.status === 403);
+      setLoadError((e as Error).message || tr("请检查与工作台的连接。"));
+    } finally {
+      if (ticket === seq.current) loading.current = false;
+    }
   };
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
     void load();
-    const timer = setInterval(load, 3000);
+    // A slow request must get a chance to finish before the next poll.
+    const timer = setInterval(() => { if (!loading.current) void load(); }, 3000);
     return () => { clearInterval(timer); ++seq.current; el.close(); };
   }, []);
   const act = async (id: string, action: string) => {
     if (busy) return;
-    setBusy(id); setError(""); ++seq.current;
+    setBusy(id); setError(""); ++seq.current; loading.current = true;
     try {
       await api.connectionAction(id, action);
       await load();
       refresh();
-      if (action === "start" && rows?.some((c) => c.id === id && c.platform === "feishu")) {
-        close();
-        showLogin(id);
-      }
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { loading.current = false; setError((e as Error).message); }
     finally { setBusy(""); }
   };
-  // /connections only contains managed plugins. Built-ins are reported by
-  // /sources, along with disconnected archives that must stay history-only.
-  const builtins = sources.filter((s) => s.state !== "disabled" && !s.id.startsWith("extension:"));
-  const configured = (rows?.length ?? 0) + builtins.length;
+  const groups = rows && sourceState === "ready" ? channelGroups(sources, rows) : undefined;
+  const viewHistory = (source: Source) => {
+    close();
+    showSource(source.id, "history");
+  };
   return <dialog className="modal handoff connection-dialog" ref={dialog} aria-label={tr("渠道管理")} onCancel={close}>
     <div className="handoff-head">{tr("渠道管理")}<button className="handoff-x" aria-label={tr("关闭")} onClick={close}><X size={16} /></button></div>
     <div className="handoff-body channel-guide">
       {error && <p role="alert" className="notice">{error}</p>}
-      {loadError && <p role="alert" className="notice">{tr("插件状态读取失败。")}{loadError}
+      {readOnly ? <p role="status" className="handoff-hint">{tr("此设备只能查看渠道。请在运行工作台的电脑上管理连接。")}
+        <button className="btn btn-ghost" onClick={() => { refresh(); void load(); }}>{tr("重新检查")}</button></p>
+        : loadError && <p role="alert" className="notice">{tr("插件状态读取失败。")}{loadError}
         <button className="btn btn-ghost" onClick={() => void load()}>{tr("重试")}</button></p>}
+      {loadError && sourceState === "ready" && sources.map(s => <ConfiguredSource key={s.id} source={s} readOnly
+        onHistory={s.state === "disabled" && hasLocalChats(s) ? () => viewHistory(s) : undefined}/>)}
       {sourceState === "error" && <p role="alert" className="notice">{tr("渠道状态加载失败。")}
         <button className="btn btn-ghost" onClick={refresh}>{tr("重试")}</button></p>}
       {(!rows && !loadError || sourceState === "loading") && <p className="handoff-hint">{tr("正在读取连接状态…")}</p>}
-      {configured > 0 && <h3>{tr("已配置渠道")} <span>{configured}</span></h3>}
+      {groups && groups.configured > 0 && <h3>{tr("已配置渠道")} <span>{groups.configured}</span></h3>}
       {rows?.map((c) => (
         <section className="connection-card" key={c.id}>
           <div className="channel-guide-status">
@@ -127,10 +146,12 @@ function Connections({ sources, sourceState, refresh, close, loginID, showLogin 
           {c.enabled && c.login && (c.platform === "feishu" && c.login === "available"
             ? <button className="btn btn-primary" onClick={() => {
                 close();
-                if (loginID !== c.id) showLogin(c.id);
+                if (loginID !== c.id) showSource(c.id, "login");
               }}><QrCode size={15} />{loginID === c.id ? tr("返回消息页扫码") : tr("扫码登录")}</button>
             : <DeviceLogin key={c.login} row={c} reload={async () => { await load(); refresh(); }} />)}
           <div className="connection-actions">
+            {(!c.enabled || c.login === "available") && sources.some(s => s.id === c.id && hasLocalChats(s)) &&
+              <button className="btn btn-ghost" onClick={() => viewHistory(c)}>{tr("查看本地历史")}</button>}
             <button className={c.enabled ? "btn btn-ghost" : "btn btn-primary"} disabled={!!busy}
               onClick={() => act(c.id, c.enabled ? "pause" : "start")}>
               <Power size={14} />{c.enabled ? tr("停用") : tr("启用")}{c.platform === "feishu" ? tr("飞书") : tr("此渠道")}
@@ -142,8 +163,15 @@ function Connections({ sources, sourceState, refresh, close, loginID, showLogin 
           </div>
         </section>
       ))}
-      {builtins.map((s) => <ConfiguredSource key={s.id} source={s} />)}
-      {rows && !loadError && sourceState === "ready" && configured === 0 && <p className="handoff-hint">{tr("没有已配置的渠道。新渠道将在完成端到端验证后开放。")}</p>}
+      {groups?.active.map(s => <ConfiguredSource key={s.id} source={s} readOnly={s.id.startsWith("extension:")}/>)}
+      {groups?.configured === 0 && <p role="status" className="handoff-hint">{tr("当前工作台没有配置消息渠道。")}</p>}
+      {groups?.history.map(s => <section className="connection-card" key={s.id}>
+        {s.platform === "feishu" ? <FeishuRecovery history/> :
+          <div className="channel-guide-status"><PlatformMark platform={s.platform} size={22}/><strong>{s.name}</strong><span className="task-pill">{tr("仅本地历史")}</span></div>}
+        <button className="btn btn-ghost" onClick={() => viewHistory(s)}>{tr("查看本地历史")}</button>
+      </section>)}
+      {(groups?.missingFeishu || (readOnly && sourceState === "ready" && !sources.some(s => s.platform === "feishu"))) &&
+        <FeishuRecovery/>}
     </div>
   </dialog>;
 }

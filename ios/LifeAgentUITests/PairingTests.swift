@@ -126,6 +126,18 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(messages.waitForExistence(timeout: 35), app.debugDescription)
         messages.tap()
         let row = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "模拟器会话")).firstMatch
+        XCTAssertTrue(control("尚未连接消息渠道").waitForExistence(timeout: 15), web.debugDescription)
+        XCTAssertFalse(row.exists)
+        control("如何恢复").tap()
+        XCTAssertTrue(control("LarkAgentX").waitForExistence(timeout: 10))
+        web.buttons["渠道管理"].tap()
+        XCTAssertTrue(control("此设备只能查看渠道").waitForExistence(timeout: 10))
+        web.buttons["关闭"].firstMatch.tap()
+        web.buttons["会话"].firstMatch.tap()
+        // WebKit can expose aria-pressed buttons as switches.
+        let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
+        activity.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertFalse(notice.exists)
         row.tap()
@@ -142,18 +154,15 @@ final class PairingTests: XCTestCase {
         followUp.tap()
         followUp.typeText("reply137")
         web.buttons["关闭"].firstMatch.tap()
-        // WebKit maps aria-pressed tabs to switches on current iOS versions.
-        let external = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "外部消息")).firstMatch
-        XCTAssertTrue(external.waitForExistence(timeout: 10), web.debugDescription)
-        external.tap()
-        let empty = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "尚未连接外部消息来源")).firstMatch
-        XCTAssertTrue(empty.waitForExistence(timeout: 10), web.debugDescription)
-        web.buttons["查看工作台消息"].tap()
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
         XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
         row.tap()
         XCTAssertTrue(selected.waitForExistence(timeout: 10))
         XCTAssertEqual(followUp.value as? String, "reply137")
         web.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["关闭搜索"].firstMatch.waitForExistence(timeout: 10))
+        web.buttons["关闭搜索"].firstMatch.tap()
+        XCTAssertTrue(control("尚未连接消息渠道").waitForExistence(timeout: 10))
         more.tap()
         web.links["手机设置"].tap()
         for name in ["局域网", "Tailscale", "公网中继"] {

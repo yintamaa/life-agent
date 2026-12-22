@@ -232,7 +232,7 @@ export const inbox = {
   "未配置渠道": "No channels",
   "渠道都未启用": "All channels disabled",
   "{0} 个渠道 · {1} 异常": "Channels · {0}, errors · {1}",
-  "{0} 个渠道待登录": "Sign-in needed · {0}",
+  "{0} 个渠道待登录": "Awaiting sign-in · {0}",
   "{0} 个渠道 · {1} 连接中": "Channels · {0}, connecting · {1}",
   "{0} 个渠道正常 · {1} 待上报": "Connected · {0}, awaiting uploads · {1}",
   "{0} 个渠道正常": "Connected channels · {0}",

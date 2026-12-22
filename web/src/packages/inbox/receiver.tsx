@@ -1,9 +1,11 @@
 import { tr } from "@life-agent/language/locale";
+import { ChevronDown, Smartphone } from "lucide-react";
+import "./channels.css";
+
 export type Receiver = { ingest: boolean; manage?: boolean; pairing?: boolean };
 type Source = { id: string; platform: string; state: string; last_sync_at?: string | null; counts?: {all?: number} };
 
-// A mobile receiver can exist before it has received anything. Only change
-// the default tab on the initial load, never while someone is reading.
+// A mobile receiver can exist before it has received anything.
 export function waitingForPhone(s: Source) {
   return (s.platform === "sms" || s.platform === "notification") && s.state === "connecting" && !s.last_sync_at;
 }
@@ -11,6 +13,15 @@ export function waitingForPhone(s: Source) {
 export function awaitingFirstMessage(sources: Source[], filters: string[]) {
   const visible = filters.length ? sources.filter(s => filters.includes(s.id)) : sources;
   return visible.length > 0 && visible.every(s => waitingForPhone(s) && !s.counts?.all);
+}
+
+export function ReceiverSummary({ info }: { info?: Receiver | null }) {
+  return <summary>
+    <span className="channel-icon" aria-hidden><Smartphone size={20}/></span>
+    <b>{tr("Android 短信和通知")}</b>
+    <span className="recovery-toggle">{info === undefined ? tr("检查中") : !info ? tr("检查失败") : info.ingest ? tr("已开启") : tr("未开启")}
+      <ChevronDown size={15} aria-hidden/></span>
+  </summary>;
 }
 
 export function ReceiverHelp({ info, platform, settings, phone, retry }: {

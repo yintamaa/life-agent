@@ -11,15 +11,17 @@ import type { SearchHit } from "../types";
 import type { SessionFilter } from "../lib/sessionList";
 import type { Sessions } from "./useSessions";
 import { SessionPicker, type PickerPosition } from "./SessionList";
+import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
 
-type Mode = "消息" | SessionFilter;
+export type SearchMode = "消息" | "动态" | SessionFilter;
 
-export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, openMatch }: {
+export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, openMatch, activity }: {
   position?: PickerPosition;
   remember: (value: PickerPosition) => void;
   onNew: (href?: string) => void;
-  mode: Mode;
-  setMode: (mode: Mode) => void;
+  mode: SearchMode;
+  setMode: (mode: SearchMode) => void;
+  activity: ActivityProps;
   onClose: () => void;
   onPick: (h: SearchHit) => void;
   sessions: Sessions;
@@ -29,6 +31,7 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
 }) {
   const browseByTouch = window.matchMedia("(pointer: coarse)").matches;
   const drafts = useNewDrafts();
+  const browsing = mode !== "消息" && mode !== "动态";
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
@@ -42,15 +45,16 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
     }}
     onCancel={onClose} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="session-tabs">
-      <button aria-pressed={mode !== "消息"} onClick={() => setMode("最近")}>{tr("会话")}</button>
+      <button aria-pressed={browsing} onClick={() => setMode("最近")}>{tr("会话")}</button>
+      <button aria-pressed={mode === "动态"} onClick={() => setMode("动态")}>{tr("会话动态")}</button>
       <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>{tr("消息")}</button>
       <button className="picker-create" onClick={() => onNew()}><Plus size={15}/>{drafts.length ? tr("继续草稿") : tr("新建会话")}</button>
       <button aria-label={tr("关闭搜索")} title={tr("关闭 (Esc)")} onClick={onClose}><X size={16}/></button>
     </div>
-    {mode !== "消息" && drafts.length > 1 && <nav className="draft-choices" aria-label={tr("未发送的新会话")}>
+    {browsing && drafts.length > 1 && <nav className="draft-choices" aria-label={tr("未发送的新会话")}>
       {drafts.map(item => <button key={item.href} onClick={() => onNew(item.href)}>{tr("草稿 ·")} {item.label}</button>)}
     </nav>}
-    {mode === "消息" ? <MessageSearch onPick={onPick}/> :
+    {mode === "消息" ? <MessageSearch onPick={onPick}/> : mode === "动态" ? <ActivityInbox {...activity}/> :
       <SessionPicker position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
   </dialog>;
 }

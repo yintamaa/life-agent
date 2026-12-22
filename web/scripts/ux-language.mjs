@@ -41,9 +41,9 @@ export async function checkLanguage(context, origin) {
   await page.reload();
   assert.equal(await page.getByLabel("First message").inputValue(), text);
   await page.goto(origin + "/#/messages");
-  await label(page, "External").waitFor();
+  await label(page, "Manage channels").waitFor();
   await label(other, "切换到中文").click();
-  await label(page, "外部消息").waitFor();
+  await label(page, "渠道管理").waitFor();
   assert.equal(await page.title(), "小刺 Moki");
   await other.close();
   await page.goto(origin + "/#/settings");

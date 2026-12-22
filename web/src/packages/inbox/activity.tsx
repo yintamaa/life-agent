@@ -75,21 +75,21 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
   const failed = failure || state === "error" || state === "off";
   const filters = [["all", tr("全部")], ["action", tr("待处理") + (action ? " " + action : "")],
     ["new", tr("未读")], ["automatic", tr("自动任务")]] as const;
-  return <section className="activity-inbox" aria-label={tr("工作台消息")}>
+  return <section className="activity-inbox" aria-label={tr("会话动态")}>
     <div className="activity-controls">
       <div className="activity-search"><Search size={16}/>
-        <input type="search" aria-label={tr("搜索工作台消息")} placeholder={tr("搜索会话和回复")} value={query}
+        <input type="search" aria-label={tr("搜索会话动态")} placeholder={tr("搜索会话和回复")} value={query}
           onChange={e => { search(e.target.value); setLimit(40); }}/>
       </div>
-      <button type="button" className="icon-btn" disabled={busy} onClick={refresh} aria-label={tr("刷新工作台消息")}><RefreshCw size={17}/></button>
+      <button type="button" className="icon-btn" disabled={busy} onClick={refresh} aria-label={tr("刷新会话动态")}><RefreshCw size={17}/></button>
       <button type="button" className="icon-btn" disabled={!unread.length} onClick={() => mark(unread)}
         aria-label={tr("将本机筛选结果标为已读")} title={tr("将本机筛选结果标为已读")}><CheckCheck size={18}/></button>
     </div>
-    <div className="activity-filters" role="group" aria-label={tr("工作台消息筛选")}>
+    <div className="activity-filters" role="group" aria-label={tr("会话动态筛选")}>
       {filters.map(([value, title]) => <button type="button" key={value} aria-pressed={filter === value}
         onClick={() => { setFilter(value); setLimit(40); }}>{title}</button>)}
     </div>
-    {failed && <div role="alert" className="notice">{tr("部分消息暂时无法更新，已保留上次的结果。")}
+    {failed && <div role="alert" className="notice">{tr("部分会话动态暂时无法更新，已保留上次的结果。")}
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={refresh}>{tr("重试")}</button></div>}
     <div className="activity-list" role="list" aria-label={tr("会话动态")}>
       {rows.slice(0, limit).map(row => {
@@ -108,8 +108,8 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
       })}
       {rows.length > limit && <button type="button" className="btn btn-ghost" onClick={() => setLimit(limit + 40)}>{tr("显示更多")}</button>}
       {!rows.length && <div className="activity-empty" role="status">
-        {state === "loading" || busy ? tr("正在更新工作台消息…") : filter !== "all" || query ? <>
-          {query ? tr("没有匹配的消息") : filter === "new" ? tr("本机已全部读完") : tr("当前筛选下没有消息")}
+        {state === "loading" || busy ? tr("正在更新会话动态…") : filter !== "all" || query ? <>
+          {query ? tr("没有匹配的动态") : filter === "new" ? tr("本机已全部读完") : tr("当前筛选下没有动态")}
           <button type="button" className="btn btn-ghost" onClick={reset}>{tr("查看全部")}</button>
         </> : !failed && <>{tr("还没有会话动态。新回复、待审批和失败提醒会显示在这里。")}
           <button type="button" className="btn btn-primary" onClick={onCreate}>{tr("新建会话")}</button></>}
