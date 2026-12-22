@@ -102,7 +102,9 @@
 
 .modal-input .session-view { min-height: 40px; }
 .note .note-actions { gap: 10px; }
-.note .note-actions button { min-height: 40px; }
+.note .note-actions button,
+.note .note-secondary-actions button,
+.note .note-panel-foot button { min-height: 44px; }
 
 .memory-retry button { min-height: 40px; }
 .studio-dialog .btn-primary { min-height: 40px; padding-inline: 12px; }
@@ -130,7 +132,7 @@
 .session-search .session-tabs button { min-height: 40px; padding-inline: 12px; }
 .studio-grid .studio-card summary { min-height: 40px; padding-block: 8px; }
 
-.app .ask-actions .btn { min-height: 40px; }
+.app .ask-actions .btn, .app .dec-actions .btn, .app .dec-confirm-actions .btn { min-height: 44px; }
 .assistant-wall .role-board a { min-height: 40px; }
 .assistant-wall .wall-closed .wall-title { min-height: 40px; }
 .library-view .studio-empty .btn { min-height: 40px; padding-inline: 12px; }

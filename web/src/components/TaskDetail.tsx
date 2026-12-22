@@ -1,9 +1,10 @@
 import { sendOnEnter, deliveryState, type Delivery } from "../packages/composer";
+import { ApprovalDecision, InlineConfirm } from "../packages/decisions";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { Contribute } from "./Knowledge";
 import {
-  ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
-  ShieldCheck, ShieldX, Square, Terminal, Users, Wrench, X,
+  ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal,
+  Square, Terminal, Users, Wrench,
 } from "lucide-react";
 import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -155,57 +156,42 @@ function RunningBar({ task }: { task: Task }) {
   );
 }
 
-export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; approval?: Approval; onDecided: () => void }) {
+export function ApprovalCard({
+  ev, approval, onDecided, scope, pendingCount = 1, loadState = "ok", loadError, onRetryLoad,
+}: {
+  ev: TaskEvent;
+  approval?: Approval;
+  onDecided: () => void;
+  scope?: string;
+  pendingCount?: number;
+  loadState?: "loading" | "ok" | "error" | "missing";
+  loadError?: string;
+  onRetryLoad?: () => void;
+}) {
   const p = ev.payload;
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const [local, setLocal] = useState<Approval | null>(null);
-  const a = local ?? approval;
-  const status = a?.status ?? "pending";
-  const expires = a?.expires_at ?? p.expires_at ?? "";
-  const pending = status === "pending";
+  const expires = approval?.expires_at ?? p.expires_at ?? "";
+  const pending = (approval?.status ?? "pending") === "pending" && loadState === "ok";
   const now = useNow(pending);
   const left = expires ? countdown(expires, now) : null;
   const expired = pending && expires !== "" && left === null;
 
-  const decide = async (allow: boolean) => {
-    if (!p.id || busy) return;
-    setBusy(true); setNote("");
-    try {
-      const r = await api.decide(p.id, allow);
-      setLocal(r.approval);
-      if (r.conflict === "already") setNote(`已在其他设备处理：${r.approval.status === "allowed" ? "允许" : r.approval.status === "denied" ? "拒绝" : "已过期"}`);
-      if (r.conflict === "expired") setNote("Agent 已不再等待（超时自动拒绝）");
-      onDecided();
-    } catch (e) {
-      setNote(`操作失败：${(e as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const shown = expired ? "expired" : status;
   return (
-    <div className={`tl-approval is-${shown}`}>
-      <div className="tl-approval-head">
-        {shown === "allowed" ? <ShieldCheck size={15} /> : shown === "denied" ? <ShieldX size={15} /> : <ShieldAlert size={15} />}
-        <span className="tl-approval-title">
-          {shown === "pending" ? "等待审批" : shown === "allowed" ? "已允许" : shown === "denied" ? "已拒绝" : "已过期（自动拒绝）"}
-          <span className="tl-approval-tool"> · {p.tool}</span>
-        </span>
-        {shown === "pending" && left && <span className="tl-countdown" title="超时后自动拒绝">{left}</span>}
-        {a?.decided_by && shown !== "pending" && <span className="tl-approval-by">{a.decided_by}</span>}
-      </div>
-      <pre className="tl-pre tl-approval-input">{p.input}</pre>
-      {p.reason && <div className="tl-approval-reason">{p.reason}</div>}
-      {shown === "pending" && (
-        <div className="tl-approval-actions">
-          <button className="btn btn-allow" disabled={busy} onClick={() => decide(true)}><Check size={14} /> 允许</button>
-          <button className="btn btn-ghost" disabled={busy} onClick={() => decide(false)}><X size={14} /> 拒绝</button>
-        </div>
-      )}
-      {note && <div className="tl-approval-note">{note}</div>}
-    </div>
+    <ApprovalDecision
+      approval={approval}
+      fallback={{ id: p.id, tool: p.tool, input: p.input, reason: p.reason, expires_at: p.expires_at }}
+      scope={scope}
+      pendingCount={pendingCount}
+      loadState={approval ? "ok" : loadState}
+      loadError={loadError}
+      remaining={left}
+      expired={expired}
+      onRetryLoad={onRetryLoad}
+      onDecide={async (id, allow) => {
+        const res = await api.decide(id, allow);
+        onDecided();
+        return res;
+      }}
+    />
   );
 }
 
@@ -334,6 +320,13 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const [task, setTask] = useState<Task | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [approvalsState, setApprovalsState] = useState<"loading" | "ok" | "error">("loading");
+  const [approvalsErr, setApprovalsErr] = useState("");
+  const [approvalsTick, setApprovalsTick] = useState(0);
+  const [confirmHeader, setConfirmHeader] = useState<"cancel" | "close" | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const approvalsSeq = useRef(0);
   const [err, setErr] = useState("");
   const [input, setInput] = useSessionDraft("task:" + taskId);
   const [busy, setBusy] = useState(false);
@@ -349,7 +342,10 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   useEffect(() => {
     current.current = taskId;
     lastSeq.current = 0;
-    defer(undefined); setTask(null); setEvents([]); setApprovals([]); setErr(""); setActionErr("");
+    approvalsSeq.current++;
+    defer(undefined); setTask(null); setEvents([]); setApprovals([]);
+    setApprovalsState("loading"); setApprovalsErr(""); setConfirmHeader(null);
+    setErr(""); setActionErr("");
     stick.current = true;
   }, [taskId]);
 
@@ -365,9 +361,21 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       lastSeq.current = fresh[fresh.length - 1].seq;
       setEvents((prev) => [...prev, ...fresh]);
     }).catch(() => {});
-    api.approvals(false, id).then((a) => live && current.current === id && setApprovals(a)).catch(() => {});
+    const seq = ++approvalsSeq.current;
+    api.approvals(false, id)
+      .then((a) => {
+        if (!live || current.current !== id || seq !== approvalsSeq.current) return;
+        setApprovals(a);
+        setApprovalsState("ok");
+        setApprovalsErr("");
+      })
+      .catch((e) => {
+        if (!live || current.current !== id || seq !== approvalsSeq.current) return;
+        setApprovalsState("error");
+        setApprovalsErr((e as Error).message || "读取失败");
+      });
     return () => { live = false; };
-  }, [taskId, version]);
+  }, [taskId, version, approvalsTick]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -419,6 +427,20 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
     !task.session_id && canContinue(task.status);
 
+  const noteOwned = task.team?.role === "note";
+  const scope = [task.node, task.workspace].filter(Boolean).join(" / ");
+  const livePending = Math.max(
+    task.pending_approvals,
+    approvals.filter(a => a.status === "pending").length,
+  );
+  const triggerHeaderAction = (kind: "cancel" | "close") => {
+    if (noteOwned) {
+      setConfirmHeader(kind);
+      return;
+    }
+    void act(() => (kind === "cancel" ? api.taskCancel(task.id) : api.taskClose(task.id)));
+  };
+
   return (
     <section className="task-detail" aria-label={task.title}>
       <header className="thread-head task-head">
@@ -435,13 +457,40 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         </div>
         <div className="thread-actions">
           {isLive(task.status) && (
-            <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskCancel(task.id))}><Square size={13} /> {task.runtime === "t3" ? "停止等待" : "取消"}</button>
+            <button ref={cancelBtnRef} className="btn btn-ghost" disabled={busy} onClick={() => triggerHeaderAction("cancel")}><Square size={13} /> {task.runtime === "t3" ? "停止等待" : "取消"}</button>
           )}
           {canContinue(task.status) && (
-            <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskClose(task.id))}><Ban size={13} /> 关闭任务</button>
+            <button ref={closeBtnRef} className="btn btn-ghost" disabled={busy} onClick={() => triggerHeaderAction("close")}><Ban size={13} /> 关闭任务</button>
           )}
         </div>
       </header>
+      {confirmHeader && (
+        <div className="task-header-confirm">
+          <InlineConfirm
+            title={confirmHeader === "cancel" ? "确认停止底层任务？" : "确认关闭底层任务？"}
+            consequence={confirmHeader === "cancel"
+              ? "此任务由小刺便签跟进；直接取消将中断当前执行，如需结束或验收便签请回到「任务进度」处理。"
+              : "此任务由小刺便签跟进；直接关闭底层任务不会自动验收便签，关闭后无法在此继续追问。"}
+            confirmLabel={confirmHeader === "cancel" ? "确认停止" : "确认关闭任务"}
+            tone="danger"
+            busy={busy}
+            error={actionErr}
+            onConfirm={() => {
+              const kind = confirmHeader;
+              void act(async () => {
+                if (kind === "cancel") await api.taskCancel(task.id);
+                else await api.taskClose(task.id);
+                setConfirmHeader(null);
+              });
+            }}
+            onCancel={() => {
+              const kind = confirmHeader;
+              setConfirmHeader(null);
+              requestAnimationFrame(() => (kind === "cancel" ? cancelBtnRef : closeBtnRef).current?.focus({ preventScroll: true }));
+            }}
+          />
+        </div>
+      )}
       {task.parent_id && task.team?.role !== "note" && (
         <button className="task-parent" onClick={() => onParent(task.parent_id!)}>
           <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
@@ -464,7 +513,18 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         ) : (
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
-              : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
+              : r.it.ev.type === "approval" ? (
+                <ApprovalCard
+                  ev={r.it.ev}
+                  approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined}
+                  scope={scope}
+                  pendingCount={livePending}
+                  loadState={approvalsState === "ok" && r.it.ev.payload.id && !byId[r.it.ev.payload.id] ? "missing" : approvalsState}
+                  loadError={approvalsErr}
+                  onRetryLoad={() => { setApprovalsState("loading"); setApprovalsErr(""); setApprovalsTick(t => t + 1); }}
+                  onDecided={onChanged}
+                />
+              )
               : <EventView ev={r.it.ev} />}
           </Fragment>
         ))}

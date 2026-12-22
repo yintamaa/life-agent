@@ -1,21 +1,22 @@
 import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
+import { ApprovalDecision, InlineConfirm, describeApproval, summarizeCriteria } from "../packages/decisions";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
 import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
-import { RUNTIME_LABEL } from "../lib/task";
+import { countdown, RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, isMock, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
 import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
-import type { AssistantState, GoalMode, Note, TaskEvent } from "../types";
+import type { Approval, AssistantState, GoalMode, Note, Task, TaskEvent } from "../types";
 import { GoalPanel, GoalPicker, VoiceDraft } from "./GoalPanel";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
@@ -103,37 +104,53 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
   );
 }
 
-function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
-  const col = column(n);
-  const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState<string | null>(null);
-  const [err, setErr] = useState("");
-  const act = (action: "accept" | "cancel" | "resume", text?: string) => {
-    setBusy(true); setErr("");
-    api.noteAction(n.id, action, text).then(() => { setReply(null); onChanged(); })
-      .catch((e) => setErr((e as Error).message)).finally(() => setBusy(false));
-  };
-  // Same wording first; otherwise the i-th verdict belongs to the i-th criterion.
-  const checkOf = (c: string, i: number) =>
-    n.checks.find((x) => x.criterion === c) ?? (n.checks.length === n.done_when.length ? n.checks[i] : undefined);
+interface ApprovalFeed {
+  byTask: Record<string, Approval[]>;
+  state: Record<string, "loading" | "ok" | "error">;
+  error: Record<string, string>;
+}
+
+function LiveApprovalItem({
+  approval, scope, pendingCount, onPeek, onChanged,
+}: {
+  approval: Approval;
+  scope?: string;
+  pendingCount: number;
+  onPeek: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const now = useNow(approval.status === "pending");
+  const remaining = approval.expires_at ? countdown(approval.expires_at, now) : null;
+  const expired = approval.status === "pending" && !!approval.expires_at && remaining === null;
   return (
-    <li className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}`}>
-      <div className="note-head">
-        <span className="note-title">{n.title}</span>
-        {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
-      </div>
-      <div className="note-meta">
-        {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {relTime(n.closed_at || n.updated_at)}
-        {n.outcome === "cancelled" && " · 已取消"}
-      </div>
-      <NoteLive n={n} />
-      {col === "needs" && (
-        <div className="note-reason">
-          {n.pending_approvals > 0 && n.state !== "needs_user"
-            ? <><ShieldAlert size={13} /> 有 {n.pending_approvals} 个操作等你批准</>
-            : <><AlertTriangle size={13} /> {n.reason || "需要你决定"}</>}
-        </div>
-      )}
+    <ApprovalDecision
+      approval={approval}
+      scope={scope}
+      pendingCount={pendingCount}
+      remaining={remaining}
+      expired={expired}
+      requireConfirmForComplex
+      inspectLabel="查看完整过程"
+      onInspect={approval.task_id ? () => onPeek(approval.task_id) : undefined}
+      onDecide={async (id, allow) => {
+        const res = await api.decide(id, allow);
+        onChanged();
+        return res;
+      }}
+    />
+  );
+}
+
+function NoteCriteria({ n, checkOf }: { n: Note; checkOf: (c: string, i: number) => { criterion: string; met: boolean; evidence?: string } | undefined }) {
+  if (!n.done_when.length) return null;
+  const summary = summarizeCriteria(n.done_when, n.checks);
+  return (
+    <details className="note-criteria">
+      <summary>
+        <ChevronRight size={12} className="note-criteria-chev" aria-hidden />
+        <span>验收标准</span>
+        <span className="note-criteria-sum">{summary.label}</span>
+      </summary>
       <ul className="note-checks">
         {n.done_when.map((c, i) => {
           const ck = checkOf(c, i);
@@ -145,38 +162,326 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
           );
         })}
       </ul>
-      {reply !== null && (
-        <div className="note-reply">
-          <textarea rows={2} autoFocus value={reply} title="Enter 发送，Shift+Enter 换行"
-            onKeyDown={e => sendOnEnter(e, () => { if (!busy && reply.trim()) act("resume", reply); })} placeholder="告诉 Agent 接下来怎么做（留空就是“继续”）" onChange={(e) => setReply(e.target.value)} />
-          <div className="note-actions">
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>发送并继续</button>
-            <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>取消回复</button>
+    </details>
+  );
+}
+
+function NoteCard({
+  n, expanded, onToggle, onCollapse, onPeek, onChanged, approvals, approvalState, approvalError, onRetryApprovals, workspace,
+}: {
+  n: Note;
+  expanded: boolean;
+  onToggle: () => void;
+  onCollapse: () => void;
+  onPeek: (id: string) => void;
+  onChanged: () => void;
+  approvals: Approval[];
+  approvalState: "loading" | "ok" | "error";
+  approvalError?: string;
+  onRetryApprovals: (taskId: string) => void;
+  workspace?: string;
+}) {
+  const col = column(n);
+  const [busy, setBusy] = useState(false);
+  const [reply, setReply] = useSessionDraft(`note-resume:${n.id}:${n.task_id || "none"}`);
+  const [confirmKind, setConfirmKind] = useState<"accept" | "cancel" | null>(null);
+  const [err, setErr] = useState("");
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const acceptBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!expanded) {
+      setConfirmKind(null);
+      setErr("");
+    }
+  }, [expanded]);
+
+  const act = (action: "accept" | "cancel" | "resume", text?: string) => {
+    setBusy(true); setErr("");
+    api.noteAction(n.id, action, text)
+      .then(() => {
+        if (action === "resume") setReply("");
+        setConfirmKind(null);
+        onChanged();
+      })
+      .catch((e) => setErr((e as Error).message))
+      .finally(() => setBusy(false));
+  };
+
+  // Same wording first; otherwise the i-th verdict belongs to the i-th criterion.
+  const checkOf = (c: string, i: number) =>
+    n.checks.find((x) => x.criterion === c) ?? (n.checks.length === n.done_when.length ? n.checks[i] : undefined);
+  const criteria = summarizeCriteria(n.done_when, n.checks);
+  const hasApproval = n.pending_approvals > 0 && n.state !== "needs_user";
+  const scope = [n.node, workspace].filter(Boolean).join(" / ");
+  const collapseAndRestore = () => {
+    setConfirmKind(null);
+    onCollapse();
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  if (col === "needs") {
+    const firstApproval = approvals[0];
+    const approvalCount = Math.max(n.pending_approvals, approvals.length);
+    const reasonPreview = hasApproval
+      ? approvalState === "error"
+        ? "审批状态读取失败，展开可重试或查看过程"
+        : approvalState === "loading" && !firstApproval
+          ? "正在读取待审批内容…"
+          : firstApproval
+            ? `${describeApproval({ tool: firstApproval.tool, input: firstApproval.input, scope, pendingCount: approvalCount }).summary}${approvalCount > 1 ? `（共 ${approvalCount} 项）` : ""}`
+            : `有 ${n.pending_approvals} 个操作等你批准，未查到明细，请展开重试或查看过程`
+      : n.reason || "需要你决定";
+
+    const acceptConsequence = [
+      n.task_status === "failed" ? "关联任务当前处于失败状态" : "",
+      criteria.total > 0 && criteria.met < criteria.total ? `仍有 ${criteria.total - criteria.met}/${criteria.total} 项完成标准未通过核验（${criteria.label}）` : "",
+      "确认后将直接关闭此便签并结束关联任务，记为已验收。",
+    ].filter(Boolean).join("；");
+
+    return (
+      <li
+        className={`note note-needs${expanded ? " is-expanded" : ""}`}
+        data-note-id={n.id}
+        onKeyDown={event => {
+          if (
+            expanded &&
+            event.key === "Escape" &&
+            !event.defaultPrevented &&
+            !event.nativeEvent.isComposing &&
+            !document.querySelector('.agent-panel, dialog[open], [data-decision-confirm="true"]')
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            collapseAndRestore();
+          }
+        }}
+      >
+        <button
+          ref={triggerRef}
+          type="button"
+          className="note-trigger"
+          aria-expanded={expanded}
+          onClick={onToggle}
+        >
+          <span className="note-trigger-mark"><StatusMark state="needs" /></span>
+          <span className="note-trigger-main">
+            <span className="note-head">
+              <span className="note-wait-badge">{hasApproval ? "待审批" : "待你确认"}</span>
+              <span className="note-title">{n.title}</span>
+              {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
+              {!hasApproval && reply.trim() && <span className="note-chip is-draft">有草稿</span>}
+              <span className="note-time">{relTime(n.closed_at || n.updated_at)}</span>
+            </span>
+            <span className="note-meta">
+              {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""}
+              {n.done_when.length > 0 && ` · ${criteria.label}`}
+              {n.task_status === "failed" && " · 任务已失败"}
+            </span>
+            <span className="note-summary-reason">
+              {hasApproval ? <ShieldAlert size={13} aria-hidden /> : <AlertTriangle size={13} aria-hidden />}
+              <span>{reasonPreview}</span>
+            </span>
+          </span>
+          <span className="note-trigger-cue">
+            <span>{expanded ? "收起" : "查看并处理"}</span>
+            {expanded ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+          </span>
+        </button>
+
+        {expanded && (
+          <div className="note-panel">
+            {hasApproval ? (
+              <div className="note-panel-stack">
+                {approvalState === "ok" && approvals.length > 0 ? (
+                  <>
+                    {approvals.length < n.pending_approvals && (
+                      <div className="dec-error" role="alert">
+                        后台显示 {n.pending_approvals} 项待审批，当前仅查到 {approvals.length} 项；请先重试或查看完整过程。
+                        <button type="button" className="btn btn-quiet btn-sm" onClick={() => onRetryApprovals(n.task_id)}>重试</button>
+                      </div>
+                    )}
+                    {approvals.map(item => (
+                      <LiveApprovalItem
+                        key={item.id}
+                        approval={item}
+                        scope={scope}
+                        pendingCount={approvalCount}
+                        onPeek={onPeek}
+                        onChanged={onChanged}
+                      />
+                    ))}
+                  </>
+                ) : (
+                  <ApprovalDecision
+                    loadState={approvalState === "ok" ? "missing" : approvalState}
+                    loadError={approvalError}
+                    scope={scope}
+                    pendingCount={n.pending_approvals}
+                    inspectLabel="查看完整过程"
+                    onInspect={n.task_id ? () => onPeek(n.task_id) : undefined}
+                    onRetryLoad={n.task_id ? () => onRetryApprovals(n.task_id) : undefined}
+                  />
+                )}
+                <NoteCriteria n={n} checkOf={checkOf} />
+                <div className="note-panel-foot">
+                  <button type="button" className="btn btn-quiet btn-sm" onClick={collapseAndRestore}>收起</button>
+                </div>
+              </div>
+            ) : (
+              <div className="note-panel-stack">
+                <div className="note-reason-box">
+                  <AlertTriangle size={14} aria-hidden />
+                  <div>
+                    <div className="note-reason-text">{n.reason || "需要你决定下一步如何处理。"}</div>
+                    {n.task_status === "failed" && (
+                      <div className="note-reason-sub">关联任务执行失败，当前已暂停等待你的恢复指示。</div>
+                    )}
+                  </div>
+                </div>
+                <NoteCriteria n={n} checkOf={checkOf} />
+                <div className="note-reply">
+                  <label className="note-reply-label" htmlFor={`note-reply-${n.id}`}>恢复说明</label>
+                  <textarea
+                    id={`note-reply-${n.id}`}
+                    rows={2}
+                    value={reply}
+                    disabled={busy}
+                    title="Enter 发送，Shift+Enter 换行"
+                    placeholder="告诉 Agent 接下来怎么做（留空将直接通知继续）"
+                    onKeyDown={e => sendOnEnter(e, () => { if (!busy) act("resume", reply); })}
+                    onChange={e => setReply(e.target.value)}
+                  />
+                  <div className="note-reply-hint">发送后将恢复当前任务并按你的说明继续执行；收起或切换其他任务会自动保留此草稿。</div>
+                  <div className="note-actions">
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>
+                      {busy ? "发送中…" : "发送并继续"}
+                    </button>
+                    <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={collapseAndRestore}>收起</button>
+                    {reply.trim() && (
+                      <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setReply("")}>清空草稿</button>
+                    )}
+                  </div>
+                </div>
+
+                {confirmKind === "accept" && (
+                  <InlineConfirm
+                    title={`确认验收通过「${n.title}」？`}
+                    consequence={acceptConsequence}
+                    confirmLabel="确认验收通过"
+                    cancelLabel="取消返回"
+                    tone="warn"
+                    busy={busy}
+                    error={err}
+                    onConfirm={() => act("accept")}
+                    onCancel={() => {
+                      setConfirmKind(null);
+                      setErr("");
+                      requestAnimationFrame(() => acceptBtnRef.current?.focus({ preventScroll: true }));
+                    }}
+                  />
+                )}
+                {confirmKind === "cancel" && (
+                  <InlineConfirm
+                    title={`确认取消任务「${n.title}」？`}
+                    consequence="确认后将停止跟进该便签、关闭关联任务并归档为已取消，无法直接撤销。"
+                    confirmLabel="确认取消任务"
+                    cancelLabel="取消返回"
+                    tone="danger"
+                    busy={busy}
+                    error={err}
+                    onConfirm={() => act("cancel")}
+                    onCancel={() => {
+                      setConfirmKind(null);
+                      setErr("");
+                      requestAnimationFrame(() => cancelBtnRef.current?.focus({ preventScroll: true }));
+                    }}
+                  />
+                )}
+
+                {err && !confirmKind && <div className="note-err" role="alert">{err}</div>}
+
+                <div className="note-secondary-actions">
+                  <button
+                    ref={acceptBtnRef}
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy}
+                    aria-expanded={confirmKind === "accept"}
+                    onClick={() => { setErr(""); setConfirmKind(confirmKind === "accept" ? null : "accept"); }}
+                  >
+                    验收通过…
+                  </button>
+                  <button
+                    ref={cancelBtnRef}
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    disabled={busy}
+                    aria-expanded={confirmKind === "cancel"}
+                    onClick={() => { setErr(""); setConfirmKind(confirmKind === "cancel" ? null : "cancel"); }}
+                  >
+                    取消任务…
+                  </button>
+                  {n.task_id && (
+                    <button type="button" className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>
+                      查看完整过程 <ChevronRight size={12} aria-hidden />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
-      {err && <div className="note-err">{err}</div>}
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <li className={`note note-${col}${n.outcome === "cancelled" ? " is-cancelled" : ""}`}>
+      <div className="note-head">
+        <span className="note-title">{n.title}</span>
+        {n.round > 0 && <span className="note-chip">返工 {n.round}</span>}
+      </div>
+      <div className="note-meta">
+        {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {relTime(n.closed_at || n.updated_at)}
+        {n.outcome === "cancelled" && " · 已取消"}
+      </div>
+      <NoteLive n={n} />
+      <NoteCriteria n={n} checkOf={checkOf} />
       <div className="note-actions">
-        {col === "needs" && n.pending_approvals > 0 && n.state !== "needs_user" && (
-          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>查看审批</button>
-        )}
-        {n.state === "needs_user" && reply === null && (
-          <>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReply("")}>继续任务</button>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("accept")}>验收通过</button>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act("cancel")}>取消任务</button>
-          </>
-        )}
         {n.task_id && (
-          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>查看过程 <ChevronRight size={12} /></button>
+          <button type="button" className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>查看过程 <ChevronRight size={12} /></button>
         )}
       </div>
     </li>
   );
 }
 
-function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
+function Wall({
+  notes, onPeek, onChanged, focusNoteId, approvalFeed, onRetryApprovals, workspaceByTask,
+}: {
+  notes: Note[];
+  onPeek: (id: string) => void;
+  onChanged: () => void;
+  focusNoteId?: string;
+  approvalFeed: ApprovalFeed;
+  onRetryApprovals: (taskId: string) => void;
+  workspaceByTask: Record<string, string>;
+}) {
   const [showClosed, setShowClosed] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(focusNoteId ?? null);
+  useEffect(() => {
+    if (!focusNoteId) return;
+    setExpandedId(focusNoteId);
+    const frame = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusNoteId)}"] button.note-trigger`);
+      el?.scrollIntoView({ block: "nearest" });
+      el?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusNoteId]);
+
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
   if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
   return (
@@ -195,7 +500,22 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
               <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
-              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
+              {shown.map((n) => (
+                <NoteCard
+                  key={n.id}
+                  n={n}
+                  expanded={expandedId === n.id}
+                  onToggle={() => setExpandedId(cur => cur === n.id ? null : n.id)}
+                  onCollapse={() => setExpandedId(cur => cur === n.id ? null : cur)}
+                  onPeek={onPeek}
+                  onChanged={onChanged}
+                  approvals={n.task_id ? (approvalFeed.byTask[n.task_id] ?? []) : []}
+                  approvalState={n.task_id ? (approvalFeed.state[n.task_id] ?? "loading") : "ok"}
+                  approvalError={n.task_id ? approvalFeed.error[n.task_id] : undefined}
+                  onRetryApprovals={onRetryApprovals}
+                  workspace={n.task_id ? workspaceByTask[n.task_id] : undefined}
+                />
+              ))}
             </ul>
           </section>
         );
@@ -340,8 +660,11 @@ async function readTopic(id: string) {
   }
 }
 
-export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialTab, focusNoteId, tasks = [] }: {
   resume?: boolean;
+  initialTab?: "chat" | "wall" | "team";
+  focusNoteId?: string;
+  tasks?: Task[];
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
@@ -350,6 +673,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const [state, setState] = useState<AssistantState | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
+  const [refreshError, setRefreshError] = useState("");
+  const [approvalFeed, setApprovalFeed] = useState<ApprovalFeed>({ byTask: {}, state: {}, error: {} });
+  const approvalSeq = useRef(0);
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
   const fresh = !!state?.can_start_topic && view !== "current";
   const blank = !state?.main || fresh;
@@ -368,11 +694,87 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
+  const [tab, setTab] = useState<"chat" | "wall" | "team">(initialTab || (focusNoteId ? "wall" : "chat"));
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+    else if (focusNoteId) setTab("wall");
+  }, [initialTab, focusNoteId]);
+
+  const workspaceByTask = useMemo(
+    () => Object.fromEntries(tasks.map(t => [t.id, t.workspace])),
+    [tasks],
+  );
+
+  const loadApprovalsForNotes = useCallback(async (noteList: Note[], onlyTaskId?: string) => {
+    const targets = noteList.filter(n => n.pending_approvals > 0 && n.task_id && (!onlyTaskId || n.task_id === onlyTaskId));
+    if (!targets.length) return;
+    const seq = ++approvalSeq.current;
+    if (onlyTaskId) {
+      setApprovalFeed(prev => ({
+        ...prev,
+        state: { ...prev.state, [onlyTaskId]: "loading" },
+        error: { ...prev.error, [onlyTaskId]: "" },
+      }));
+    }
+    try {
+      const grouped: Record<string, Approval[]> = {};
+      if (onlyTaskId) {
+        const list = await api.approvals(true, onlyTaskId);
+        if (seq !== approvalSeq.current) return;
+        grouped[onlyTaskId] = list.filter(a => a.status === "pending");
+      } else {
+        const global = await api.approvals(true);
+        if (seq !== approvalSeq.current) return;
+        for (const item of global) {
+          if (item.status !== "pending") continue;
+          (grouped[item.task_id] ??= []).push(item);
+        }
+        // Global list caps at 200 items: fetch per task whenever count doesn't match.
+        const missingTasks = targets.filter(n => (grouped[n.task_id]?.length ?? 0) < n.pending_approvals);
+        if (missingTasks.length) {
+          const perTask = await Promise.allSettled(
+            missingTasks.map(async n => ({ taskId: n.task_id, list: await api.approvals(true, n.task_id) })),
+          );
+          if (seq !== approvalSeq.current) return;
+          for (const res of perTask) {
+            if (res.status === "fulfilled") {
+              grouped[res.value.taskId] = res.value.list.filter(a => a.status === "pending");
+            }
+          }
+        }
+      }
+      setApprovalFeed(prev => {
+        const nextByTask = { ...prev.byTask };
+        const nextState = { ...prev.state };
+        const nextError = { ...prev.error };
+        for (const n of targets) {
+          nextByTask[n.task_id] = grouped[n.task_id] ?? [];
+          nextState[n.task_id] = "ok";
+          nextError[n.task_id] = "";
+        }
+        return { byTask: nextByTask, state: nextState, error: nextError };
+      });
+    } catch (e) {
+      if (seq !== approvalSeq.current) return;
+      const msg = (e as Error).message || "读取失败";
+      setApprovalFeed(prev => {
+        const nextByTask = { ...prev.byTask };
+        const nextState = { ...prev.state };
+        const nextError = { ...prev.error };
+        for (const n of targets) {
+          nextByTask[n.task_id] = [];
+          nextState[n.task_id] = "error";
+          nextError[n.task_id] = msg;
+        }
+        return { byTask: nextByTask, state: nextState, error: nextError };
+      });
+    }
+  }, []);
 
   const request = useRef(0);
   const load = useCallback(async () => {
@@ -381,7 +783,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
       const s = await api.assistant();
       if (seq !== request.current) return;
       if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
-      setState(s); setDisabled("");
+      setState(s); setDisabled(""); setRefreshError("");
+      void loadApprovalsForNotes(s.notes);
       const id = s.main?.id ?? "";
       if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
       if (!id) return;
@@ -396,9 +799,16 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         });
       });
     } catch (e) {
-      if (seq === request.current) setDisabled((e as Error).message);
+      if (seq === request.current) {
+        const msg = (e as Error).message || "读取失败";
+        setState(prev => {
+          if (prev) { setRefreshError(msg); return prev; }
+          setDisabled(msg);
+          return prev;
+        });
+      }
     }
-  }, [view]);
+  }, [view, loadApprovalsForNotes]);
 
   const refresh = useRef(load);
   refresh.current = load;
@@ -408,8 +818,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     const unsub = subscribe(() => {
       if (!timer) timer = setTimeout(() => { timer = undefined; refresh.current(); }, 150);
     });
+    const onOnline = () => { void refresh.current(); };
+    window.addEventListener("online", onOnline);
     const poll = setInterval(() => refresh.current(), isMock() ? 1500 : 15_000);
-    return () => { request.current++; clearTimeout(timer); unsub(); clearInterval(poll); };
+    return () => { request.current++; approvalSeq.current++; clearTimeout(timer); unsub(); window.removeEventListener("online", onOnline); clearInterval(poll); };
   }, [load]);
 
   const follow = useRef(true);
@@ -555,7 +967,21 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           </div>
         </section>
         <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+          {refreshError && (
+            <div className="notice wall-refresh-err" role="alert">
+              <span>任务列表未能刷新（{refreshError}），当前显示上次结果。</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load()}>重试</button>
+            </div>
+          )}
+          <Wall
+            notes={notes}
+            onPeek={onPeek}
+            onChanged={changed}
+            focusNoteId={focusNoteId}
+            approvalFeed={approvalFeed}
+            onRetryApprovals={taskId => void loadApprovalsForNotes(notes, taskId)}
+            workspaceByTask={workspaceByTask}
+          />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
           <div className="role-board">

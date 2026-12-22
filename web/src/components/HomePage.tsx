@@ -2,6 +2,7 @@ import { isAndroidApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
 import { deskPreview } from "../lib/deskPreview";
 import { ActivityDrawer, Overview } from "../packages/desk";
+import { ApprovalDecision } from "../packages/decisions";
 import { Plus, Sun } from "lucide-react";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendOnEnter } from "../packages/composer";
@@ -10,14 +11,15 @@ import { AppearancePicker } from "../packages/appearance";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import type { Brief, Item } from "../packages/priority";
-import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
+import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, isMock, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
-import { isLead } from "../lib/task";
+import { countdown, isLead } from "../lib/task";
+import { useNow } from "../lib/useNow";
 import { feishuPreview } from "./FeishuContent";
 import { summarizeCard } from "../lib/preview";
 import { Avatar } from "./Avatar";
@@ -29,6 +31,52 @@ import { sourceHealth, waitingForPhone } from "./SourceStrip";
 import type { AssistantState, Approval, Conversation, Counts, Note, Source, Task } from "../types";
 
 const submission = assistantSubmissions.today;
+
+function HomeApprovalRow({
+  approval, task, pendingCount, staleError, onRetry, onInspect, onDecide,
+}: {
+  approval: Approval;
+  task?: Task;
+  pendingCount: number;
+  staleError: boolean;
+  onRetry: () => void;
+  onInspect: () => void;
+  onDecide: (id: string, allow: boolean) => Promise<{ approval: Approval; conflict?: "already" | "expired" }>;
+}) {
+  const now = useNow(approval.status === "pending" && !staleError);
+  const remaining = approval.expires_at ? countdown(approval.expires_at, now) : null;
+  const expired = approval.status === "pending" && !!approval.expires_at && remaining === null;
+  const scope = [task?.node, task?.workspace].filter(Boolean).join(" / ");
+  return (
+    <li className="ask ask-approval">
+      <ApprovalDecision
+        approval={staleError ? undefined : approval}
+        fallback={{ id: approval.id, tool: approval.tool, input: approval.input, reason: approval.reason, expires_at: approval.expires_at }}
+        scope={scope}
+        pendingCount={pendingCount}
+        loadState={staleError ? "error" : "ok"}
+        loadError={staleError ? "审批列表刷新失败" : undefined}
+        remaining={remaining}
+        expired={expired}
+        requireConfirmForComplex
+        timeLabel={relTime(approval.created_at)}
+        heading={
+          <span className="ask-title">
+            <b className="ask-kind">{approval.tool}</b>
+            <span className="ask-kind">等你批准</span>
+            {approval.task_title && (
+              <button type="button" className="ask-link" onClick={onInspect}> · {approval.task_title}</button>
+            )}
+          </span>
+        }
+        inspectLabel="看上下文"
+        onInspect={onInspect}
+        onRetryLoad={onRetry}
+        onDecide={onDecide}
+      />
+    </li>
+  );
+}
 
 /**
  * 今天：打开就回答「现在有什么要我管」。
@@ -68,23 +116,39 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
   // Which feeds failed on the last load: an empty list is only "nothing to do" when it loaded.
-  const [failedFeeds, setFailedFeeds] = useState<{ needs: boolean; work: boolean; sources: boolean }>({ needs: false, work: false, sources: false });
-  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [failedFeeds, setFailedFeeds] = useState<{ needs: boolean; work: boolean; notes: boolean; sources: boolean }>({ needs: false, work: false, notes: false, sources: false });
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const loadSeq = useRef(0);
 
   const load = useCallback(() => {
+    const seq = ++loadSeq.current;
     return Promise.allSettled([
-      api.counts().then(onCounts),
-      api.conversations("needs").then(setNeeds),
-      api.sources().then(setSources),
-      api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
-      api.assistant().then((s) => { setAssistant(s); setNotes(s.notes.filter((n) => n.state === "needs_user")); }).catch(() => setNotes([])),
+      api.counts(),
+      api.conversations("needs"),
+      api.sources(),
+      api.approvals(true),
+      api.assistant(),
     ]).then((rs) => {
+      if (seq !== loadSeq.current) return;
+      if (rs[0].status === "fulfilled") onCounts(rs[0].value);
+      if (rs[1].status === "fulfilled") setNeeds(rs[1].value);
+      if (rs[2].status === "fulfilled") setSources(rs[2].value);
+      if (rs[3].status === "fulfilled") setApprovals(rs[3].value.filter((x) => x.status === "pending"));
+      if (rs[4].status === "fulfilled") {
+        setAssistant(rs[4].value);
+        setNotes(rs[4].value.notes.filter((n) => n.state === "needs_user"));
+      }
       // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
       const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
+      const notesOff = rs[4].status === "rejected" && rs[4].reason instanceof ApiError && rs[4].reason.status === 503;
       setApprovalsOff(off);
-      setFailedFeeds({ needs: rs[1].status === "rejected", work: rs[3].status === "rejected" && !off, sources: rs[2].status === "rejected" });
+      setFailedFeeds({
+        needs: rs[1].status === "rejected",
+        work: rs[3].status === "rejected" && !off,
+        notes: rs[4].status === "rejected" && !notesOff,
+        sources: rs[2].status === "rejected",
+      });
       setLoaded(true);
     });
   }, [onCounts]);
@@ -106,20 +170,21 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
     return () => clearTimeout(t);
   }, [note]);
 
-  const decide = (a: Approval, allow: boolean) => {
-    setBusy((b) => ({ ...b, [a.id]: true }));
-    api.decide(a.id, allow)
-      .then((r) => {
-        if (r.conflict === "already") setNote("这条已在其他设备上处理了");
-        else if (r.conflict === "expired") setNote("Agent 已不再等待这条审批");
-        else setNote(allow ? "已允许" : "已拒绝");
-      })
-      .catch((e) => setNote(`操作失败：${(e as Error).message}`))
-      .finally(() => { setBusy((b) => ({ ...b, [a.id]: false })); refresh.current(); onRefreshTasks(); });
+  const decideApproval = async (id: string, allow: boolean) => {
+    try {
+      const r = await api.decide(id, allow);
+      if (r.conflict === "already") setNote("这条已在其他设备上处理了");
+      else if (r.conflict === "expired") setNote("Agent 已不再等待这条审批");
+      else setNote(allow ? "已允许" : "已拒绝");
+      return r;
+    } finally {
+      void refresh.current();
+      onRefreshTasks();
+    }
   };
 
   const agentOff = approvalsOff || tasksState === "off";
-  const workFailed = failedFeeds.work || tasksState === "error";
+  const workFailed = failedFeeds.work || failedFeeds.notes || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed");
   const planReady = tasks.filter((t) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed");
   const manual = sessions.allEntries.filter(a => !a.automatic);
@@ -332,33 +397,40 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
               <h2 className="home-h2" id="h-asks"><Inbox size={17}/>待你决策 <span className="home-h2-count">{askCount}</span></h2>
               {((counts?.approvals ?? 0) > 0 || approvals.length > 0) && <span className="desk-alert">待审批 {approvals.length || counts?.approvals}</span>}
             </div>
-            {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? "消息" : "Agent 任务"}没加载出来，下面的列表可能不全</div>}
+            {loadFailed && (
+              <div className="home-empty is-error home-feed-error" role="alert">
+                <span>
+                  {[failedFeeds.needs && "消息", (failedFeeds.work || tasksState === "error") && "审批与任务", failedFeeds.notes && "小刺待确认便签"].filter(Boolean).join("、")}未能刷新，下面的列表可能不全。
+                </span>
+                <button type="button" className="btn btn-quiet btn-sm" onClick={() => { void load(); onRefreshTasks(); }}>重试</button>
+              </div>
+            )}
             {askCount === 0 ? (
               !workFailed && <div className="home-empty">{loaded ? "暂无需要你决定的事项" : "加载中…"}</div>
             ) : (
               <ul className="ask-list">
-                {approvals.map((a) => (
-                  <li key={a.id} className="ask ask-approval">
-                    <div className="ask-head">
-                      <ShieldAlert size={15} className="ask-icon tone-warn" />
-                      <span className="ask-title">
-                        <b className="ask-kind">{a.tool}</b><span className="ask-kind">等你批准</span>
-                        {a.task_title && <button className="ask-link" onClick={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}> · {a.task_title}</button>}
-                      </span>
-                      <span className="ask-time">{relTime(a.created_at)}</span>
-                    </div>
-                    {deskPreview && <div className="desk-risk">允许后，Agent 将使用 {a.tool} 执行本次请求。{!a.input && "未提供具体参数，请先核对上下文。"}</div>}
-                    {a.input && <code className="ask-code">{a.input}</code>}
-                    <div className="ask-actions">
-                      <button className="btn btn-allow" disabled={busy[a.id]} onClick={() => decide(a, true)}>允许</button>
-                      <button className="btn btn-ghost" disabled={busy[a.id]} onClick={() => decide(a, false)}>拒绝</button>
-                      <button className="btn btn-quiet" onClick={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}>看上下文 <ChevronRight size={13} /></button>
-                    </div>
-                  </li>
-                ))}
+                {approvals.map((a) => {
+                  const task = tasks.find(t => t.id === a.task_id);
+                  const pendingForTask = Math.max(
+                    task?.pending_approvals ?? 0,
+                    approvals.filter(item => item.task_id === a.task_id).length,
+                  );
+                  return (
+                    <HomeApprovalRow
+                      key={a.id}
+                      approval={a}
+                      task={task}
+                      pendingCount={pendingForTask}
+                      staleError={failedFeeds.work}
+                      onRetry={() => { void load(); onRefreshTasks(); }}
+                      onInspect={() => (deskPreview ? onPreview : onOpenTask)(a.task_id)}
+                      onDecide={decideApproval}
+                    />
+                  );
+                })}
                 {notes.map((n) => (
                   <li key={n.id}>
-                    <button className="ask ask-row" onClick={() => onNavigate("xiaoci?topic=current")}>
+                    <button className="ask ask-row" onClick={() => onNavigate(`xiaoci?tab=wall&note=${encodeURIComponent(n.id)}`)}>
                       <ClipboardList size={15} className="ask-icon tone-warn" />
                       <span className="ask-main">
                         <span className="ask-title"><b className="ask-kind">任务待你确认</b> · {n.title}</span>
@@ -377,15 +449,23 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
                     </button>
                   </li>
                 ))}
-                {failed.map((t) => (
-                  <li key={t.id}>
-                    <button className="ask ask-row" onClick={() => (deskPreview ? onPreview : onOpenTask)(t.id)}>
-                      <AlertTriangle size={15} className="ask-icon tone-err" />
-                      <span className="ask-title"><b className="ask-kind">任务失败</b> · {t.title}</span>
-                      <span className="ask-time">{relTime(t.updated_at)}</span>
-                    </button>
-                  </li>
-                ))}
+                {failed.map((t) => {
+                  const reasonLine = (t.error || "").trim().split(/\r?\n/)[0];
+                  const where = [t.workspace, t.node].filter(Boolean).join(" · ");
+                  const sub = [reasonLine, where].filter(Boolean).join(" · ");
+                  return (
+                    <li key={t.id}>
+                      <button className="ask ask-row" onClick={() => (deskPreview ? onPreview : onOpenTask)(t.id)}>
+                        <AlertTriangle size={15} className="ask-icon tone-err" />
+                        <span className="ask-main">
+                          <span className="ask-title"><b className="ask-kind">任务失败</b> · {t.title}</span>
+                          {sub && <span className="ask-sub">{sub}</span>}
+                        </span>
+                        <span className="ask-time">{relTime(t.updated_at)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             </div>

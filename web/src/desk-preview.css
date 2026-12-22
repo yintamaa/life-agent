@@ -61,9 +61,12 @@
 .desk-v2 .ask-icon.tone-err { background:var(--err-soft); color:var(--err); }
 .desk-v2 .ask-code { background:var(--surface-2); border:0; font-size:13px; padding:12px 14px; border-radius:10px; color:var(--text); }
 .desk-risk { color:var(--text-2); font-size:13px; }
-.desk-v2 .ask-actions .btn { height:38px; border-radius:10px; padding-inline:18px; }
-.desk-v2 .ask-actions .btn-allow { background:#31684f; color:white; }
-.desk-v2 .ask-actions .btn-allow:hover { background:#24513c; }
+.desk-v2 .ask-actions .btn,
+.desk-v2 .ask-approval .dec-actions .btn { height:38px; border-radius:10px; padding-inline:18px; }
+.desk-v2 .ask-actions .btn-allow,
+.desk-v2 .ask-approval .dec-actions .btn-allow { background:#31684f; color:white; }
+.desk-v2 .ask-actions .btn-allow:hover,
+.desk-v2 .ask-approval .dec-actions .btn-allow:hover { background:#24513c; }
 .desk-v2 .ask-row,.desk-v2 .ask-conv { padding:17px 12px; gap:14px; border-radius:12px; }
 .desk-v2 .ask-title { white-space:normal; flex-wrap:wrap; overflow-wrap:anywhere; }
 .desk-v2 .ask-head { align-items:flex-start; }
@@ -85,7 +88,8 @@
   .desk-v2 .desk-meta,.desk-summary { font-size:12px; gap:5px; }
   .desk-switch { margin-block:8px 12px; }
   .desk-v2 .ask-approval { padding:14px; gap:10px; }
-  .desk-v2 .ask-actions .btn { padding-inline:10px; min-height:40px; }
+  .desk-v2 .ask-actions .btn,
+  .desk-v2 .ask-approval .dec-actions .btn { padding-inline:12px; min-height:44px; height:auto; }
   .desk-v2 .ask-row { padding:14px 2px; gap:8px; }
   .desk-dock { padding:6px 12px 12px; }
   .desk-v2 .desk-art { width:44%; }
@@ -103,7 +107,8 @@
   .desk-top > svg { display:none; }
   .desk-v2 .desk-art { width:37%; }
   .desk-v2 .desk-summary { font-size:11px; }
-  .desk-v2 .ask-actions .btn { padding-inline:7px; }
+  .desk-v2 .ask-actions .btn,
+  .desk-v2 .ask-approval .dec-actions .btn { padding-inline:8px; }
 }
 
 /* With the mobile keyboard open, leave room for the actual target and send

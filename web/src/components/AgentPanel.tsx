@@ -1,5 +1,5 @@
 import { ArrowLeft, Maximize2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import type { OutsideSession } from "../types";
@@ -23,6 +23,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
 }) {
   const ext = parseOutsideKey(taskId);
   const [version, setVersion] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); });
@@ -33,8 +34,18 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   }, [!!ext]);
   useEffect(() => {
     if (full) return;
+    panelRef.current?.focus({ preventScroll: true });
+  }, [full, taskId]);
+  useEffect(() => {
+    if (full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !document.querySelector("dialog[open], .modal-scrim")) onClose();
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector("dialog[open], .modal-scrim")) return;
+      const confirmEl = panelRef.current?.querySelector('[data-decision-confirm="true"]');
+      if (confirmEl) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -43,7 +54,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   return (
     <>
       {!full && <div className="agent-panel-scrim" onClick={onClose} aria-hidden />}
-      <div className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
+      <div ref={panelRef} tabIndex={full ? undefined : -1} className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
         aria-label={full ? "会话" : "Agent 实时过程"}>
         {full ? (
           <button className="session-back icon-btn" aria-label="返回" title="返回" onClick={onClose}><ArrowLeft size={18}/></button>

@@ -148,7 +148,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
+        if (handoff || document.querySelector('.new-session[aria-busy="true"], dialog[open], [data-decision-confirm="true"]')) return;
         if (history.state?.sessionPicker) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
@@ -160,6 +160,13 @@ export default function App() {
   const navigate = (k: string) => {
     location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
   };
+  const panelTriggerRef = useRef<HTMLElement | null>(null);
+  const rememberPanelTrigger = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !active.closest(".agent-panel, .session-page")) {
+      panelTriggerRef.current = active;
+    }
+  };
   // Push a distinct entry for each selection, including previews. Only go back
   // from a page we pushed ourselves; pasted deep links must stay in the app.
   const visit = (target: string) => {
@@ -167,7 +174,10 @@ export default function App() {
     history.pushState({ sessionFrom: location.hash }, "", target);
     setHash(parseHash());
   };
-  const openFull = (id: string) => visit(`#/session?id=${encodeURIComponent(id)}`);
+  const openFull = (id: string) => {
+    rememberPanelTrigger();
+    visit(`#/session?id=${encodeURIComponent(id)}`);
+  };
   const closeDetail = useCallback(() => {
     const from = history.state?.sessionFrom;
     const { route, params } = parseHash();
@@ -186,10 +196,22 @@ export default function App() {
       if (peek) closeDetail();
       return;
     }
+    rememberPanelTrigger();
     const { route, params } = parseHash();
     params.set("agent", id);
     visit(`#/${route}?${params}`);
   };
+  const activePanelId = peek ?? session;
+  const prevPanelId = useRef<string | null>(activePanelId);
+  useEffect(() => {
+    if (prevPanelId.current && !activePanelId) {
+      const target = panelTriggerRef.current;
+      panelTriggerRef.current = null;
+      if (target?.isConnected) target.focus({ preventScroll: true });
+      else document.querySelector<HTMLElement>(".note.is-expanded button.note-trigger")?.focus({ preventScroll: true });
+    }
+    prevPanelId.current = activePanelId;
+  }, [activePanelId]);
   // Rows in the rail and on Today mix independent sessions and delegated work.
   const openRow = (id: string) => {
     if (id === peek) return closeDetail();
@@ -255,7 +277,11 @@ export default function App() {
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"}
+            initialTab={(hash.params.get("tab") as "chat" | "wall" | "team" | null) ?? undefined}
+            focusNoteId={hash.params.get("note") ?? undefined}
+            tasks={taskFeed.tasks}
+            onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
