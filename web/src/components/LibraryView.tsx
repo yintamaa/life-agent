@@ -147,7 +147,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
           {g.reports.map((r,i) => <div key={r.id}>
             <small>{tr("第 {0} 批 ·", i + 1)} {({running:tr("整理中"),queued:tr("排队中"),failed:tr("整理失败"),done:tr("模型归纳，请核对原文")} as Record<string,string>)[r.state]} {r.task && <a href={"#/session?id=" + encodeURIComponent(r.task)}>{tr("查看会话")}</a>}</small>
             {r.state === "failed" && data?.auto && <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => act("retry",r.id)}>{tr("重试")}</button>}
-            {r.result && <><div className="studio-body"><Md text={r.result}/></div><Contribute project={g.project} title={g.topic + " " + tr("· 归纳")} text={r.result} source={tr("归纳任务") + " " + r.task} onSaved={refresh}/></>}
+            {r.result && <><div className="studio-body"><Md text={r.result} session={r.task}/></div><Contribute project={g.project} title={g.topic + " " + tr("· 归纳")} text={r.result} source={tr("归纳任务") + " " + r.task} onSaved={refresh}/></>}
           </div>)}
         </details> : null)}
         {data && !data.items.length && <div className="studio-empty"><BookOpen size={28}/>

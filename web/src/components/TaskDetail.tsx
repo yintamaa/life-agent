@@ -27,12 +27,12 @@ import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
 import { useStatusRead, useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
 
-/** Preserve literal user text and fences unless it contains a table or schedule. */
-export function RichText({ text }: { text: string }) {
+/** Preserve literal user text and fences unless it contains a table, image or schedule. */
+export function RichText({ text, session, seq }: { text: string; session?: string; seq?: number }) {
   const fallback = splitFences(text).map((s, i) => s.kind === "code"
     ? <pre key={i} className="tl-pre" data-lang={s.lang || undefined}><code>{s.text}</code></pre>
     : <span key={i} className="tl-prose">{s.text}</span>);
-  return <Md text={text} fallback={fallback}/>;
+  return <Md text={text} session={session} seq={seq} fallback={fallback}/>;
 }
 
 const TOOL_ICON: Record<string, typeof Terminal> = { Bash: Terminal, shell: Terminal, exec: Terminal, Read: FileText, Edit: FileText, Write: FileText };
@@ -229,7 +229,7 @@ function StateDivider({ ev }: { ev: TaskEvent }) {
   );
 }
 
-export function EventView({ ev, learned }: { ev: TaskEvent; learned?: boolean }) {
+export function EventView({ ev, learned, session }: { ev: TaskEvent; learned?: boolean; session?: string }) {
   const p = ev.payload;
   switch (ev.type) {
     case "memory_context":
@@ -237,7 +237,7 @@ export function EventView({ ev, learned }: { ev: TaskEvent; learned?: boolean })
     case "user":
       return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">{tr("已追加到本轮")}</small> : p.effort !== undefined && <small className="chat-queued">{tr("思考 ·")} {effortName(p.effort)}</small>}<TurnMemory payload={p}/></div></div>;
     case "text":
-      return <div className="tl-text"><Md text={p.text ?? ""} /></div>;
+      return <div className="tl-text"><Md text={p.text ?? ""} session={p.is_error ? undefined : session} seq={ev.seq} /></div>;
     case "thinking":
       return (
         <details className="tl-thinking">
@@ -270,7 +270,7 @@ export function EventView({ ev, learned }: { ev: TaskEvent; learned?: boolean })
       return (
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
           <div className="tl-result-head">{p.is_error ? tr("失败") : tr("结果")}<TurnUsage {...p}/></div>
-          <Md text={p.text ?? ""} />
+          <Md text={p.text ?? ""} session={p.is_error ? undefined : session} seq={ev.seq} />
           {!learned && !p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
         </div>
       );
@@ -511,7 +511,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
               : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
-              : <EventView ev={r.it.ev} learned={handled.has(r.it.ev.seq)} />}
+              : <EventView ev={r.it.ev} session={task.id} learned={handled.has(r.it.ev.seq)} />}
           </Fragment>
         ))}
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (

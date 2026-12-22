@@ -44,6 +44,8 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/outside/{node}/search", s.searchSessions)
 	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
 	mux.HandleFunc("GET /api/tasks/{id}/events", s.taskEvents)
+	mux.HandleFunc("GET /api/tasks/{id}/events/{seq}/image", s.sessionImage)
+	mux.HandleFunc("GET /api/outside/{node}/{id}/events/{seq}/image", s.sessionImage)
 	mux.HandleFunc("POST /api/tasks/{id}/input", s.taskInput)
 	mux.HandleFunc("POST /api/tasks/{id}/action", s.taskAction)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.taskCancel)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,9 +79,29 @@ func TestRemoteNodeLink(t *testing.T) {
 	}
 	waitStatus(t, st, task.ID, store.TaskIdle)
 
+	// The persisted reply and current workspace must match across the wire.
+	saved, err := st.GetTask(ctx, task.ID)
+	if err != nil || saved.Workdir == "" {
+		t.Fatalf("workspace: %v", err)
+	}
+	const png = "\x89PNG\r\n\x1a\n"
+	if err := os.WriteFile(filepath.Join(saved.Workdir, "sample.png"), []byte(png), 0600); err != nil {
+		t.Fatal(err)
+	}
+	seq, err := st.AppendTaskEvent(ctx, task.ID, "text", agent.Event{Text: "![图](sample.png)"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.SessionImage(ctx, "", task.ID, seq, "sample.png"); err != nil || string(got) != png {
+		t.Fatalf("remote image: %v, %d bytes", err, len(got))
+	}
+
 	// Disconnect, report an event while offline (durable outbox), reconnect.
 	stop()
 	waitOnline(t, m, "laptop", false)
+	if _, err := m.SessionImage(ctx, "", task.ID, seq, "sample.png"); err == nil {
+		t.Fatal("offline images must not be served")
+	}
 	if _, err := m.Create(ctx, CreateReq{Instruction: "x", Node: "laptop", Workspace: "repo", Runtime: "claude-code"}); err == nil {
 		t.Fatal("offline node must be rejected")
 	}
@@ -88,6 +109,9 @@ func TestRemoteNodeLink(t *testing.T) {
 	defer stop2()
 	_ = cl2.SessionEvent(ctx, task.ID, agent.Event{Type: agent.EvLog, Text: "offline-note", At: time.Now()})
 	waitOnline(t, m, "laptop", true)
+	if _, err := m.SessionImage(ctx, "", task.ID, seq, "sample.png"); err == nil {
+		t.Fatal("a different workspace with the same name must not be served")
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		evs, _ := st.TaskEvents(ctx, task.ID, 0, 0)

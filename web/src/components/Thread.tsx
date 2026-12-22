@@ -4,7 +4,7 @@ import { sendOnEnter } from "../packages/composer";
 import { Md } from "../lib/md";
 import { collect } from "./PersonalPage";
 import { AttachmentPicker } from "./ChatMedia";
-import { Gallery } from "../packages/gallery";
+import { Gallery, useGallery } from "../packages/gallery";
 import "./ChatTools.css";
 import { TriageHint } from "./InboxTriage";
 import { Contribute } from "./Knowledge";
@@ -402,7 +402,7 @@ function VideoPreview({ m }: { m: Message }) {
 
 function Preview({ m, index, enabled = true }: { m: Message; index: number; enabled?: boolean }) {
   const [revealed, setRevealed] = useState(false);
-  const [gallery, open] = useState<{ urls: string[]; start: number }>();
+  const { gallery, show, close } = useGallery();
   const sticker = m.type === "sticker";
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
@@ -416,11 +416,11 @@ function Preview({ m, index, enabled = true }: { m: Message; index: number; enab
       <button type="button" aria-label={tr("查看大图")} onClick={e => {
         const images = e.currentTarget.closest(".thread-body")?.querySelectorAll<HTMLImageElement>(".im-photo > button > img");
         const urls = Array.from(images ?? [], img => img.getAttribute("src") || "").filter(Boolean);
-        open({ urls: urls.length ? urls : [url], start: Math.max(0, urls.indexOf(url)) });
+        show(urls.length ? urls : [url], Math.max(0, urls.indexOf(url)));
       }}>
         <img loading="lazy" src={url} alt={sticker ? tr("表情包") : tr("消息图片")} onError={() => setFailed(true)} />
       </button>
-      {gallery && <Gallery {...gallery} close={() => open(undefined)} />}
+      {gallery && <Gallery {...gallery} close={close} />}
     </div>
   );
 }

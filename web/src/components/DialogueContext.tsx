@@ -43,7 +43,7 @@ export function DialogueContext({ id, seq, title, onOpen }: {
     return <article key={event.seq} ref={selected ? matched : undefined} className={selected ? "dialogue-match" : undefined}>
       <small>{selected && tr("匹配消息 ·") + " "}{event.type === "user" ? tr("我") : event.type === "error" ? tr("报错") : data?.main ? tr("小刺") : "Agent"}
         {" · "}{new Date(event.at).toLocaleString(locale())}</small>
-      <RichText text={text}/>
+      <RichText text={text} session={["text", "result"].includes(event.type) ? id : undefined} seq={event.seq}/>
     </article>;
   }
   return <section className="task-detail" aria-label={tr("查看对话原文")}>

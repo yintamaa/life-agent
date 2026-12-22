@@ -28,6 +28,10 @@
 
 **结构化正文**从 `web/src/packages/richtext` 导入 `Md`，用 `<Md text={reply} />` 显示回复，依赖 React、lucide-react、marked 和包内 CSS。TASK-112 需要同时处理表格中的链接、转义、强调、代码和分段回复，采用无运行时依赖的 marked 做 Markdown 分词，避免多套正则分别处理嵌套语法。只用分词结果创建 React 节点，不注入 HTML、不加载远端图片。宿主保留原文，负责选择可显示的消息、工具与审批边界，以及链接和卡片偏好。
 
+**正文配图**复用 `richtext` 和 `gallery`。独立使用 `<Md text={reply} imageURL={resolve} openImages={show} />`，宿主为文件引用提供受控地址及看图回调。工作台 `web/src/lib/md.tsx` 传入会话键、事件序号，原生端沿用已配对的同源 GET。没有会话来源时不读文件。外链不自动请求。消息附件仍走原渠道。
+
+[Go 图片读取](../../pkg/dialog/image.go)只依赖标准库。宿主用 `dialog.ReferencesImage(reply, ref)` 核对指定回复，在已授权的工作区调用 `dialog.ReadImage(dir, ref)`。Hub 从存储还原工作区，外部会话由节点从已列出的记录核实来源。节点的 `session_image` 请求不接受浏览器指定的工作目录。仅允许普通栅格图片，限制 12 MiB，拒绝隐藏项、符号链接和越界。响应为私有且不缓存。旧节点读取失败时保留路径，更新节点后重试。用 `go test ./pkg/dialog ./internal/node ./internal/work ./internal/api` 和 Web 的 `tests/richtext.test.mjs` 复查。
+
 **项目归属**由会话所在电脑解析。[pkg/sessionproject](../../pkg/sessionproject) 只用 Go 标准库。每次收集时声明 `var projects sessionproject.Resolver`，按配置顺序先传工作区路径，再传原窗口目录给 `projects.Root(dir)`。同一批按文件系统确认目录身份，Git 关联工作树需核对双向指针。解析失败返回空串。用 `go test ./pkg/sessionproject` 独立验证。节点通过工作区和原窗口可选的 `project_root` 上报显示分组，旧节点回退到原路径。执行、授权和原路径搜索仍用各自的 `path`、`workdir` 或 `cwd`。
 
 **项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。

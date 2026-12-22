@@ -31,6 +31,7 @@ import { SearchModal, type SearchMode } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { UsagePanel } from "./packages/usage";
 import { isLead, RUNTIME_LABEL } from "./lib/task";
+import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
@@ -484,7 +485,7 @@ export default function App() {
         </button>
       </nav>
       {more && <ActionDialog title={tr("更多页面")} className="more-pages" busy={false} onDismiss={() => closeMore()}>
-        <header><strong>{tr("工作台")}</strong><button aria-label={tr("关闭")} onClick={() => closeMore()}><X size={18}/></button></header>
+        <header><strong><Hedgehog mood={mood} size={32} animate={false}/>{tr("小刺 Moki")}</strong><button aria-label={tr("关闭")} onClick={() => closeMore()}><X size={18}/></button></header>
         <nav>{extra.map(({ key, icon: Icon, label, badge }) =>
           <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => closeMore(() => leaveTab(() => navigate(key)))}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
