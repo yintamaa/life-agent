@@ -42,6 +42,21 @@ func TestPanelEscapesRouteAttributes(t *testing.T) {
 	}
 }
 
+func TestDiscoveryKeepsNetworkHelpOutsideLiveStatus(t *testing.T) {
+	for _, routes := range []Routes{{API: "/node"}, {API: "/devices", NodeAPI: "/node"}} {
+		page := string(Page(routes))
+		before, _, ok := strings.Cut(page, `id="found"`)
+		if !ok || !strings.Contains(before, "同一局域网或连上 Tailscale") || !strings.Contains(before, "Use the same LAN") {
+			t.Fatal("network guidance must be visible before the first search finishes")
+		}
+		for _, label := range []string{"正在查找可加入的 Hub…", "暂未发现可加入的 Hub", "Looking for Hubs…", "No Hubs found yet"} {
+			if !strings.Contains(page, label) {
+				t.Errorf("missing discovery status %q", label)
+			}
+		}
+	}
+}
+
 func TestConnectionStatusAndPhoneRelay(t *testing.T) {
 	page := string(Page(Routes{API: "/devices", NodeAPI: "/node"}))
 	for _, token := range []string{`id="checks"`, `id="probe"`, `id="auto" checked`, `id="legacyQr"`, `id="codeHint"`,

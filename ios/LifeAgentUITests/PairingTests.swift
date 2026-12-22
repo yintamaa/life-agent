@@ -25,11 +25,15 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(ready, app.alerts.firstMatch.exists ? app.alerts.firstMatch.label : "未进入配对页")
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
-        XCTAssertTrue(app.buttons["刷新附近的 Hub"].waitForExistence(timeout: 5))
-        // Discovery replaces the initial hint after five seconds. Its
-        // multiline fallback moves the update button during a slow tap.
+        let refresh = app.buttons["刷新附近的 Hub"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        // Switching to the empty state must not move the next tap target.
+        let before = refresh.frame.midY
         let discovering = app.staticTexts["正在查找可加入的 Hub…"]
         XCTAssertTrue(discovering.waitForNonExistence(timeout: 20), app.debugDescription)
+        if app.staticTexts["暂未发现可加入的 Hub"].exists {
+            XCTAssertEqual(refresh.frame.midY, before, accuracy: 1, app.debugDescription)
+        }
         checkUpdateEntry(app)
         app.buttons["输入配对码或粘贴邀请"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]

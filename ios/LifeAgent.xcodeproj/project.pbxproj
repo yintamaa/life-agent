@@ -81,8 +81,8 @@
 			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 			GENERATE_INFOPLIST_FILE = NO;
 			INFOPLIST_FILE = LifeAgent/Info.plist;
-			CURRENT_PROJECT_VERSION = 6;
-			MARKETING_VERSION = 0.4.0;
+			CURRENT_PROJECT_VERSION = 7;
+			MARKETING_VERSION = 0.4.1;
 			PRODUCT_BUNDLE_IDENTIFIER = io.github.yintamaa.lifeagent;
 			PRODUCT_NAME = "$(TARGET_NAME)";
 			LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
@@ -91,8 +91,8 @@
 			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 			GENERATE_INFOPLIST_FILE = NO;
 			INFOPLIST_FILE = LifeAgent/Info.plist;
-			CURRENT_PROJECT_VERSION = 6;
-			MARKETING_VERSION = 0.4.0;
+			CURRENT_PROJECT_VERSION = 7;
+			MARKETING_VERSION = 0.4.1;
 			PRODUCT_BUNDLE_IDENTIFIER = io.github.yintamaa.lifeagent;
 			PRODUCT_NAME = "$(TARGET_NAME)";
 			LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );

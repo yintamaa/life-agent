@@ -641,7 +641,7 @@ export function mountPairPanel(root, routes) {
     const found = el('found')
     found.replaceChildren()
     if (!rows.length) found.append(make('small', waiting ? ui('正在查找可加入的 Hub…', 'Looking for Hubs…') :
-      ui('暂未发现。请确认两台设备在同一局域网或 Tailscale 已连接，也可以直接输码。', 'None found. Check LAN or Tailscale, or enter a code.')))
+      ui('暂未发现可加入的 Hub', 'No Hubs found yet')))
     for (const row of rows) {
       const line = make('div', '', 'row')
       const name = ui('小刺 ', 'Moki ') + row.Label

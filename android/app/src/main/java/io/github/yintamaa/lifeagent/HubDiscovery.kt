@@ -36,7 +36,7 @@ internal class HubDiscovery(context: Context, val changed: (List<NearbyHub>, Str
         Thread { runCatching { tail() } }.start()
         ui.postDelayed({
             if (!closed && hint.startsWith("正在")) {
-                hint = "暂未发现。请在电脑「设备配对」点「允许附近设备发现」，也可以扫码或输码。"
+                hint = "暂未发现可加入的 Hub"
                 render()
             }
         }, 5000)

@@ -30,8 +30,8 @@ android {
         applicationId = "io.github.yintamaa.lifeagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.6.0"
+        versionCode = 16
+        versionName = "0.6.1"
         buildConfigField("String", "DEFAULT_RELAY", "\"$relayOrigin\"")
         val certificate = rootProject.file("release-cert.sha256").readText().trim()
         require(certificate.matches(Regex("[0-9a-f]{64}")))

@@ -15,7 +15,7 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def find(label, tap=False, match="exact", clickable=False):
+def find(label, tap=False, match="exact", clickable=False, bounds=False):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + 45
     labels = []
@@ -47,7 +47,7 @@ def find(label, tap=False, match="exact", clickable=False):
                     break
                 shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
             print("Checked", label, flush=True)
-            return node.get("text")
+            return node.get("bounds" if bounds else "text")
         else:
             previous = None
         time.sleep(0.35)
@@ -63,7 +63,10 @@ component = package + "/.MainActivity"
 adb("install", "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
-find("刷新附近的 Hub")
+before = find("刷新附近的 Hub", bounds=True)
+state = find(("暂未发现可加入的 Hub", "无法查找局域网设备", "申请加入 · 小刺"), match="contains")
+if state == "暂未发现可加入的 Hub" and find("刷新附近的 Hub", bounds=True) != before:
+    raise RuntimeError("The empty discovery status moved the refresh button")
 find("检查更新 · ", tap=True, match="contains")
 find("小刺 Moki · ", match="contains")
 find("关闭", tap=True)

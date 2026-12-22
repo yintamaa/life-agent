@@ -86,7 +86,7 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
     private func expire() {
         let now = ProcessInfo.processInfo.systemUptime
         if now - started >= 5 && hint.hasPrefix("正在") {
-            hint = "暂未发现。请在电脑「设备配对」点「允许附近设备发现」，也可以扫码或输码。"
+            hint = "暂未发现可加入的 Hub"
         }
         for (id, at) in lastSeen where now - at >= 10 {
             lastSeen[id] = nil
