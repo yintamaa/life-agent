@@ -165,6 +165,11 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
         </ol>
         {links.phone ? <a className="setup-primary" href={links.phone} target="_blank" rel="noopener noreferrer">{tr("打开设备配对 ↗")}</a>
           : <p>{tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>}
+        <details><summary>{tr("已安装，如何更新？")}</summary>
+          <p>{tr("未配对时在 App 欢迎页点「检查更新」，已配对时从「更多 → 手机设置」进入。")}</p>
+          <p>{tr("Android 0.4.2 起可在小刺中下载，最后由系统确认安装。旧版没有入口时，可从上方下载页获取新版正式包。")}</p>
+          <p>{tr("iOS 0.2.2 起可检查源码版本，更新仍需在 Mac 上用原签名和应用标识从 Xcode 安装。")}</p>
+        </details>
         <details><summary>{tr("手机浏览器和通知")}</summary>
           {links.phoneURL ? <><p>{tr("浏览器访问已授权的工作台")}</p><code>{links.phoneURL}</code><button onClick={() => copy(links.phoneURL!)}>{tr("复制地址")}</button></> :
            <a target="_blank" rel="noreferrer" href={links.guide + "#多端访问"}>{tr("手机浏览器访问指南 ↗")}</a>}

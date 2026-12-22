@@ -2,6 +2,8 @@
 
 ## 能力包的移植与验收
 
+**界面语言**由 [@life-agent/language](../../web/src/packages/language/index.tsx) 提供。React 18 及以上和 lucide-react 沿用宿主依赖。宿主启动前调用 `initLanguage({ "今天": "Today" })`，根组件订阅 `useLanguage()` 并设置文档语言和标题，标题栏放 `<LanguageButton/>`，全局放一次 `<LanguageNotice/>`。文案通过 `tr("今天")` 或 `tr("剩余 {0}", value)` 在渲染时取值。无 React 的入口为 `@life-agent/language/locale`。宿主注入 [英文文案](../../web/src/i18n/en.ts)，传入的消息、设备名等值不作翻译。无脚本框架的 `pkg/pairpanel` 用显式标记维护自己的界面文字。两者共享同源本地存储键 `life-agent.language.v1`，取值 `zh-CN` 或 `en`。无需外部翻译服务。在 `web/` 运行 `node --experimental-strip-types --test tests/language.test.mjs tests/capabilities.test.mjs` 检查本地存储、文案参数和独立打包。
+
 **用量统计**沿用标准库包 `pkg/agent`。调用 `report := agent.NewUsageReport(now)`，在 `[report.Since(), now]` 内对每条已去重的 `result` 或 `usage` 调用 `report.Add(at, node, workspace, agent.ReadUsage(payload, runtime))`。宿主负责鉴权、回执持久化、远端重放去重和选择时区。只读 `GET /api/usage` 按 Hub 自然日、小时、工具、模型、工作区和节点合并，不返回正文、路径或会话 ID。旧小刺可切换运行时，无法确认的归属留空。新节点记录本轮运行时及可获知的模型，缺少工具回传时采用本轮配置。
 
 `usage.input_tokens` 包含缓存读写，`output_tokens` 包含推理。Codex 交互通知仅在当前回合累计值增长时加 `last`，不用跨轮 `total` 求和。轻量升级和中断前已观测的消耗单独记 `usage`，不产生回复。顶层 `input_tokens` 保留首请求语义。完整的旧 `result.input` 按原格式读取。费用覆盖数与用量覆盖数分开统计。
@@ -190,6 +192,13 @@ import { VoiceDraft } from "./packages/voice-draft";
   - **Android 15 会对第三方 App 隐藏“像验证码”的通知内容**，含“尾号 1234”的银行通知也会被隐藏（模拟器实测）。银行动账以短信为主，通知只作补充。
 - **iOS**：Swift、WKWebView、Keychain 和系统扫码，与 Android 共用配对协议和工作台。iOS 不向普通 App 开放其他 App 通知和短信收件箱。系统能力、提醒和安装边界见 [ios.md](../ios.md)。
 
+### 手机应用更新
+
+[TASK-146](../../tasks/context/TASK-146.md) 的更新入口由本机绘制。配对、WebView 加载和 Hub 授权均不影响本机版本检查。只在点「检查更新」后访问公开源，使用不带 Hub 凭据和 Cookie 的独立客户端。Web 复用手机设置入口和安装指南，不传入 APK 地址或发起安装。
+
+- Android 的 [mobile 包](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt) 依赖 Kotlin、`org.json` 和已有 OkHttp。用 `val policy = AppUpdates(repository, certificate)` 注入仓库名和证书 SHA-256，`val source = ReleaseDownloads(policy)` 后在工作线程调用 `source.latest()`。用 `policy.status(release, installed)` 判断，只有 `AVAILABLE` 才读 `source.update(release, installed)`。用户确认后 `source.download(update, output, progress)` 边写边核对长度和摘要。宿主提供本机与归档包信息、调用 `update.matches(archive)`、管理私有缓存和取消，在 `PackageInstaller` 写入前再次通过 `update.copyVerified(input, output)` 核验。宿主决定何时请求安装授权和展示系统确认。版本来自正式 Android Release 与 `android.json`，缺字段、签名不同或非递增版本均不能安装。
+- iOS 的 [LifeCore](../../ios/Sources/LifeCore/SourceVersion.swift) 仅依赖 Foundation。通过 `try await SourceVersion.latest(project: url)` 读取公开主线工程中唯一应用目标的 Release 配置，与 `try SourceVersion(version, build: build)` 比较。宿主提供固定 HTTPS 工程地址，读取 Bundle 并说明 Xcode 更新方式。版本字段不表示已经发布可安装包。
+
 ## 3. 轻量约束
 
 新增外部服务、直接依赖或客户端前，对照以下约束；要突破时先写明理由：
@@ -231,7 +240,7 @@ import { VoiceDraft } from "./packages/voice-draft";
 - `android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/Invite.kt` 和 `Routes.kt` 使用 Kotlin、JDK 与 Android 自带的 org.json。用 `Invite.parse(text, qr, relay)` 解析并以 `LinkReport.probe(routes, check)` 检测，宿主负责凭据、持久化和前台服务。Android 8 没有平台 WebSocket 客户端，`RelayBridge` 使用 OkHttp 4.12.0 传输密文，业务请求继续用原生 HTTPS。调用 `Invite.parse(text, qr)`，失效格式返回 null。二维码还带有 Hub 公钥指纹。首次配对只提交手机随机凭证的摘要。手机通过 `Invite.digits(pin, device, challenge)` 生成 8 位确认数字，电脑用 `pairing.PhoneDigits` 复核。核对后手机才向已固定公钥的 Hub 出示凭证。两端有相同的互操作测试向量。私网 HTTPS 的自签证书包含非空签发者名称和所选 IP。标准 Java 17 会在应用核对公钥前拒绝空签发者。重启时继续使用原公钥，更新证书元数据不要求手机重新配对。
 - 同一 Kotlin 包的 `ConnectionIssue.fromResponse(code, previous)` 选择恢复动作，只依赖标准库。明确 401 后仅提供重新配对。暂时离线允许重试或在换网后配对。系统 WebView 缺少消息能力时由宿主传入 WEBVIEW 引导更新，新的加载清空上一次错误。界面和重试入口归 Android 宿主。
 - 同包 `ReminderCheck.next(app, approvals, tasks, target)` 只依赖 Kotlin 标准库。宿主读取通知总开关、审批与任务频道和当前工作台的连接。断线用 null，只有全设备测试的旧版本用空串。新版从 `hello` 获取当前连接的临时标识，服务端由 `internal/push.Feed.SubscribeDevice` 和 `TestDevice` 管理。不持久化、不用于认证。宿主将请求的回执和 Android 通知栏当前提醒的编号传给 `ReminderCheck.received(expected, posted)`。在线人数和请求成功都不能证明本机已显示提醒。测试见 `ReminderCheckTest.kt`。
-- `web/src/packages/desk` 依赖 React 和 lucide-react。远程浏览器用 `<HubConnections read={readConnections}/>` 显示 Hub 自测，宿主提供只读摘要。本地用 `<PairingURL.Provider value={href}><PairingLink/></PairingURL.Provider>` 在各页标题栏共享配对入口。地址为空时不展示。宿主确认 `GET /api/device/info` 返回 `pairing: true` 且不在 Android、已配对的手机或演示模式后才传入 `/pairing?from=desk`。该字段仅做展示提示，独立管理页和接口仍由 `LocalPanel` 校验本机来源。同标签的 Hub 与 Node 切换不传递会话参数，原工作台保留草稿。`todo` 的 `Checklist` 默认显示标题，宿主另有页头时支持 `showTitle={false}`。未提供本机链接时，`onboarding` 只说明从哪里进入。
+- `web/src/packages/desk` 依赖 React 和 lucide-react。用 `<Overview meta={date} title={summary} mascot={icon}>{actions}</Overview>` 渲染问候。卡片内的插图和标题换行由包内 CSS 控制，宿主提供内容、操作、主题和页面列宽。远程浏览器用 `<HubConnections read={readConnections}/>` 显示 Hub 自测，宿主提供只读摘要。本地用 `<PairingURL.Provider value={href}><PairingLink/></PairingURL.Provider>` 在各页标题栏共享配对入口。地址为空时不展示。宿主确认 `GET /api/device/info` 返回 `pairing: true` 且不在 Android、已配对的手机或演示模式后才传入 `/pairing?from=desk`。该字段仅做展示提示，独立管理页和接口仍由 `LocalPanel` 校验本机来源。同标签的 Hub 与 Node 切换不传递会话参数，原工作台保留草稿。`todo` 的 `Checklist` 默认显示标题，宿主另有页头时支持 `showTitle={false}`。未提供本机链接时，`onboarding` 只说明从哪里进入。
 - `web/src/packages/phone` 只使用浏览器标准 API。宿主通过 `request(path, init)` 调用。浏览器沿用 fetch，配对的 Android WebView 在按 Hub 隔离的来源中通过原生客户端请求资源和事件流。写操作使用 AndroidX WebKit 1.12.1 的 WebMessageListener，只接受指定来源的主框架和指定 API。宿主负责 TLS、公钥核对、按手机授权、避免凭证进入页面、重连和撤销。更新 Android System WebView 后再重试缺少该能力的设备。不得跳过 WebView 证书错误。
 - iOS 的 `LifeCore` 通过 `HubClient.events` 分别订阅工作台变更和前台提醒。WKWebView 的主框架请求由同一 phone 包转给原生端，变更由 `lifeagent:changed` 通知页面重新读取，资源通过隔离的 `lifehub` 来源加载。Apple 的 `AsyncBytes.lines` 会跳过空行，不能直接用来区分 SSE 事件。需要保留空行、跨包的 CRLF 和多字节字符。用过期事件编号重连时要验证实际收到 `changed`，收到 `hello` 后再验前台提醒。
 - 模拟器与桌面验证步骤见 [TASK-108](../../tasks/context/TASK-108.md)。二维码的公开下载入口与本机配对入口分开。旧版已保存的直接连接仍由原授权机制处理。

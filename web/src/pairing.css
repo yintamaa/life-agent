@@ -1,6 +1,7 @@
 /* Keep pairing and language together outside each page’s scrolling content. */
 .desk-top > h1 { margin:0; font-size:20px; }
 .desk-actions { margin-left:auto; }
+.new-session > header:has(.clear-draft) .desk-actions { margin-left:0; }
 .studio .page-title-row:has(> .desk-actions) h1 { margin-right:auto; }
 .agents-page .page-head:has(.desk-actions) { padding-right:26px; }
 .new-session > header:has(.desk-actions) {
@@ -111,4 +112,10 @@
   .desk-top .desk-trigger span { display:none; }
   .desk-top .desk-tools .desk-trigger { width:44px; }
   .desk-top .desk-tools { gap:0; }
+}
+/* Leave five full touch targets alongside "Today", even with a scrollbar. */
+@media (max-width:350px) {
+  .desk-bar:lang(en) { gap:3px; }
+  .desk-bar:lang(en) strong { font-size:14px; }
+  .desk-bar:lang(en) .desk-actions { gap:4px; }
 }

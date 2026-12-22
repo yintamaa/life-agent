@@ -66,10 +66,11 @@ try {
         const box = el.getBoundingClientRect();
         return box.width && !el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
       });
-      return { top: r.top, right: innerWidth - r.right, height: r.height, obstructed,
+      const toggle = a.parentElement.querySelector(".language-toggle").getBoundingClientRect();
+      return { top: r.top, gap: toggle.left - r.right, height: r.height, obstructed,
         clickable: [r.left+4, r.left+r.width/2, r.right-4].every(x => covers(x, r.top+r.height/2)) };
     });
-    assert(result.top >= 0 && result.top < 55 && result.right >= 0 && result.right < 115 &&
+    assert(result.top >= 0 && result.top < 55 && result.gap >= 0 && result.gap <= 10 &&
       result.height >= 36 && result.clickable && !result.obstructed, label + " " + JSON.stringify(result));
   }
   for (const width of [1440, 1024, 761, 390, 320]) {
@@ -91,6 +92,13 @@ try {
         await page.getByRole("button", { name: "切换到中文" }).waitFor();
         await checkLanguagePosition(page, description + " en");
         await page.getByRole("button", { name: "切换到中文" }).click();
+        if (route === "today") {
+          const start = await page.locator(".setup-start").boundingBox();
+          const hero = await page.locator(".desk-landscape").boundingBox();
+          const actions = await page.locator(".desk-actions:visible").boundingBox();
+          assert(Math.abs(start.x - hero.x) < 1 && Math.abs(start.width - hero.width) < 1, width + " 首次接入卡片错位");
+          assert(Math.abs(actions.x + actions.width - hero.x - hero.width) < 1, width + " 配对与语言入口错位");
+        }
       }
     }
   }
@@ -133,6 +141,12 @@ try {
   const draft = page.getByLabel("第一条消息");
   await draft.fill("未发送的第一条消息");
   const header = page.locator(".new-session > header");
+  await header.locator(".desk-pair").waitFor();
+  assert(await header.evaluate(row => {
+    const clear = row.querySelector(".clear-draft").getBoundingClientRect();
+    const pair = row.querySelector(".desk-pair").getBoundingClientRect();
+    return Math.abs(pair.left - clear.right - parseFloat(getComputedStyle(row).columnGap)) < 1;
+  }), "清空草稿与配对应在同一操作组");
   await header.getByRole("button", { name: "返回", exact: true }).focus();
   await page.keyboard.press("Tab");
   assert(await header.getByRole("button", { name: "清空草稿" }).evaluate(button => document.activeElement === button));
@@ -174,6 +188,30 @@ try {
   }
   const label = await panel.locator("#identity").innerText();
   assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
+  // The pending confirmation is a browser fixture. No invitation or grant
+  // exists on the Hub, and the context guard rejects all writes.
+  await panel.route("**/api/pairing", async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const data = await response.json();
+    data.Requests = [{ Key: "mock", Name: "今天", Mobile: true }];
+    return route.fulfill({ response, json: data });
+  });
+  const digits = await panel.getByLabel("输入手机显示的 8 位确认数字").elementHandle();
+  await digits.fill("0123");
+  const grant = panel.locator("#requests input[type=checkbox]");
+  assert.equal(await grant.isChecked(), false);
+  await grant.check();
+  await panel.locator("#language").click();
+  await panel.getByRole("heading", { name: "Pair with 今天" }).waitFor();
+  assert.equal(await panel.getByLabel("Enter the 8 digits on your phone").inputValue(), "0123");
+  assert(await grant.isChecked());
+  await panel.locator("#language").click();
+  assert(await digits.evaluate(el => el.isConnected));
+  assert.equal(await digits.inputValue(), "0123");
+  assert(await grant.isChecked());
+  await grant.uncheck();
+  await panel.unroute("**/api/pairing");
   // Two saved Hubs may share both a computer name and a relay. Cancel
   // each confirmation without granting or switching any real devices.
   const ids = ["a".repeat(64), "b".repeat(64)];

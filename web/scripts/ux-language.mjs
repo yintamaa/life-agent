@@ -9,7 +9,8 @@ export async function checkLanguagePosition(page, description) {
   assert.equal(await button.count(), 1, description);
   const box = await button.evaluate(node => {
     const { x, y, width, height, right } = node.getBoundingClientRect();
-    return { y, edge: innerWidth - right, width, height, mobile: innerWidth <= 760,
+    const edge = node.closest(".desk-bar") ? document.querySelector(".desk-landscape").getBoundingClientRect().right : innerWidth;
+    return { y, edge: edge - right, width, height, mobile: innerWidth <= 760,
       clear: [4, width / 2, width - 4].every(dx => node.contains(document.elementFromPoint(x + dx, y + height / 2))) };
   });
   assert(box.y >= 0 && box.y < 55 && box.edge >= 0 && box.edge <= 60 && box.clear &&

@@ -138,4 +138,13 @@ export const english = {
   "服务商提示当前无法使用套餐内额度。": "Your provider says plan usage is currently unavailable.",
   "还没有连接执行电脑。连接后刷新即可查看套餐额度。": "No execution computer connected. Connect one and refresh to check plan limits.",
   "额度包含小刺以外的使用。同一账号在多台电脑上共享额度。重置时间按本机时区显示。": "Limits include use outside Moki and apply to the same account across computers. Reset times are local.",
+  "安装、更新与扫码步骤": "Install, update and pair your phone",
+  "在「手机设置」中查看连接状态、管理提醒或重新配对。": "In Phone settings, check your connection, manage alerts or pair again. ",
+  "点「手机设置 → 检查更新」。": "Go to Phone settings → Check for updates. ",
+  "iOS 0.2.2 起可检查源码版本，通过 Xcode 更新。": "From iOS app version 0.2.2, you can check the source version. Use Xcode to update.",
+  "Android 0.4.2 起可在小刺内下载安装包。": "From Android app version 0.4.2, you can download the installer in Moki.",
+  "已安装，如何更新？": "How do I update the app?",
+  "未配对时在 App 欢迎页点「检查更新」，已配对时从「更多 → 手机设置」进入。": "Tap Check for updates on the welcome screen. If paired, go to More → Phone settings.",
+  "Android 0.4.2 起可在小刺中下载，最后由系统确认安装。旧版没有入口时，可从上方下载页获取新版正式包。": "In the Android app, version 0.4.2 or later, download updates in Moki and confirm installation when prompted by Android. For older versions, use the download page above.",
+  "iOS 0.2.2 起可检查源码版本，更新仍需在 Mac 上用原签名和应用标识从 Xcode 安装。": "From iOS app version 0.2.2, you can check the source version. Install updates in Xcode on your Mac with the original signing identity and app ID.",
 };

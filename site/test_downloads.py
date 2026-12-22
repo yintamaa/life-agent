@@ -1,5 +1,6 @@
 from hashlib import sha256
 import json
+from pathlib import Path
 import unittest
 from downloads import catalogue
 
@@ -41,3 +42,9 @@ class DownloadTest(unittest.TestCase):
     def test_empty(self):
         self.rows.clear()
         self.assertRaises(ValueError, self.run_catalogue)
+
+    def test_update_guidance_before_and_after_pairing(self):
+        page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
+        guidance = page.split('<details id="update">', 1)[1].split("</details>", 1)[0]
+        for step in ("未配对", "欢迎页", "手机设置", "检查更新", "下载并安装", "旧版", "签名", "Xcode"):
+            self.assertIn(step, guidance)
