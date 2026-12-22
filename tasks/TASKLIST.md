@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | 三个分支已回读，核对主线与各任务工作区 |
+| TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | completed | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | GitHub main 已包含 9b07b02，三分支与主线回读通过。核实后台同步已卸载，写入当轮推送与验证要求 |
 | TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 本机 9b07b02 已上线，配置和原会话保留。主线 Web、Android 和 iOS 模拟器检查通过，待真机及真实模型回复复验 |
 | TASK-137 | 手机工作台去掉黑色标题栏、回退保留会话草稿与交互精简 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-137.md) | 9b07b02 已随 TASK-138 上线。Android 0.4.1 实测返回、冷启动、重试和续聊，待正式签名和三端实机复验 |
 | TASK-136 | 三端默认探测局域网、Tailscale 与公网中继并切换 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-136.md) | a1e7dfc 已随 9b07b02 上线。隔离换网及心跳已测，待真实跨网、桌面浏览器和 iOS 验收 |
