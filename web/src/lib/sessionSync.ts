@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { api, ApiError, subscribe } from "../api";
 import { appendMemoryEvents } from "../packages/memory";
-import { coalesce, createSessionCache } from "../packages/session-sync";
+import { coalesce, createSessionCache, observeTail } from "../packages/session-sync";
 import type { OutsideSession, Task, TaskEvent } from "../types";
 import { outsideKey, parseOutsideKey } from "./agents";
 import { isLive } from "./task";
@@ -80,4 +80,15 @@ export function useStatusRead(read: (signal: AbortSignal) => Promise<void>) {
     return () => { mounted.current = false; current.current?.abort(); };
   }, []);
   return load;
+}
+
+export function useFollowTail(changes: readonly unknown[], threshold = 80) {
+  const follow = useRef(true);
+  const attached = useRef<ReturnType<typeof observeTail>>();
+  const scroller = useCallback((el: HTMLDivElement | null) => {
+    attached.current?.disconnect();
+    attached.current = el ? observeTail(el, follow, threshold) : undefined;
+  }, [threshold]);
+  useLayoutEffect(() => { attached.current?.align(); }, changes);
+  return { scroller, follow };
 }

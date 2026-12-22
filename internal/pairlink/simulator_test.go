@@ -32,9 +32,9 @@ import (
 )
 
 // TestPhoneSimulator runs only in the isolated client test jobs. The paired
-// workbench and TLS handshake are real. Only the desktop confirmation, one
-// task, model catalog and quota are fixtures. Never serve a user's database or
-// shell, and never bind this one-use test invitation to a network interface.
+// workbench and TLS handshake are real. The desktop confirmation, tasks,
+// model catalog and quota are fixtures. Never serve a user's database or shell,
+// and never bind this one-use test invitation to a network interface.
 func TestPhoneSimulator(t *testing.T) {
 	platform := os.Getenv("MOBILE_TEST_PLATFORM")
 	host, code := "127.0.0.1", "ZZZZZ0000000"
@@ -72,6 +72,12 @@ func TestPhoneSimulator(t *testing.T) {
 	}
 	_, err = db.AppendTaskEvent(ctx, "simulator", "text", map[string]string{"text": "已收到第二页进度"}, time.Now())
 	must(t, err)
+	must(t, db.CreateTask(ctx, store.Task{
+		ID: "live", Title: "后台同步样例", Node: "simulator", Workspace: "sample", Runtime: "codex",
+		Status: store.TaskRunning,
+	}))
+	_, err = db.AppendTaskEvent(ctx, "live", "text", map[string]string{"text": "已打开运行任务"}, time.Now())
+	must(t, err)
 	// Capture and undo use the real store against the disposable database.
 	change, ok := memory.Capture("以后周报写两段", memory.NewWorkspace("simulator", "sample", "/sample"), false)
 	if !ok {
@@ -105,6 +111,7 @@ func TestPhoneSimulator(t *testing.T) {
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	var quotaReads, undos, restores, retries, initialReads atomic.Uint32
+	var progressed atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
 		// dispatch to verify the native POST bridge and explicit retry.
@@ -131,6 +138,23 @@ func TestPhoneSimulator(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/usage":
+			// Both clients leave the running thread before opening usage.
+			if progressed.CompareAndSwap(false, true) {
+				if _, err := db.AppendTaskEvent(ctx, "live", "text", map[string]string{"text": "切页期间的新进度"}, time.Now()); err != nil {
+					t.Error(err)
+				}
+				app.Notify("tasks")
+			}
+			phone(false, w, r)
+		case "/api/tasks/live/events":
+			// The final quota request closes the window for reading the new
+			// event. Reopening the thread must already have it in memory.
+			if quotaReads.Load() >= 2 && r.URL.Query().Get("after") != "2" {
+				http.Error(w, "progress no longer available", http.StatusServiceUnavailable)
+				return
+			}
+			phone(false, w, r)
 		case "/api/tasks/simulator/events":
 			after := r.URL.Query().Get("after")
 			if after == "500" && retries.Add(1) == 1 {

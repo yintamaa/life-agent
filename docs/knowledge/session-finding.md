@@ -26,8 +26,8 @@
 
 - 浏览器和 Android WebView 共用一条事件连接，后台只通知会话同步。iOS 沿用原生事件桥，App 到后台会暂停原生订阅。页面被冻结、断网或系统挂起期间，Hub 继续记进度，页面恢复时从上次的记录编号补齐。不能保证设备在挂起时仍会执行页面代码。
 - 工作台任务每页 500 条，原窗口首读为节点导出的尾部，后续每页 400 条。取满后立即继续。相同会话的刷新串行，期间收到再多通知也只补一次核对。失败保留已取得的记录，下一次刷新接续。权限被拒时清空对应正文。离开时隐藏可能失效的记忆标题和操作，重新进入后向 Hub 核对。
-- 在 `web/src/packages/session-sync/index.ts` 调用 `createSessionCache({read, pageSize, append, revoked})`，通过 `watch(key, notify)` 和 `snapshot(key)` 订阅读取，`activity(key, live)` 指定后台跟进。包仅依赖标准 JS 和 AbortController。`web/src/lib/sessionSync.ts` 负责接入 React、Hub 读接口、节点会话标识、记忆标签和事件源。页面负责滚动、草稿与操作，后台不代用户提交或审批。协议未变。
-- 复验时在 A 输入草稿但不发送，切到 B，确认 A 在离开期间有增量读取。让 A 的返回请求暂时无法响应，再打开 A 检查正文和草稿。另测隐藏标签、第二页失败、重复事件、断线重连和向上阅读时不抢滚动。
+- 在 `web/src/packages/session-sync/index.ts` 调用 `createSessionCache({read, pageSize, append, revoked})`，通过 `watch(key, notify)` 和 `snapshot(key)` 订阅读取，`activity(key, live)` 指定后台跟进。缓存只依赖标准 JS 和 AbortController。可选的 observeTail(element, follow, threshold) 使用可见性通知和 ResizeObserver，容器恢复高度时跟到最新。上翻阅读时不抢位置，隐藏后的零高度不更新阅读状态。`web/src/lib/sessionSync.ts` 负责接入 React、Hub 读接口、节点会话标识、记忆标签和事件源。页面负责滚动、草稿与操作，后台不代用户提交或审批。协议未变。
+- 复验时在 A 输入草稿但不发送，切到 B，确认 A 在离开期间有增量读取。让 A 的返回请求暂时无法响应，再打开 A 检查正文和草稿。另测从底栏切用量、收到新内容后返回且不再触发新消息，检查原在底部和上翻阅读两种位置。再测隐藏标签、第二页失败、重复事件、断线重连和向上阅读时不抢滚动。
 
 ## 正文搜索
 

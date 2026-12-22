@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSessionCache } from "../src/packages/session-sync/index.ts";
+import { createSessionCache, observeTail } from "../src/packages/session-sync/index.ts";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const events = (count, start = 1) => Array.from({length:count}, (_, i) => ({seq:start + i}));
@@ -227,4 +227,58 @@ test("cached text stays visible but expiring labels are masked until verified", 
   assert.equal(feed.snapshot("a").events[0].label,undefined);
   await tick();
   assert.equal(feed.snapshot("a").events[0].label,undefined);
+});
+
+test("a revealed thread follows new rows only if the reader was at the bottom", context => {
+  const doc = new EventTarget();
+  const el = Object.assign(new EventTarget(), {ownerDocument:doc, clientHeight:300, scrollHeight:700, scrollTop:0});
+  const original = globalThis.ResizeObserver;
+  let resize;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { resize = callback; }
+    observe(element) { assert.equal(element, el); }
+    disconnect() { resize = undefined; }
+  };
+  context.after(() => {
+    if (original) globalThis.ResizeObserver = original;
+    else delete globalThis.ResizeObserver;
+  });
+  const follow = {current:true};
+  const binding = observeTail(el, follow, 80);
+  binding.align();
+  assert.equal(el.scrollTop,700);
+
+  // display:none on a sibling tab, followed by a reveal with no new SSE.
+  el.clientHeight = el.scrollHeight = 0;
+  binding.align();
+  assert.equal(el.scrollTop,700);
+  el.clientHeight = 300;
+  el.scrollHeight = 1100;
+  resize();
+  assert.equal(el.scrollTop,1100);
+  doc.hidden = true;
+  el.scrollHeight = 1300;
+  binding.align();
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(el.scrollTop,1300);
+
+  el.scrollTop = 180;
+  el.dispatchEvent(new Event("scroll"));
+  el.clientHeight = el.scrollHeight = 0;
+  el.dispatchEvent(new Event("scroll"));
+  el.clientHeight = 300;
+  el.scrollHeight = 1600;
+  resize();
+  binding.align();
+  assert.equal(el.scrollTop,180);
+  el.scrollTop = 1299;
+  el.dispatchEvent(new Event("scroll"));
+  binding.align();
+  assert.equal(el.scrollTop,1600);
+  binding.disconnect();
+  assert.equal(resize,undefined);
+  el.scrollHeight = 1800;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(el.scrollTop,1600);
 });

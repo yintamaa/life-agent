@@ -25,7 +25,7 @@ import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, taskStopKind } from "../lib/task";
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
-import { useStatusRead, useTranscript, refreshTranscript } from "../lib/sessionSync";
+import { useStatusRead, useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
 
 /** Preserve literal user text and fences unless it contains a table or schedule. */
 export function RichText({ text }: { text: string }) {
@@ -362,8 +362,6 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const [revision, refresh] = useState(0);
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
 
   // AgentPanel keys this component by taskId. Background reads outlive the
   // panel, while controls and approvals are always fetched for this mount.
@@ -379,10 +377,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   });
   useEffect(() => { void load(); }, [load, version, revision]);
 
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events, !!task]);
+  const { scroller, follow: stick } = useFollowTail([events, !!task]);
 
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const handled = useMemo(() => memoryReplies(events), [events]);
@@ -506,8 +501,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         </button>
       )}
 
-      <div className="thread-body task-body" ref={scroller}
-        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+      <div className="thread-body task-body" ref={scroller}>
         {(!!syncError || !!err) && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
         {!syncError && !loaded && <div className="thread-empty">{tr("加载中…")}</div>}
         {!syncError && loaded && rows.length === 0 && !task.error && <div className="thread-empty">{live ? tr("等待 Agent 输出…") : tr("暂无会话记录")}</div>}

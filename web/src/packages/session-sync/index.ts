@@ -142,3 +142,28 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
     },
   };
 }
+
+// A mobile tab can hide a mounted thread with display:none. New rows then
+// have no measurable height, and revealing them need not change the data.
+export function observeTail(el: HTMLElement, follow: { current: boolean }, threshold: number) {
+  const doc = el.ownerDocument;
+  function align() {
+    if (follow.current && !doc.hidden && el.clientHeight) el.scrollTop = el.scrollHeight;
+  }
+  function onScroll() {
+    if (doc.hidden || !el.clientHeight) return;
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
+  }
+  const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(align) : undefined;
+  observer?.observe(el);
+  doc.addEventListener("visibilitychange", align);
+  el.addEventListener("scroll", onScroll);
+  return {
+    align,
+    disconnect() {
+      observer?.disconnect();
+      doc.removeEventListener("visibilitychange", align);
+      el.removeEventListener("scroll", onScroll);
+    },
+  };
+}

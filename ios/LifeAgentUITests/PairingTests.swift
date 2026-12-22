@@ -71,16 +71,31 @@ final class PairingTests: XCTestCase {
         let usage = control("用量统计")
         XCTAssertTrue(usage.waitForExistence(timeout: 20))
         web.buttons["会话"].firstMatch.tap()
-        XCTAssertTrue(web.buttons["会话动态"].firstMatch.waitForExistence(timeout: 8))
+        // WebKit can expose aria-pressed buttons as switches.
+        let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
+        let live = control("后台同步样例")
+        XCTAssertTrue(live.waitForExistence(timeout: 10), web.debugDescription)
+        live.tap()
+        XCTAssertTrue(control("已打开运行任务").waitForExistence(timeout: 10), web.debugDescription)
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(usage.isHittable)
         usage.tap()
         XCTAssertTrue(web.buttons["会话"].firstMatch.isHittable)
-        web.buttons["套餐额度"].firstMatch.tap()
+        control("套餐额度").tap()
         XCTAssertTrue(control("工具响应超时").waitForExistence(timeout: 10))
         control("重试查询 Codex").tap()
         XCTAssertTrue(control("剩余 0%").waitForExistence(timeout: 10))
         XCTAssertTrue(control("剩余 73%").exists)
         web.buttons["关闭用量统计"].firstMatch.tap()
+        web.buttons["会话"].firstMatch.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 10), web.debugDescription)
+        live.tap()
+        XCTAssertTrue(control("切页期间的新进度").waitForExistence(timeout: 10), web.debugDescription)
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
+        web.buttons["关闭搜索"].firstMatch.tap()
         // WebKit exposes this aria-haspopup="dialog" trigger as Other on some iOS versions.
         let more = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "更多页面")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)
@@ -169,7 +184,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(changed.waitForExistence(timeout: 10))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
         web.buttons["返回"].firstMatch.tap()
-        XCTAssertTrue(web.buttons["会话动态"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
         web.buttons["关闭搜索"].firstMatch.tap()
         // Read a real task through the paired HTTPS transport and bridge.
         let messages = web.buttons["消息"]
@@ -184,8 +199,6 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(control("此设备只能查看渠道").waitForExistence(timeout: 10))
         web.buttons["关闭"].firstMatch.tap()
         web.buttons["会话"].firstMatch.tap()
-        // WebKit can expose aria-pressed buttons as switches.
-        let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         activity.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)

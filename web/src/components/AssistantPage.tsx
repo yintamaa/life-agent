@@ -27,7 +27,7 @@ import { AssistantProgress } from "./AssistantProgress";
 import { AssistantTeam } from "./AssistantTeam";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
-import { useStatusRead, useTranscript, refreshTranscript } from "../lib/sessionSync";
+import { useStatusRead, useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
 
 /** Which column of the wall a note belongs in. */
 function column(n: Note): "needs" | "review" | "running" | "closed" {
@@ -376,7 +376,6 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
   const mainRef = useRef<string>("");
   const draft = useRef<HTMLTextAreaElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
 
   const load = useStatusRead(async signal => {
     try {
@@ -403,11 +402,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
-  const follow = useRef(true);
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [events.length, state?.preview, state?.busy, blank]);
+  const { scroller, follow } = useFollowTail([events.length, state?.preview, state?.busy, blank], 60);
 
   const questions = state?.main?.team?.questions ?? {};
   useEffect(() => {
@@ -502,10 +497,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
                 <Md text={line.text} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <AssistantProgress key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} peek={onPeek}/>}
-          <div className="assistant-scroll" ref={scroller} onScroll={e => {
-            const el = e.currentTarget;
-            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-          }}>
+          <div className="assistant-scroll" ref={scroller}>
             {!!syncError && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
             {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">

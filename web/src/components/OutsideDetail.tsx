@@ -15,7 +15,7 @@ import { outsideItem } from "./AgentRow";
 import { OutsideControl } from "./OutsideControl";
 import { StatusMark } from "./StatusMark";
 import { EventView, Steps, ToolRow, toItems, toRows } from "./TaskDetail";
-import { useTranscript, refreshTranscript } from "../lib/sessionSync";
+import { useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
 
 /** "终端" / " VS Code ": Latin names get spaces inside Chinese text. */
 const spaced = (w: string) => (/^[\x00-\x7f]+$/.test(w) ? ` ${w} ` : w);
@@ -57,9 +57,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const { events, loaded, error } = useTranscript(key, session && (session.state === "working" || session.state === "needs"), stopped);
   const gone = error instanceof ApiError && error.status === 404;
   const err = error && !gone ? String((error as Error).message ?? error) : "";
-  const scroller = useRef<HTMLDivElement>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
-  const stick = useRef(true);
   // Keep the header after the session ends.
   const [last, setLast] = useState<OutsideSession | undefined>(session);
   useEffect(() => { if (session) setLast(session); }, [session]);
@@ -97,10 +95,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     if (revision) void refreshTranscript(key);
   }, [key, revision]);
 
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events, native?.text, native?.tool]);
+  const { scroller } = useFollowTail([events, native?.text, native?.tool]);
 
   // A completed native reply can arrive before its transcript export.
   const lastEvent = events[events.length - 1];
@@ -140,8 +135,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
         <div className="task-workdir is-static" title={o.cwd}><span>{o.cwd}</span></div>
       )}
 
-      <div className="thread-body task-body" ref={scroller}
-        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+      <div className="thread-body task-body" ref={scroller}>
         {err && <div className="tl-error">{tr("读不到这个会话的记录：")}{err}</div>}
         {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? tr("这个会话还没有记录") : tr("加载中…")}</div>}
         {rows.map((r) => r.kind === "steps" ? (
