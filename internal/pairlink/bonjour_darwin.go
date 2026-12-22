@@ -7,6 +7,7 @@ package pairlink
 
 /*
 #include <dns_sd.h>
+#include <errno.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,9 @@ static int startService(MokiService *s, const char *name, uint32_t iface) {
 static int nextService(MokiService *s) {
  struct pollfd fd = {DNSServiceRefSockFD(s->ref), POLLIN, 0};
  int result = poll(&fd, 1, 250);
+ // Signals (including Go's preemption signal) interrupt poll without
+ // invalidating the Bonjour subscription. Let Go check cancellation.
+ if (result < 0 && errno == EINTR) return 0;
  if (result <= 0) return result;
  s->ready = 0;
  if (DNSServiceProcessResult(s->ref)) return -1;
@@ -70,6 +74,19 @@ import (
 func init() { nativeBrowse = browseBonjour }
 
 func browseBonjour(ctx context.Context, iface int, report func(pairing.Nearby, bool)) {
+	// A daemon restart must not leave a visible, continuously renewed page
+	// without a browser for the rest of the session.
+	for ctx.Err() == nil {
+		watchBonjour(ctx, iface, report)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func watchBonjour(ctx context.Context, iface int, report func(pairing.Nearby, bool)) {
 	s := (*C.MokiService)(C.calloc(1, C.sizeof_MokiService))
 	if s == nil {
 		return
