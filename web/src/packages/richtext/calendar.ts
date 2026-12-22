@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 // LarkAgentX summaries and Feishu calendar v4 event records. No lookups or
 // invitation actions. A partial/ambiguous record stays available as text.
 export type Appointment = {
@@ -15,7 +16,7 @@ const object = (x: unknown): Dict => x && typeof x === "object" && !Array.isArra
 const str = (x: unknown) => typeof x === "string" ? x.trim() : "";
 
 function summary(text: string): Appointment | undefined {
-  if (text === "[GENERAL_CALENDAR类型消息]") return { label: "日程", title: "请在飞书中查看详情" };
+  if (text === "[GENERAL_CALENDAR类型消息]") return { label: "日程", title: tr("请在飞书中查看详情") };
   const [first, ...lines] = text.split(/\r?\n/);
   const found = /^\[(日程|日程已更新|日程卡片已失效|日程已取消|日程转让|日程回复|日历变更|预约通知)\](?!\()\s*(.+)$/.exec(first);
   if (!found || lines.length > 2 || lines.some(l => !l || l.startsWith("["))) return;
@@ -64,7 +65,7 @@ function timeRange(event: Dict) {
     const first = start.slice(0, 10);
     const last = end && new Date(Date.parse(end.slice(0, 10)) - 86400000).toISOString().slice(0, 10);
     if (last && last < first) return "";
-    return first + (last && last > first ? " 至 " + last : "") + " 全天";
+    return first + (last && last > first ? " " + tr("至") + " " + last : "") + " " + tr("全天");
   }
   const zone = startZone || (object(from).timestamp || /^\d+$|(?:Z|[+-]\d\d:\d\d)$/.test(String(from)) ? "UTC" : "");
   if (end && startZone !== endZone) return [start, zone, "–", end, endZone].filter(Boolean).join(" ");

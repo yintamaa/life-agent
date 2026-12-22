@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>设备配对 · 小刺</title>
+<title data-en="Pair devices · Moki">设备配对 · 小刺</title>
 <style>{{.Styles}}</style>
 </head>
 <body data-api="{{.API}}" data-node-api="{{.NodeAPI}}">
@@ -30,42 +30,47 @@
   </defs>
 </svg>
 
-{{if .Desk}}
 <header>
-  <nav class="bar wrap" aria-label="工作台导航">
-    <a id="back" href="{{.Desk}}"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#arrow"/></svg>返回工作台</a>
-    <a id="brand" href="{{.Desk}}" aria-label="小刺工作台首页" title="小刺工作台首页"><svg width="32" height="28" viewBox="0 0 52 46" aria-hidden="true"><use href="#mascot"/></svg><span>小刺工作台</span></a>
-    {{if .Settings}}<a id="settings" href="{{.Settings}}"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#gear"/></svg>工作台设置</a>{{end}}
+  <nav class="bar wrap" aria-label="工作台导航" data-en-aria-label="Workspace navigation">
+    {{if .Desk}}
+    <a id="back" href="{{.Desk}}" data-en="Back to workspace"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#arrow"/></svg>返回工作台</a>
+    <a id="brand" href="{{.Desk}}" aria-label="小刺工作台首页" title="小刺工作台首页" data-en-aria-label="Moki home" data-en-title="Moki home"><svg width="32" height="28" viewBox="0 0 52 46" aria-hidden="true"><use href="#mascot"/></svg><span data-en="Moki">小刺工作台</span></a>
+    {{if .Settings}}<a id="settings" href="{{.Settings}}" data-en="Settings"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#gear"/></svg>工作台设置</a>{{end}}
+    {{end}}
+    <button type="button" id="language" lang="en" aria-label="Switch to English" title="Switch to English">EN</button>
   </nav>
+  <div hidden class="wrap" id="localeNotice" role="status">
+    <span data-en="Language changed for this tab only.">语言仅在本页生效，未能保存。</span>
+    <button type="button" data-en="Retry saving" id="saveLanguage">重试保存</button>
+  </div>
 </header>
-{{end}}
 <main class="wrap">
   <div class="top row">
-    <h1 id="title">设备配对</h1>
+    <h1 id="title" data-en="Pair devices">设备配对</h1>
     <div id="computer" hidden>
       <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#laptop"/></svg>
       <div><div class="computer-name"><b id="name"></b><span id="status"></span></div><small id="identity"></small></div>
     </div>
   </div>
-  <nav id="tabs" hidden aria-label="配对方式">
-    <a id="host-tab" href="?"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#devices"/></svg>连接新设备</a>
-    <a id="node-tab" href="?node=1" title="选择这台电脑的 Node 连接哪个 Hub"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>切换 Hub</a>
+  <nav id="tabs" hidden aria-label="配对方式" data-en-aria-label="Pairing method">
+    <a id="host-tab" href="?" data-en="Add a device"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#devices"/></svg>连接新设备</a>
+    <a id="node-tab" href="?node=1" title="选择这台电脑的 Node 连接哪个 Hub" data-en-title="Choose a Hub for this node" data-en="Switch Hub"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>切换 Hub</a>
   </nav>
-  <div id="offline" role="alert" hidden><span></span><button id="retry">重试</button></div>
+  <div id="offline" role="alert" hidden><span></span><button id="retry" data-en="Retry">重试</button></div>
   <div id="notice" role="status" tabindex="-1"></div>
-  <div id="loading" role="status">正在读取设备…</div>
+  <div id="loading" role="status" data-en="Loading devices…">正在读取设备…</div>
   <div id="content" hidden>
-    <div id="requests" aria-label="待确认的设备" aria-live="polite"></div>
+    <div id="requests" aria-label="待确认的设备" aria-live="polite" data-en-aria-label="Devices awaiting confirmation"></div>
     <section id="networkPanel" hidden>
       <div id="before">
         <div>
-          <h2>连接手机或另一台电脑</h2>
-          <p>扫码或输入配对码，再回到这里确认。跨网可用 Tailscale 或已配置的公网中继。</p>
-          <label class="grant"><input type="checkbox" id="auto" checked>同时在局域网和 Tailscale 上接收连接</label>
+          <h2 data-en="Connect a phone or another computer">连接手机或另一台电脑</h2>
+          <p data-en="Scan the QR code or enter a pairing code, then confirm here. For different networks, use Tailscale or a configured relay.">扫码或输入配对码，再回到这里确认。跨网可用 Tailscale 或已配置的公网中继。</p>
+          <label class="grant" data-en="Accept connections on both LAN and Tailscale"><input type="checkbox" id="auto" checked>同时在局域网和 Tailscale 上接收连接</label>
           <div class="actions">
-            <button class="go" id="generate"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#qricon"/></svg>生成配对码</button>
-            {{if .Download}}<a class="download" href="{{.Download}}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#download"/></svg>下载 Android App</a>{{end}}
-            {{if .IOSGuide}}<a class="download" href="{{.IOSGuide}}" target="_blank" rel="noopener noreferrer">iOS 安装指南（Xcode）</a>{{end}}
+            <button class="go" id="generate" data-en="Generate pairing code"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#qricon"/></svg>生成配对码</button>
+            {{if .Download}}<a class="download" href="{{.Download}}" target="_blank" rel="noopener noreferrer" data-en="Download Android app"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#download"/></svg>下载 Android App</a>{{end}}
+            {{if .IOSGuide}}<a class="download" href="{{.IOSGuide}}" target="_blank" rel="noopener noreferrer" data-en="iOS setup (Xcode)">iOS 安装指南（Xcode）</a>{{end}}
           </div>
         </div>
         <svg class="art" viewBox="0 0 244 158" fill="none" aria-hidden="true">
@@ -95,26 +100,26 @@
         </svg>
       </div>
       <div id="invite" hidden>
-        <img id="qr" alt="Hub 配对二维码">
-        <div><h2>扫码或输入配对码</h2>
-          <p>用 Android 或 iOS App 扫码，自动尝试可用线路。也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。</p>
-          <div class="phrase"><strong id="phrase"></strong><button id="copyCode" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
+        <img id="qr" alt="Hub 配对二维码" data-en-alt="Hub pairing QR code">
+        <div><h2 data-en="Scan or enter a pairing code">扫码或输入配对码</h2>
+          <p data-en="Scan with the Android or iOS app to try available connections. You can also enter the 12-character code on your phone or under Switch Hub on another computer.">用 Android 或 iOS App 扫码，自动尝试可用线路。也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。</p>
+          <div class="phrase"><strong id="phrase"></strong><button id="copyCode" aria-label="复制配对码" title="复制配对码" data-en-aria-label="Copy pairing code" data-en-title="Copy pairing code"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
           <small id="expires"></small>
-          <div class="actions"><button id="legacyQr" hidden>旧版二维码</button><button id="refreshCode">换一个码</button><button id="cancelCode">取消配对</button></div>
+          <div class="actions"><button id="legacyQr" hidden data-en="Legacy QR code">旧版二维码</button><button id="refreshCode" data-en="New code">换一个码</button><button id="cancelCode" data-en="Cancel pairing">取消配对</button></div>
         </div>
       </div>
       <p id="problem" class="warn" role="status"></p>
     </section>
     <section id="paths" aria-labelledby="pathTitle">
       <div class="row">
-        <h2 id="pathTitle">连接状态</h2>
-        <div class="actions"><small id="checked"></small><button id="probe">立即检测</button></div>
+        <h2 id="pathTitle" data-en="Connection status">连接状态</h2>
+        <div class="actions"><small id="checked"></small><button id="probe" data-en="Check now">立即检测</button></div>
       </div>
       <dl id="checks"></dl>
       <small id="pathHint"></small>
       <div class="actions" id="pathActions">
-        <button id="enablePaths" hidden>启用两种直连</button>
-        <button id="showRelay" hidden>配置公网中继</button>
+        <button id="enablePaths" hidden data-en="Enable both direct connections">启用两种直连</button>
+        <button id="showRelay" hidden data-en="Set up relay">配置公网中继</button>
       </div>
     </section>
     <section id="peers">
@@ -122,39 +127,39 @@
       <div id="list"></div>
     </section>
     <section id="node" hidden>
-      <h2>添加其他 Hub</h2>
-      <p>在另一台电脑的工作台点「设备配对 → 生成配对码」。配对后由你决定何时切换。</p>
+      <h2 data-en="Add another Hub">添加其他 Hub</h2>
+      <p data-en="On the other computer, open Pair device and select Generate pairing code. After pairing, you choose when to switch.">在另一台电脑的工作台点「设备配对 → 生成配对码」。配对后由你决定何时切换。</p>
       <form id="nearby">
-        <label>Hub 配对码<input id="digits" required placeholder="输入 12 位配对码" autocapitalize="characters" autocomplete="off" maxlength="20" spellcheck="false"></label>
-        <button class="go">请求配对</button>
+        <label data-en="Hub pairing code">Hub 配对码<input id="digits" required placeholder="输入 12 位配对码" autocapitalize="characters" autocomplete="off" maxlength="20" spellcheck="false" data-en-placeholder="12-character code"></label>
+        <button class="go" data-en="Request pairing">请求配对</button>
       </form>
-      <small>一次只能连接一个 Hub。切换后，新 Hub 可以访问这台电脑已共享的工作区和会话。</small>
+      <small data-en="Only one Hub can be connected at a time. The new Hub will have access to the workspaces and sessions shared by this computer.">一次只能连接一个 Hub。切换后，新 Hub 可以访问这台电脑已共享的工作区和会话。</small>
     </section>
     <div class="options" id="hub" hidden>
       <details id="netopts">
-        <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#wifi"/></svg>选择网络<span id="networkHint"></span></summary>
-        <div><label>本机网络<select id="network"></select></label>
-        <small>12 位码使用所选地址。生成配对码时可同时启用两种直连。更改监听范围会断开不再使用的连接。</small>
-        <button id="singlePath" hidden>只保留所选直连</button></div>
+        <summary data-en="Select network"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#wifi"/></svg>选择网络<span id="networkHint"></span></summary>
+        <div><label data-en="Local network">本机网络<select id="network"></select></label>
+        <small data-en="The 12-character code uses this address. You can enable both direct connections when generating a code. Changing the range disconnects devices on removed networks.">12 位码使用所选地址。生成配对码时可同时启用两种直连。更改监听范围会断开不再使用的连接。</small>
+        <button id="singlePath" hidden data-en="Keep only the selected connection">只保留所选直连</button></div>
       </details>
       <details id="advanced">
-        <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>其他连接方式<span id="relayHint">Tailscale 与自建中继</span></summary>
+        <summary data-en="Other ways to connect"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>其他连接方式<span id="relayHint" data-en="Tailscale and self-hosted relay">Tailscale 与自建中继</span></summary>
         <div>
-          <div class="row"><h3>直连与中继匹配码</h3><button id="rotate">更换匹配码</button></div>
+          <div class="row"><h3 data-en="Direct or relay code">直连与中继匹配码</h3><button id="rotate" data-en="Change code">更换匹配码</button></div>
           <strong id="code"></strong>
           <p id="codeHint"></p>
-          <p>手机显示 8 位确认数字，电脑之间互核 6 位。请求两分钟后过期。</p>
-          <h3>Tailscale 直连</h3>
-          <p>两端接入同一 Tailscale 网络后，生成配对码即可直连。另一台电脑也能填写本机的 Tailscale Serve 地址和上方匹配码。</p>
-          <div class="row"><h3>公网中继</h3><button id="disable" hidden>停用中继</button></div>
+          <p data-en="A phone shows 8 digits to confirm. Two computers verify 6 digits each. Requests expire after 2 minutes.">手机显示 8 位确认数字，电脑之间互核 6 位。请求两分钟后过期。</p>
+          <h3 data-en="Direct via Tailscale">Tailscale 直连</h3>
+          <p data-en="Connect both devices to the same Tailscale network, then generate a pairing code. Another computer can also use this computer’s Tailscale Serve address and the code above.">两端接入同一 Tailscale 网络后，生成配对码即可直连。另一台电脑也能填写本机的 Tailscale Serve 地址和上方匹配码。</p>
+          <div class="row"><h3 data-en="Public relay">公网中继</h3><button id="disable" hidden data-en="Disable relay">停用中继</button></div>
           <p id="relay-status" role="status"></p><p id="current"></p>
-          <details id="options"><summary>配置自建中继</summary>
-            <p>填写中继的 HTTPS 根地址。注册密钥仅在这台电脑填写。中继转发加密连接，配对管理页仅在本机可用。</p>
+          <details id="options"><summary data-en="Set up a self-hosted relay">配置自建中继</summary>
+            <p data-en="Enter the HTTPS root address of the relay. Enter the registration key only on this computer. The relay forwards encrypted connections. Device management is only available locally.">填写中继的 HTTPS 根地址。注册密钥仅在这台电脑填写。中继转发加密连接，配对管理页仅在本机可用。</p>
             <form id="setup">
-              <label>中继地址<input id="server" type="url" placeholder="https://relay.example.org" required></label>
-              <label>注册密钥<input id="secret" type="password" autocomplete="off" required></label>
-              <label class="grant" id="relayPrivate"><input id="alsoPrivate" type="checkbox" checked>配对后也在局域网和 Tailscale 上接收连接</label>
-              <button class="go">保存并连接</button>
+              <label data-en="Relay address">中继地址<input id="server" type="url" placeholder="https://relay.example.org" required></label>
+              <label data-en="Registration key">注册密钥<input id="secret" type="password" autocomplete="off" required></label>
+              <label class="grant" id="relayPrivate" data-en="Also accept connections on LAN and Tailscale after pairing"><input id="alsoPrivate" type="checkbox" checked>配对后也在局域网和 Tailscale 上接收连接</label>
+              <button class="go" data-en="Save and connect">保存并连接</button>
             </form>
           </details>
         </div>
@@ -162,13 +167,13 @@
     </div>
     <div class="options" id="nodeOptions" hidden>
       <details id="advancedNode">
-        <summary><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>使用 9 位匹配码或自建中继</summary>
+        <summary data-en="Use a 9-digit code or self-hosted relay"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#globe"/></svg>使用 9 位匹配码或自建中继</summary>
         <div>
-          <div class="mode" role="group" aria-label="连接方式"><button id="direct">Tailscale 直连</button><button id="relay">公网中继</button></div>
+          <div class="mode" role="group" aria-label="连接方式" data-en-aria-label="Connection method"><button id="direct" data-en="Direct via Tailscale">Tailscale 直连</button><button id="relay" data-en="Public relay">公网中继</button></div>
           <form id="pair">
             <label><span id="addressLabel"></span><input id="address" type="url" required></label>
-            <label>直连与中继匹配码<input id="legacydigits" placeholder="9 位数字" inputmode="numeric" required autocomplete="off"></label>
-            <button class="go">请求配对</button>
+            <label data-en="Direct or relay code">直连与中继匹配码<input id="legacydigits" placeholder="9 位数字" inputmode="numeric" required autocomplete="off" data-en-placeholder="9 digits"></label>
+            <button class="go" data-en="Request pairing">请求配对</button>
           </form>
         </div>
       </details>

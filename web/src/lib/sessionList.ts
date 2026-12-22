@@ -79,16 +79,19 @@ function workspaceKey(node: string, name: string) {
   return JSON.stringify([node, "workspace", name]);
 }
 
-function projectOf(item: SessionEntry) {
+type ProjectLabel = (source: string) => string;
+const original: ProjectLabel = source => source;
+
+function projectOf(item: SessionEntry, label: ProjectLabel = original) {
   // An offline node has no directory mapping. Keep all of its task worktrees
   // together without confusing the workspace name with a filesystem path.
   if (!item.projectRoot && item.workspace) {
     const { node, workspace } = item;
-    return { key: workspaceKey(node, workspace), name: workspace, detail: [node, "工作区 " + workspace].filter(Boolean).join(" · ") };
+    return { key: workspaceKey(node, workspace), name: workspace, detail: [node, label("工作区") + " " + workspace].filter(Boolean).join(" · ") };
   }
   const root = item.projectRoot || item.path || "";
   const path = root.replace(/[\\/]+$/, "") || root;
-  const name = path.split(/[\\/]/).pop() || path || "无工作目录";
+  const name = path.split(/[\\/]/).pop() || path || label("无工作目录");
   return { key: JSON.stringify([item.node, path]), name, detail: [item.node, path].filter(Boolean).join(" · ") || name };
 }
 
@@ -100,13 +103,13 @@ function recentDays(now: number) {
   return { today, yesterday, week };
 }
 
-export function sessionProjects(entries: SessionEntry[], hidden = false, now = Date.now()) {
+export function sessionProjects(entries: SessionEntry[], hidden = false, now = Date.now(), translate: ProjectLabel = original) {
   const { week } = recentDays(now);
   const groups = new Map<string, SessionGroup>();
   const latest = new Map<string, number>();
   const recent = new Set<string>();
   for (const item of entries) {
-    const project = projectOf(item);
+    const project = projectOf(item, translate);
     if (!groups.has(project.key)) groups.set(project.key, { ...project, items: [] });
     groups.get(project.key)!.items.push(item);
     if (item.hidden === hidden && (hidden || item.state !== "stopped")) {

@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { ListPlus, Check, Copy, Ellipsis, Reply, Smile, SmilePlus, Sparkles, TextQuote } from "lucide-react";
 import { createPortal } from "react-dom";
 import { clockTime } from "../lib/time";
@@ -78,7 +79,7 @@ export function EmojiPicker({ insert, onPick, mine, disabled, keys }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const options = keys?.length ? keys : choices.map(([key]) => key);
-  const label = insert ? "插入表情" : "添加表情回应";
+  const label = insert ? tr("插入表情") : tr("添加表情回应");
   useEffect(() => {
     if (!pos) return;
     menu.current?.querySelector("button")?.focus({ preventScroll: true });
@@ -113,9 +114,9 @@ export function EmojiPicker({ insert, onPick, mine, disabled, keys }: {
       }}>{insert ? <Smile size={18} /> : <SmilePlus size={16} />}</button>
     {pos && createPortal(<div className="emoji-menu" ref={menu} role="group" aria-label={label} style={pos}>
       {options.map(key => {
-        const name = labels.get(key) || key;
+        const name = tr(labels.get(key) || "") || key;
         const active = mine?.includes(key);
-        const title = (insert ? "插入" : active ? "取消回应" : "回应") + " · " + name;
+        const title = (insert ? tr("插入") : active ? tr("取消回应") : tr("回应")) + " · " + name;
         return <button key={key} type="button" aria-pressed={active} aria-label={title} title={title}
           onClick={() => { open(undefined); onPick(insert ? emotionSymbol(key) : key); }}>
           {emotionSymbol(key)}
@@ -146,7 +147,7 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
     setBusy(true);
     setError("");
     try { await onReact(key, !mine.includes(key)); }
-    catch (e) { setError((e as Error).message || "回应失败，请刷新核对"); }
+    catch (e) { setError((e as Error).message || tr("回应失败，请刷新核对")); }
     finally { setBusy(false); }
   };
   const entries = Object.entries(value?.reactions ?? {});
@@ -160,7 +161,7 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
   const text = feishuPreview(message.text, message.type);
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setCopied(true); setError(""); }
-    catch { setError("无法访问剪贴板，请选中消息手动复制"); }
+    catch { setError(tr("无法访问剪贴板，请选中消息手动复制")); }
   };
   const quick = keys?.length ? keys.slice(0, 4) : ["THUMBSUP", "OK", "DONE", "HEART"];
   return <>
@@ -168,31 +169,31 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
       {children}
       <div className="chat-side">
         <div className="chat-dock" onFocus={e => positionMenu(e.currentTarget)} onMouseEnter={e => positionMenu(e.currentTarget)}>
-          <button className="chat-touch icon-btn" aria-label="显示消息操作"
+          <button className="chat-touch icon-btn" aria-label={tr("显示消息操作")}
             onClick={e => e.currentTarget.parentElement?.querySelector<HTMLElement>(".chat-tools")?.focus({ preventScroll: true })}>
             <Ellipsis size={18} />
           </button>
           <div className="chat-strip">
-            <div className="chat-tools" tabIndex={-1} role="group" aria-label="消息操作">
+            <div className="chat-tools" tabIndex={-1} role="group" aria-label={tr("消息操作")}>
               {onReact && <>
                 {quick.map(key => <button type="button" className="quick-react" key={key} aria-pressed={mine.includes(key)}
-                  title={(mine.includes(key) ? "取消回应 · " : "回应 · ") + (labels.get(key) || key)}
+                  title={(mine.includes(key) ? tr("取消回应 ·") + " " : tr("回应 ·") + " ") + (tr(labels.get(key) || "") || key)}
                   disabled={busy} onClick={() => toggle(key)}>{emotionSymbol(key)}</button>)}
                 <EmojiPicker onPick={toggle} mine={mine} keys={keys} disabled={busy} />
               </>}
-              {onReply && <button className="im-reply im-reply-topic" aria-label="回复到话题" title="回复到话题" onClick={onReply}><Reply size={16} /></button>}
-              {text && <button type="button" aria-label={copied ? "已复制" : "复制消息"} title={copied ? "已复制" : "复制消息"} onClick={copy}>
+              {onReply && <button className="im-reply im-reply-topic" aria-label={tr("回复到话题")} title={tr("回复到话题")} onClick={onReply}><Reply size={16} /></button>}
+              {text && <button type="button" aria-label={copied ? tr("已复制") : tr("复制消息")} title={copied ? tr("已复制") : tr("复制消息")} onClick={copy}>
                 {copied ? <Check size={16} /> : <Copy size={15} />}</button>}
               <details ref={menu} onBlur={e => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false;
               }} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
-                <summary aria-label="更多操作" title="更多操作"><Ellipsis size={17} /></summary>
+                <summary aria-label={tr("更多操作")} title={tr("更多操作")}><Ellipsis size={17} /></summary>
                 <div className="chat-more" onClick={() => { if (menu.current) menu.current.open = false; }}>
-                  <button onClick={onCollect}><ListPlus size={15}/>加入待办</button>
+                  <button onClick={onCollect}><ListPlus size={15}/>{tr("加入待办")}</button>
                   {text && <Contribute text={text} source={("消息 · " + message.sender_name + " · " + message.id).slice(0, 300)} />}
                   {onAgent && <>
-                    {text && <button onClick={() => onAgent("结合会话上下文，为下面这条消息拟一条简短回复。只给出草稿，不发送。\n\n" + text.slice(0, 2000))}><Sparkles size={15} />起草回复</button>}
-                    <button onClick={() => onAgent("总结这段会话的主要结论和待办事项，标明尚未确认的问题。")}><TextQuote size={15} />总结会话</button>
+                    {text && <button onClick={() => onAgent("结合会话上下文，为下面这条消息拟一条简短回复。只给出草稿，不发送。\n\n" + text.slice(0, 2000))}><Sparkles size={15} />{tr("起草回复")}</button>}
+                    <button onClick={() => onAgent("总结这段会话的主要结论和待办事项，标明尚未确认的问题。")}><TextQuote size={15} />{tr("总结会话")}</button>
                   </>}
                 </div>
               </details>
@@ -202,12 +203,12 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
         </div>
       </div>
     </div>
-    {!!entries.length && <div className="feishu-reactions" aria-label="表情回应" aria-busy={busy}>
+    {!!entries.length && <div className="feishu-reactions" aria-label={tr("表情回应")} aria-busy={busy}>
     {entries.map(([key, n]) => {
       const text = emotionSymbol(key) + " " + n;
       if (!onReact) return <span key={key} title={key}>{text}</span>;
       const active = mine.includes(key);
-      const label = (active ? "取消回应" : "回应") + " · " + key;
+      const label = (active ? tr("取消回应") : tr("回应")) + " · " + key;
       return <button key={key} className="reaction-chip" title={label} aria-label={label + " " + n}
         aria-pressed={active} disabled={busy} onClick={() => toggle(key)}>{text}</button>;
     })}

@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import "./channels.css";
@@ -30,15 +31,15 @@ export function channelGroups<T extends Channel>(sources: readonly T[], managed:
 /** Guidance for an absent connector. No installation, login or authorization. */
 export function FeishuRecovery({ icon, history = false }: { icon: ReactNode; history?: boolean }) {
   return <details className="feishu-recovery">
-    <summary><span className="channel-icon" aria-hidden>{icon}</span><b>飞书</b><span>{history ? "仅本地历史" : "未配置"}</span>
-      <span className="recovery-toggle">如何恢复<ChevronDown size={15} aria-hidden/></span>
+    <summary><span className="channel-icon" aria-hidden>{icon}</span><b>{tr("飞书")}</b><span>{history ? tr("仅本地历史") : tr("未配置")}</span>
+      <span className="recovery-toggle">{tr("如何恢复")}<ChevronDown size={15} aria-hidden/></span>
     </summary>
     <div>
-      <p>当前工作台没有接入飞书插件。登录飞书客户端不会自动同步到这里。</p>
+      <p>{tr("当前工作台没有接入飞书插件。登录飞书客户端不会自动同步到这里。")}</p>
       <ol>
-        <li>先确认连的是之前使用的工作台。手机可在「手机设置」核对电脑。</li>
-        <li>在电脑上检查 <code>config.yaml</code>。确认 <code>extensions</code> 中有原来的 LarkAgentX 插件，<code>data_dir</code> 指向原数据目录。不要覆盖现有数据。</li>
-        <li>改过配置后，等任务结束再重启工作台。在「渠道管理」确认飞书状态。若显示「待登录」，请本人扫码。</li>
+        <li>{tr("先确认连的是之前使用的工作台。手机可在「手机设置」核对电脑。")}</li>
+        <li>{tr("在电脑上检查")} <code>config.yaml</code>{tr("。确认")} <code>extensions</code> {tr("中有原来的 LarkAgentX 插件，")}<code>data_dir</code> {tr("指向原数据目录。不要覆盖现有数据。")}</li>
+        <li>{tr("改过配置后，等任务结束再重启工作台。在「渠道管理」确认飞书状态。若显示「待登录」，请本人扫码。")}</li>
       </ol>
     </div>
   </details>;

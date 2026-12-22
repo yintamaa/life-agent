@@ -9,8 +9,11 @@ import "./workspace.css";
 import "./packages/composer/composer.css";
 import "./pairing.css";
 
+import { english } from "./i18n/en";
+import { initLanguage } from "@life-agent/language";
 import { initAppearance } from "./packages/appearance";
 
+initLanguage(english);
 initAppearance();
 
 // Service worker = Web Push only (approvals / task results on any device).

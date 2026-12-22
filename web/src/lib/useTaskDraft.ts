@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useSyncExternalStore } from "react";
 import { createSubmissionGroup } from "../packages/composer/submission";
 import { ApiError, newOpKey } from "../api";
@@ -14,7 +15,7 @@ export function useNewDrafts() {
     const tool = key.slice(4);
     const { runtime, target } = drafts.read(key).fields;
     const label = [RUNTIME_LABEL[runtime || tool], target?.split("\0")[1]].filter(Boolean).join(" · ");
-    return { href: tool ? "#/new?tool=" + encodeURIComponent(tool) : "#/new", label: label || "新会话" };
+    return { href: tool ? "#/new?tool=" + encodeURIComponent(tool) : "#/new", label: label || tr("新会话") };
   });
 }
 
@@ -31,10 +32,10 @@ export function useSubmission(key: string) {
 
 export function sendFailure(e: unknown) {
   if (e instanceof ApiError && e.message && e.message !== String(e.status)) return e;
-  if (e instanceof ApiError && e.status === 403) return Error("当前连接没有发送权限，草稿已保留。请检查设备授权。");
-  if (e instanceof ApiError && e.status === 401) return Error("连接已失效，请重新连接工作台。");
-  if (e instanceof ApiError) return Error(`发送失败（${e.status}），草稿已保留。`);
-  return Error("发送未确认，草稿已保留。请先核对会话再重试。");
+  if (e instanceof ApiError && e.status === 403) return Error(tr("当前连接没有发送权限，草稿已保留。请检查设备授权。"));
+  if (e instanceof ApiError && e.status === 401) return Error(tr("连接已失效，请重新连接工作台。"));
+  if (e instanceof ApiError) return Error(tr("发送失败（{0}），草稿已保留。", e.status));
+  return Error(tr("发送未确认，草稿已保留。请先核对会话再重试。"));
 }
 
 export function useTaskDraft(key: string) {
@@ -53,7 +54,7 @@ export function useTaskDraft(key: string) {
     return submit.run(async () => {
       try { return await request(id); }
       catch (e) {
-        if (e instanceof ApiError && e.status === 409) throw Error("任务正在创建中，请稍候");
+        if (e instanceof ApiError && e.status === 409) throw Error(tr("任务正在创建中，请稍候"));
         // A gateway can fail after the Hub has accepted the request. Only a
         // definitive rejection should get a fresh key on an unchanged retry.
         if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) {
@@ -61,7 +62,7 @@ export function useTaskDraft(key: string) {
         }
         if (e instanceof ApiError && e.status === 502) {
           const reason = e.message === "502" ? "" : e.message + "。";
-          throw Error(reason + "会话可能已创建。草稿已保留，请先查看会话列表。");
+          throw Error(reason + tr("会话可能已创建。草稿已保留，请先查看会话列表。"));
         }
         throw sendFailure(e);
       }
@@ -70,5 +71,5 @@ export function useTaskDraft(key: string) {
       accepted(result);
     });
   }
-  return { ...value, edit, send, busy: submit.busy, error: submit.error || (!submit.busy && value.retryKey ? "上次发送未确认，请先核对会话再重试。" : "") };
+  return { ...value, edit, send, busy: submit.busy, error: submit.error || (!submit.busy && value.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "") };
 }

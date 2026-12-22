@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@life-agent/language':
+        specifier: link:src/packages/language
+        version: link:src/packages/language
       lucide-react:
         specifier: 0.454.0
         version: 0.454.0(react@18.3.1)

@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import type { Note, OutsideSession, Task, TaskStatus } from "../types";
 
 /**
@@ -8,14 +9,14 @@ import type { Note, OutsideSession, Task, TaskStatus } from "../types";
 export type AgentState = "working" | "queued" | "needs" | "review" | "done" | "failed" | "stopped" | "idle";
 
 export const AGENT_STATE: Record<AgentState, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
-  working: { label: "在做", tone: "run" },
-  queued: { label: "排队", tone: "off" },
-  needs: { label: "等你", tone: "warn" },
-  review: { label: "待验收", tone: "run" },
-  done: { label: "做完了", tone: "ok" },
-  failed: { label: "失败", tone: "err" },
-  stopped: { label: "已停", tone: "off" },
-  idle: { label: "空闲", tone: "off" },
+  working: { get label() { return tr("在做"); }, tone: "run" },
+  queued: { get label() { return tr("排队"); }, tone: "off" },
+  needs: { get label() { return tr("等你"); }, tone: "warn" },
+  review: { get label() { return tr("待验收"); }, tone: "run" },
+  done: { get label() { return tr("做完了"); }, tone: "ok" },
+  failed: { get label() { return tr("失败"); }, tone: "err" },
+  stopped: { get label() { return tr("已停"); }, tone: "off" },
+  idle: { get label() { return tr("空闲"); }, tone: "off" },
 };
 
 /** Peek ids of outside sessions: "x:<node, URI-encoded>:<session id>" (task ids never contain ":"). */
@@ -65,17 +66,17 @@ export function elapsed(iso: string | undefined, now = Date.now()): string {
   if (!iso) return "";
   const s = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
   if (Number.isNaN(s)) return "";
-  if (s < 60) return `${s} 秒`;
+  if (s < 60) return tr("{0} 秒", s);
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} 分 ${String(s % 60).padStart(2, "0")} 秒`;
-  return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+  if (m < 60) return tr("{0} 分 {1} 秒", m, String(s % 60).padStart(2, "0"));
+  return tr("{0} 小时 {1} 分", Math.floor(m / 60), m % 60);
 }
 
 /** The one-line "what is it doing" for a row: activity while live, else the state. */
 export function activityLine(state: AgentState, activity?: string, fallback?: string): string {
-  if (state === "needs") return activity?.startsWith("等你") ? activity : fallback || activity || "等你批准操作";
-  if (state === "working") return activity || "在想…";
-  if (state === "queued") return "等机器空出来";
-  if (state === "idle") return fallback || "空闲";
+  if (state === "needs") return activity?.startsWith("等你") ? activity : fallback || activity || tr("等你批准操作");
+  if (state === "working") return activity || tr("在想…");
+  if (state === "queued") return tr("等机器空出来");
+  if (state === "idle") return fallback || tr("空闲");
   return fallback || AGENT_STATE[state].label;
 }

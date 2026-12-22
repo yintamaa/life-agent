@@ -1,4 +1,5 @@
-import { composerKeyDown, deliveryState, liveKeys, queueKey, retryDelay, type Delivery } from "../packages/composer";
+import { tr } from "@life-agent/language/locale";
+import { composerKeyDown, deliveryState, composerHints, queueKey, retryDelay, type Delivery } from "../packages/composer";
 import { TurnStop } from "../packages/composer/TurnStop";
 import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -36,7 +37,7 @@ function readImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(Error("图片读取失败"));
+    reader.onerror = () => reject(Error(tr("图片读取失败")));
     reader.readAsDataURL(file);
   });
 }
@@ -81,7 +82,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     if (imageRead.current !== undefined) return;
     if (files.length + images.length > 4 || files.some((f) => !["image/png", "image/jpeg"].includes(f.type)) ||
         [...images, ...files].reduce((size, f) => size + f.size, 0) > 4 * 1024 * 1024) {
-      setImageError("未添加图片。最多 4 张 PNG 或 JPEG，合计不超过 4 MiB。");
+      setImageError(tr("未添加图片。最多 4 张 PNG 或 JPEG，合计不超过 4 MiB。"));
       return;
     }
     setReading(true); setError("");
@@ -95,9 +96,9 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       const current = box.snapshot();
       if (current.revision === revision && !current.pending) {
         box.edit({ images: [...current.images, ...added] });
-      } else setImageError("草稿已变更，请重新添加图片。");
+      } else setImageError(tr("草稿已变更，请重新添加图片。"));
     } catch (e) {
-      if (imageRead.current === revision) setImageError((e as Error).message + "，请重新添加图片。");
+      if (imageRead.current === revision) setImageError((e as Error).message + tr("，请重新添加图片。"));
     } finally {
       if (imageRead.current === revision) {
         imageRead.current = undefined;
@@ -111,7 +112,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     try {
       const { skills } = await api.outsideNative(o.node, o.id, c.lease, true);
       if (skills?.length) setSkills(skills);
-      else setError("当前工作目录没有可用技能。");
+      else setError(tr("当前工作目录没有可用技能。"));
     } catch (e) { setError((e as Error).message); }
     finally { setLoading(false); }
   };
@@ -162,7 +163,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     poll = setTimeout(() => void check(200), 100);
     const timeout = pending ? setTimeout(() => {
       setPending(null);
-      setError("未收到连接状态，请重试。");
+      setError(tr("未收到连接状态，请重试。"));
     }, 8000) : undefined;
     return () => { stopped = true; clearTimeout(poll); clearTimeout(timeout); };
   }, [c.lease, c.reconnect, pending, busy, refreshOutside]);
@@ -185,30 +186,30 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     !!owner, peer, queue, terminal, canImage, canSkill]);
   const unchanged = unknown && unknown.revision === draft.revision;
   const canRetry = unchanged && !draft.conflict && unknown.target === retryTarget && !question && !waiting;
-  const retryLabel = unknown?.action === "queue" ? "排到下一轮" : unknown?.action === "owner" ? "本人输入" :
-    peer ? "转达" : active && !terminal ? "立即追加" : "发送";
+  const retryLabel = unknown?.action === "queue" ? tr("排到下一轮") : unknown?.action === "owner" ? tr("本人输入") :
+    peer ? tr("转达") : active && !terminal ? tr("立即追加") : tr("发送");
   const enterRetry = canRetry && unknown.action === primary;
-  const enterHint = unknown ? enterRetry ? "Enter 原号重试" : "请先处理下方回执" : "Enter 发送";
+  const enterHint = unknown ? enterRetry ? tr("Enter 原号重试") : tr("请先处理下方回执") : tr("Enter 发送");
   const queueShortcut = active && queue && !unknown;
-  const keyHint = queueShortcut ? liveKeys : enterHint + " · Shift+Enter 换行";
+  const keyHint = queueShortcut ? composerHints(tr).liveKeys : enterHint + " " + tr("· Shift+Enter 换行");
   const stop = stopHost && c.lease && active ? () => send(preciseStop ? "abort" : "interrupt") : undefined;
   function enqueue() {
     if (!hasDraft) return;
     if (intent) cancel();
-    if (unknown) setError("请核对上一条消息后再排队。");
-    else if (!queue) setError("原会话不支持排队，草稿已保留。");
-    else if (!canSend) setError("当前无法排队，请确认连接后重试。");
+    if (unknown) setError(tr("请核对上一条消息后再排队。"));
+    else if (!queue) setError(tr("原会话不支持排队，草稿已保留。"));
+    else if (!canSend) setError(tr("当前无法排队，请确认连接后重试。"));
     else void send("queue");
   }
   function submit() {
     if (!canSubmit) return;
     clearImageFeedback();
     if (unknown && (!enterRetry || !canSend)) {
-      setError(canRetry ? "请在回执中选择原号重试。" : "请核对上一条消息后再发送。");
+      setError(canRetry ? tr("请在回执中选择原号重试。") : tr("请核对上一条消息后再发送。"));
       return;
     }
     if (canSend) { void send(primary); return; }
-    if (manual) { setError("已手动断开，请先重新连接。草稿已保留。"); return; }
+    if (manual) { setError(tr("已手动断开，请先重新连接。草稿已保留。")); return; }
     setIntent({ target, text: input, until: Date.now() + 3000 });
     setError(""); setInfo("");
     if (!c.reconnect && !pending && !busy) void send("attach");
@@ -219,7 +220,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     const message = action === "queue" || action === "send" || action === "owner";
     if (message && !canSend) return;
     const ticket = message ? box.begin(action, newOpKey, retryTarget) : undefined;
-    if (message && !ticket) { setError("请核对上一条消息后再发送。"); return; }
+    if (message && !ticket) { setError(tr("请核对上一条消息后再发送。")); return; }
     if (message) clearImageFeedback();
     const transition = action === "attach" || action === "detach";
     posting.current = true;
@@ -245,8 +246,8 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       if (ticket) box.finish(ticket, "ok");
       void refreshOutside();
       if (question && ["answer", "allow", "deny"].includes(action)) setSubmitted(question.id);
-      if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? "已加入原生队列" : action === "owner" ? "Claude 已接收本人输入" :
-        action === "send" ? (peer ? "Claude 已收到转达消息" : terminal ? "已提交到原终端" : active ? "已追加到当前轮次" : "已发送到原会话") : (action === "interrupt" || action === "abort") ? "已提交停止请求" : "操作已提交");
+      if (action !== "attach" && action !== "detach") setInfo(action === "queue" ? tr("已加入原生队列") : action === "owner" ? tr("Claude 已接收本人输入") :
+        action === "send" ? (peer ? tr("Claude 已收到转达消息") : terminal ? tr("已提交到原终端") : active ? tr("已追加到当前轮次") : tr("已发送到原会话")) : (action === "interrupt" || action === "abort") ? tr("已提交停止请求") : tr("操作已提交"));
     } catch (e) {
       setPending(null);
       if (action === "detach") join.manual = false;
@@ -254,7 +255,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       const rejected = e instanceof ApiError && e.status < 500;
       const conflict = e instanceof ApiError && e.status === 409 && e.message.includes("该操作已提交");
       if (ticket) box.finish(ticket, conflict ? "conflict" : rejected ? "rejected" : "unknown");
-      setError(ticket && (!rejected || conflict) ? "" : controller.signal.aborted ? "请求超时，请核对原会话状态。" : (e as Error).message);
+      setError(ticket && (!rejected || conflict) ? "" : controller.signal.aborted ? tr("请求超时，请核对原会话状态。") : (e as Error).message);
       void refreshOutside();
     } finally {
       clearTimeout(timer); posting.current = false; setBusy(false);
@@ -280,7 +281,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     if (!intent) return;
     const state = deliveryState(intent, target, input, canSend);
     if (state === "cancel" || manual || question || waiting) {
-      cancel("会话状态已变化，未发送。请核对草稿。");
+      cancel(tr("会话状态已变化，未发送。请核对草稿。"));
       return;
     }
     if (state === "send") {
@@ -288,7 +289,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       void send(primary);
       return;
     }
-    const timer = setTimeout(() => cancel("连接超时，未发送。草稿已保留。"), intent.until - Date.now());
+    const timer = setTimeout(() => cancel(tr("连接超时，未发送。草稿已保留。")), intent.until - Date.now());
     return () => clearTimeout(timer);
   }, [intent, target, input, canSend, manual, waiting, question]);
   return <div className="outside-controls" data-connection={c.lease ? "ready" : manual ? "off" : "waiting"}>
@@ -296,11 +297,11 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       <TurnStop kind={peer && !preciseStop ? "request" : "turn"} onStop={stop} disabled={busy || !!pending}
         shortcut={!intent && !waiting && !question}/>, stopHost)}
     <div className="outside-actions">
-      <span className="connection-label" role="status">{pending === "detach" ? "正在断开…" : c.lease ? (acp ? "已恢复 agy 原会话 · ACP" : terminal ? "已连接 agy 原终端" : "原会话已连接") : c.reconnect ? "连接中断，正在自动重连" : pending ? "连接中，可先输入" : "原会话未连接"}</span>
-      {!!queued && <span>排队中 {queued >= 100 ? "100+" : queued}</span>}
-      {peer && <span>{c.owner_input ? "本人输入可用" : "跨会话转达"}</span>}
-      {c.lease || c.reconnect ? <button className="btn btn-quiet btn-sm disconnect" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? "停止重连" : "断开连接"}</button>
-        : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { join.attempts = 0; void send("attach"); }}>重新连接</button>}
+      <span className="connection-label" role="status">{pending === "detach" ? tr("正在断开…") : c.lease ? (acp ? tr("已恢复 agy 原会话 · ACP") : terminal ? tr("已连接 agy 原终端") : tr("原会话已连接")) : c.reconnect ? tr("连接中断，正在自动重连") : pending ? tr("连接中，可先输入") : tr("原会话未连接")}</span>
+      {!!queued && <span>{tr("排队中")} {queued >= 100 ? "100+" : queued}</span>}
+      {peer && <span>{c.owner_input ? tr("本人输入可用") : tr("跨会话转达")}</span>}
+      {c.lease || c.reconnect ? <button className="btn btn-quiet btn-sm disconnect" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? tr("停止重连") : tr("断开连接")}</button>
+        : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { join.attempts = 0; void send("attach"); }}>{tr("重新连接")}</button>}
     </div>
     {question ? <section className="outside-question">
         <strong>{question.title}</strong>
@@ -308,23 +309,23 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
         {question.questions?.map((q) => <label key={q.id}>{q.question}
           <div className="outside-options">{q.options?.map((option) =>
             <button className="btn btn-ghost btn-sm" key={option} disabled={busy} onClick={() => setAnswers({ ...answers, [q.id]: q.multi && answers[q.id] ? answers[q.id] + ", " + option : option })}>{option}</button>)}</div>
-          <input aria-label={q.question} placeholder="输入回答，多选用逗号分隔" value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
+          <input aria-label={q.question} placeholder={tr("输入回答，多选用逗号分隔")} value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
         </label>)}
         {question.id !== submitted && (question.questions?.length ?
-          <>{acp && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>取消回答</button>}
-          <button className="btn btn-primary btn-sm" disabled={busy || question.questions.some((q) => !answers[q.id]?.trim())} onClick={() => send("answer")}>提交回答</button></> :
-          <><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>拒绝</button>
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => send("allow")}>仅允许这次</button></>)}
-      </section> : waiting && c.lease ? <div className="outside-foot">当前弹窗未转发，请在原窗口处理。{peer && "转发新审批需要启用 PermissionRequest hook。"}</div> :
+          <>{acp && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>{tr("取消回答")}</button>}
+          <button className="btn btn-primary btn-sm" disabled={busy || question.questions.some((q) => !answers[q.id]?.trim())} onClick={() => send("answer")}>{tr("提交回答")}</button></> :
+          <><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => send("deny")}>{tr("拒绝")}</button>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => send("allow")}>{tr("仅允许这次")}</button></>)}
+      </section> : waiting && c.lease ? <div className="outside-foot">{tr("当前弹窗未转发，请在原窗口处理。")}{peer && tr("转发新审批需要启用 PermissionRequest hook。")}</div> :
         <form className="composer native-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           {!!images.length && <div className="native-images">{images.map((img, i) =>
-            <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => box.edit({ images: images.filter((_, n) => i !== n) })}>
-              <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
+            <button type="button" key={i} aria-label={tr("移除图片 {0}", i + 1)} disabled={busy} onClick={() => box.edit({ images: images.filter((_, n) => i !== n) })}>
+              <img src={img.url} alt={tr("图片 {0}", i + 1)} /><X size={12} />
             </button>)}</div>}
-          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title={keyHint} value={input}
-            placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => {
+          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label={tr("发给原会话")} title={keyHint} value={input}
+            placeholder={peer ? tr("发给 Claude…") : terminal ? tr("发送到 agy 原终端…") : active ? (queue ? tr("追加到当前轮次，或排到下一轮…") : tr("追加到当前轮次…")) : tr("在原会话继续…")} onChange={(e) => {
               clearImageFeedback();
-              if (intent) cancel("已取消等待，修改后可重新发送");
+              if (intent) cancel(tr("已取消等待，修改后可重新发送"));
               else setInfo("");
               box.edit({ text: e.target.value });
               setError("");
@@ -333,54 +334,54 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             onKeyDown={event => composerKeyDown(event, {
               submit,
               queue: active ? enqueue : undefined,
-              stop: intent ? () => cancel("已取消发送") : stop,
+              stop: intent ? () => cancel(tr("已取消发送")) : stop,
             })} />
-          {intent && <div className="delivery-wait" role="status">3 秒内恢复将发送 · 编辑即取消<button type="button" onClick={() => cancel("已取消发送")}>取消发送</button></div>}
+          {intent && <div className="delivery-wait" role="status">{tr("3 秒内恢复将发送 · 编辑即取消")}<button type="button" onClick={() => cancel(tr("已取消发送"))}>{tr("取消发送")}</button></div>}
           {c.lease && supports(c, "effort") && <OutsideEffort key={JSON.stringify([o.node, o.id, c.lease, c.turn_id, o.state])}
             session={o} revision={settingsRevision} disabled={busy || !!intent || !!pending || !!unknown}
             onPending={setAdjusting} />}
-          {c.lease && !supports(c, "effort") && <span className="effort-hint">{c.channel === "app-server" ? "升级节点后可调整思考等级" : "请在原窗口调整思考等级"}</span>}
+          {c.lease && !supports(c, "effort") && <span className="effort-hint">{c.channel === "app-server" ? tr("升级节点后可调整思考等级") : tr("请在原窗口调整思考等级")}</span>}
           <div className="native-buttons">
             {canImage && <>
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-              <button className="icon-btn" type="button" title="添加图片" aria-label="添加图片" disabled={reading || (busy && !!c.lease)} onClick={() => {
+              <button className="icon-btn" type="button" title={tr("添加图片")} aria-label={tr("添加图片")} disabled={reading || (busy && !!c.lease)} onClick={() => {
                 // Reconnection can finish while the native picker is still open.
                 beginImageEdit();
                 file.current?.click();
               }}><ImagePlus size={16} /></button>
             </>}
-            {canSkill && (skills ? <select aria-label="选择技能" value={skill} disabled={busy} onChange={(e) => box.edit({ skill: e.target.value })}>
-                <option value="">技能</option>
+            {canSkill && (skills ? <select aria-label={tr("选择技能")} value={skill} disabled={busy} onChange={(e) => box.edit({ skill: e.target.value })}>
+                <option value="">{tr("技能")}</option>
                 {skills.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.scope}</option>)}
-              </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? "读取中…" : "技能"}</button>)}
+              </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? tr("读取中…") : tr("技能")}</button>)}
             <span className="key-guide">{keyHint}</span>
             <div className="native-send">
               {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={enqueue}
-                aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`}>排队</button>}
-              {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>转达</button>}
-              {!enterRetry && <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{draft.pending ? "发送中" : intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "插话" : "发送"}</button>}
+                aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>}
+              {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>{tr("转达")}</button>}
+              {!enterRetry && <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{draft.pending ? tr("发送中") : intent ? tr("等待连接") : !c.lease && !manual ? tr("连接并发送") : owner ? tr("本人输入") : peer ? tr("转达") : active && !terminal ? tr("插话") : tr("发送")}</button>}
             </div>
           </div>
         </form>}
     {!question && (imageCancelled || imageError) && <div role="status" className={imageError ? "tl-error" : "composer-hint"}>
-      {imageCancelled && "已取消待发。"}{imageError || "确认草稿后请重新发送。"}
+      {imageCancelled && tr("已取消待发。")}{imageError || tr("确认草稿后请重新发送。")}
     </div>}
     {draft.review && <div role="status" className="tl-error receipt-note">
-      <span>只恢复了文字。请核对原会话的送达情况、图片和技能后再发。</span>
-      <button type="button" className="btn btn-quiet" onClick={() => box.acknowledge()}>已核对</button>
+      <span>{tr("只恢复了文字。请核对原会话的送达情况、图片和技能后再发。")}</span>
+      <button type="button" className="btn btn-quiet" onClick={() => box.acknowledge()}>{tr("已核对")}</button>
     </div>}
     {unknown && <div role="status" className="tl-error receipt-note">
-      <span>{draft.conflict ? "请求已登记，请先核对原会话，避免重复发送。" :
-        !unchanged ? "上一条送达情况未知。已保留新草稿，请先核对原会话。" :
-        !canRetry ? "会话状态已变化，无法直接重试。请先核对原会话。" :
-        "未确认送达。请先查看原会话，未收到可按原编号重试。"}</span>
+      <span>{draft.conflict ? tr("请求已登记，请先核对原会话，避免重复发送。") :
+        !unchanged ? tr("上一条送达情况未知。已保留新草稿，请先核对原会话。") :
+        !canRetry ? tr("会话状态已变化，无法直接重试。请先核对原会话。") :
+        tr("未确认送达。请先查看原会话，未收到可按原编号重试。")}</span>
       <div className="receipt-actions">
         {canRetry && <button type="button" className={enterRetry ? "btn btn-primary" : "btn btn-ghost"} disabled={!canSend}
-          onClick={e => { if (e.detail === 0) editor.current?.focus({ preventScroll: true }); void send(unknown.action); }}>原号重试 · {retryLabel}</button>}
-        <button type="button" className="btn btn-quiet" onClick={e => { box.acknowledge(); setError(""); setInfo("已核对，下次发送将使用新编号"); if (e.detail === 0) editor.current?.focus(); }}>已核对</button>
+          onClick={e => { if (e.detail === 0) editor.current?.focus({ preventScroll: true }); void send(unknown.action); }}>{tr("原号重试 ·")} {retryLabel}</button>}
+        <button type="button" className="btn btn-quiet" onClick={e => { box.acknowledge(); setError(""); setInfo(tr("已核对，下次发送将使用新编号")); if (e.detail === 0) editor.current?.focus(); }}>{tr("已核对")}</button>
       </div>
     </div>}
-    {draft.pending && !busy && <div role="status" className="composer-hint">上一条正在发送，可继续起草。</div>}
-    {!pending && (busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
+    {draft.pending && !busy && <div role="status" className="composer-hint">{tr("上一条正在发送，可继续起草。")}</div>}
+    {!pending && (busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? tr("正在提交…") : error || info}</div>}
   </div>;
 }

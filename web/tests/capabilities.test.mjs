@@ -20,7 +20,10 @@ for (const directory of readdirSync(packages, { withFileTypes: true })) {
           entry: name === "composer" ? { composer: root + entry, stop: root + "TurnStop.tsx", styles: root + "composer.css" } : root + entry,
           formats: ["es"], fileName: name,
         },
-        rollupOptions: { external: ["react", "react/jsx-runtime", "lucide-react", "marked"] },
+        rollupOptions: { external: [
+          "react", "react/jsx-runtime", "lucide-react", "marked",
+          "@life-agent/language", "@life-agent/language/locale",
+        ] },
       },
     });
     if (readdirSync(root).some(file => file.endsWith(".css"))) {

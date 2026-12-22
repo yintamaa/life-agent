@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { AtSign, BellRing } from "lucide-react";
 import { messagePreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
@@ -15,12 +16,12 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
   emptyMood?: HedgehogMood;
 }) {
   if (!items.length) {
-    return loading ? <div className="list-empty">加载中…</div> : (
+    return loading ? <div className="list-empty">{tr("加载中…")}</div> : (
       <div className="list-empty"><Hedgehog mood={emptyMood} size={64} /><span>{emptyText}</span></div>
     );
   }
   return (
-    <ul className="conv-list" role="listbox" aria-label="会话">
+    <ul className="conv-list" role="listbox" aria-label={tr("会话")}>
       {items.map((c) => {
         const body = messagePreview(c.last_preview, c.platform === "feishu" || c.source === "extension:larkx:larkx");
         const preview = c.kind === "group" && c.last_sender ? `${c.last_sender}：${body}` : body;
@@ -40,8 +41,8 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
                   <span className="conv-time">{listTime(c.last_message_at)}</span>
                 </span>
                 <span className="conv-line2">
-                  {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />我</span>}
-                  {!!pending?.[c.id] && <span className="conv-at" title="工作流待确认">{pending[c.id]} 待确认</span>}
+                  {c.mentions > 0 && <span className="conv-at"><AtSign size={11} strokeWidth={2.4} />{tr("我")}</span>}
+                  {!!pending?.[c.id] && <span className="conv-at" title={tr("工作流待确认")}>{pending[c.id]} {tr("待确认")}</span>}
                   <span className="conv-preview">{preview}</span>
                   {c.unread > 0 && <span className="conv-unread">{c.unread > 99 ? "99+" : c.unread}</span>}
                 </span>

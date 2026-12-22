@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { Check, Copy, LayoutList, Table2 } from "lucide-react";
 import { Lexer, type Token, type Tokens } from "marked";
 import { useEffect, useState, type ReactNode } from "react";
@@ -120,7 +121,7 @@ export function Table({ data, render }: { data: TableData; render: (tokens: Toke
   });
 
   return <div className="md-grid">
-    <div className="md-scroll" role="region" tabIndex={0} aria-label={labels.join("、") || "表格"}>
+    <div className="md-scroll" role="region" tabIndex={0} aria-label={labels.join("、") || tr("表格")}>
       <table className={canStack && !wide ? "md-stack" : undefined}>
         {header.length > 0 && <thead><tr>{row(header, true)}</tr></thead>}
         <tbody>{rows.map((r, i) => <tr key={i}>{row(r)}</tr>)}</tbody>
@@ -128,14 +129,14 @@ export function Table({ data, render }: { data: TableData; render: (tokens: Toke
     </div>
     <div className="md-tools">
       {canStack && <button className="md-switch" type="button" onClick={() => setWide(!wide)}>
-        {wide ? <><LayoutList size={14}/>列表</> : <><Table2 size={14}/>表格</>}
+        {wide ? <><LayoutList size={14}/>{tr("列表")}</> : <><Table2 size={14}/>{tr("表格")}</>}
       </button>}
-      <button type="button" onClick={copyRows} title="复制各列，可粘贴到电子表格" aria-live="polite">
-        {copy === "done" ? <><Check size={14}/>已复制</> : <><Copy size={14}/>复制表格</>}
+      <button type="button" onClick={copyRows} title={tr("复制各列，可粘贴到电子表格")} aria-live="polite">
+        {copy === "done" ? <><Check size={14}/>{tr("已复制")}</> : <><Copy size={14}/>{tr("复制表格")}</>}
       </button>
-      <details className="md-source"><summary>查看原文</summary><pre className="md-pre">{raw}</pre></details>
+      <details className="md-source"><summary>{tr("查看原文")}</summary><pre className="md-pre">{raw}</pre></details>
     </div>
-    {copy === "manual" && <label className="md-manual">无法访问剪贴板，请手动复制
+    {copy === "manual" && <label className="md-manual">{tr("无法访问剪贴板，请手动复制")}
       <textarea readOnly autoFocus onFocus={e => e.currentTarget.select()} value={values()} />
     </label>}
   </div>;

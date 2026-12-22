@@ -1,3 +1,4 @@
+import { locale, tr } from "@life-agent/language/locale";
 import { useEffect, useMemo, useState } from "react";
 import { byOrigin, isAutomaticSession, type OriginFilter, type SessionOrigin } from "../packages/origin";
 import { useProjectTabs } from "../packages/project-tabs";
@@ -49,6 +50,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
     catch { setTemporary(true); }
   }
   const { prefs, view } = settings;
+  const language = locale();
   const allEntries = useMemo(() => {
     const agents = tasks.filter(isAgentTask);
     const parents = new Map(agents.map(t => [t.id, t]));
@@ -97,12 +99,12 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       return entry;
     });
     return [...internal, ...extra, ...external].sort(byPriority);
-  }, [tasks, outside, titles, prefs, nodes]);
+  }, [tasks, outside, titles, prefs, nodes, language]);
   const manual = useMemo(() => byOrigin(allEntries, "manual"), [allEntries]);
   const now = useNow(true, 60000);
   // A managed window may have its own worktree path. Keep it searchable in
   // the original transcript, without offering an otherwise empty project.
-  const catalog = useMemo(() => sessionProjects(byOrigin(allEntries, "all"), false, now), [allEntries, now]);
+  const catalog = useMemo(() => sessionProjects(byOrigin(allEntries, "all"), false, now, tr), [allEntries, now]);
   const projects = useProjectTabs(catalog.choices);
   const projectEntries = projects.value ? catalog.groups.get(projects.value.key)?.items ?? [] : allEntries;
   const entries = useMemo(() => origin === "manual" && projectEntries === allEntries

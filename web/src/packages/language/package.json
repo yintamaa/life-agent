@@ -1,0 +1,14 @@
+{
+  "name": "@life-agent/language",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.tsx",
+    "./locale": "./locale.ts"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "lucide-react": ">=0.454.0"
+  }
+}

@@ -8,6 +8,21 @@ function entry(id, state, prefs, path = "/work/app", node = "dev", updatedAt = "
 }
 const ids = rows => rows.map(a => a.id);
 
+test("project labels localize the fallback without renaming a workspace or changing its key", () => {
+  const rows = [
+    { ...entry("named", "working", {}), workspace: "今天" },
+    entry("untitled", "working", {}, ""),
+  ];
+  const now = Date.now();
+  const original = sessionProjects(rows, false, now).choices;
+  const localized = sessionProjects(rows, false, now, text => ({
+    "今天": "Today", "工作区": "Workspace", "无工作目录": "No working directory",
+  })[text]).choices;
+  assert.deepEqual(localized.map(x => x.key), original.map(x => x.key));
+  assert.deepEqual(localized.map(x => x.name), ["今天", "No working directory"]);
+  assert.match(localized[0].detail, /Workspace 今天/);
+});
+
 test("project tabs filter before the daily limit, preserving pins, history and repository identity", () => {
   const rows = Array.from({ length: 8 }, (_, index) => entry(String(index), "idle", {}, "/work/other"));
   const team = { id: "parent", title: "更新网站" };

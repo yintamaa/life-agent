@@ -103,10 +103,22 @@ try {
     await page.goto(origin + "/?sample=agent#/agents?tab=usage");
     await click(button("套餐额度"));
     await panel.getByText(/请先更新 Hub/).waitFor();
+    const toggle = page.locator(".language-toggle:visible");
+    await click(toggle);
+    await panel.getByText(/Update the Hub/).waitFor();
+    assert.deepEqual(await calls(), [["GET", null]]);
+    await click(toggle);
     await click(button("重试"));
     await panel.getByText(/工具响应超时/).waitFor();
     await page.evaluate(() => window.finishSlow());
     await panel.getByText("剩余 73%").waitFor();
+    const before = await calls();
+    await click(toggle);
+    await panel.getByText("73% left").waitFor();
+    assert.equal(await button("Plan limits").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await calls(), before);
+    assert.ok(await panel.evaluate(p => p.scrollWidth <= p.clientWidth));
+    await click(toggle);
     for (const sample of ["xiaoci","ordinary","team","review","preview"]) {
       const route = sample === "xiaoci" ? "xiaoci" : sample === "preview"
         ? "today?agent=t261119-d4e5f6" : "session?id=t261119-d4e5f6";

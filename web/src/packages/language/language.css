@@ -1,0 +1,26 @@
+.language-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  flex: none; min-height: 36px; width: 58px; padding: 0;
+  border: 1px solid var(--border, #ddd); border-radius: 10px;
+  background: var(--surface, white); color: var(--text-2, #504b46);
+  font-size: 12px; font-weight: 600; line-height: 1;
+}
+.language-toggle span { min-width: 17px; text-align: center; }
+.language-toggle:hover { background: var(--hover, #f6f4f0); color: var(--text, #242422); }
+.language-toggle:focus-visible, .language-notice button:focus-visible {
+  outline: 2px solid var(--focus, currentColor); outline-offset: 2px;
+}
+.language-notice {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 100;
+  width: max-content; max-width: calc(100% - 24px); padding: 0 12px; border-radius: 10px;
+  color: var(--text, #242422); background: var(--surface, white);
+  border: 1px solid var(--border, #ddd); box-shadow: 0 3px 12px #0001; font-size: 13px;
+}
+.language-notice button { color: var(--accent, #854322); font-weight: 600; padding: 0 8px; min-height: 44px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .language-toggle { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .language-toggle { width: 44px; }
+  .language-toggle svg { display: none; }
+}

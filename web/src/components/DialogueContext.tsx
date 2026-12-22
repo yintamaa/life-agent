@@ -1,3 +1,4 @@
+import { tr, locale } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { parseOutsideKey } from "../lib/agents";
@@ -13,7 +14,7 @@ async function readContext(id: string, seq: number) {
   const main = task?.team?.role === "main";
   const visible = events.filter(event => ["user", "result", "error"].includes(event.type) ||
     (!main && event.type === "text"));
-  if (!visible.some(event => event.seq === seq)) throw Error("这条记录已变化，请返回重新查找");
+  if (!visible.some(event => event.seq === seq)) throw Error(tr("这条记录已变化，请返回重新查找"));
   return { main, title: task?.title, events: visible.slice(0, 51) };
 }
 
@@ -28,7 +29,7 @@ export function DialogueContext({ id, seq, title, onOpen }: {
     let active = true;
     fail("");
     readContext(id, seq).then(value => { if (active) setData(value); })
-      .catch(error => { if (active) fail(error.message || "读取失败"); });
+      .catch(error => { if (active) fail(error.message || tr("读取失败")); });
     return () => { active = false; };
   }, [id, seq, revision]);
   useEffect(() => {
@@ -40,22 +41,22 @@ export function DialogueContext({ id, seq, title, onOpen }: {
     if (!text) return null;
     const selected = event.seq === seq;
     return <article key={event.seq} ref={selected ? matched : undefined} className={selected ? "dialogue-match" : undefined}>
-      <small>{selected && "匹配消息 · "}{event.type === "user" ? "我" : event.type === "error" ? "报错" : data?.main ? "小刺" : "Agent"}
-        {" · "}{new Date(event.at).toLocaleString("zh-CN")}</small>
+      <small>{selected && tr("匹配消息 ·") + " "}{event.type === "user" ? tr("我") : event.type === "error" ? tr("报错") : data?.main ? tr("小刺") : "Agent"}
+        {" · "}{new Date(event.at).toLocaleString(locale())}</small>
       <RichText text={text}/>
     </article>;
   }
-  return <section className="task-detail" aria-label="查看对话原文">
+  return <section className="task-detail" aria-label={tr("查看对话原文")}>
     <header className="thread-head task-head">
       <div className="thread-title">
-        <span className="thread-name">{title || data?.title || "对话原文"}</span>
-        <span className="thread-meta">正文搜索 · 只读片段</span>
+        <span className="thread-name">{title || data?.title || tr("对话原文")}</span>
+        <span className="thread-meta">{tr("正文搜索 · 只读片段")}</span>
       </div>
-      {data && !data.main && <button className="btn btn-quiet" onClick={() => onOpen(id)}>打开完整会话</button>}
+      {data && !data.main && <button className="btn btn-quiet" onClick={() => onOpen(id)}>{tr("打开完整会话")}</button>}
     </header>
     <div className="thread-body task-body dialogue-context">
-      {error ? <div role="alert">{error} <button className="btn" onClick={() => retry(value => value + 1)}>重试</button></div>
-        : data ? data.events.map(render) : <p role="status">正在定位原文…</p>}
+      {error ? <div role="alert">{error} <button className="btn" onClick={() => retry(value => value + 1)}>{tr("重试")}</button></div>
+        : data ? data.events.map(render) : <p role="status">{tr("正在定位原文…")}</p>}
     </div>
   </section>;
 }

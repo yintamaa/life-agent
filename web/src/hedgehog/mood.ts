@@ -1,3 +1,4 @@
+import { isEnglish, tr } from "@life-agent/language/locale";
 import type { HedgehogMood } from "./sprites";
 
 /** What the hub knows right now, reduced to what decides the hedgehog's mood. */
@@ -31,27 +32,27 @@ export function readMood(p: HubPulse): MoodRead {
   const plans = p.plans ?? 0;
   const notes = p.notes ?? 0;
   if (p.approvals > 0 || plans > 0 || notes > 0) {
-    const what = [p.approvals ? `${p.approvals} 个操作` : "", plans ? `${plans} 个团队计划` : "", notes ? `${notes} 张便签` : ""].filter(Boolean).join("、");
-    return { mood: "waiting", label: "小刺在等你拍板", headline: `${what}等你拍板` + (p.needs ? `，还有 ${p.needs} 条消息要看` : "") };
+    const what = [p.approvals ? tr("{0} 个操作", p.approvals) : "", plans ? tr("{0} 个团队计划", plans) : "", notes ? tr("{0} 张便签", notes) : ""].filter(Boolean).join(isEnglish() ? ", " : "、");
+    return { mood: "waiting", label: tr("小刺在等你拍板"), headline: tr("{0}等你拍板", what) + (p.needs ? tr("，还有 {0} 条消息要看", p.needs) : "") };
   }
   if (p.failed > 0 || p.sourceErrors.length > 0) {
-    const parts = [p.failed ? `${p.failed} 个任务失败了` : "", p.sourceErrors.length ? `${p.sourceErrors.join("、")}连不上` : ""].filter(Boolean);
-    return { mood: "worried", label: "小刺有点慌", headline: parts.join("，") };
+    const parts = [p.failed ? tr("{0} 个任务失败了", p.failed) : "", p.sourceErrors.length ? tr("{0}连不上", p.sourceErrors.join(isEnglish() ? ", " : "、")) : ""].filter(Boolean);
+    return { mood: "worried", label: tr("小刺有点慌"), headline: parts.join(isEnglish() ? ", " : "，") };
   }
   if (p.running > 0) {
-    return { mood: "busy", label: "小刺在干活", headline: `${p.running} 个任务在跑` + (asks ? `，${asks} 条消息等你看` : "，你先忙别的") };
+    return { mood: "busy", label: tr("小刺在干活"), headline: tr("{0} 个任务在跑", p.running) + (asks ? tr("，{0} 条消息等你看", asks) : tr("，你先忙别的")) };
   }
   if (asks > 0) {
-    return { mood: "thinking", label: "小刺在琢磨", headline: `${asks} 条消息等你看` + (p.mentions ? `，其中 ${p.mentions} 条 @了你` : "") };
+    return { mood: "thinking", label: tr("小刺在琢磨"), headline: tr("{0} 条消息等你看", asks) + (p.mentions ? tr("，其中 {0} 条 @了你", p.mentions) : "") };
   }
-  if (hour >= 23 || hour < 6) return { mood: "sleepy", label: "小刺困了", headline: "都处理完了，早点休息" };
-  return { mood: "happy", label: "小刺很开心", headline: "都处理完了，没有要你操心的事" };
+  if (hour >= 23 || hour < 6) return { mood: "sleepy", label: tr("小刺困了"), headline: tr("都处理完了，早点休息") };
+  return { mood: "happy", label: tr("小刺很开心"), headline: tr("都处理完了，没有要你操心的事") };
 }
 
 export function greeting(hour = new Date().getHours()): string {
-  if (hour < 6) return "夜深了";
-  if (hour < 11) return "早上好";
-  if (hour < 13) return "中午好";
-  if (hour < 18) return "下午好";
-  return "晚上好";
+  if (hour < 6) return tr("夜深了");
+  if (hour < 11) return tr("早上好");
+  if (hour < 13) return tr("中午好");
+  if (hour < 18) return tr("下午好");
+  return tr("晚上好");
 }

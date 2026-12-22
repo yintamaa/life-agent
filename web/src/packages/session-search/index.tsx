@@ -1,3 +1,4 @@
+import { tr, locale } from "@life-agent/language/locale";
 import { ChevronLeft, Search } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import "./search.css";
@@ -52,9 +53,9 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
   }
   return <>
     <div className="modal-input dialogue-input">
-      <button type="button" className="btn btn-quiet" onClick={back}><ChevronLeft size={15}/>会话列表</button>
-      <input type="search" aria-label="搜索对话正文" ref={result.input} autoFocus={!touch}
-        value={term} placeholder="输入聊过的一句话" maxLength={128}
+      <button type="button" className="btn btn-quiet" onClick={back}><ChevronLeft size={15}/>{tr("会话列表")}</button>
+      <input type="search" aria-label={tr("搜索对话正文")} ref={result.input} autoFocus={!touch}
+        value={term} placeholder={tr("输入聊过的一句话")} maxLength={128}
         onCompositionStart={() => compose(true)} onCompositionEnd={() => compose(false)}
         onChange={event => { change(event.target.value); submit(""); page([]); }}
         onKeyDown={event => {
@@ -75,39 +76,39 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
       {node && <button className="btn" disabled={!query || composing || offline || ready && result.busy} onClick={() => {
         if (ready) result.refresh();
         else submit(query);
-      }}><Search size={14}/>搜索</button>}
+      }}><Search size={14}/>{tr("搜索")}</button>}
     </div>
     <div className="dialogue-scope">
-      <select className="session-view" aria-label="正文搜索范围" value={node}
+      <select className="session-view" aria-label={tr("正文搜索范围")} value={node}
         onChange={event => { setNode(event.target.value); submit(""); page([]); }}>
-        <option value="">工作台对话</option>
-        {offline && <option value={node}>原窗口 · {node}（离线）</option>}
-        {nodes.map(name => <option key={name} value={name}>原窗口 · {name}</option>)}
+        <option value="">{tr("工作台对话")}</option>
+        {offline && <option value={node}>{tr("原窗口 ·")} {node}{tr("（离线）")}</option>}
+        {nodes.map(name => <option key={name} value={name}>{tr("原窗口 ·")} {name}</option>)}
       </select>
-      <span>{node ? "点搜索后将关键词发往这台电脑，仅查已列出的原窗口" : "所有来源，含小刺、已关闭和已隐藏的会话"}</span>
+      <span>{node ? tr("点搜索后将关键词发往这台电脑，仅查已列出的原窗口") : tr("所有来源，含小刺、已关闭和已隐藏的会话")}</span>
     </div>
-    <div ref={list} className="modal-results dialogue-results" aria-label="正文搜索结果">
-      {offline ? <p role="status" className="modal-hint">这台电脑暂时没有可查的原窗口，请检查连接或切换搜索范围</p>
-        : !ready ? <p className="modal-hint">{node ? "输入关键词后点搜索" : "查找指令、回复和报错。原窗口需另选在线电脑。"}</p>
+    <div ref={list} className="modal-results dialogue-results" aria-label={tr("正文搜索结果")}>
+      {offline ? <p role="status" className="modal-hint">{tr("这台电脑暂时没有可查的原窗口，请检查连接或切换搜索范围")}</p>
+        : !ready ? <p className="modal-hint">{node ? tr("输入关键词后点搜索") : tr("查找指令、回复和报错。原窗口需另选在线电脑。")}</p>
         : result.error || result.busy ? <div className="modal-hint">{result.feedback}</div>
         : hits.map((hit, offset) => <button type="button" key={hit.id + ":" + hit.seq}
           className={"hit" + (index === offset ? " is-cursor" : "")} onClick={() => choose(hit, offset)}>
           <span className="hit-main">
             <b>{title(hit, node) || hit.title || hit.id}</b>
             <span className="dialogue-snippet">{hit.prefix}<mark>{hit.text}</mark>{hit.suffix}</span>
-            <small>{[hit.type === "user" ? "我" : hit.type === "error" ? "报错" : hit.role === "main" ? "小刺" : "Agent",
-              hit.workspace, hit.node, hit.runtime, hit.at > 0 && new Date(hit.at).toLocaleString("zh-CN")].filter(Boolean).join(" · ")}</small>
+            <small>{[hit.type === "user" ? tr("我") : hit.type === "error" ? tr("报错") : hit.role === "main" ? tr("小刺") : "Agent",
+              hit.workspace, hit.node, hit.runtime, hit.at > 0 && new Date(hit.at).toLocaleString(locale())].filter(Boolean).join(" · ")}</small>
           </span>
         </button>)}
       {ready && !result.busy && !result.error && !hits.length &&
-        <p role="status" className="modal-hint">{node ? "这台电脑已读取的原窗口没有匹配内容" : "工作台对话中没有匹配内容"}</p>}
-      {!!current?.skipped && <p role="status">有 {current.skipped} 个原窗口未能读取，请检查电脑连接并重试</p>}
+        <p role="status" className="modal-hint">{node ? tr("这台电脑已读取的原窗口没有匹配内容") : tr("工作台对话中没有匹配内容")}</p>}
+      {!!current?.skipped && <p role="status">{tr("有 {0} 个原窗口未能读取，请检查电脑连接并重试", current.skipped)}</p>}
       {ready && (trail.length > 0 || current?.next) && <div className="dialogue-pages">
-        <button className="btn" disabled={!trail.length} onClick={() => page(trail.slice(0, -1))}>上一页</button>
-        第 {trail.length + 1} 页
+        <button className="btn" disabled={!trail.length} onClick={() => page(trail.slice(0, -1))}>{tr("上一页")}</button>
+        {tr("第 {0} 页", trail.length + 1)}
         <button className="btn" disabled={!current?.next} onClick={() => {
           if (current?.next) page([...trail, current.next]);
-        }}>下一页</button>
+        }}>{tr("下一页")}</button>
       </div>}
     </div>
   </>;

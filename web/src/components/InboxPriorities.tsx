@@ -1,3 +1,4 @@
+import { tr, locale } from "@life-agent/language/locale";
 import { collect, writePersonal } from "./PersonalPage";
 import { useCallback, useState } from "react";
 import { InboxTriage } from "./InboxTriage";
@@ -53,9 +54,9 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
     }) };
   }, [home, filters]);
   const last = source?.last_sync_at ? new Date(source.last_sync_at) : null;
-  const synced = last && `飞书上次同步 ${last.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
-  const status = sourceStatus || (!source || source.state === "ok" ? "" : source.state === "syncing" ? "飞书正在同步" : "飞书未连接，显示已保存事项");
-  const sync = [status, synced].filter(Boolean).join(" · ") || (sources.length ? "已接入的聊天" : "尚未连接消息来源");
+  const synced = last && tr("飞书上次同步 {0}", last.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }));
+  const status = sourceStatus || (!source || source.state === "ok" ? "" : source.state === "syncing" ? tr("飞书正在同步") : tr("飞书未连接，显示已保存事项"));
+  const sync = [status, synced].filter(Boolean).join(" · ") || (sources.length ? tr("已接入的聊天") : tr("尚未连接消息来源"));
   const settings = home && source && <InboxTriage onChange={() => setRevision(value => value + 1)} />;
   return <PriorityBrief key={JSON.stringify(filters)} onCollect={item => collect("message:" + item.id, item.title, item.conversation, item.chat, item.due, item.day)}
     {...{ compact, home, load, change, sync, onExpand, onChat, onDelegate, onPersonal, settings, setCapture }} onBrief={updated} version={version + revision} />;

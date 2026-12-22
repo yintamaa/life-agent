@@ -1,3 +1,4 @@
+import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 import { Check, Monitor, Moon, Palette, Sun } from "lucide-react";
 import "./appearance.css";
@@ -64,33 +65,33 @@ export function AppearancePicker() {
     acceptDraft();
   }
   return <>
-    <button className="appearance-open" aria-label="外观与主题" title="外观与主题" aria-haspopup="dialog"
+    <button className="appearance-open" aria-label={tr("外观与主题")} title={tr("外观与主题")} aria-haspopup="dialog"
       onClick={() => { setDraft(saved); setSaveFailures(0); dialog.current?.showModal(); }}><Palette size={18}/></button>
-    <dialog className="appearance" ref={dialog} aria-label="外观与主题" onClose={() => apply(saved)}
+    <dialog className="appearance" ref={dialog} aria-label={tr("外观与主题")} onClose={() => apply(saved)}
       onKeyDown={e => e.stopPropagation()}>
-      <h2>外观与主题</h2>
-      <fieldset><legend>明暗</legend>
+      <h2>{tr("外观与主题")}</h2>
+      <fieldset><legend>{tr("明暗")}</legend>
         <div className="appearance-modes">{modes.map(([id, name, Icon]) =>
           <button key={id} aria-pressed={draft.mode === id} onClick={() => preview({ ...draft, mode: id })}>
-            <Icon size={16}/>{name}
+            <Icon size={16}/>{tr(name)}
           </button>)}</div>
       </fieldset>
-      <fieldset><legend>配色</legend>
+      <fieldset><legend>{tr("配色")}</legend>
         <div className="appearance-colors">{colors.map(([id, name, ink, highlight]) =>
           <button key={id} aria-pressed={draft.color === id} onClick={() => preview({ ...draft, color: id })}>
             <span style={{ background: 'linear-gradient(135deg, ' + ink + ' 56%, ' + highlight + ' 56%)' }}>
               {draft.color === id && <Check size={16} strokeWidth={3}/>}
-            </span>{name}
+            </span>{tr(name)}
           </button>)}</div>
       </fieldset>
       {saveFailures > 0 && <div className="appearance-error">
-        <p key={saveFailures} role="alert">未能保存外观。可以重试，或仅在本次使用，刷新后恢复原设置。</p>
-        <button onClick={acceptDraft}>仅本次使用</button>
+        <p key={saveFailures} role="alert">{tr("未能保存外观。可以重试，或仅在本次使用，刷新后恢复原设置。")}</p>
+        <button onClick={acceptDraft}>{tr("仅本次使用")}</button>
       </div>}
       <footer>
-        <button onClick={() => preview(defaults)}>恢复默认</button>
-        <button onClick={() => dialog.current?.close()}>取消</button>
-        <button onClick={save}>{saveFailures > 0 ? "重试保存" : "应用"}</button>
+        <button onClick={() => preview(defaults)}>{tr("恢复默认")}</button>
+        <button onClick={() => dialog.current?.close()}>{tr("取消")}</button>
+        <button onClick={save}>{saveFailures > 0 ? tr("重试保存") : tr("应用")}</button>
       </footer>
     </dialog>
   </>;
