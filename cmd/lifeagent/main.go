@@ -43,6 +43,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "t3" {
+		if err := runT3(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "relay" {
 		fs := flag.NewFlagSet("relay", flag.ExitOnError)
 		listen := fs.String("listen", "127.0.0.1:7790", "relay behind HTTPS reverse proxy")
@@ -109,7 +116,16 @@ func main() {
 	}
 	cfgPath := flag.String("config", "config.yaml", "path to config file")
 	debug := flag.Bool("debug", false, "verbose logging")
+	defaultUsage := flag.Usage
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "T3 Code 只读历史 · lifeagent t3 --help")
+		defaultUsage()
+	}
 	flag.Parse()
+	if flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "无法识别启动参数。查看 T3 历史请运行 lifeagent t3 --help，其他选项请运行 lifeagent --help")
+		os.Exit(2)
+	}
 	level := slog.LevelInfo
 	if *debug {
 		level = slog.LevelDebug
