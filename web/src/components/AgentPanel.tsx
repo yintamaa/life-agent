@@ -3,6 +3,7 @@ import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
+import type { SessionOrigin } from "../packages/origin";
 import type { OutsideSession } from "../types";
 import { OutsideDetail } from "./OutsideDetail";
 import { TaskDetail } from "./TaskDetail";
@@ -23,7 +24,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
   onOpen: (id: string) => void;
   agentTitles?: Record<string, string>;
   /** sessions you run yourself (null until first loaded); a "x:<node>:<id>" key opens one of them */
-  outside?: OutsideSession[] | null;
+  outside?: (OutsideSession & SessionOrigin)[] | null;
 }) {
   const ext = parseOutsideKey(taskId);
   const [version, setVersion] = useState(0);

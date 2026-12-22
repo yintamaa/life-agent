@@ -17,7 +17,7 @@ for (const directory of readdirSync(packages, { withFileTypes: true })) {
       root, configFile: false, logLevel: "error", esbuild: { jsx: "automatic" },
       build: {
         write: false, cssCodeSplit: true, lib: {
-          entry: name === "composer" ? { composer: root + entry, styles: root + "composer.css" } : root + entry,
+          entry: name === "composer" ? { composer: root + entry, stop: root + "TurnStop.tsx", styles: root + "composer.css" } : root + entry,
           formats: ["es"], fileName: name,
         },
         rollupOptions: { external: ["react", "react/jsx-runtime", "lucide-react", "marked"] },

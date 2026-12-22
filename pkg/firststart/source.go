@@ -51,7 +51,6 @@ node:
       path: %s
       worktree: true
       local_tools: %s
-  outside: {disabled: true, control: false}
-%sagents:
-%s`, workspace, project, tools, defaultLimit, presets.String())), nil
+%s%sagents:
+%s`, workspace, project, tools, defaultOutside, defaultLimit, presets.String())), nil
 }

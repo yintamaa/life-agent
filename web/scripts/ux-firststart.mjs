@@ -71,13 +71,13 @@ esac
       assert.equal((await probe).status(), 200);
     }
     await rm(login, { force: true });
-    await page.goto(origin + "/?ui=2#/settings?setup=agent");
+    await page.goto(origin + "/#/settings?setup=agent");
     await recheck();
     assert.deepEqual(await read("agents"), []);
-    await page.goto(origin + "/?ui=2#/agents?tab=resident");
+    await page.goto(origin + "/#/agents?tab=resident");
     await page.getByRole("link", { name: "检查 AI 工具与项目" }).click();
     await page.locator(".runtime-list").waitFor();
-    await page.goto(origin + "/?ui=2#/new");
+    await page.goto(origin + "/#/new");
     const box = page.getByLabel("第一条消息"), send = page.getByRole("button", { name: "发送", exact: true });
     await page.getByText(/无法确认 Codex 登录/).first().waitFor();
     await box.fill("登录后仍应保留");
@@ -99,7 +99,7 @@ esac
     assert(await send.isEnabled());
     assert.deepEqual((await read("agents")).map(a => [a.runtime, a.can_review]), [["codex", true], ["t3", false]]);
     assert.deepEqual((await read("assistant")).runtimes, ["codex", "t3"]);
-    await page.goto(origin + "/?ui=2#/agents?tab=resident");
+    await page.goto(origin + "/#/agents?tab=resident");
     await page.getByRole("button", { name: "创建第一个常驻 Agent" }).click();
     const editor = page.locator("dialog.template-editor");
     const agent = editor.getByLabel("Agent 预设"), role = editor.getByLabel("在小刺团队中的职责");

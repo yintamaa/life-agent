@@ -130,8 +130,8 @@ func management(c controller, workbench bool) http.HandlerFunc {
 	routes := pairpanel.Routes{API: "/api/pairing"}
 	if workbench {
 		routes.NodeAPI = "/api/this-node"
-		routes.Desk = "/?ui=2#/today"
-		routes.Settings = "/?ui=2#/settings"
+		routes.Desk = "/#/today"
+		routes.Settings = "/#/settings"
 		routes.Download = "https://yintamaa.github.io/life-agent/"
 		routes.IOSGuide = "https://github.com/yintamaa/life-agent/blob/main/docs/ios.md"
 	}

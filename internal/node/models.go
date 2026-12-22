@@ -1,11 +1,7 @@
 package node
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"errors"
-	"os/exec"
 	"slices"
 	"sync"
 	"time"
@@ -139,67 +135,27 @@ func (n *Node) SupportsCodexEffort(model, effort string) bool {
 // settings on, or depend on the presence of a running Codex desktop app.
 func codexModels(ctx context.Context, bin string) (ModelCatalog, error) {
 	var out ModelCatalog
-	cmd := exec.CommandContext(ctx, bin, "app-server")
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return out, err
-	}
-	defer in.Close()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return out, err
-	}
-	if err = cmd.Start(); err != nil {
-		return out, err
-	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	enc := json.NewEncoder(in)
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(nil, 8<<20)
-	id := 0
-	call := func(method string, params any, result any) error {
-		id++
-		if err := enc.Encode(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+	err := (&agent.Codex{Path: bin}).WithCodexMetadata(ctx, "", func(call func(string, any, any) error) error {
+		var err error
+		out, err = listCodexModels(call)
+		if err != nil {
 			return err
 		}
-		for scanner.Scan() {
-			var msg struct {
-				ID     int
-				Result json.RawMessage
+		var cfg struct {
+			Config struct {
+				Model  string
+				Effort string `json:"model_reasoning_effort"`
 			}
-			if json.Unmarshal(scanner.Bytes(), &msg) != nil || msg.ID != id {
-				continue
+		}
+		if call("config/read", map[string]any{}, &cfg) == nil {
+			if cfg.Config.Model != "" {
+				out.Default = cfg.Config.Model
 			}
-			if result == nil && msg.Result != nil {
-				return nil
-			}
-			return json.Unmarshal(msg.Result, result)
+			out.Effort = cfg.Config.Effort
 		}
-		return errors.New("Codex 未返回模型目录")
-	}
-	if err = call("initialize", map[string]any{"clientInfo": map[string]string{"name": "life_agent", "version": "1"}}, nil); err != nil {
-		return out, err
-	}
-	if err = enc.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
-		return out, err
-	}
-	out, err = listCodexModels(call)
-	if err != nil {
-		return out, err
-	}
-	var cfg struct {
-		Config struct {
-			Model  string
-			Effort string `json:"model_reasoning_effort"`
-		}
-	}
-	if call("config/read", map[string]any{}, &cfg) == nil {
-		if cfg.Config.Model != "" {
-			out.Default = cfg.Config.Model
-		}
-		out.Effort = cfg.Config.Effort
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
 
 // Both stdio sessions and attached desktop sessions must use their own server's catalog.

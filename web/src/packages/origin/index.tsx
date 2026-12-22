@@ -10,7 +10,7 @@ const descriptions = {
 };
 export type OriginFilter = keyof typeof originLabels;
 
-export type SessionOrigin = { automatic?: boolean; mirrored?: boolean };
+export type SessionOrigin = { automatic?: boolean; mirrored?: boolean; managedBy?: string };
 type TaskSource = SessionOrigin & { parent_id?: string; team?: object };
 type SessionIdentity = { node: string; runtime: string; session_id: string };
 
@@ -20,7 +20,7 @@ export function isAutomaticSession(row: TaskSource) {
 }
 
 export function byOrigin<T extends TaskSource>(rows: T[], origin: OriginFilter) {
-  if (origin === "all") return rows;
+  if (origin === "all") return rows.filter(row => !row.mirrored || !row.managedBy);
   return rows.filter(row => !row.mirrored && isAutomaticSession(row) === (origin === "automatic"));
 }
 
@@ -54,23 +54,38 @@ export function sessionBranches<T extends { id: string; parentId?: string; hidde
   return { roots: rows.filter(row => !owners.has(row.id)), children, owners };
 }
 
+type TaskIdentity = SessionIdentity & { id: string; status: string };
+
 export function classifyWindows<Window extends SessionIdentity & { state: string; control?: { pending?: unknown[] } }>(
-  tasks: (SessionIdentity & TaskSource & { children?: SessionIdentity[] })[], windows: Window[],
+  tasks: (TaskIdentity & TaskSource & { children?: TaskIdentity[] })[], windows: Window[],
 ): (Window & SessionOrigin)[] {
   const key = (row: SessionIdentity) => JSON.stringify([row.node, row.runtime, row.session_id]);
   const owners = new Map<string, boolean>();
+  // A saved session can later run in its own window. Only a single live task
+  // owns the stop action. A queued follow-up has not started its turn yet.
+  const running = new Map<string, string | null>();
+  const remember = (task: TaskIdentity, automatic: boolean) => {
+    if (!task.node || !task.runtime || !task.session_id) return;
+    const id = key(task);
+    owners.set(id, automatic);
+    if (!task.id || (task.status !== "running" && task.status !== "waiting_approval")) return;
+    const previous = running.get(id);
+    running.set(id, previous === undefined || previous === task.id ? task.id : null);
+  };
+  const loaded = new Set(tasks.map(t => t.id));
   for (const task of tasks) {
     for (const child of task.children ?? []) {
-      if (child.node && child.runtime && child.session_id) owners.set(key(child), true);
+      if (!loaded.has(child.id)) remember(child, true);
     }
   }
-  for (const task of tasks) {
-    if (task.node && task.runtime && task.session_id) owners.set(key(task), isAutomaticSession(task));
-  }
+  for (const task of tasks) remember(task, isAutomaticSession(task));
   return windows.map(row => {
-    const automatic = owners.get(key(row));
+    const id = key(row);
+    const automatic = owners.get(id);
     if (automatic === undefined) return row;
-    return { ...row, automatic, mirrored: row.state !== "needs" && !row.control?.pending?.length };
+    const managedBy = running.get(id) || undefined;
+    const mirrored = row.state !== "needs" && !row.control?.pending?.length && (row.state !== "working" || !!managedBy);
+    return { ...row, automatic, mirrored, managedBy };
   });
 }
 

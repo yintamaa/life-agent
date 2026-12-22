@@ -1,6 +1,5 @@
 import { dispatchChoice, type DispatchChoice } from "../packages/team-dispatch";
 import { PairingLink } from "../packages/desk";
-import { deskPreview } from "../lib/deskPreview";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/controls";
@@ -280,11 +279,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           }}>清空</button>
         </footer>
       </ActionDialog>}
-      {deskPreview && <div className="desk-intro">
+      <div className="desk-intro">
         <Hedgehog mood="idle" size={66}/>
         <h1>{instruction ? "继续写草稿" : "想从哪里开始？"}</h1>
         <p>发送第一条消息后创建会话</p>
-      </div>}
+      </div>
       <div className="first-message">
         {nodes && !ready && !verifying && <div role="status" className="workspace-notice">
           {loadErr || (missingTarget ? "原工作区离线或位置已更改。请刷新列表或重新选择工作区。"

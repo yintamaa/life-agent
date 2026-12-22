@@ -8,6 +8,10 @@
 
 前端从 `web/src/packages/usage` 导入 `<UsageButton load={load} names={runtimeLabels}/>`、独立页面的 `UsagePanel` 和单轮 `<TurnUsage usage={usage} cost_usd={cost}/>`，依赖 React、lucide-react 和局部样式。按钮打开时才读取数据。宿主按 `AbortSignal` 获取 `UsageReport` 并提供工具名称映射。`UsageShortcut` 通过 `renderDialog` 把浮层挂在页面根部，避免在横竖屏切换时跟随侧栏或底栏隐藏。详见[用量统计](../guide.md#用量统计)。
 
+**套餐额度**也在 `pkg/agent`。宿主核对当前工具、登录状态和项目授权后，调用 `agent.SupportsQuota(rt)` 和 `snapshot := agent.ReadQuota(ctx, rt)`。适配器用已配置的本机 CLI 读取账号周期，返回受限的 `agent.Quota`。比例为 0 到 100，重置时间为 Unix 秒，未报数值留空。接收远端结果先检查工具名、连接归属，再调用 `snapshot.Checked(time.Now())`。不要记录原始响应、诊断输出或账号标识。无需额外依赖、外部服务插件或数据表。
+
+在 `UsageButton` 或 `UsagePanel` 传入稳定的 `quota={api.quota}` 引用。省略时只提供历史统计。宿主实现 `QuotaSource` 的 `list(signal)` 与 `read(node, runtime, signal)`，负责鉴权和取消。工作台对应 `GET /api/usage/quota` 与 `GET /api/usage/quota?node=…&runtime=…`，只请求标为 `ready` 的项。手机沿用配对通道。切走即取消等待，不写入后台同步、对话回执、浏览器存储或 HTTP 缓存。
+
 **流程包**沿用 `pkg/workflow`，调用 `plan, err := pack.Resolve(binding, authorize)`，用 `run.Arguments(completed)` 解析每步输入，`run` 为 `workflow.PackRun`。宿主提供授权回调、存储、派发和恢复时校验。前端从 `web/src/packages/workflow-packs` 引入 `PackLauncher`，依赖 React 和 lucide-react，注入 `list`、`preview`、`start`、`newKey` 与 `onRun`。配置与进程协议见[工作流插件](../workflow-plugins.md)。
 
 2026-12-17 起按 `AGENTS.md` 的 package 约束交付。先确定最小可复用单元和依赖方向，再编写宿主适配。可以直接复制整个目录或从公开入口导入，无需先建独立仓库、发布包或引入框架。
@@ -26,7 +30,9 @@
 
 **项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
 
-**任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、运行工具和原生会话 ID 匹配，已加载的平台任务优先，原窗口在「全部」保留，等待确认时也在所属来源显示。`all` 只在前端合并。
+**任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、工具和原生会话 ID 匹配。`managedBy` 仅指向唯一执行中或等待审批的任务。宿主在原窗口保留处理审批的能力，遇到 `managedBy` 时提供任务链接，并让该任务负责停止。`all` 也会过滤有唯一执行方的重复记录。
+
+**停止本轮**从 `web/src/packages/composer/TurnStop` 导入 `TurnStop`，依赖 React、lucide-react 和包内样式。宿主根据目标选 `turn`、`request`、`wait` 或 `queue`，用 `<TurnStop kind="turn" onStop={stop} disabled={busy}/>` 渲染，可传 `compact` 显示带无障碍名称的方块。宿主负责权限、目标校验、请求和回执，把同一个回调交给 `composerKeyDown`。Esc 暂时另有用途或没有输入框时传 `shortcut={false}`。
 
 自动提交任务时传 `automatic: true`。详情、父任务的子项和无来源参数的列表保留原始触发标记。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。`origin=manual|automatic|approvals` 返回面向会话列表的 `automatic`，由触发标记、非空父任务编号或 `sub`、`note` 角色共同判断。分类在限量前完成，审批查询跨来源。旧 Hub 若按原始标记分流，客户端合并两路再归类，超出旧限量的记录仍需升级 Hub。列表标记不用于调度或授权。见[会话查找](session-finding.md)。
 
@@ -69,6 +75,8 @@ patch, changed := current.AfterTurn("idle", "")
 ```
 
 宿主保留任务和便签之间的关联、锁、权限检查、通知与持久化。回合结束先写督办再保存变更，取消运行中的任务先确认节点已接收停止请求。`Decision.User` 只由已验证的用户操作设置，角色验收传入 `RequireEvidence` 和真实的 `Successful`，返工上限通过 `MaxRework` 传入。`internal/store/notes.go` 保留类型别名和原有 JSON、SQLite 字段。
+
+**原窗口默认值**由标准库包 `pkg/firststart` 的 `SourceConfig(root, find)`、`ConfigWithModel` 和 `ProfileWithModel` 共用。宿主加载配置、处理切换 Hub 和扫描。旧项目用 `MatchesProfile` 精确校验，旧纯任务配置通过 `UpgradeProfile(name, current, generated)` 取得保留原可见范围的助手模板。同步核对 `config.example.yaml` 与 `node.example.yaml`，独立节点以已选择的 Hub 为目标。验证见 [TASK-144](../../tasks/context/TASK-144.md)。
 
 **任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。新安装模板、独立节点示例和 `firststart.ConfigWithModel`、`firststart.ProfileWithModel` 默认 20。手写 YAML 省略该字段仍不限。调整模板时要核对 `firststart.CheckBlank` 对原版模板的识别和 `firststart.MatchesProfile` 对旧项目的逐字节校验，保留已有配置。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
 

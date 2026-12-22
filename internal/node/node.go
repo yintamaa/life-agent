@@ -58,7 +58,7 @@ type Config struct {
 	// MaxConcurrent caps how many background turns run at once on this machine; the
 	// rest wait here in order (the hub shows them as queued). 0 = no limit.
 	MaxConcurrent int `yaml:"max_concurrent"`
-	// Outside: list the Claude Code / Codex sessions the user started here
+	// Outside: list the Claude Code / Codex / agy sessions the user started here
 	// themselves (see outside.go).
 	Outside OutsideConfig `yaml:"outside"`
 }
@@ -116,6 +116,7 @@ type Info struct {
 
 // RuntimeInfo describes one detected CLI.
 type RuntimeInfo struct {
+	Quota string `json:"quota,omitempty"` // ready, unsupported, or absent on old nodes
 	// Older T3/TRAE adapters accepted ordinary tasks but rejected Main.
 	MainTurns  bool     `json:"main_turns,omitempty"`
 	Name       string   `json:"name"`
@@ -195,12 +196,13 @@ type Node struct {
 
 	outside outsideScanner
 
-	models    modelCache
-	agyModels modelCache
-	infoMu    sync.Mutex
-	info      *Info
-	toolMu    sync.Mutex
-	scoped    map[string]scopedRuntime
+	quotaReads sync.Map // deduplicate simultaneous requests for the same adapter
+	models     modelCache
+	agyModels  modelCache
+	infoMu     sync.Mutex
+	info       *Info
+	toolMu     sync.Mutex
+	scoped     map[string]scopedRuntime
 }
 
 type session struct {

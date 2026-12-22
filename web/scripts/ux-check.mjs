@@ -58,7 +58,7 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
       try {
         await page.goto(origin + "/#/today");
         await page.waitForFunction(() => !!window.uxFixtures);
-        await page.locator(".home-headline").filter({ hasNotText: "正在看一圈" }).waitFor();
+        await page.locator(".desk-landscape h1").filter({ hasNotText: "正在更新" }).waitFor();
         await shot("today");
         const initial = await page.evaluate(() => document.documentElement.dataset.palette);
         await activate("外观与主题");
