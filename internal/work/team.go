@@ -529,6 +529,7 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	}
 	turn := taskTurn(lead, prompt, false)
 	m.prepareAssistant(ctx, lead, &turn)
+	m.prepareMemory(ctx, lead, &turn, lead.Instruction, false)
 	if err := l.RunTurn(ctx, turn); err != nil {
 		_ = m.store.UpdateTask(ctx, lead.ID, store.TaskPatch{Status: ptr(lead.Status)})
 		return err

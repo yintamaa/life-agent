@@ -21,6 +21,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/goal"
 	"github.com/yintamaa/life-agent/pkg/reasoning"
 	"github.com/yintamaa/life-agent/pkg/roles"
+	"github.com/yintamaa/life-agent/pkg/workflow"
 )
 
 // NodeLink is how the hub drives one node (in-process or remote).
@@ -277,9 +278,10 @@ type CreateReq struct {
 	Model           string `json:"model"`
 	Effort          string `json:"effort,omitempty"`
 	// Team: this task is a team lead that plans subtasks for other agents.
-	Team            bool   `json:"team"`
-	TeamID          string `json:"team_id,omitempty"`
-	ResidentID      string `json:"resident_id,omitempty"`
+	Team            bool                   `json:"team"`
+	TeamID          string                 `json:"team_id,omitempty"`
+	TeamTarget      *workflow.RosterTarget `json:"team_target,omitempty"`
+	ResidentID      string                 `json:"resident_id,omitempty"`
 	roster          *store.Template
 	isolated        bool
 	residentNotes   string
@@ -345,6 +347,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		team, err := m.store.Template(ctx, req.TeamID)
 		if err != nil || team.Kind != store.Roster {
 			return store.Task{}, errors.New("团队不存在")
+		}
+		if req.TeamTarget != nil && !req.TeamTarget.Matches(team) {
+			return store.Task{}, errors.New("团队主持或成员已变更，未派发。请重新打开团队核对成员")
 		}
 		if err := m.validateTemplate(team.TemplateSpec); err != nil {
 			return store.Task{}, err
@@ -519,15 +524,23 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	turn := taskTurn(t, prompt, readOnly)
-	event := map[string]string{"text": req.Instruction}
+	event := map[string]any{"text": req.Instruction}
 	if turn.Effort != "" {
 		event["effort"] = turn.Effort
 	}
 	if req.mainGen > 0 {
 		event["runtime"], event["model"], event["effort"] = req.Runtime, req.mainChoice.Model, turn.Effort
 	}
+	direct := req.parent == nil && !req.Automatic && !readOnly && source.ID == "" && req.ConversationID == "" &&
+		(req.reservedID == "" || req.ResidentID != "") && (req.mainGen == 0 || len(req.mainInbox) > 0)
+	if direct {
+		m.learnInput(ctx, t, req.Instruction, event)
+	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	m.prepareAssistant(ctx, t, &turn)
+	if direct || isMain(t) || req.parent != nil && req.parent.ConversationID == "" {
+		m.prepareMemory(ctx, t, &turn, req.Instruction, event["memory"] != nil)
+	}
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
@@ -818,7 +831,7 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 			return err
 		}
 	}
-	event := map[string]string{"text": text}
+	event := map[string]any{"text": text}
 	if turn.Effort != "" || effort != nil {
 		event["effort"] = turn.Effort
 	}
@@ -835,7 +848,14 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		}
 	}
 	m.steerLead(ctx, t)
+	direct := inherited != nil && !readOnly && !isMain(t) && (automatic == nil || !*automatic) && (source == nil || *source == "")
+	if direct {
+		m.learnInput(ctx, t, text, event)
+	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
+	if direct || t.ParentID != "" {
+		m.prepareMemory(ctx, t, &turn, text, event["memory"] != nil)
+	}
 	if automatic != nil {
 		queued.Automatic = automatic
 		rollback.Automatic = &t.Automatic

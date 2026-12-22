@@ -45,6 +45,22 @@ export async function checkLanguage(context, origin) {
   await label(other, "切换到中文").click();
   await label(page, "渠道管理").waitFor();
   assert.equal(await page.title(), "小刺 Moki");
+  // A modal stays open while a second tab changes the language. Localize the
+  // visible category, leaving both the API value and authored title intact.
+  await page.goto(origin + "/#/memory");
+  await label(page, "贡献知识").click();
+  const editor = page.locator(".studio-dialog[open]");
+  const kind = editor.locator("select");
+  await kind.selectOption("偏好");
+  await editor.getByLabel("标题").fill("今天");
+  await label(other, "Switch to English").click();
+  await editor.getByLabel("Category").waitFor();
+  assert.equal(await kind.inputValue(), "偏好");
+  assert.equal(await kind.locator("option:checked").innerText(), "Preferences");
+  assert.equal(await editor.getByLabel("Title", { exact: true }).inputValue(), "今天");
+  await label(other, "切换到中文").click();
+  assert.equal(await editor.getByLabel("标题").inputValue(), "今天");
+  await editor.getByRole("button", {name:"取消",exact:true}).click();
   await other.close();
   await page.goto(origin + "/#/settings");
   await page.getByRole("textbox", { name: "搜索设置" }).fill("静音");

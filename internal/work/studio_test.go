@@ -37,21 +37,32 @@ func TestStudioRecallAndHandoff(t *testing.T) {
 	waitFor(t, "assistant idle", func() bool { main, ok := m.Main(ctx); return ok && !mainBusy(main) })
 	now := time.Now().Add(time.Second)
 	report, err := db.ReviewMemory(ctx, now)
-	if err != nil || report.Added != 1 {
+	if err != nil || report.Added != 0 {
 		t.Fatal(report, err)
 	}
 	if report, err = db.ReviewMemory(ctx, now); err != nil || report.Added != 0 {
 		t.Fatal(report, err)
 	}
 	if db.Recall(ctx, "") != "" {
-		t.Fatal("pending exposed")
+		t.Fatal("scoped memory exposed")
 	}
-	list, err := db.Knowledge(ctx, "pending", "")
-	if err != nil || len(list) != 1 {
+	if list, err := db.Knowledge(ctx, "pending", ""); err != nil || len(list) != 0 {
+		t.Fatal("confirmation requested", list, err)
+	}
+	list, err := db.Knowledge(ctx, "active", "默认用中文")
+	if err != nil || len(list) != 1 || !list[0].Automatic || list[0].Project != "Demo" {
+		t.Fatal(err, list)
+	}
+	// A separate private preference follows handoff without the project tag.
+	if _, err = m.Ask(ctx, "以后请简明作答"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "preference turn", func() bool { main, ok := m.Main(ctx); return ok && !mainBusy(main) })
+	list, err = db.Knowledge(ctx, "active", "简明作答")
+	if err != nil || len(list) != 1 || list[0].Project != "" {
 		t.Fatal(err, list)
 	}
 	pref := list[0]
-	pref.State = "active"
 	pref.Body = "简明作答"
 	if _, err = db.SaveKnowledge(ctx, pref); err != nil {
 		t.Fatal(err)

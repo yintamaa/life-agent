@@ -7,12 +7,14 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-150 | 消息与会话分开、飞书渠道状态与恢复入口 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-150.md) | 定位空渠道切换会话和飞书未登记，候选页已分开。正式进程忙碌，飞书真实恢复和 iOS 原生待核对 |
+| TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-149.md) | 承接 TASK-141，为日常协作减少逐条确认，验证自动学习、隔离和回退 |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
 | TASK-147 | 工作台右上角中英切换 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-147.md) | Web、Android 模拟器双向切换与草稿恢复通过，待正式入口和 iOS 验证 |
 | TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-146.md) | Android 0.4.2 模拟器应用内升级保留配对，iOS 0.2.2 源码版本检查、Web 指南通过隔离验证。已装盘，待正式签名、真机及正式工作台切换 |
 | TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
 | TASK-144 | 默认发现终端 agy 等活跃会话并恢复本机显示 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-144.md) | 默认发现已合入并安装。本机 agy 1.6.2 已在原工作台显示。运行版仍有任务，用只读节点衔接，待内置节点接管与真机复核 |
 | TASK-142 | 新会话草稿提示与今天首页对齐 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-142.md) | 已合入并安装 56e370a，浏览器和 Android 模拟器复验通过。Hub 有活动任务，待空闲切换、正式入口与真机复验 |
+| TASK-141 | 小刺记忆成熟度与 Multica、Persona 对照 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-141.md) | Hub 0f88ee1 只读核对，八组隔离对照、21 项回归和上游 14 项独立用例。记录项目范围、交接和检索缺口，未改产品 |
 | TASK-140 | 源码首次启动自动连接本机工作区与逐工具初检 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-140.md) | 本机 0f88ee1。Codex、Claude Code、agy 首发、追问和重启续聊通过，已拦截不支持的复核职责。T3、TRAE 和两端原生手机仍缺实测 |
 | TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | completed | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | GitHub main 已包含 9b07b02，三分支与主线回读通过。核实后台同步已卸载，写入当轮推送与验证要求 |
 | TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 本机 9b07b02 已上线，配置和原会话保留。主线 Web、Android 和 iOS 模拟器检查通过，待真机及真实模型回复复验 |

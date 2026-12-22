@@ -5,8 +5,8 @@ import { GoalPanel, exportLesson, type AssistantGoal } from "../packages/goal";
 import type { Note } from "../types";
 import { Contribute } from "./Knowledge";
 
-export function AssistantProgress({ goal, notes, busy, refresh, peek }: {
-  goal: AssistantGoal; notes: Note[]; busy?: boolean; refresh?: () => void; peek: (id: string) => void;
+export function AssistantProgress({ goal, notes, busy, refresh, peek, learned }: {
+  goal: AssistantGoal; learned?: boolean; notes: Note[]; busy?: boolean; refresh?: () => void; peek: (id: string) => void;
 }) {
   const items = notes.map(note => ({
     id: note.id, title: note.title, open: note.task_id ? () => peek(note.task_id) : undefined,
@@ -20,7 +20,7 @@ export function AssistantProgress({ goal, notes, busy, refresh, peek }: {
       await api.controlGoal(goal.id, command);
       refresh();
     } : undefined}>
-    <Contribute text={`${goal.target}\n\n${goal.lesson}\n\n${goal.evidence}`} source={goal.lesson_review ? "小刺目标复盘 · 经验已独立复核" : "小刺目标复盘 · 经验未经独立复核"}/>
+    {!learned && <Contribute text={`${goal.target}\n\n${goal.lesson}\n\n${goal.evidence}`} source={goal.lesson_review ? "小刺目标复盘 · 经验已独立复核" : "小刺目标复盘 · 经验未经独立复核"}/>}
     <button className="btn btn-quiet btn-sm" onClick={() => exportLesson(goal)}>{tr("下载 Skill 草稿")}</button>
   </GoalPanel>;
 }

@@ -6,7 +6,8 @@ import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
-import { Contribute } from "./Knowledge";
+import { Contribute, TurnMemory } from "./Knowledge";
+import { appendMemoryEvents, MemoryContext } from "../packages/memory";
 import { TurnUsage } from "../packages/usage";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
@@ -230,8 +231,10 @@ function StateDivider({ ev }: { ev: TaskEvent }) {
 export function EventView({ ev }: { ev: TaskEvent }) {
   const p = ev.payload;
   switch (ev.type) {
+    case "memory_context":
+      return <MemoryContext items={p.included}/>;
     case "user":
-      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">{tr("已追加到本轮")}</small> : p.effort !== undefined && <small className="chat-queued">{tr("思考 ·")} {effortName(p.effort)}</small>}</div></div>;
+      return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">{tr("已追加到本轮")}</small> : p.effort !== undefined && <small className="chat-queued">{tr("思考 ·")} {effortName(p.effort)}</small>}<TurnMemory payload={p}/></div></div>;
     case "text":
       return <div className="tl-text"><Md text={p.text ?? ""} /></div>;
     case "thinking":
@@ -378,7 +381,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       const fresh = evs.filter((e) => e.seq > lastSeq.current);
       if (!fresh.length) return;
       lastSeq.current = fresh[fresh.length - 1].seq;
-      setEvents((prev) => [...prev, ...fresh]);
+      setEvents((prev) => appendMemoryEvents(prev, fresh));
     }).catch(() => {});
     api.approvals(false, id).then((a) => live && current.current === id && setApprovals(a)).catch(() => {});
     return () => { live = false; };

@@ -25,7 +25,8 @@
 | [session-workspace.md](session-workspace.md) | 新建会话的工作区候选、节点授权与竞品源码比较 | 设计项目切换、同一工作台添加目录、手机选电脑和首发失败恢复时 |
 | [inbox-triage.md](inbox-triage.md) | 每日提醒、聊天自动转待办、三档分拣与飞书 AI 授权 | 核对今日重点、误判恢复、截止日期、筛选和模型范围 |
 | [meego-delivery.md](meego-delivery.md) | Meego 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
-| [memory-dev.md](memory-dev.md) | 贡献知识、飞书目录与 Codebase 前缀同步、归纳、复盘、研发订阅和签名推送 | 接入仓库或检查小刺记忆、自动化行为时 |
+| [memory-dev.md](memory-dev.md) | 自动记忆、项目范围、纠错和撤销、资料同步、复盘与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
+| [memory-comparison.md](memory-comparison.md) | 小刺记忆实测与 Multica、Persona 源码对照 | 判断换话题、切项目、改口或派给其他 Agent 后，哪些记忆会生效时 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
 | [设备配对](../pairing.md) | Android 和 iOS 扫码、电脑切换 Hub、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |

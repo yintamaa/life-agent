@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
+import { dispatchChoice, type DispatchChoice } from "../packages/team-dispatch";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/controls";
@@ -20,7 +21,7 @@ import type { Conversation, NodeInfo, NodeStatus, RuntimeName, Task, Template } 
 
 type Attempt = { intent: string; key: string };
 // Tab memory only. Do not mix message, personal or changed team contexts.
-const teamDrafts = new Map<string, { text: string; attempt: Attempt | null }>();
+const teamDrafts = new Map<string, { text: string; attempt: Attempt | null; dispatch?: DispatchChoice }>();
 const CUSTOM = "\u0000custom";
 
 /**
@@ -71,9 +72,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [runtime, setRuntime] = useState<RuntimeName>((restored.runtime || "codex") as RuntimeName);
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
-  // Comparing leads must not transfer auto-start or change an unchanged retry.
-  const [autoStartLead, setAutoStartLead] = useState<string | null>(null);
-  const autoStart = team && !selected && autoStartLead === choice;
+  const [dispatch, setDispatch] = useState<DispatchChoice | undefined>(draft?.dispatch);
+  const savedTeam = selected?.kind === "team" ? selected : undefined;
+  const isTeam = selected ? !!savedTeam : team;
+  const { execute: autoStart, recipient: dispatchKey, fields: teamFields } =
+    dispatchChoice(savedTeam ? savedTeam.agent ?? "" : choice === CUSTOM ? "" : choice, savedTeam, !!conv, dispatch);
   const [creating, setBusy] = useState(false);
   const [error, setErr] = useState("");
   const busy = newSession ? first.busy : creating;
@@ -90,7 +93,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   }, [busy, err]);
 
   function dismiss() {
-    if (draftKey && instruction.trim()) teamDrafts.set(draftKey, { text: instruction, attempt: attempt.current });
+    if (draftKey && instruction.trim()) teamDrafts.set(draftKey, { text: instruction, attempt: attempt.current, dispatch });
     else teamDrafts.delete(draftKey);
     onClose();
   }
@@ -217,10 +220,10 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         ...(!selected && effort ? { effort } : {}),
         instruction: instruction.trim(),
         ...(conv ? { conversation_id: conv.id, context_messages: ctxN } : {}),
-        ...(!selected && team ? { team: true, auto_start: autoStart } : {}),
+        ...(isTeam ? teamFields : {}),
       };
       const body = selected
-        ? { ...base, ...(selected.kind === "team" ? { team_id: selected.id } : { resident_id: selected.id }) }
+        ? { ...base, ...(savedTeam ? {} : { resident_id: selected.id }) }
         : destination
         ? { ...base, ...destination }
         : { ...base, agent: preset!.name };
@@ -322,7 +325,6 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
 
           {!template && saved.length > 0 && <label className="template-field">{tr("派给")}
             <select disabled={busy} value={selectedID} onChange={(e) => {
-              setAutoStartLead(null);
               setSelectedID(e.target.value);
             }}>
               <option value="">{tr("临时任务")}</option>
@@ -333,7 +335,6 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
             {selected.kind === "team" ? <div className="handoff-team">
               <span>{tr("主持")}　{display(selected.agent)}</span>
               <span>{tr("执行")}　{selected.members?.map(display).join("、")}</span>
-              <strong>{tr("你确认计划后，成员才会开始执行。")}</strong>
             </div>
               : selected.kind === "resident" ? <>{tr("常驻 Agent · {0}。", display(selected.agent))}
                 {wrongSource ? <span className="composer-err">{tr("已绑定其他会话，请选择另一个 Agent 或先重置会话。")}</span>
@@ -363,7 +364,10 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               <label className="team-switch">
                 <input type="checkbox" disabled={busy} checked={team} onChange={(e) => {
                   setTeam(e.target.checked);
-                  if (!e.target.checked) setAutoStartLead(null);
+                  // Keep the initial selection with its lead. Leaving this
+                  // context discards the prior direct-dispatch choice.
+                  if (!e.target.checked) setDispatch({ recipient: "", execute: false });
+                  else if (!dispatch && choice && choice !== CUSTOM) setDispatch({ recipient: dispatchKey, execute: autoStart });
                 }} />
                 <Users size={14} /> <span>{tr("团队模式")}</span>
                 <span className="muted">{tr("主 Agent 先拆解，再分派给多台机器上的 Agent 并行做")}</span>
@@ -393,11 +397,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
             </div>
           )}
 
-          {team && !selected && (
+          {isTeam && (
             <label className="team-switch">
-              <input type="checkbox" disabled={busy || !preset?.available} checked={autoStart}
-                onChange={(e) => setAutoStartLead(e.target.checked ? choice : null)} />
-              <span>{tr("计划出来后直接开始（不等我确认）")}</span>
+              <input type="checkbox" disabled={busy || (!savedTeam && !preset?.available)} checked={!autoStart}
+                onChange={e => setDispatch({ recipient: dispatchKey, execute: !e.target.checked })} />
+              <span>{tr("先看计划，等我确认后再分派")}</span>
             </label>
           )}
           {!flow && ((!selected && custom) || conv) && (
@@ -417,14 +421,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           )}
           {!selected && <div className="session-choices">{modelFields}</div>}
           <p className="handoff-hint">
-            {!selected && team && <>
-              <span role="status" style={{ overflowWrap: "anywhere" }}>
-                {autoStart ? tr("{0} 出计划后将直接分派。", display(choice)) : tr("计划推送给你，确认后才分派。")}
-                {autoStartLead && !autoStart && tr("切回 {0} 会恢复直接开始。", display(autoStartLead))}
-              </span>
-              {tr("子任务遵循各自运行时的权限设置，全部结束后自动交回主 Agent 汇总。")}
+            {isTeam && <>
+              <span role="status">{autoStart ? tr("计划通过检查后，成员将直接执行。") : tr("生成计划后会等你确认。")}</span>
+              {tr("成员沿用各自工具的权限，结束后由主 Agent 汇总。")}
             </>}
-            {selected ? tr("各工具沿用执行电脑上的权限设置。") : nativeNotice || (team ? "" : effRuntime === "agy"
+            {isTeam ? "" : selected ? tr("各工具沿用执行电脑上的权限设置。") : nativeNotice || (team ? "" : effRuntime === "agy"
               ? tr("沿用执行电脑上 Antigravity CLI 的权限，普通任务不转发逐步审批。")
               : tr("沿用执行电脑上工具的权限设置，可能访问项目外的文件。需要你确认的操作会显示审批卡片。"))}
             {conv ? flow ? " " + tr("最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。") : " " + tr("会话内容会作为上下文发给模型。") : ""}
@@ -441,7 +442,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
             title={!ready ? (custom ? (loadErr || selectedError || tr(notice.hint)) : preset?.reason ?? tr("选择一个 Agent")) : flow ? "Ctrl / ⌘ + Enter" : tr("Enter 提交，Shift+Enter 换行")}>
-            {busy ? tr("创建中…") : flow ? tr("运行工作流") : selected?.kind === "team" ? tr("生成计划") : selected ? tr("派活") : team ? (autoStart ? tr("生成计划并执行") : tr("生成计划待确认")) : conv ? tr("交给 Agent") : tr("创建")}
+            {busy ? tr("创建中…") : flow ? tr("运行工作流") : isTeam ? (autoStart ? tr("生成计划并执行") : tr("只生成计划")) : selected ? tr("派活") : conv ? tr("交给 Agent") : tr("创建")}
           </button>
         </div>
     </ActionDialog>

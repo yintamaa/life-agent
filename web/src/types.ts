@@ -165,9 +165,12 @@ export interface TeamState {
 export type TaskEventType =
   | "user" | "session" | "state" | "text" | "thinking" | "tool" | "tool_result" | "usage"
   | "approval" | "approval_decided" | "log" | "error" | "result" | "team_round" | "team_results"
-  | "supervision" | "assistant_actions";
+  | "supervision" | "assistant_actions" | "memory_context";
 
 export interface TaskEventPayload {
+  memory?: import("./packages/memory").Receipt;
+  memory_changed?: boolean;
+  included?: import("./packages/memory").Reference[];
   usage?: import("./packages/usage").Tokens;
   cost_reported?: boolean;
   goal?: AssistantGoal;
@@ -229,6 +232,7 @@ export interface Approval {
 }
 
 export interface CreateTaskReq {
+  team_target?: import("./packages/team-dispatch").RosterTarget;
   effort?: string;
   personal_id?: string;
   team_id?: string;

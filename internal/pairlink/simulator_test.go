@@ -27,6 +27,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/memory"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
@@ -63,6 +64,13 @@ func TestPhoneSimulator(t *testing.T) {
 		ID: "simulator", Title: "模拟器会话", Node: "simulator", Workspace: "sample", Runtime: "codex",
 		Status: store.TaskFailed, Error: "示例任务已停止", Effort: "high",
 	}))
+	// Capture and undo use the real store against the disposable database.
+	change, ok := memory.Capture("以后周报写两段", memory.NewWorkspace("simulator", "sample", "/sample"), false)
+	if !ok {
+		t.Fatal("unable to capture sample preference")
+	}
+	_, err = db.Learn(ctx, "simulator", change)
+	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
 	app.Work = work.New(db)
 	// The iOS host subscribes while foregrounded. This feed is entirely
@@ -88,8 +96,28 @@ func TestPhoneSimulator(t *testing.T) {
 	// A cold Xcode runner can spend more than 15 minutes installing its
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
-	var quotaReads atomic.Uint32
+	var quotaReads, undos, restores atomic.Uint32
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
+		// Allow only undo and restoration in this temporary database. Fail before the first
+		// dispatch to verify the native POST bridge and explicit retry.
+		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/knowledge/undo" {
+			if undos.Add(1) == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"error":"模拟记忆服务中断"}`)
+				return
+			}
+			phone(false, w, r)
+			return
+		}
+		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/knowledge/restore" {
+			if restores.Add(1) == 1 {
+				http.Error(w, "read only", http.StatusForbidden)
+				return
+			}
+			phone(false, w, r)
+			return
+		}
 		if manager || r.Method != http.MethodGet {
 			http.Error(w, "read only", 403)
 			return
