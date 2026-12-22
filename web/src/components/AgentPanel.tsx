@@ -1,6 +1,6 @@
 import { PairingLink } from "../packages/desk";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import type { OutsideSession } from "../types";
@@ -9,8 +9,9 @@ import { TaskDetail } from "./TaskDetail";
 import { PanelResize } from "./PanelResize";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ full, hubBanner, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, onBrowseSessions, agentTitles, outside }: {
   full: boolean;
+  hubBanner?: ReactNode;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
   taskId: string;
@@ -18,6 +19,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   onOpenFull: (id: string) => void;
   /** switch the panel to another task (e.g. a team lead's subtask) */
   onOpen: (id: string) => void;
+  onBrowseSessions?: () => void;
   agentTitles?: Record<string, string>;
   /** sessions you run yourself (null until first loaded); a "x:<node>:<id>" key opens one of them */
   outside?: OutsideSession[] | null;
@@ -63,10 +65,10 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
           </div>
         )}
         {ext ? (
-          <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
+          <OutsideDetail displayTitle={displayTitle} hubBanner={hubBanner} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} onBrowseSessions={onBrowseSessions} node={ext.node} id={ext.id} version={version} listed={outside != null}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (
-          <TaskDetail key={taskId} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
+          <TaskDetail key={taskId} displayTitle={displayTitle} hubBanner={hubBanner} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
         )}
       </div>
     </>

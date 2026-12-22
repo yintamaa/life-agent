@@ -43,6 +43,28 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+export {
+  RecoveryBanner,
+  approvalSync,
+  createApprovalSyncStore,
+  createBoundedDraftStore,
+  createUncertainSubmitStore,
+  describeFailure,
+  errorMessage,
+  errorStatus,
+  isUncertainFailure,
+  isWorkDisabledError,
+  restoreRecoveryFocus,
+  shouldKeepOpKey,
+  uncertainSubmits,
+  useApprovalSync,
+  useRecoveryFocus,
+  useUncertainSubmit,
+  type BoundedDraftStore,
+  type RecoveryAction,
+  type SharedApprovalDecision,
+  type UncertainSubmitEntry,
+} from "./recovery";
 
 export function QueryField({ input, label, placeholder, value, onChange, className }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;

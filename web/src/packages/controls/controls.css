@@ -44,3 +44,46 @@
   border:0; border-radius:var(--radius); background:transparent; color:inherit; cursor:pointer;
 }
 .query-clear:focus-visible { outline:2px solid currentColor; outline-offset:-4px; }
+
+.recovery-banner {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px 12px; padding: 10px 14px; border-radius: 12px;
+  background: var(--err-soft); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--err) 55%, var(--border-strong));
+  font-size: 13px; line-height: 1.45;
+}
+.recovery-banner.is-retrying {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+.recovery-banner.is-compact { padding: 7px 12px; border-radius: 10px; gap: 6px 10px; }
+.recovery-main { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.recovery-text { overflow-wrap: anywhere; }
+.recovery-text strong { font-weight: 650; }
+.recovery-detail { color: var(--text); }
+.recovery-more { font-size: 12px; }
+.recovery-more summary { cursor: pointer; font-weight: 600; color: var(--text); min-height: 28px; display: inline-flex; align-items: center; }
+.recovery-more ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.recovery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
+.recovery-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 36px; padding: 0 12px; border-radius: 9px;
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 600;
+  border: 1.5px solid var(--err); cursor: pointer; white-space: nowrap;
+}
+.recovery-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); }
+.recovery-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.recovery-btn[aria-disabled="true"], .recovery-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+.recovery-btn-quiet { border-color: var(--border-strong); font-weight: 500; }
+@media (max-width: 760px) {
+  .recovery-banner { padding: 8px 12px; }
+  .recovery-btn { min-height: 44px; padding: 0 14px; }
+  .recovery-more summary { min-height: 36px; }
+}
+@media (max-height: 500px) {
+  .recovery-banner.is-compact { padding: 4px 10px; font-size: 12px; flex-wrap: nowrap; }
+  .recovery-banner.is-compact .recovery-main { flex: 1 1 auto; }
+  .recovery-banner.is-compact .recovery-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .recovery-banner.is-compact .recovery-detail { display: none; }
+  .recovery-banner.is-compact .recovery-btn { min-height: 44px; padding: 0 10px; }
+}

@@ -202,15 +202,24 @@ export const api = {
    * `conflict` is "already" when another device decided first, "expired" when
    * the agent stopped waiting.
    */
-  decide: (id: string, allow: boolean): Promise<{ approval: Approval; conflict?: "already" | "expired" }> =>
+  decide: (id: string, allow: boolean): Promise<{ approval: Approval; conflict?: "already" | "expired" | "uncertain" }> =>
     call(
       async () => {
         try {
           return { approval: await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow }) };
         } catch (e) {
           if (e instanceof ApiError && (e.status === 409 || e.status === 410)) {
-            const a = (e.body as { approval?: Approval } | undefined)?.approval;
-            if (a) return { approval: a, conflict: e.status === 409 ? "already" as const : "expired" as const };
+            const body = e.body as { approval?: Approval; error?: string } | undefined;
+            const a = body?.approval;
+            if (e.status === 409 && a && ["allowed", "denied", "expired"].includes(a.status)) {
+              return { approval: a, conflict: "already" as const };
+            }
+            if (e.status === 410 && a?.status === "expired") {
+              return { approval: a, conflict: "expired" as const };
+            }
+            if (a && ["allowed", "denied", "expired"].includes(a.status)) {
+              return { approval: a, conflict: "uncertain" as const };
+            }
           }
           throw e;
         }

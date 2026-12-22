@@ -6,10 +6,10 @@ import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
-import { ActionDialog } from "./packages/controls";
+import { ActionDialog, RecoveryBanner, describeFailure, isWorkDisabledError, useRecoveryFocus } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, isMock, req, subscribe } from "./api";
+import { api, isMock, req, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
 import { AgentsPage } from "./components/AgentsPage";
@@ -98,11 +98,19 @@ export default function App() {
     return () => window.removeEventListener("popstate", restore);
   }, []);
   const [hubError, setHubError] = useState("");
+  const [hubDismissed, setHubDismissed] = useState(false);
+  const [hubRetrying, setHubRetrying] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const hubBannerRef = useRecoveryFocus(!!hubError && !hubDismissed, () => [
+    mainRef.current?.querySelector<HTMLElement>("h1, .thread-name, .desk-top strong, [role='tab'][aria-selected='true']"),
+    document.querySelector<HTMLElement>(".session-page .thread-name, .session-page .session-back"),
+  ]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [emptyNodes, setEmptyNodes] = useState(false);
+  const [nodesFailed, setNodesFailed] = useState(false);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const agentReady = inspectAgent(nodes).state === "ready";
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
@@ -112,68 +120,147 @@ export default function App() {
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
-  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
+  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error"; error?: string }>({ tasks: [], state: "loading" });
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
-  // An older periodic request must not overwrite a newly confirmed connection.
+  // Coalesce overlapping background polls so slow reads never starve manual retries.
   const outsideSeq = useRef(0);
+  const outsideInFlight = useRef<Promise<boolean> | null>(null);
   const [outsideFailed, setOutsideFailed] = useState(false);
-  const refreshOutside = useCallback(async () => {
+  const refreshOutside = useCallback((force = false): Promise<void> => {
+    if (!force && outsideInFlight.current) return outsideInFlight.current.then(() => {});
     const seq = ++outsideSeq.current;
-    try {
-      const list = await api.outside();
+    const p = api.outside().then(list => {
       if (seq === outsideSeq.current) { setOutside(list); setOutsideFailed(false); }
-    } catch { if (seq === outsideSeq.current) setOutsideFailed(true); }
+      return true;
+    }).catch(() => {
+      if (seq === outsideSeq.current) setOutsideFailed(true);
+      return false;
+    }).finally(() => {
+      if (outsideInFlight.current === p) outsideInFlight.current = null;
+    });
+    outsideInFlight.current = p;
+    return p.then(() => {});
   }, []);
   const taskSeq = useRef(0);
-  const loadWork = useCallback(async () => {
+  const workInFlight = useRef<Promise<boolean> | null>(null);
+  const loadWork = useCallback((force = false): Promise<boolean> => {
+    if (!force && workInFlight.current) return workInFlight.current;
     const seq = ++taskSeq.current;
-    const outside = refreshOutside();
-    try {
-      const [manual, automatic] = await Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")]);
-      if (taskSeq.current !== seq) return;
-      // The two recent feeds are capped. An older approval must remain actionable.
-      const tasks = new Map([...manual, ...automatic].map(t => [t.id, t]));
-      if (manual.length >= 100 || automatic.length >= 100) {
-        for (const item of await api.tasks("active", "approvals")) tasks.set(item.id, item);
+    const outsidePromise = refreshOutside(force);
+    const p = (async () => {
+      let ok = false;
+      try {
+        const [manual, automatic] = await Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")]);
+        if (taskSeq.current !== seq) return false;
+        // The two recent feeds are capped. An older approval must remain actionable.
+        const tasks = new Map([...manual, ...automatic].map(t => [t.id, t]));
+        if (manual.length >= 100 || automatic.length >= 100) {
+          for (const item of await api.tasks("active", "approvals")) tasks.set(item.id, item);
+        }
+        if (taskSeq.current === seq) {
+          setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
+          ok = true;
+        }
+      } catch (e) {
+        if (taskSeq.current === seq) {
+          const off = isWorkDisabledError(e);
+          setTaskFeed(f => ({ tasks: f.tasks, state: off ? "off" : "error", error: off ? undefined : describeFailure(e) }));
+        }
       }
-      if (taskSeq.current === seq) setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
-    } catch (e) {
-      if (taskSeq.current === seq) setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
-    }
-    await outside;
+      await outsidePromise;
+      return ok;
+    })().finally(() => {
+      if (workInFlight.current === p) workInFlight.current = null;
+    });
+    workInFlight.current = p;
+    return p;
   }, [refreshOutside]);
+
+  const countsSeq = useRef(0);
+  const countsInFlight = useRef<Promise<boolean> | null>(null);
+  const loadCounts = useCallback((force = false): Promise<boolean> => {
+    if (!force && countsInFlight.current) return countsInFlight.current;
+    const seq = ++countsSeq.current;
+    const p = api.counts().then(next => {
+      if (seq !== countsSeq.current) return false;
+      setCounts(next);
+      setHubError("");
+      setHubDismissed(false);
+      return true;
+    }).catch(error => {
+      if (seq !== countsSeq.current) return false;
+      setHubError(describeFailure(error));
+      return false;
+    }).finally(() => {
+      if (countsInFlight.current === p) countsInFlight.current = null;
+    });
+    countsInFlight.current = p;
+    return p;
+  }, []);
+
+  const nodesSeq = useRef(0);
+  const loadNodes = useCallback((): Promise<boolean> => {
+    const seq = ++nodesSeq.current;
+    return api.nodes().then(list => {
+      if (seq !== nodesSeq.current) return false;
+      setNodes(list);
+      setEmptyNodes(inspectAgent(list).state !== "ready");
+      setNodesFailed(false);
+      return true;
+    }).catch(() => {
+      if (seq !== nodesSeq.current) return false;
+      setNodesFailed(true);
+      return false;
+    });
+  }, []);
+
+  const loadSources = useCallback((): Promise<boolean> => api.sources()
+    .then((ss: Source[]) => { setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)); return true; })
+    .catch(() => false), []);
+
+  const refreshWorkNow = useCallback(() => loadWork(true), [loadWork]);
+  const refreshOutsideNow = useCallback(() => refreshOutside(true), [refreshOutside]);
+  const refreshCountsNow = useCallback(() => { void loadCounts(true); }, [loadCounts]);
+  const browseFromDetail = useCallback(() => setSearch("最近"), []);
+
+  const retryShell = useCallback(() => {
+    if (hubRetrying) return;
+    setHubRetrying(true);
+    let settled = false;
+    const release = () => {
+      if (settled) return;
+      settled = true;
+      setHubRetrying(false);
+    };
+    const guard = setTimeout(release, 15_000);
+    void Promise.allSettled([loadCounts(true), loadNodes(), loadSources(), loadWork(true)]).finally(() => {
+      clearTimeout(guard);
+      release();
+    });
+  }, [hubRetrying, loadCounts, loadNodes, loadSources, loadWork]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
-    let latest = 0;
-    const load = async () => {
-      const seq = ++latest;
-      try {
-        const next = await api.counts();
-        if (seq !== latest) return;
-        setCounts(next);
-        setHubError("");
-      } catch (error) {
-        if (seq !== latest) return;
-        setHubError(error instanceof ApiError ? `工作台数据读取失败（HTTP ${error.status}）` : "无法连接本地服务");
-      }
-    };
-    const loadNodes = () => api.nodes().then(list => {
-      setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
-    }).catch(() => { setNodes([]); setEmptyNodes(false); });
-    const loadSources = () => api.sources()
-      .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
-      .catch(() => {});
-    load(); loadNodes(); loadSources(); loadWork();
+    void loadCounts(); void loadNodes(); void loadSources(); void loadWork();
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
-    const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
+    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { void loadCounts(); void loadWork(); }, 600); });
+    const t = setInterval(() => { void loadCounts(); void loadNodes(); void loadSources(); void loadWork(); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
-    return () => { latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
-  }, [loadWork, refreshOutside, preferences.refreshSeconds]);
+    return () => {
+      countsSeq.current++;
+      nodesSeq.current++;
+      countsInFlight.current = null;
+      workInFlight.current = null;
+      outsideInFlight.current = null;
+      clearTimeout(timer);
+      unsub();
+      clearInterval(t);
+      clearInterval(o);
+    };
+  }, [loadCounts, loadNodes, loadSources, loadWork, refreshOutside, preferences.refreshSeconds]);
 
   useEffect(() => {
     const onHash = () => setHash(parseHash());
@@ -181,7 +268,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
+        if (handoff || document.querySelector('dialog[open]:not(.session-search), .new-session[aria-busy="true"]')) return;
         if (history.state?.sessionPicker) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
@@ -289,6 +376,19 @@ export default function App() {
   // These pages normally put their titles inside the scrolling content.
   const fixedTitle = pairing && (route === "today" && !deskPreview ? "今天"
     : route === "personal" ? currentExtra?.label : undefined);
+  const hubBanner = hubError && !hubDismissed ? (
+    <RecoveryBanner
+      bannerRef={hubBannerRef}
+      className="hub-error"
+      compact
+      title="工作台连接异常，数据可能不完整"
+      detail={hubError}
+      retrying={hubRetrying}
+      onRetry={retryShell}
+      retryLabel="立即重试"
+      onDismiss={() => setHubDismissed(true)}
+    />
+  ) : null;
   return (
     <PairingURL.Provider value={pairing}>
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}
@@ -301,19 +401,20 @@ export default function App() {
         event.preventDefault();
         openSettings(link.hash);
       }}>
-      {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
-      {route === "settings" && <main className="main">
+      {route === "settings" && <main className="main" ref={mainRef}>
+        {hubBanner}
         <SettingsPage pages={pages} value={preferences} onChange={setPreferences}
           params={hash.params} settings={settings} open={openSettings}/>
       </main>}
-      {!session && contentRoute !== "settings" && <main className="main" hidden={!!editor}>
+      {!session && contentRoute !== "settings" && <main className="main" ref={mainRef} hidden={!!editor}>
+        {hubBanner}
         {fixedTitle && <header className="desk-top"><h1>{fixedTitle}</h1><PairingLink/></header>}
         {contentRoute === "new" ? (
           <HandoffModal newSession key={tool} requestedTool={tool} onClose={closeDetail} onRun={() => {}} onCreated={t => {
-            loadWork();
+            loadWork(true);
             const current = parseHash();
             if (current.route !== "new" || current.params.get("tool") !== hash.params.get("tool")) return;
             sessions.setOrigin("manual");
@@ -321,8 +422,8 @@ export default function App() {
             setHash(parseHash());
           }} />
         ) : route === "today" ? (
-          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
+          <HomePage emptyNodes={emptyNodes} nodesFailed={nodesFailed} outsideFailed={outsideFailed} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} tasksError={taskFeed.error} onRefreshTasks={refreshWorkNow} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
           <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
@@ -330,10 +431,10 @@ export default function App() {
             openTask={openFull} />
         ) : route === "xiaoci" ? (
           <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
-            onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
+            onCountsChanged={refreshCountsNow} />
         ) : route === "messages" ? (
           <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
-              onRefresh: loadWork, onOpen: id => {
+              onRefresh: async () => { await loadWork(true); }, onOpen: id => {
                 if (ts.some(t => t.id === id && t.team?.role === "main")) visit("#/xiaoci?topic=current");
                 else openPreview(id);
               }, onCreate: newSession }}
@@ -350,8 +451,8 @@ export default function App() {
       </main>}
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
-        <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
-          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
+        <AgentPanel key={id} full={id === session} hubBanner={id === session ? hubBanner : undefined} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutsideNow}
+          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} onBrowseSessions={browseFromDetail} agentTitles={agentTitles} outside={outside} />
       ))}
       <nav className="tabbar" aria-label="主导航">
         {tabs.filter(tab => primary.includes(tab.key)).map(({ key, label, icon: Icon, badge, alert }) => (
