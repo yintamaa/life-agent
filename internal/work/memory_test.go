@@ -317,6 +317,9 @@ func TestAutomaticStyleOnlyIndependentPrivateTopics(t *testing.T) {
 		if previous != "" {
 			input.MainID, input.Mode = previous, "new_topic"
 		}
+		if i == 2 {
+			input.Text = "蓝莓和草莓哪个大？请先给结论。"
+		}
 		if i == 3 {
 			input.Text = "请介绍你的工作方式"
 		}
@@ -330,8 +333,30 @@ func TestAutomaticStyleOnlyIndependentPrivateTopics(t *testing.T) {
 		if err != nil || i < 2 && len(rows) != 0 || i >= 2 && (len(rows) != 1 || rows[0].Shared || rows[0].Project != "") {
 			t.Fatal(i, rows, err)
 		}
-		if i == 3 && !strings.Contains(promptsOf(t, rt, task.ID, 1)[0], "回复先给结论") {
-			t.Fatal("inferred preference missing")
+		if i == 2 {
+			events, err := db.TaskEvents(ctx, task.ID, 0, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var user struct {
+				Memory store.MemoryReceipt `json:"memory"`
+			}
+			for _, event := range events {
+				if event.Type == "user" {
+					if err := json.Unmarshal(event.Payload, &user); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if !user.Memory.WithQuestion || user.Memory.Action != "inferred" || !strings.Contains(promptsOf(t, rt, task.ID, 1)[0], "蓝莓和草莓") {
+				t.Fatal("question or receipt missing", user)
+			}
+		}
+		if i == 3 {
+			prompt := promptsOf(t, rt, task.ID, 1)[0]
+			if !strings.Contains(prompt, "回复先给结论") || strings.Contains(prompt, "蓝莓和草莓") {
+				t.Fatal("expected only the response style in the next topic")
+			}
 		}
 	}
 }

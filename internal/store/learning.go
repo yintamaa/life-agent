@@ -24,12 +24,13 @@ CREATE INDEX IF NOT EXISTS memory_slot ON memory_rules(binding,slot);
 `
 
 type MemoryReceipt struct {
-	Action     string `json:"action"`
-	ReplacedID string `json:"replaced_id,omitempty"`
-	ID         string `json:"id,omitempty"`
-	Updated    int64  `json:"updated,omitempty"`
-	Project    string `json:"project,omitempty"`
-	Shared     bool   `json:"shared,omitempty"`
+	Action       string `json:"action"`
+	ReplacedID   string `json:"replaced_id,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Updated      int64  `json:"updated,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Shared       bool   `json:"shared,omitempty"`
+	WithQuestion bool   `json:"with_question,omitempty"`
 }
 
 func (s *Store) Learning(ctx context.Context) (bool, error) {

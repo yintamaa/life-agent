@@ -60,9 +60,15 @@ func observeStyle(ctx context.Context, tx *sql.Tx, topic string, style memory.St
 // counts and the eventual reversible entry share Learn's transaction.
 func (s *Store) ObserveStyle(ctx context.Context, topic string, text string) (MemoryReceipt, error) {
 	style, ok := memory.ResponseStyle(text)
+	withQuestion := !ok
+	if withQuestion {
+		style, ok = memory.StyleAfterQuestion(text)
+	}
 	if !ok || topic == "" {
 		return MemoryReceipt{}, nil
 	}
 	item := memory.Knowledge{Title: style.Body, Body: style.Body, Kind: "偏好"}
-	return s.learn(ctx, topic, memory.Change{Item: item, Slot: style.Slot}, &style)
+	receipt, err := s.learn(ctx, topic, memory.Change{Item: item, Slot: style.Slot}, &style)
+	receipt.WithQuestion = withQuestion && receipt.Action == "inferred"
+	return receipt, err
 }

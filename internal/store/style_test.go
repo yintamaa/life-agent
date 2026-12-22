@@ -103,3 +103,23 @@ func TestMemoryStylePauseExpiryAndConflict(t *testing.T) {
 		t.Fatal("manual rule duplicated")
 	}
 }
+
+func TestMemoryStyleQuestionsOnlyStoreNormalizedOption(t *testing.T) {
+	ctx, s := t.Context(), newStore(t)
+	for i, phrase := range []string{"蓝莓和草莓哪个大？先给结论", "周末有几天？请先说结论", "水往哪边流？结论先行"} {
+		r, err := s.ObserveStyle(ctx, fmt.Sprint(i), phrase)
+		if err != nil || i < 2 && r != (MemoryReceipt{}) || i == 2 && (!r.WithQuestion || r.Action != "inferred" || r.Shared) {
+			t.Fatal(i, r, err)
+		}
+		if i == 0 {
+			var choice string
+			if err := s.db.QueryRow("SELECT choice FROM memory_styles").Scan(&choice); err != nil || choice != "回复先给结论" {
+				t.Fatal(choice, err)
+			}
+		}
+	}
+	rows := memoryRows(t, s, "active")
+	if len(rows) != 1 || rows[0].Title != "回复先给结论" || rows[0].Body != rows[0].Title {
+		t.Fatal(rows)
+	}
+}

@@ -4,7 +4,7 @@ import "./memory.css";
 
 export type Receipt = {
   action: "inferred" | "saved" | "replaced" | "unchanged" | "forgotten" | "ambiguous" | "missing" | "paused" | "failed";
-  id?: string; updated?: number; project?: string; shared?: boolean; replaced_id?: string;
+  id?: string; updated?: number; project?: string; shared?: boolean; replaced_id?: string; with_question?: boolean;
 };
 export type Reference = { id: string; updated: number; title?: string; project?: string };
 
@@ -34,7 +34,7 @@ export function memoryReplies(events: ReadonlyArray<{
   let preference = false;
   for (const { type, seq, payload } of events) {
     if (type === "user") {
-      preference = !payload.mode && !payload.queued &&
+      preference = !payload.mode && !payload.queued && !payload.memory?.with_question &&
         ["saved", "replaced", "forgotten", "inferred", "unchanged"].includes(payload.memory?.action ?? "");
     } else if (type === "result") {
       if (preference && (payload.text?.length ?? 0) <= 160) handled.add(seq);

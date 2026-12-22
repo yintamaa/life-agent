@@ -100,4 +100,6 @@ test("already handled preferences have no duplicate save action on brief acknowl
   assert.equal(memoryReplies([{...request, payload:{...request.payload, queued:true}},ack]).size,0);
   assert.equal(memoryReplies([request,{...ack,payload:{text:"结果".repeat(128)}}]).size,0);
   assert.equal(memoryReplies([{...request,payload:{memory:{action:"failed"}}},ack]).size,0);
+  assert.equal(memoryReplies([{...request,payload:{memory:{action:"inferred",with_question:true}}},ack]).size,0);
+  assert.equal(memoryReplies([{...request,payload:{memory:{action:"inferred"}}},ack]).size,1);
 });
