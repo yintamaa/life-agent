@@ -7,7 +7,8 @@ export interface ModelCatalog {
   warning?: string;
 }
 
-export function ModelPicker({ load, value, onChange }: {
+export function ModelPicker({ load, value, onChange, disabled = false }: {
+  disabled?: boolean;
   load: (signal: AbortSignal) => Promise<ModelCatalog>;
   value: string;
   onChange: (value: string) => void;
@@ -25,7 +26,7 @@ export function ModelPicker({ load, value, onChange }: {
   }, [load]);
   return <div className="session-model-picker">
     <label>模型
-      <select value={manual ? "@custom" : value} onChange={e => {
+      <select disabled={disabled} value={manual ? "@custom" : value} onChange={e => {
         const custom = e.target.value === "@custom";
         setManual(custom);
         onChange(custom ? "" : e.target.value);
@@ -35,7 +36,7 @@ export function ModelPicker({ load, value, onChange }: {
         <option value="@custom">输入模型 ID</option>
       </select>
     </label>
-    {manual && <label>模型 ID<input maxLength={128} placeholder="留空使用默认模型" value={value}
+    {manual && <label>模型 ID<input disabled={disabled} maxLength={128} placeholder="留空使用默认模型" value={value}
       onChange={e => onChange(e.target.value.trim())}/></label>}
     {catalog?.warning && <small role="status">{catalog.warning}</small>}
   </div>;
