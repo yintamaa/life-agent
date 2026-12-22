@@ -146,7 +146,17 @@ function chooseNetwork(value) {
 }
 el('same').onclick = () => chooseNetwork(false)
 el('across').onclick = () => chooseNetwork(true)
-el('backLocal').onclick = () => { chooseNetwork(false); el('same').focus() }
+function tailAddress(v) {
+  const n = v?.Network
+  return n?.Tailscale && n.Interfaces?.includes(n.Tailscale) ? n.Tailscale : ''
+}
+el('backLocal').onclick = () => {
+  const tail = tailAddress(latest)
+  if (tail) el('network').value = tail
+  chooseNetwork(false)
+  el('generate').focus()
+}
+el('network').onchange = () => { if (latest?.Network) network(latest) }
 el('showRelay').onclick = () => {
   chooseNetwork(true)
   el('across').focus()
@@ -167,10 +177,14 @@ el('singlePath').onclick = () => confirm('停止其他直连，正在使用这�
 function choice(v, direct, online, check) {
   const enabled = !!v.Address
   const offered = !!v.DefaultRelay
+  const tail = tailAddress(v)
   const offline = enabled && !online && (check?.State === 'offline' || !['中继在线','中继连接中'].includes(v.Status))
   el('same').setAttribute('aria-pressed', !across)
   el('across').setAttribute('aria-pressed', across)
   el('localIntro').hidden = across
+  el('directHint').textContent = tail && el('network').value === tail
+    ? '已选 Tailscale。两端接入同一 Tailscale 网络后，即使不在同一 Wi-Fi 也可扫码或输入 12 位码。'
+    : '连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。'
   el('crossIntro').hidden = !across
   el('autoLabel').hidden = !direct
   el('showRelay').hidden = across || !!v.Network.Code
@@ -183,8 +197,9 @@ function choice(v, direct, online, check) {
   el('configure').hidden = !across || enabled
   el('configure').textContent = offered ? '改用自建中继' : '使用自建中继'
   el('stopRelay').hidden = !across || !enabled
-  el('backLocal').hidden = !across || !direct || enabled || offered
-  el('backLocal').classList.toggle('go', !offered)
+  el('backLocal').hidden = !across || !direct || (enabled || offered) && !(tail && !online)
+  el('backLocal').textContent = tail ? '改用 Tailscale 直连' : '改用同一网络'
+  el('backLocal').classList.toggle('go', !enabled && !offered)
   el('checkRelay').hidden = !across || !offline
   el('checkRelay').disabled = !!requestedAt
   el('checkRelay').textContent = requestedAt ? '检测中…' : '重新检测'
@@ -252,7 +267,7 @@ function network(v) {
   el('inviteHint').textContent = !across ? '用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。'
     : interrupted ? '先别扫码。连接恢复后会重新显示有效邀请，也可以取消后改用同一网络。'
     : !ready ? (conflict ? '可以换一个码，或取消后检查中继。' : '请保持工作台开启，等待中继就绪。')
-    : '用小刺扫码，或把邀请粘贴到手机输码页或另一台电脑的「切换 Hub」。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。' +
+    : '用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「切换 Hub」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。' +
       (v.Managed ? '两端使用相同默认中继时，只需输入下方 9 位码。' : '手输 9 位码时，还需填写 ' + v.Address + '。')
   const qr = ready ? n.QR || '' : ''
   if (currentQR !== qr || legacyQR !== n.LegacyQR) {

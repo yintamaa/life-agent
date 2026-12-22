@@ -62,8 +62,8 @@ struct WelcomeView: View {
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
                             action("扫码连接", primary: retry == nil) { retry = nil; error = ""; scanning = true }
-                            action("输入 Hub 配对码") { retry = nil; error = ""; manualHint = false; manual = true }
-                            Text("不在同一网络？在电脑选「跨网连接」，也可复制邀请后到输码页粘贴。").font(.footnote)
+                            action("输入配对码或粘贴邀请") { retry = nil; error = ""; manualHint = false; manual = true }
+                            Text("不在同一网络时，在电脑上选「跨网连接」。").font(.footnote)
                             UpdateButton().buttonStyle(.plain).foregroundStyle(ink)
                             if let cancel { action("保留当前连接", plain: true, perform: cancel) }
                         }
@@ -87,20 +87,43 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var manualEntry: some View {
-        title("输入 Hub 配对码", size: 25)
+        title("输入配对码", size: 25)
         Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")
         if manualHint { Text("无需相机权限，直接输入电脑显示的配对码即可。").font(.footnote) }
-        TextField("配对码或跨网邀请", text: $entry)
-            .font(.system(size: 19, design: .monospaced))
-            .keyboardType(.asciiCapable).textInputAutocapitalization(.never)
-            .autocorrectionDisabled().focused($editing).foregroundStyle(ink).privacySensitive()
-            .submitLabel(.go).onSubmit { submit(entry) }
-            .padding(.horizontal, 10).frame(minHeight: 56).background(soft, in: RoundedRectangle(cornerRadius: 14))
-            .accessibilityLabel("12 位配对码或 9 位匹配码").onAppear { editing = true }
-            .onChange(of: entry) { value in
-                error = ""
-                if value.count > 2049 { entry = String(value.prefix(2049)) }
+        let envelope = entry.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Invite.relayPrefix)
+        let parsed = envelope ? (try? Invite(entry)) : nil
+        HStack(spacing: 8) {
+            if let parsed {
+                Text(String(parsed.code.prefix(3)) + " " + String(parsed.code.dropFirst(3).prefix(3)) + " " + String(parsed.code.suffix(3)))
+                    .font(.system(size: 19, design: .monospaced)).foregroundStyle(ink)
+                    .frame(maxWidth: .infinity, minHeight: 56).privacySensitive()
+                    .accessibilityLabel(parsed.code.map(String.init).joined(separator: " "))
+                Button("清除") { entry = ""; error = ""; editing = true }
+                    .foregroundStyle(ink).frame(minWidth: 64, minHeight: 48)
+                    .background(soft, in: RoundedRectangle(cornerRadius: 14)).accessibilityLabel("清除邀请")
+            } else {
+                TextField("配对码或邀请", text: $entry)
+                    .font(.system(size: 19, design: .monospaced))
+                    .keyboardType(.asciiCapable).textInputAutocapitalization(.never)
+                    .autocorrectionDisabled().focused($editing).foregroundStyle(ink).privacySensitive()
+                    .submitLabel(.go).onSubmit { submit(entry) }
+                    .padding(.horizontal, 10).frame(minHeight: 56).background(soft, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("12 位配对码或 9 位匹配码").onAppear { editing = true }
+                    .onChange(of: entry) { value in
+                        error = ""
+                        if value.count > 2049 { entry = String(value.prefix(2049)) }
+                    }
+                PasteButton(payloadType: String.self) { values in
+                    guard values.count == 1, let value = values.first,
+                          (try? Invite(value)) != nil || Invite.matchCode(value) != nil else {
+                        error = "没有找到配对邀请。请在电脑上点「复制邀请」。"
+                        return
+                    }
+                    entry = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    error = ""
+                }.labelStyle(.titleOnly).tint(ink).frame(minWidth: 48, minHeight: 48).accessibilityLabel("粘贴邀请")
             }
+        }
         if Invite.matchCode(entry) != nil {
             if let root = Self.defaultRelay {
                 if !custom { Text("默认中继 · " + String(root.dropFirst(8))).font(.footnote) }
@@ -115,22 +138,13 @@ struct WelcomeView: View {
                     .background(soft, in: RoundedRectangle(cornerRadius: 14))
                     .submitLabel(.go).onSubmit { submit(entry) }.onChange(of: relay) { _ in error = "" }
             }
-        } else if entry.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Invite.relayPrefix) {
-            if let invite = try? Invite(entry) {
-                Text("跨网邀请 · " + String(invite.origin.absoluteString.dropFirst(8))).font(.footnote)
-            } else { Text("邀请不完整，请重新复制。").font(.footnote) }
+        } else if let parsed {
+            Text("跨网邀请 · " + String(parsed.origin.absoluteString.dropFirst(8))).font(.footnote)
+        } else if envelope {
+            Text("邀请不完整，请重新复制。").font(.footnote)
         }
         feedback
         action("请求配对", primary: true) { submit(entry) }
-        PasteButton(payloadType: String.self) { values in
-            guard values.count == 1, let value = values.first,
-                  (try? Invite(value)) != nil || Invite.matchCode(value) != nil else {
-                error = "没有找到配对邀请。请在电脑上点「复制邀请」。"
-                return
-            }
-            entry = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            error = ""
-        }.tint(ink).frame(minHeight: 48).accessibilityLabel("粘贴邀请")
         action("返回", plain: true) { manual = false; error = "" }
     }
 

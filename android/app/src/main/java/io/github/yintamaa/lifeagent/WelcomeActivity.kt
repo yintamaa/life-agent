@@ -117,8 +117,8 @@ class WelcomeActivity : Activity() {
                 else -> requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
             }
         }
-        action("输入 Hub 配对码") { retryInvite = null; manual = true; render() }
-        label("不在同一网络？在电脑选「跨网连接」，也可复制邀请后到输码页粘贴。", 14)
+        action("输入配对码或粘贴邀请") { retryInvite = null; manual = true; render() }
+        label("不在同一网络时，在电脑上选「跨网连接」。", 14)
         action(updateLabel, plain = true) { checkUpdates(dark) }
         if (previous.configured) {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
@@ -135,12 +135,12 @@ class WelcomeActivity : Activity() {
     }
 
     private fun manualEntry(error: String) {
-        label("输入 Hub 配对码", 24, true)
+        label("输入配对码", 24, true)
         label("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。", 15)
         space(8)
         val input = EditText(this).apply {
             id = android.R.id.edit
-            hint = "配对码或跨网邀请"
+            hint = "配对码或邀请"
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
             setTextColor(ink)
@@ -157,7 +157,26 @@ class WelcomeActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             setOnEditorActionListener { _, _, _ -> submit(text.toString(), false); true }
         }
-        column.addView(input, MATCH_PARENT, WRAP_CONTENT)
+        val summary = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 19f
+            minHeight = dp(56)
+            typeface = Typeface.MONOSPACE
+            setTextColor(ink)
+        }
+        val paste = Button(this).apply {
+            minWidth = dp(64)
+            minHeight = dp(48)
+            textSize = 15f
+            setTextColor(ink)
+            background = RippleDrawable(android.content.res.ColorStateList.valueOf(0x30888888), rounded(soft), rounded(ink))
+        }
+        column.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(summary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(paste, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) })
+        }, MATCH_PARENT, WRAP_CONTENT)
         val guidance = label("", 14)
         val toggle = CheckBox(this).apply {
             text = "使用自建中继"
@@ -185,14 +204,25 @@ class WelcomeActivity : Activity() {
         server.afterChange { relay = it; issue.visibility = View.GONE }
         if (error == cameraHint) issue.setTextColor(muted)
         fun updateRelay() {
+            val envelope = entry.trim().startsWith(Invite.RELAY_PREFIX)
+            val parsed = if (envelope) Invite.parse(entry) else null
+            input.visibility = if (parsed == null) View.VISIBLE else View.GONE
+            summary.visibility = if (parsed == null) View.GONE else View.VISIBLE
+            summary.text = parsed?.code?.chunked(3)?.joinToString(" ")
+            summary.contentDescription = parsed?.code?.toList()?.joinToString(" ")
+            paste.text = if (parsed == null) "粘贴" else "清除"
+            paste.contentDescription = if (parsed == null) "粘贴邀请" else "清除邀请"
+            if (parsed != null && input.isAttachedToWindow) {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .hideSoftInputFromWindow(input.windowToken, 0)
+            }
             val short = Invite.matchCode(entry) != null
             val address = short && (defaultRelay == null || custom)
             toggle.visibility = if (short && defaultRelay != null) View.VISIBLE else View.GONE
             server.visibility = if (address) View.VISIBLE else View.GONE
             guidance.text = when {
-                entry.trim().startsWith(Invite.RELAY_PREFIX) -> Invite.parse(entry)?.let {
-                    "跨网邀请 · " + it.origin.removePrefix("https://")
-                } ?: "邀请不完整，请重新复制。"
+                parsed != null -> "跨网邀请 · " + parsed.origin.removePrefix("https://")
+                envelope -> "邀请不完整，请重新复制。"
                 address && defaultRelay == null -> "此版本没有默认中继。可粘贴电脑复制的完整邀请，或在下方填写自建中继地址。"
                 address -> "填写电脑上的中继地址。无需注册密钥。"
                 short -> "默认中继 · " + defaultRelay?.removePrefix("https://")
@@ -212,7 +242,12 @@ class WelcomeActivity : Activity() {
         }
         updateRelay()
         action("请求配对", true) { submit(entry, false) }
-        action("粘贴邀请") {
+        paste.setOnClickListener {
+            if (summary.visibility == View.VISIBLE) {
+                input.setText("")
+                input.requestFocus()
+                return@setOnClickListener
+            }
             // Reading the clipboard is always a deliberate action.
             val clip = runCatching { getSystemService(ClipboardManager::class.java).primaryClip }.getOrNull()
             val value = if (clip != null && clip.itemCount == 1) clip.getItemAt(0).text?.toString()?.trim() else null

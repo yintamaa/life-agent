@@ -22,10 +22,11 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
         checkUpdateEntry(app)
-        app.buttons["输入 Hub 配对码"].tap()
+        app.buttons["输入配对码或粘贴邀请"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
+        XCTAssertTrue(app.buttons["粘贴邀请"].exists)
         field.typeText("123456789")
         if app.switches["使用自建中继"].exists { app.switches["使用自建中继"].tap() }
         XCTAssertTrue(app.textFields["中继 HTTPS 地址"].waitForExistence(timeout: 5))
@@ -44,7 +45,7 @@ final class PairingTests: XCTestCase {
 
     #if MOBILE_INTEGRATION
     private func trySimulatorHub(_ app: XCUIApplication) {
-        app.buttons["输入 Hub 配对码"].tap()
+        app.buttons["输入配对码或粘贴邀请"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
