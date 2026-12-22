@@ -43,6 +43,36 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+export { describeFailure, errorStatus, isUncertainFailure, restoreRecoveryFocus, shouldKeepCreateKey } from "./recovery";
+
+export function RecoveryBanner({ title, detail, stale = false, busy = false, actionLabel = "重试", onRetry, retryRef, secondary, compact = false, className = "" }: {
+  title: string;
+  detail?: string;
+  stale?: boolean;
+  busy?: boolean;
+  actionLabel?: string;
+  onRetry?: () => void;
+  retryRef?: RefObject<HTMLButtonElement>;
+  secondary?: ReactNode;
+  compact?: boolean;
+  className?: string;
+}) {
+  return <div className={`recovery-banner${compact ? " is-compact" : ""}${busy ? " is-busy" : ""}${className ? " " + className : ""}`}>
+    <div className="recovery-copy" role={busy ? "status" : "alert"} aria-atomic="true">
+      <strong className="recovery-title">{busy ? `正在重试：${title}` : title}</strong>
+      {!busy && detail && <span className="recovery-detail">{detail}</span>}
+      {stale && <span className="recovery-stale">仍显示上次加载的结果</span>}
+    </div>
+    {(onRetry || secondary) && <div className="recovery-actions">
+      {secondary}
+      {onRetry && <button type="button" ref={retryRef} className="recovery-retry"
+        aria-disabled={busy || undefined}
+        onClick={e => { if (busy) { e.preventDefault(); return; } onRetry(); }}>
+        {busy ? "重试中…" : actionLabel}
+      </button>}
+    </div>}
+  </div>;
+}
 
 export function QueryField({ input, label, placeholder, value, onChange, className }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;

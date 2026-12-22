@@ -1,6 +1,7 @@
 import { sendOnEnter } from "../packages/composer";
+import { describeFailure, RecoveryBanner, restoreRecoveryFocus, shouldKeepCreateKey } from "../packages/controls";
 import { Check, Copy, Eye } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supports } from "../lib/outsideControl";
 import { api, ApiError, newOpKey } from "../api";
 import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
@@ -50,14 +51,18 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 }) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [err, setErr] = useState("");
+  const [retrying, setRetrying] = useState(false);
   const [gone, setGone] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const lastSeq = useRef(0);
   // One read at a time: a poll tick while a slow read is out waits for it instead of discarding it.
   const inflight = useRef<string | null>(null);
+  const reqSeq = useRef(0);
   const key = `${node}:${id}`;
   const current = useRef(key);
   const scroller = useRef<HTMLDivElement>(null);
+  const retryBtn = useRef<HTMLButtonElement>(null);
+  const safeFocus = useRef<HTMLElement>(null);
   const stick = useRef(true);
   // Keep the header after the session ends.
   const [last, setLast] = useState<OutsideSession | undefined>(session);
@@ -65,8 +70,10 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 
   useEffect(() => {
     current.current = key;
+    reqSeq.current++;
+    inflight.current = null;
     lastSeq.current = 0;
-    setEvents([]); setErr(""); setGone(false); setLoaded(false); setLast(session);
+    setEvents([]); setErr(""); setRetrying(false); setGone(false); setLoaded(false); setLast(session);
     stick.current = true;
   }, [key]);
 
@@ -102,23 +109,38 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 
   const stopped = session?.state === "stopped";
   const revision = stopped && !err && !gone ? session.updated_at : version;
-  useEffect(() => {
+  const loadEvents = useCallback((manual = false) => {
     const k = key;
-    if (inflight.current === k) return;
+    if (!manual && inflight.current === k) return;
+    if (manual && retrying) return;
+    const seq = ++reqSeq.current;
     inflight.current = k;
+    if (manual) setRetrying(true);
+    let ok = false;
     api.outsideEvents(node, id, lastSeq.current).then((evs) => {
-      if (current.current !== k) return;
+      if (current.current !== k || seq !== reqSeq.current) return;
+      ok = true;
       setLoaded(true); setErr(""); setGone(false);
       const fresh = evs.filter((e) => e.seq > lastSeq.current);
       if (!fresh.length) return;
       lastSeq.current = fresh[fresh.length - 1].seq;
       setEvents((prev) => [...prev, ...fresh]);
     }).catch((e) => {
-      if (current.current !== k) return;
+      if (current.current !== k || seq !== reqSeq.current) return;
       setLoaded(true);
       if (e instanceof ApiError && e.status === 404) setGone(true);
-      else setErr(String((e as Error).message ?? e));
-    }).finally(() => { if (inflight.current === k) inflight.current = null; });
+      else setErr(describeFailure(e, "未能读取外部会话记录"));
+    }).finally(() => {
+      if (inflight.current === k && seq === reqSeq.current) inflight.current = null;
+      if (current.current === k && seq === reqSeq.current && manual) {
+        setRetrying(false);
+        if (ok) restoreRecoveryFocus(retryBtn.current, safeFocus.current);
+      }
+    });
+  }, [key, node, id, retrying]);
+
+  useEffect(() => {
+    loadEvents(false);
   }, [key, node, id, revision, native?.revision]);
 
   useEffect(() => {
@@ -139,7 +161,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const now = useNow(live && !!o?.turn_at);
 
   return (
-    <section className="task-detail" aria-label={o?.title ?? "外部会话"}>
+    <section className="task-detail" aria-label={o?.title ?? "外部会话"} ref={safeFocus} tabIndex={-1}>
       <header className="thread-head task-head">
         <div className="thread-title">
           <span className="thread-name">{displayTitle ?? item?.title ?? id}</span>
@@ -157,8 +179,9 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {err && <div className="tl-error">读不到这个会话的记录：{err}</div>}
-        {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? "这个会话还没有记录" : "加载中…"}</div>}
+        {!native?.text && rows.length === 0 && (
+          <div className="thread-empty">{err ? "未能加载这个会话的记录，请点击下方重试。" : loaded ? "这个会话还没有记录" : "加载中…"}</div>
+        )}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && live} />
         ) : (
@@ -169,6 +192,13 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
         {native?.text && !exported && <div className="native-stream" key={native.item}>{native.text}</div>}
         {native?.failure && <div role="alert" className="tl-error">{native.failure}</div>}
       </div>
+
+      {err && (
+        <div className="detail-recovery">
+          <RecoveryBanner compact title="读不到这个会话的记录" detail={err} stale={rows.length > 0}
+            busy={retrying} retryRef={retryBtn} onRetry={() => loadEvents(true)} />
+        </div>
+      )}
 
       {live && o && (
         <div className={`run-bar is-${st}`} role="status">
@@ -227,8 +257,11 @@ function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: 
       }, operation.current.key);
       onOpen(task.id);
     } catch (e) {
-      if (e instanceof ApiError && e.status !== 409) operation.current.text = "";
-      setError((e as Error).message);
+      const keepKey = shouldKeepCreateKey(e);
+      if (!keepKey) operation.current.text = "";
+      setError(keepKey
+        ? `提交结果未确认，草稿与原请求号已保留。请先核对会话列表是否已创建，再决定是否按原请求重试（${describeFailure(e)}）`
+        : describeFailure(e));
     } finally {
       setBusy(false);
     }

@@ -5,7 +5,7 @@ import { inspectAgent } from "./packages/onboarding/checks";
 import { deskPreview } from "./lib/deskPreview";
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
-import { ActionDialog } from "./packages/controls";
+import { ActionDialog, describeFailure } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isMock, req, subscribe } from "./api";
@@ -97,6 +97,9 @@ export default function App() {
     return () => window.removeEventListener("popstate", restore);
   }, []);
   const [hubError, setHubError] = useState("");
+  const [nodesError, setNodesError] = useState("");
+  const [outsideError, setOutsideError] = useState("");
+  const [retryingShell, setRetryingShell] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
@@ -111,55 +114,96 @@ export default function App() {
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
-  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
+  const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error"; error?: string }>({ tasks: [], state: "loading" });
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
-  // An older periodic request must not overwrite a newly confirmed connection.
+  // Older periodic requests must not overwrite newer confirmed snapshots.
+  const countsSeq = useRef(0);
+  const nodesSeq = useRef(0);
+  const tasksSeq = useRef(0);
   const outsideSeq = useRef(0);
+  const loadCounts = useCallback(async () => {
+    const seq = ++countsSeq.current;
+    try {
+      const next = await api.counts();
+      if (seq !== countsSeq.current) return;
+      setCounts(next);
+      setHubError("");
+    } catch (error) {
+      if (seq !== countsSeq.current) return;
+      setHubError(error instanceof ApiError ? `工作台数据读取失败（HTTP ${error.status}）` : "无法连接本地服务");
+    }
+  }, []);
+  const loadNodes = useCallback(async () => {
+    const seq = ++nodesSeq.current;
+    try {
+      const list = await api.nodes();
+      if (seq !== nodesSeq.current) return;
+      setNodes(list);
+      setNodesError("");
+      setEmptyNodes(inspectAgent(list).state !== "ready");
+    } catch (e) {
+      if (seq !== nodesSeq.current) return;
+      // Retain existing node snapshot; never misclassify a transient failure as empty setup.
+      setNodesError(describeFailure(e, "未能读取节点状态"));
+      setEmptyNodes(false);
+    }
+  }, []);
+  const loadSources = useCallback(async () => {
+    try {
+      const ss: Source[] = await api.sources();
+      setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name));
+    } catch { /* HomePage tracks its own source error state */ }
+  }, []);
   const refreshOutside = useCallback(async () => {
     const seq = ++outsideSeq.current;
     try {
       const list = await api.outside();
-      if (seq === outsideSeq.current) setOutside(list);
-    } catch { /* retain the last snapshot until the next refresh */ }
+      if (seq === outsideSeq.current) {
+        setOutside(list);
+        setOutsideError("");
+      }
+    } catch (e) {
+      if (seq === outsideSeq.current) setOutsideError(describeFailure(e, "未能读取外部会话"));
+    }
   }, []);
   const loadWork = useCallback(() => {
-    void refreshOutside();
-    return Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")])
-      .then(([manual, automatic]) => setTaskFeed({ tasks: [...manual, ...automatic], state: "ok" }))
-      .catch((e) => setTaskFeed((f) => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" })));
+    const seq = ++tasksSeq.current;
+    const pOutside = refreshOutside();
+    const pTasks = Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")])
+      .then(([manual, automatic]) => {
+        if (seq === tasksSeq.current) setTaskFeed({ tasks: [...manual, ...automatic], state: "ok", error: "" });
+      })
+      .catch((e) => {
+        if (seq !== tasksSeq.current) return;
+        const off = e instanceof ApiError && e.status === 503 && e.message.includes("未启用 Agent 协同");
+        setTaskFeed((f) => ({ tasks: f.tasks, state: off ? "off" : "error", error: off ? "" : describeFailure(e, "未能读取任务列表") }));
+      });
+    return Promise.allSettled([pOutside, pTasks]);
   }, [refreshOutside]);
+  const refreshShell = useCallback(async (manual = false) => {
+    if (manual) setRetryingShell(true);
+    try {
+      await Promise.allSettled([loadCounts(), loadNodes(), loadSources(), loadWork()]);
+    } finally {
+      if (manual) setRetryingShell(false);
+    }
+  }, [loadCounts, loadNodes, loadSources, loadWork]);
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
-    let latest = 0;
-    const load = async () => {
-      const seq = ++latest;
-      try {
-        const next = await api.counts();
-        if (seq !== latest) return;
-        setCounts(next);
-        setHubError("");
-      } catch (error) {
-        if (seq !== latest) return;
-        setHubError(error instanceof ApiError ? `工作台数据读取失败（HTTP ${error.status}）` : "无法连接本地服务");
-      }
-    };
-    const loadNodes = () => api.nodes().then(list => {
-      setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
-    }).catch(() => { setNodes([]); setEmptyNodes(false); });
-    const loadSources = () => api.sources()
-      .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
-      .catch(() => {});
-    load(); loadNodes(); loadSources(); loadWork();
+    void refreshShell(false);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
-    const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
+    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { void loadCounts(); void loadWork(); }, 600); });
+    const t = setInterval(() => { void refreshShell(false); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
-    return () => { latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
-  }, [loadWork, refreshOutside, preferences.refreshSeconds]);
+    return () => {
+      countsSeq.current++; nodesSeq.current++; tasksSeq.current++; outsideSeq.current++;
+      clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o);
+    };
+  }, [loadCounts, loadWork, refreshOutside, refreshShell, preferences.refreshSeconds]);
 
   useEffect(() => {
     const onHash = () => setHash(parseHash());
@@ -253,7 +297,13 @@ export default function App() {
   return (
     <PairingURL.Provider value={pairing}>
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}>
-      {hubError && <div role="alert" className="hub-error">{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整，正在重试"}</div>}
+      {hubError && <div role="alert" className="hub-error">
+        <span>{hubError.includes("503") ? "暂时连不上工作台，正在重试" : hubError + "，数据可能不完整"}</span>
+        <button type="button" className="recovery-retry hub-retry" aria-disabled={retryingShell || undefined}
+          onClick={e => { if (retryingShell) { e.preventDefault(); return; } void refreshShell(true); }}>
+          {retryingShell ? "重试中…" : "立即重试"}
+        </button>
+      </div>}
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
@@ -271,8 +321,10 @@ export default function App() {
         ) : route === "settings" ? (
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
-          <HomePage emptyNodes={emptyNodes} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
+          <HomePage emptyNodes={emptyNodes} nodesError={nodesError} outsideError={outsideError} hubError={hubError}
+            onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} tasksError={taskFeed.error}
+            onRefreshTasks={() => refreshShell(false)} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
           <PersonalPage showTitle={!fixedTitle} delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}

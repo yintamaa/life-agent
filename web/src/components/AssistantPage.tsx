@@ -1,6 +1,6 @@
 import { PairingLink } from "../packages/desk";
 import { turnProgress } from "../packages/topics/progress";
-import { ViewTabs } from "../packages/controls";
+import { describeFailure, RecoveryBanner, restoreRecoveryFocus, ViewTabs } from "../packages/controls";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
 import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
@@ -350,11 +350,14 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
 }) {
   const [state, setState] = useState<AssistantState | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
-  const [disabled, setDisabled] = useState("");
+  const [stateErr, setStateErr] = useState("");
+  const [eventsErr, setEventsErr] = useState("");
+  const [retrying, setRetrying] = useState(false);
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
   const fresh = !!state?.can_start_topic && view !== "current";
   const blank = !state?.main || fresh;
-  const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
+  // Never bind or overwrite assistant-new while initial state/target is unknown.
+  const draftKey = !state ? "assistant-pending" : blank ? "assistant-new" : "assistant-" + state.main?.id;
   const [text, setText] = useSessionDraft(draftKey);
   const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal");
   const goalMode = modeDraft as GoalMode | "";
@@ -374,30 +377,48 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const retryBtn = useRef<HTMLButtonElement>(null);
+  const safeFocus = useRef<HTMLDivElement>(null);
 
   const request = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (manual = false) => {
     const seq = ++request.current;
+    if (manual) setRetrying(true);
+    let ok = false;
     try {
       const s = await api.assistant();
       if (seq !== request.current) return;
       if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
-      setState(s); setDisabled("");
+      setState(s); setStateErr("");
       const id = s.main?.id ?? "";
-      if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
-      if (!id) return;
-      if (s.can_start_topic && view !== "current") return;
-      await api.taskEvents(id, seqRef.current).then((evs) => {
-        if (seq !== request.current || !evs.length || mainRef.current !== id) return;
+      if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); setEventsErr(""); }
+      if (!id || (s.can_start_topic && view !== "current")) {
+        setEventsErr("");
+        ok = true;
+        return;
+      }
+      try {
+        const evs = await api.taskEvents(id, seqRef.current);
+        if (seq !== request.current || mainRef.current !== id) return;
+        setEventsErr("");
+        ok = true;
+        if (!evs.length) return;
         seqRef.current = Math.max(seqRef.current, evs[evs.length - 1].seq);
         // Overlapping loads (StrictMode, SSE + poll) can return the same events: keep each seq once.
         setEvents((cur) => {
           const last = cur.length ? cur[cur.length - 1].seq : 0;
           return [...cur, ...evs.filter((e) => e.seq > last)];
         });
-      });
+      } catch (e) {
+        if (seq === request.current) setEventsErr(describeFailure(e, "未能读取对话记录"));
+      }
     } catch (e) {
-      if (seq === request.current) setDisabled((e as Error).message);
+      if (seq === request.current) setStateErr(describeFailure(e, "未能读取小刺状态"));
+    } finally {
+      if (seq === request.current) {
+        if (manual) setRetrying(false);
+        if (manual && ok) restoreRecoveryFocus(retryBtn.current, safeFocus.current);
+      }
     }
   }, [view]);
 
@@ -438,7 +459,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
   const send = (mode?: "steer" | "background") => {
     const t = text.trim();
-    if (!t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused") return;
+    if (!state || !t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused") return;
     setErr("");
     follow.current = true;
     void submission.run(
@@ -450,12 +471,16 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     if (!confirm("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。")) return;
     api.handoff().then(() => load()).catch((e) => setErr((e as Error).message));
   };
-  const changed = () => { load(); onCountsChanged?.(); };
+  const changed = () => { void load(); onCountsChanged?.(); };
+  const retryLoad = () => { if (!retrying) void load(true); };
 
   const m = mood(state);
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
-  const ready = models.available ?? false;
+  const ready = !!state && (models.available ?? false);
+  const loadFault = stateErr || eventsErr;
+  const loadFaultTitle = stateErr ? (state ? "未能刷新小刺状态" : "未能加载小刺状态") : "未能加载对话记录";
+  const loadFaultStale = stateErr ? !!state : events.length > 0;
   function showCurrent() {
     setView("current");
     setTab("chat");
@@ -470,7 +495,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           <div className="assistant-title">
             <h1>小刺
               {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}</h1>
-            <div className="assistant-line">{disabled || m.line}</div>
+            <div className="assistant-line">{m.line || (!state && !stateErr ? "正在加载…" : "")}</div>
           </div>
           <span className="page-title-actions">
             <Contribute />
@@ -494,7 +519,11 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           ]}/>
       </header>
 
-      <div className="assistant-body">
+      {loadFault && <div className="assistant-recovery">
+        <RecoveryBanner title={loadFaultTitle} detail={loadFault} stale={loadFaultStale} busy={retrying}
+          retryRef={retryBtn} onRetry={retryLoad} />
+      </div>}
+      <div className="assistant-body" ref={safeFocus} tabIndex={-1}>
         <section className="assistant-chat" id="assistant-chat" role="tabpanel" aria-labelledby="assistant-chat-tab" hidden={tab !== "chat"}>
           {state?.main && <div className="topic-toolbar">
             <strong>{blank ? "新话题" : "当前对话"}</strong>
@@ -509,7 +538,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             const el = e.currentTarget;
             follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
           }}>
-            {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
+            {!state ? (!stateErr && <div className="thread-empty" role="status">正在加载小刺状态…</div>)
+              : !blank ? (eventsErr && !events.length ? <div className="thread-empty">对话记录暂未加载，请点击上方重试。</div>
+                : <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} />) : (
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />
                 <h2>有什么交给我？</h2>
@@ -520,31 +551,31 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           </div>
           <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
           {(!!state?.approvals?.length || !!Object.keys(questions).length) && <div className="assistant-decisions">
-            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} onDecided={changed}
+            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} approvalState={stateErr ? "error" : "ready"} onRecheck={retryLoad} onDecided={changed}
               ev={{ type: "approval", seq: 0, at: a.created_at, payload: { id: a.id, tool: a.tool, input: a.input, reason: a.reason, expires_at: a.expires_at } }} />)}
             {Object.entries(questions).map(([id, q]) => <div className="assistant-question" key={id}>
               <span>{q}</span>
-              <button type="button" className="btn btn-quiet" disabled={sending} aria-pressed={replyTo === id}
+              <button type="button" className="btn btn-quiet" disabled={sending || !state} aria-pressed={replyTo === id}
                 onClick={() => { setReplyTo(replyTo === id ? "" : id); draft.current?.focus(); }}>
                 {replyTo === id ? "取消回复" : "回复问题"}
               </button>
             </div>)}
           </div>}
-          {!isMock() && <div className="goal-tools goal-row">
+          {!isMock() && state && <div className="goal-tools goal-row">
             {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
-            <textarea ref={draft} rows={1} value={text} readOnly={sending} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
-              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
-              onChange={e => { if (!sending) { submission.dismiss(); setText(e.target.value); } }}
-              onKeyDown={e => sendOnEnter(e, send)} />
-            {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!sending && (!text.trim() || !!blocked || staleReply || models.incomplete || goal?.state === "paused")} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
+            <textarea ref={draft} rows={1} value={state ? text : ""} readOnly={sending} title="Enter 发送，Shift+Enter 换行" disabled={!state || (!ready && !isMock())}
+              placeholder={!state ? (stateErr ? "小刺状态未加载，请先点击上方重试" : "正在加载小刺状态…") : !ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
+              onChange={e => { if (state && !sending) { submission.dismiss(); setText(e.target.value); } }}
+              onKeyDown={e => { if (state) sendOnEnter(e, send); }} />
+            {err && <span role="alert" className="composer-err">{err}</span>}
+            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!state || (!sending && (!text.trim() || !!blocked || staleReply || models.incomplete || goal?.state === "paused"))} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
               {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
             {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
-            {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
+            {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对小刺状态与对话后再决定是否重试，避免重复提交。{sendError}</span>}
             {models.picker}
             {!blank && state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {state.ticket && <button type="button" aria-disabled={sending} disabled={!text.trim()} onClick={() => send("steer")}
@@ -557,10 +588,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           </div>
         </section>
         <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+          {!state && stateErr ? <div className="wall-empty">任务进度暂未加载，请点击上方重试。</div> : <Wall notes={notes} onPeek={onPeek} onChanged={changed} />}
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
-          <div className="role-board">
+          {!state && stateErr ? <div className="wall-empty">团队分工暂未加载，请点击上方重试。</div> : <div className="role-board">
             <div className="wall-title">协作成员 <span>{state?.roles?.length ?? 0}</span>
               <a href="#/agents?tab=resident">管理成员</a>
             </div>
@@ -581,7 +612,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             })}
             {!!state?.roles?.length && !openGoal && <button type="button" className="btn btn-ghost btn-sm" disabled={!!reviewIssue || !!goalIssue || !!text || !!replyTo || sending || state.busy}
               onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草协作任务</button>}
-          </div>
+          </div>}
         </section>
       </div>
     </div>
