@@ -63,9 +63,12 @@ export function Setup({ probes, links, selected }: {probes: Probes; links: Links
       {ready ? <><p>试试输入「读一下这个项目的 README，概括怎么启动，不要改文件」。确认工作区和模型后再发送。</p>
         <a href={links.agent}>新建会话 →</a></> :
         <ol><li>在执行电脑安装并登录 Codex、Claude Code 或 Antigravity CLI。</li>
-        <li>在 Hub 的 <code>config.yaml</code> 将 <code>node.enabled</code> 设为 <code>true</code>。只启用需要的工具，将 <code>node.workspaces</code> 中的路径改为本机可信 Git 项目。不要填整个用户目录。</li>
-        <li>只想新建任务？将 <code>node.outside.disabled</code> 设为 <code>true</code>，避免扫描其他会话。</li>
-        <li>等现有任务结束，重启 Hub，再点「重新检查」。</li></ol>}
+        <li>默认配置未改过时，无需编辑 YAML。等任务结束，在原终端按 Ctrl+C 停止原工作台。在安装目录运行下方命令，换成可信且已有提交的 Git 根目录。工具可换成 <code>claude</code> 或 <code>agy</code>。<br/>
+          <code>./bin/lifeagent -open -agent codex -project "/项目根目录"</code><br/>
+          每个项目和工具组合使用独立数据。重复命令继续，停止后用原启动方式返回原工作台。</li>
+        <li>仅已有自定义配置时，按手工方式接入。在 Hub 的 <code>config.yaml</code> 将 <code>node.enabled</code> 设为 <code>true</code>。只启用需要的工具，将 <code>node.workspaces</code> 中的路径改为本机可信 Git 项目。不要填整个用户目录。
+        只想新建任务？将 <code>node.outside.disabled</code> 设为 <code>true</code>，避免扫描其他会话。
+        等现有任务结束，重启 Hub，再点「重新检查」。</li></ol>}
       <a href={links.pair}>配对其他电脑</a>
     </details>
     <details open={selected === "channels"}>
