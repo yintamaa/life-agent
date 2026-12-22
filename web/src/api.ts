@@ -2,7 +2,7 @@ import { request, nativeEvents } from "./packages/phone";
 import type { Origin } from "./packages/origin";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
 import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
-import type { UsageReport } from "./packages/usage";
+import type { Quota, QuotaSource, QuotaTarget, UsageReport } from "./packages/usage";
 import type {
   AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
@@ -67,6 +67,10 @@ const searchDialogue = async ({ query, before, node }: DialogueRequest, signal: 
 export const api = {
   searchDialogue,
   usage: (signal: AbortSignal) => req<UsageReport>("/api/usage", { signal }),
+  quota: {
+    list: signal => req<QuotaTarget[]>("/api/usage/quota", { signal }),
+    read: (node, runtime, signal) => req<Quota>(`/api/usage/quota?node=${enc(node)}&runtime=${enc(runtime)}`, { signal }),
+  } satisfies QuotaSource,
   packs: () => req<PackOption[]>("/api/workflow-packs", { headers: admin }),
   previewPack: (request: PackRequest) => postJSON<PackPreview>("/api/workflow-packs/preview", request, admin),
   startPack: (request: PackRequest, key: string) => postJSON<WorkflowRun>("/api/workflow-packs/runs", request, { ...admin, "Idempotency-Key": key }),

@@ -62,6 +62,18 @@ final class PairingTests: XCTestCase {
         let closeOverview = web.buttons["关闭概览"].firstMatch
         XCTAssertTrue(closeOverview.waitForExistence(timeout: 10), web.debugDescription)
         closeOverview.tap()
+        func control(_ name: String) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        }
+        let usage = control("用量统计")
+        XCTAssertTrue(usage.waitForExistence(timeout: 20))
+        usage.tap()
+        web.buttons["套餐额度"].firstMatch.tap()
+        XCTAssertTrue(control("工具响应超时").waitForExistence(timeout: 10))
+        control("重试查询 Codex").tap()
+        XCTAssertTrue(control("剩余 0%").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("剩余 73%").exists)
+        web.buttons["关闭用量统计"].firstMatch.tap()
         // WebKit exposes this aria-haspopup="dialog" trigger as Other on some iOS versions.
         let more = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "更多页面")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)
@@ -75,9 +87,6 @@ final class PairingTests: XCTestCase {
         let create = web.buttons["新建会话"].firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 20))
         create.tap()
-        func control(_ name: String) -> XCUIElement {
-            web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        }
         let following = control("思考等级，工作台默认（高）")
         XCTAssertTrue(following.waitForExistence(timeout: 20))
         following.tap()

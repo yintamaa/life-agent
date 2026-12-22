@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChartColumn, RefreshCw, X } from "lucide-react";
 import { breakdown, count, groupNames, parts, price, sum, total, type Group, type Tokens, type Totals, type UsageReport } from "./stats";
+import { QuotaView, useQuota, type QuotaSource } from "./quota";
 import "./usage.css";
+export type { Quota, QuotaSource, QuotaTarget } from "./quota";
 
 export type { Tokens, UsageReport } from "./stats";
 
@@ -121,13 +123,13 @@ export function UsageView({ report, names }: { report: UsageReport; names: Recor
         <Composition stats={item}/>
       </details>)}
     </section>}
-    <p className="usage-note">按工作台所在电脑的时间统计平台任务回执，含缓存，未上报的部分不计入总量。原窗口和订阅剩余额度不在统计内。</p>
+    <p className="usage-note">按工作台所在电脑的时间统计平台任务回执，含缓存，未上报的部分不计入总量。原窗口的独立活动不计入。</p>
   </>;
 }
 
-type UsageSource = { load: (signal: AbortSignal) => Promise<UsageReport>; names: Record<string, string> };
+type UsageSource = { quota?: QuotaSource; load: (signal: AbortSignal) => Promise<UsageReport>; names: Record<string, string> };
 
-export function UsageButton({ load, names, className = "", label, renderDialog = panel => panel }: UsageSource & {
+export function UsageButton({ load, quota, names, className = "", label, renderDialog = panel => panel }: UsageSource & {
   className?: string; label?: string; renderDialog?: (panel: ReactNode) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -164,12 +166,14 @@ export function UsageButton({ load, names, className = "", label, renderDialog =
         onKeyDown={event => event.stopPropagation()}
         onCancel={event => { event.preventDefault(); close(); }}
         onClick={event => { if (event.target === event.currentTarget) close(); }}>
-        <UsagePanel load={load} names={names} onClose={close}/>
+        <UsagePanel load={load} quota={quota} names={names} onClose={close}/>
       </dialog>)}
   </>;
 }
 
-export function UsagePanel({ load, names, onClose }: UsageSource & { onClose?: () => void }) {
+export function UsagePanel({ load, quota, names, onClose }: UsageSource & { onClose?: () => void }) {
+  const [showQuota, setShowQuota] = useState(false);
+  const plans = useQuota(showQuota ? quota : undefined);
   const [report, setReport] = useState<UsageReport>();
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -199,16 +203,26 @@ export function UsagePanel({ load, names, onClose }: UsageSource & { onClose?: (
     document.addEventListener("visibilitychange", visible);
     return () => { controller?.abort(); document.removeEventListener("visibilitychange", visible); };
   }, [load, revision]);
-  return <section className="usage-panel" aria-label="用量统计" aria-busy={pending}>
+  const busy = showQuota ? plans.pending : pending;
+  const issue = showQuota ? plans.error : error;
+  return <section className="usage-panel" aria-label="用量统计">
     <div className="usage-line">
-      <h2>Token 用量</h2>
-      {report && <span>截至 {shortDate(report.as_of.slice(0, 10))} {report.as_of.slice(11, 16)}</span>}
-      <button type="button" disabled={pending} onClick={() => refresh(value => value + 1)}>
-        <RefreshCw size={14} aria-hidden/>{pending ? "读取中…" : error ? "重试" : "刷新"}
+      {quota ? <div className="usage-switch" role="group" aria-label="用量类型">
+        <button type="button" aria-pressed={!showQuota} onClick={() => setShowQuota(false)}>Token 用量</button>
+        <button type="button" aria-pressed={showQuota} onClick={() => setShowQuota(true)}>套餐额度</button>
+      </div> : <h2>Token 用量</h2>}
+      {!showQuota && report && <span>截至 {shortDate(report.as_of.slice(0, 10))} {report.as_of.slice(11, 16)}</span>}
+      <button type="button" disabled={busy} onClick={showQuota ? plans.refresh : () => refresh(value => value + 1)}>
+        <RefreshCw size={14} aria-hidden/>{busy ? "读取中…" : issue ? "重试" : "刷新"}
       </button>
       {onClose && <button type="button" aria-label="关闭用量统计" title="关闭用量统计" onClick={onClose}><X size={18} aria-hidden/></button>}
     </div>
-    {error && <p role="alert">{error}{report && " 仍显示上次结果。"}</p>}
-    {report && <UsageView report={report} names={names}/>}
+    {issue && <p role="alert">{issue}{!showQuota && report && " 仍显示上次结果。"}</p>}
+    {showQuota && !issue && (busy && !plans.rows.length
+      ? <p className="usage-note" role="status">正在获取工具列表…</p>
+      : <QuotaView rows={plans.rows} names={names} retry={plans.retry}/>)}
+    {report && <div className="usage-token-body" hidden={showQuota}>
+      <UsageView report={report} names={names}/>
+    </div>}
   </section>;
 }
