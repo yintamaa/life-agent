@@ -3,7 +3,6 @@
 .rail-top .usage-button { width: 32px; height: 32px; flex: none; color: var(--text-2); border-radius: 8px; }
 .rail-top .brand { min-width: 0; }
 .rail-top .brand-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tabbar .usage-button svg { height: 24px; }
 .agent-panel-bar .usage-button { display: none; }
 @media (max-width: 1100px) {
   .agent-panel-bar .usage-button { display: grid; width: 44px; height: 44px; color: var(--text-2); }
@@ -375,3 +374,14 @@
   .app .assistant-head .assistant-tabs .tab { padding-inline: 6px; }
   .app .assistant-chat .topic-toolbar { padding-block: 0; }
 }
+
+/* Keep the original route mounted for Back, with only the selected page reachable. */
+.app[data-tab-page] > :is(.main, .agent-panel) { display: none; }
+.app[data-tab-page] > .tabbar { order: 1; visibility: visible; }
+.app[data-tab-page] > .tab-page {
+  position: relative; inset: auto; display: flex; flex-direction: column;
+  flex: 1 1 0; min-height: 0; min-width: 0; width: auto; max-width: none;
+  height: auto; max-height: none; margin: 0; border: 0; border-radius: 0;
+  padding-block: env(safe-area-inset-top) 0; box-shadow: none; overflow-y: auto;
+}
+.app > .tab-page .modal-results { flex: 1; max-height: none; }

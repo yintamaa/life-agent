@@ -70,7 +70,11 @@ final class PairingTests: XCTestCase {
         }
         let usage = control("用量统计")
         XCTAssertTrue(usage.waitForExistence(timeout: 20))
+        web.buttons["会话"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["会话动态"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(usage.isHittable)
         usage.tap()
+        XCTAssertTrue(web.buttons["会话"].firstMatch.isHittable)
         web.buttons["套餐额度"].firstMatch.tap()
         XCTAssertTrue(control("工具响应超时").waitForExistence(timeout: 10))
         control("重试查询 Codex").tap()

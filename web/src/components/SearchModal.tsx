@@ -15,7 +15,8 @@ import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
 
 export type SearchMode = "消息" | "动态" | SessionFilter;
 
-export function SearchModal({ position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, openMatch, activity }: {
+export function SearchModal({ inline, position, remember, onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen, openMatch, activity }: {
+  inline: boolean;
   position?: PickerPosition;
   remember: (value: PickerPosition) => void;
   onNew: (href?: string) => void;
@@ -29,21 +30,22 @@ export function SearchModal({ position, remember, onNew, mode, setMode, onClose,
   onOpen: (id: string) => void;
   openMatch: (id: string, seq: number) => void;
 }) {
-  const browseByTouch = window.matchMedia("(pointer: coarse)").matches;
+  const browseByTouch = inline || window.matchMedia("(pointer: coarse)").matches;
   const drafts = useNewDrafts();
   const browsing = mode !== "消息" && mode !== "动态";
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    if (inline) return;
     const el = dialog.current!;
     el.showModal();
     if (!browseByTouch) el.querySelector("input")?.focus();
     return () => el.close();
-  }, [browseByTouch]);
-  return <dialog className="modal session-search" ref={dialog} aria-label={tr("搜索会话与消息")}
+  }, [browseByTouch, inline]);
+  return <dialog open={inline || undefined} className={inline ? "modal session-search tab-page" : "modal session-search"} ref={dialog} aria-label={tr("搜索会话与消息")}
     onKeyDown={e => {
       if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); onClose(); }
     }}
-    onCancel={onClose} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    onCancel={onClose} onMouseDown={e => { if (!inline && e.target === e.currentTarget) onClose(); }}>
     <div className="session-tabs">
       <button aria-pressed={browsing} onClick={() => setMode("最近")}>{tr("会话")}</button>
       <button aria-pressed={mode === "动态"} onClick={() => setMode("动态")}>{tr("会话动态")}</button>

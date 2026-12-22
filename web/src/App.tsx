@@ -14,7 +14,7 @@ import { WorkdayReminder } from "./components/InboxPriorities";
 import { prepareDraft } from "./packages/priority";
 import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
-import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
+import { ChartColumn, MessagesSquare, Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, req, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
@@ -29,8 +29,8 @@ import { MessagesPage } from "./components/MessagesPage";
 import type { PickerPosition } from "./components/SessionList";
 import { SearchModal, type SearchMode } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
-import { UsageShortcut } from "./components/UsageShortcut";
-import { isLead } from "./lib/task";
+import { UsagePanel } from "./packages/usage";
+import { isLead, RUNTIME_LABEL } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
@@ -109,7 +109,7 @@ export default function App() {
   const pages = navigationTabs(null).filter(tab => tab.key !== "settings");
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
-  const restorePicker = (): SearchMode | null => history.state?.sessionPicker
+  const restorePicker = (): SearchMode | "用量" | null => history.state?.workbenchTab === "usage" ? "用量" : history.state?.sessionPicker
     ? history.state.sessionActivity ? "动态" : "最近" : null;
   const [search, setSearch] = useState(restorePicker);
   const switchSearch = (mode: SearchMode) => {
@@ -122,13 +122,24 @@ export default function App() {
   // full-screen picker its own entry without replacing the underlying route.
   // Keep only the latest return position in memory. Don't persist search terms in URLs or history.
   const [returnTo, setReturnTo] = useState<{ key: number; position: PickerPosition }>();
-  const browseSessions = () => {
-    if (matchMedia("(pointer: coarse)").matches && !history.state?.sessionPicker)
-      history.pushState({ ...history.state, sessionPicker: Date.now() }, "");
-    setSearch("最近");
+  // Both tabs share one Back step. Keep the underlying editor mounted.
+  const tabPage = search && history.state?.workbenchTab;
+  const openTab = (tab: "usage" | "sessions") => {
+    if (tabPage === tab) return;
+    const usage = tab === "usage";
+    const state = { ...history.state, workbenchTab: tab,
+      sessionPicker: usage ? undefined : Date.now(), sessionActivity: false };
+    if (tabPage) history.replaceState(state, "");
+    else history.pushState(state, "");
+    setSearch(usage ? "用量" : "最近");
+  };
+  const leaveTab = (next: () => void) => {
+    if (!tabPage) return next();
+    afterDismiss.current = next;
+    history.back();
   };
   const closeSearch = () => {
-    if (history.state?.sessionPicker) history.back();
+    if (history.state?.sessionPicker || history.state?.workbenchTab) history.back();
     else setSearch(null);
   };
   useEffect(() => {
@@ -232,7 +243,7 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
-        if (history.state?.sessionPicker) return history.back();
+        if (history.state?.sessionPicker || history.state?.workbenchTab) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
     };
@@ -343,10 +354,11 @@ export default function App() {
   };
   const newSession = () => openDraft();
   const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
+  const activeTab = tabPage || (session || route === "new" ? "sessions" : currentExtra ? "more" : route);
   const fixedTitle = route === "personal" ? currentExtra?.label : undefined;
   return (
     <PairingURL.Provider value={pairing}>
-    <div className={peek ? "app has-panel" : "app"}
+    <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
         // Inline setup links need the same return path as the sidebar.
         if (route === "settings" || event.defaultPrevented || event.button ||
@@ -413,8 +425,8 @@ export default function App() {
       ))}
       <nav className="tabbar" aria-label={tr("主导航")}>
         {tabs.filter(tab => primary.includes(tab.key)).map(({ key, label, icon: Icon, badge, alert }) => (
-          <button key={key} className={`tabbar-item${route === key ? " is-active" : ""}`} aria-current={route === key ? "page" : undefined}
-            onClick={() => navigate(key)}>
+          <button key={key} className={`tabbar-item${activeTab === key ? " is-active" : ""}`} aria-current={activeTab === key ? "page" : undefined}
+            onClick={() => leaveTab(() => navigate(key))}>
             <span className="tabbar-icon">
               <Icon size={20} strokeWidth={1.8} />
               {badge ? <span className={`tabbar-badge${alert ? " is-alert" : ""}`}>{badge > 99 ? "99+" : badge}</span> : null}
@@ -422,12 +434,16 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={browseSessions}>
-          <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
+        <button className={`tabbar-item${activeTab === "sessions" ? " is-active" : ""}`} aria-current={activeTab === "sessions" ? "page" : undefined} onClick={() => openTab("sessions")}>
+          <span className="tabbar-icon"><MessagesSquare size={20} strokeWidth={1.8} /></span>
           <span>{tr("会话")}</span>
         </button>
-        <UsageShortcut tab/>
-        <button className={`tabbar-item${currentExtra ? " is-active" : ""}`} aria-label={tr("更多页面")} aria-haspopup="dialog" aria-expanded={more} onClick={openMore}>
+        <button className={`tabbar-item${activeTab === "usage" ? " is-active" : ""}`} aria-label={tr("用量统计")}
+          aria-current={activeTab === "usage" ? "page" : undefined} onClick={() => openTab("usage")}>
+          <span className="tabbar-icon"><ChartColumn size={20} strokeWidth={1.8}/></span>
+          <span>{tr("用量")}</span>
+        </button>
+        <button className={`tabbar-item${activeTab === "more" ? " is-active" : ""}`} aria-label={tr("更多页面")} aria-haspopup="dialog" aria-expanded={more} onClick={openMore}>
           <span className="tabbar-icon"><Grid2X2 size={20}/>{!!extraBadge && <span className="tabbar-badge">{extraBadge}</span>}</span>
           <span>{tr("更多")}</span>
         </button>
@@ -435,15 +451,17 @@ export default function App() {
       {more && <ActionDialog title={tr("更多页面")} className="more-pages" busy={false} onDismiss={() => closeMore()}>
         <header><strong>{tr("工作台")}</strong><button aria-label={tr("关闭")} onClick={() => closeMore()}><X size={18}/></button></header>
         <nav>{extra.map(({ key, icon: Icon, label, badge }) =>
-          <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => closeMore(() => navigate(key))}>
+          <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => closeMore(() => leaveTab(() => navigate(key)))}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
           </button>)}
-          <button onClick={() => closeMore(() => setSearch("消息"))}><Search size={19}/>{tr("搜索消息")}</button>
+          <button onClick={() => closeMore(() => leaveTab(() => setSearch("消息")))}><Search size={19}/>{tr("搜索消息")}</button>
         </nav>
         <PhoneActions approvals={approvals} onReload={() => closeMore()}/>
-        <button className="rail-create" onClick={() => closeMore(newSession)}><Plus size={18}/>{latestDraft ? tr("继续草稿") : tr("新建会话")}</button>
+        <button className="rail-create" onClick={() => closeMore(() => leaveTab(newSession))}><Plus size={18}/>{latestDraft ? tr("继续草稿") : tr("新建会话")}</button>
       </ActionDialog>}
-      {search && <SearchModal
+      {search === "用量" ? <main className="usage-dialog tab-page">
+        <UsagePanel load={api.usage} quota={api.quota} names={RUNTIME_LABEL} onClose={closeSearch}/>
+      </main> : search && <SearchModal inline={!!tabPage}
         position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}
         remember={position => {
           if (position.dialogue && !history.state?.sessionPicker) {

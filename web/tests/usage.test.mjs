@@ -10,7 +10,7 @@ const row = { day: days[29], hour: 5, runtime: "codex", model: "model", workspac
   input_tokens: 15, output_tokens: 3, cached_input_tokens: 8, cache_write_input_tokens: 2,
   records: 2, reported: 1, priced: 1, cost_usd: 0.0012 };
 
-test("侧栏、手机底栏和窄屏预览直接打开同一用量浮层，未打开时不读取", async context => {
+test("侧栏和预览用浮层，手机底栏直接进入用量页，未打开时不读取", async context => {
   const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   context.after(() => server.close());
@@ -26,7 +26,12 @@ test("侧栏、手机底栏和窄屏预览直接打开同一用量浮层，未�
   assert.match(render("用量"), /<span>用量<\/span>/);
   const source = path => readFileSync(new URL(`../src/${path}.tsx`, import.meta.url), "utf8");
   assert.match(source("components/Sidebar"), /className="rail-top"[^]*?<UsageShortcut\s*\/>[^]*?className="rail-search"/);
-  assert.match(source("App"), /className="tabbar"[^]*?<UsageShortcut tab\s*\/>[^]*?aria-label=\{tr\("更多页面"\)\}/);
+  const app = source("App");
+  const tabs = app.split('className="tabbar"')[1].split("</nav>")[0];
+  assert.match(tabs, /openTab\("sessions"\)[^]*?<MessagesSquare [^]*?openTab\("usage"\)[^]*?<ChartColumn /);
+  assert.doesNotMatch(tabs, /<Search |<UsageShortcut/);
+  assert.match(app, /className="usage-dialog tab-page"[^]*?<UsagePanel [^]*?<SearchModal inline=/);
+  assert.match(source("components/SearchModal"), /if \(inline\) return;[^]*?el.showModal\(\)/);
   assert.match(source("components/AgentPanel"), /className="agent-panel-bar"[^]*?<UsageShortcut\s*\/>/);
 });
 
