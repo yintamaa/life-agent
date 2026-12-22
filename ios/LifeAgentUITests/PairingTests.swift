@@ -131,6 +131,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["普通设备权限"].exists)
         app.buttons["完成"].firstMatch.tap()
         web.buttons["关闭"].firstMatch.tap()
+        web.buttons["会话"].firstMatch.tap()
         let create = web.buttons["新建会话"].firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 20))
         create.tap()
@@ -168,6 +169,8 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(changed.waitForExistence(timeout: 10))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
         web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["会话动态"].firstMatch.waitForExistence(timeout: 10))
+        web.buttons["关闭搜索"].firstMatch.tap()
         // Read a real task through the paired HTTPS transport and bridge.
         let messages = web.buttons["消息"]
         XCTAssertTrue(messages.waitForExistence(timeout: 35), app.debugDescription)

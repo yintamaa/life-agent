@@ -16,7 +16,7 @@ struct WelcomeView: View {
     @State private var relay = ""
     @State private var custom = false
     @State private var retry: Invite?
-    @State private var link: Link?
+    @State private var link: LifeCore.Link?
     @State private var deadline = Date()
     @State private var reconnecting = false
     @State private var manualHint = false
