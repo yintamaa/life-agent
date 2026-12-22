@@ -26,9 +26,11 @@ type Peer struct {
 type Request struct {
 	Peer
 	Key, Verify string
+	Limited     bool `json:",omitempty"`
 	Until       time.Time
 }
 type book struct {
+	Managed                       bool `json:",omitempty"`
 	Private                       bool `json:",omitempty"` // explicitly selected for existing relay-only peers
 	Auto                          bool `json:",omitempty"`
 	LANHost                       string
@@ -40,17 +42,18 @@ type book struct {
 }
 type state struct {
 	sync.Mutex
-	file    string
-	id      pairing.Identity
-	data    book
-	pending map[string]Request
+	file           string
+	defaultAddress string
+	id             pairing.Identity
+	data           book
+	pending        map[string]Request
 }
 
 func open(dir, role string) (*state, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	s := &state{file: filepath.Join(dir, role+"-pairing.json"), pending: map[string]Request{}}
+	s := &state{defaultAddress: defaultRelay(), file: filepath.Join(dir, role+"-pairing.json"), pending: map[string]Request{}}
 	b, err := os.ReadFile(s.file)
 	if os.IsNotExist(err) {
 		err = s.save(book{Seed: pairing.NewSeed(), Code: pairing.Code(), Peers: map[string]Peer{}})
@@ -99,12 +102,13 @@ func (s *state) prune() {
 	}
 }
 func (s *state) request(p Peer, verify string) Request {
-	q := Request{p, rand.Text(), verify, time.Now().Add(2 * time.Minute)}
+	q := Request{Peer: p, Key: rand.Text(), Verify: verify, Until: time.Now().Add(2 * time.Minute)}
 	s.pending[q.Key] = q
 	return q
 }
 
 type Action struct {
+	UseDefault                    bool
 	EnablePaths                   bool // explicit private access when setting up a relay
 	Single                        bool
 	Manage                        bool
@@ -112,6 +116,8 @@ type Action struct {
 	Relay                         bool
 }
 type View struct {
+	DefaultRelay                              string `json:",omitempty"`
+	Managed                                   bool   `json:",omitempty"`
 	Checks                                    []pairing.Check
 	Auto                                      bool
 	Network                                   *Network

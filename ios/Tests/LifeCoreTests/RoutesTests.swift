@@ -31,10 +31,39 @@ final class RoutesTests: XCTestCase {
         XCTAssertThrowsError(try Invite("123456789"))
     }
 
+    func testRelayInvitationAndPinnedPolling() throws {
+        var doc = ["Code": "123456789", "Pin": pin, "Node": String(repeating: "b", count: 64),
+                   "Relay": paths.relay + "/"]
+        func qr() throws -> String {
+            Invite.relayPrefix + (try JSONEncoder().encode(doc)).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+        }
+        let fresh = try Invite(qr())
+        XCTAssertEqual(fresh, try Invite(qr(), qr: true))
+        XCTAssertEqual(fresh.routes, Routes(relay: paths.relay))
+        XCTAssertEqual(fresh.relayKey, pin)
+        let typed = try Invite("123-456 789", relay: paths.relay)
+        XCTAssertNotEqual(typed.relayKey, pin)
+        XCTAssertEqual(fresh, Invite(verified: typed, pin: pin))
+        XCTAssertThrowsError(try Invite(qr() + "="))
+        for (key, value) in ["Code": "12345678", "Pin": "bad", "Node": "", "Relay": "https://x@relay.example.org"] {
+            let old = doc[key]
+            doc[key] = value
+            XCTAssertThrowsError(try Invite(qr()))
+            doc[key] = old
+        }
+    }
+
     func testTrustedOriginsAndLegacyMigration() throws {
         for bad in ["http://relay.example.org", "https://example.org:0", "https://example.org:65536",
+                    "https://中继.example", "https://a_b.example", "https://-bad.example", "https://example..org",
+                    "https://host/%2f", "https://[::1%25lo0]",
                     "https://example.org:", "https://a@host", "https://host/path", "https://host?x", "https://host#x"] {
             XCTAssertThrowsError(try Invite("123456789", relay: bad), bad)
+        }
+        for root in ["https://[::1]:443", "https://127.0.0.1:8443", "https://r-2.example.org"] {
+            XCTAssertEqual(Routes.relayRoot(root)?.absoluteString, root)
         }
         XCTAssertFalse(Routes(lan: "https://example.org:32160").valid)
         XCTAssertFalse(Routes(lan: paths.tailscale).valid)
@@ -65,9 +94,13 @@ final class RoutesTests: XCTestCase {
         }
         XCTAssertTrue(denied.revoked)
         XCTAssertNil(denied.active)
+        XCTAssertTrue(denied.guidance.contains("重新配对"))
+        XCTAssertTrue(report.guidance.contains("中继可用"))
         XCTAssertEqual(denied.checks.map(\.state), [.revoked, .revoked, .revoked])
         let single = await LinkReport.probe(Routes(relay: paths.relay)) { path, _ in PathCheck(path: path, state: .online) }
         XCTAssertEqual(single.active, .relay)
+        XCTAssertTrue(single.guidance.contains("正在使用公网中继"))
+        XCTAssertTrue(single.guidance.contains("启用直连"))
         XCTAssertEqual(single.checks.map(\.state), [.missing, .missing, .online])
         XCTAssertEqual(single.authorizationLost().checks.map(\.state), [.missing, .missing, .revoked])
     }

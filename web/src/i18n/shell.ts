@@ -295,7 +295,7 @@ export const shell = {
   "浏览器暂时连不上工作台，请检查网络和电脑。恢复后会自动重试。": "Can’t reach the workspace. Check your network and computer. We’ll retry automatically.",
   "正在读取…": "Loading…",
   "浏览器已连接 ·": "Browser connected ·",
-  "浏览器沿用当前网址。以下是 Hub 的接入自测，已配对的电脑节点和手机 App 会自动选择线路。": "The browser keeps its current address. These are the Hub’s own checks. Paired computers and phones select a connection automatically.",
+  "浏览器沿用当前网址。以下是 Hub 的接入自测。要确认跨网连接，请用手机流量在 App 的「手机设置 → 连接状态」点「立即检测」。": "The browser uses its current address. These checks run on the Hub. To test remote access, switch to mobile data and tap Check now under Phone settings → Connection status in the app.",
   "Hub 暂未提供连接状态，请在电脑上检查工作台版本。": "This Hub hasn’t reported connection status. Check the workspace version on your computer.",
   "检测中…": "Checking…",
   "刷新状态": "Refresh status",

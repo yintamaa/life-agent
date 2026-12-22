@@ -7,12 +7,12 @@ public enum PhoneError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidCode: return "请核对 12 位配对码，或输入 9 位匹配码和中继 HTTPS 地址。"
+        case .invalidCode: return "请核对 12 位配对码、9 位匹配码或完整跨网邀请。"
         case .identity: return "无法核实工作台身份。请在自己的电脑上重新生成配对码。"
         case .expired: return "配对码错误或已过期，请在电脑重新生成。"
         case .rateLimit: return "尝试过于频繁，请稍后重试。"
         case .cancelled: return "配对已取消或等待超时，请重新发起。"
-        case .authorization: return "这台手机的授权已失效，请重新配对。"
+        case .authorization: return "这台手机的授权已失效。请在电脑工作台右上角打开「设备配对」，重新生成配对码或跨网邀请。"
         case .network: return "连不上电脑。请在电脑「设备配对」检查连接状态，保持工作台开启后重试。"
         case .storage: return "无法安全保存配对，请解锁手机后重试。"
         case .malformed: return "工作台返回了无法识别的响应，请检查电脑端版本。"
@@ -30,7 +30,7 @@ func isHexKey(_ value: String) -> Bool {
 }
 
 // Wire format defined by pkg/pairing. A typed code locates a listener.
-// Only a QR invite carries the expected public-key digest.
+// Scanned and pasted invitations carry the expected public-key digest.
 public struct Invite: Equatable, Sendable {
     public let code: String
     public let origin: URL
@@ -38,7 +38,23 @@ public struct Invite: Equatable, Sendable {
     private let advertised: Routes?
     public var routes: Routes { advertised ?? Routes(origin: origin) }
     var relayKey: String {
-        code.count == 9 ? digest(Data(("life-agent:phone:" + code).utf8)) : pin ?? ""
+        if let pin { return pin }
+        return code.count == 9 ? digest(Data(("life-agent:phone:" + code).utf8)) : ""
+    }
+    public static let relayPrefix = "life-agent:pair:3:"
+
+    public static func matchCode(_ text: String) -> String? {
+        let digits = text.trimmingCharacters(in: .whitespacesAndNewlines).filter { $0 != " " && $0 != "-" }
+        return digits.utf8.count == 9 && digits.utf8.allSatisfy { (48...57).contains($0) } ? digits : nil
+    }
+
+    // A typed code is consumed at approval. Poll and cancel using the
+    // identity verified by the first TLS exchange, even after reconnect.
+    init(verified invite: Invite, pin: String) {
+        code = invite.code
+        origin = invite.origin
+        advertised = invite.advertised
+        self.pin = pin
     }
     private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
     private static let networks: [(UInt64, UInt64)] = [
@@ -47,17 +63,35 @@ public struct Invite: Equatable, Sendable {
 
     public init(_ text: String, qr: Bool = false, relay: String = "") throws {
         var raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard raw.utf8.count <= 2048, raw.utf8.allSatisfy({ $0 < 128 }) else { throw PhoneError.invalidCode }
+        guard text.utf8.count <= 2048, raw.utf8.allSatisfy({ $0 < 128 }) else { throw PhoneError.invalidCode }
         let prefix = "life-agent:pair:2:"
+        func decode(_ prefix: String) throws -> Data {
+            var encoded = String(raw.dropFirst(prefix.count))
+            guard encoded.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+                (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { throw PhoneError.invalidCode }
+            encoded = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
+            guard let bytes = Data(base64Encoded: encoded) else { throw PhoneError.invalidCode }
+            return bytes
+        }
+        if raw.hasPrefix(Self.relayPrefix) {
+            struct Envelope: Decodable { let Code, Pin, Node, Relay: String }
+            let bytes = try decode(Self.relayPrefix)
+            guard let item = try? JSONDecoder().decode(Envelope.self, from: bytes),
+                  Self.matchCode(item.Code) == item.Code, isHexKey(item.Pin), isHexKey(item.Node),
+                  let address = Routes.relayRoot(item.Relay) else { throw PhoneError.invalidCode }
+            code = item.Code
+            origin = address
+            pin = item.Pin
+            advertised = Routes(relay: address.absoluteString)
+            return
+        }
         if qr && raw.hasPrefix(prefix) {
             struct Header: Decodable { let Code, Pin: String }
-            var encoded = String(raw.dropFirst(prefix.count)).replacingOccurrences(of: "-", with: "+")
-                .replacingOccurrences(of: "_", with: "/")
-            encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
-            guard let bytes = Data(base64Encoded: encoded),
-                  let header = try? JSONDecoder().decode(Header.self, from: bytes), isHexKey(header.Pin),
+            let bytes = try decode(prefix)
+            guard let header = try? JSONDecoder().decode(Header.self, from: bytes), isHexKey(header.Pin),
                   let routes = try? JSONDecoder().decode(Routes.self, from: bytes), routes.valid,
-                  let typed = try? Invite(header.Code), typed.code.count == 12,
+                  header.Code.utf8.count <= 24, let typed = try? Invite(header.Code), typed.code.count == 12,
                   [routes.lan, routes.tailscale].contains(typed.origin.absoluteString) else { throw PhoneError.invalidCode }
             code = typed.code
             origin = typed.origin
@@ -65,8 +99,7 @@ public struct Invite: Equatable, Sendable {
             advertised = routes
             return
         }
-        let digits = raw.replacingOccurrences(of: " ", with: "")
-        if !qr, digits.count == 9, digits.utf8.allSatisfy({ (48...57).contains($0) }) {
+        if !qr, let digits = Self.matchCode(raw) {
             guard let address = Routes.relayRoot(relay.trimmingCharacters(in: .whitespacesAndNewlines)) else {
                 throw PhoneError.invalidCode
             }

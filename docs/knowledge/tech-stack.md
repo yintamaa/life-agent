@@ -218,7 +218,13 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 [TASK-136](../../tasks/context/TASK-136.md) 在同一包提供 `Routes`、`MultiInvite.QR()`、`CheckRoutes(ctx, routes, probe)` 与 `Preferred(checks)`。宿主设截止时间，并行执行只读、核实对端身份的探测。局域网、Tailscale、中继按此顺序选择。明确撤销后不换路绕过。节点在已认证的 `probe` 中获得地址，手机在固定 Hub 公钥并出示凭据后用 `GET /link/routes` 读取。常规浏览器的 `GET /api/device/info` 只带公开状态摘要。版本 1 二维码与 12 位码仍可直连。版本 2 使用 `life-agent:pair:2:` 和无填充的 Base64URL JSON，字段为 `Code`、`Pin`、`LAN`、`Tailscale`、`Relay`，不带注册密钥、永久码和设备凭据。
 
-手机手输 9 位匹配码时用 `pairing.PhoneRoute(code)` 查找手机配对通道，配对后使用已固定的手机服务公钥指纹。中继只传二进制帧。手机侧桥接仅绑定临时回环地址，系统 HTTPS 客户端核验隧道内的 Hub 证书与指纹，外层 WSS 验证中继域名。Hub 只在用户开启的私网接口接收连接，自动添加 Tailscale 时需核实本机客户端或接口，不能仅凭共享地址段判断。macOS 上只给探测子进程传入 [`TAILSCALE_BE_CLI=1`](https://tailscale.com/docs/reference/tailscale-cli?tab=macos)，使没有终端的后台进程也能调用内置命令行。旧配置保留单接口，前往「设备配对」启用其他直连。参见[配对与恢复](../pairing.md)。
+[TASK-143](../../tasks/context/TASK-143.md) 增加跨网邀请。Go 入口 `pairing.RelayInvite{Code: code, Pin: phonePin, Node: nodeID, Relay: origin}.QR()`，读取用 `pairing.ParseRelayInvite(text)`。协议前缀 `life-agent:pair:3:` 后是无填充的 URL 安全 Base64，负载为四个字符串。9 位码是限时路由，两个指纹分别绑定手机和电脑的既有身份。Kotlin 和 Swift 的 `Invite` 同时支持扫码与粘贴。二维码不携带长期匹配码、私网地址、授权或注册密钥。原有直连二维码和已保存身份按原协议恢复。
+
+`pairing.DefaultRelay()` 只读取构建时的 `pkg/pairing/default-relay.txt`。Android 在 Gradle 校验后注入 BuildConfig，iOS 从同一资源读取。Go 宿主可用 `LIFEAGENT_DEFAULT_RELAY` 覆盖待选服务。读取和选择线路不代表启用。电脑点击启用时提交 `Op=relay`、`UseDefault=true` 和界面显示的精确地址。宿主验证匹配并持久化，明确停用后清除。跨网发码提交 `Op=invite` 和 `Relay=true`，`Network.Ready` 表示往返自测和两个临时路由均已就绪。`pkg/pairpanel.Page(routes)` 只渲染页面，宿主提供本机权限控制、邀请期限和接入状态。
+
+`pairlink.ManagedRelay()` 和 `pairlink.Relay(secret)` 是互斥的服务模式。前者用 `Identity.Register` 和 `Registration.Owner` 验证与本次挑战、路由绑定的登记响应，后者保留密钥登记。外层使用已有 WebSocket 包，Go 协议包仍仅依赖标准库。代理、来源限流、部署容量和运行时授权属于宿主，见[部署说明](../../deploy/relay/README.md#提供默认中继)。仅有登记成功时不能承诺手机可达。先做完整手机 TLS 回环自测，再在真实手机网络上验证。
+
+手机手输 9 位匹配码时用 `pairing.PhoneRoute(code)` 查找手机配对通道，首次核对请求取得身份后，查询、取消和工作台连接都改用已固定的手机服务公钥指纹。中继在登记和会合后只转发二进制帧。手机侧桥接仅绑定临时回环地址，系统 HTTPS 客户端核验隧道内的 Hub 证书与指纹，外层 WSS 验证中继域名。Hub 只在用户开启的私网接口接收连接，自动添加 Tailscale 时需核实本机客户端或接口，不能仅凭共享地址段判断。macOS 上只给探测子进程传入 [`TAILSCALE_BE_CLI=1`](https://tailscale.com/docs/reference/tailscale-cli?tab=macos)，使没有终端的后台进程也能调用内置命令行。旧配置保留单接口，前往「设备配对」启用其他直连。参见[配对与恢复](../pairing.md)。
 
 电脑配对页的 `View.ShortID` 取该端证书指纹前 10 个十六进制字符，便于用户对照同名目标。授权和切换仍使用完整身份，九位匹配码只用于首次找路。两个 Hub 可使用同一中继地址。切换前先探测已授权的目标，探测失败时保留当前连接。中继可部署在支持 WebSocket 的 HTTPS 隧道后，仅转发 `/link/wait` 和 `/link/join`。公网试用范围见 [TASK-109](../../tasks/context/TASK-109.md)。
 

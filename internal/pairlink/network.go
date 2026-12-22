@@ -184,7 +184,7 @@ func (h *Hub) reconcile(ips []string) {
 	}
 	if current := h.routes(); previous != current {
 		h.lan.checks = nil
-		if h.lan.code != "" {
+		if h.lan.code != "" && !h.relayOnly() {
 			bound, _, err := pairing.ParseInvite(h.lan.code)
 			if err != nil || current.Address(pairing.IPPath(bound.Addr().String())) != "https://"+bound.String() {
 				h.endInvite()
@@ -237,14 +237,14 @@ func (h *Hub) networkLoop() {
 		}
 		h.Lock()
 		h.lan.tail = tail
-		if h.hasLANPeer() || h.lan.code != "" {
+		if h.hasLANPeer() || h.lan.code != "" && !h.relayOnly() {
 			h.reconcile(ips)
 		}
 		routes, pin := h.routes(), h.lan.pin
 		h.Unlock()
 		ctx, cancel := context.WithTimeout(h.ctx, 6*time.Second)
 		checks := pairing.CheckRoutes(ctx, routes, func(ctx context.Context, p pairing.Path, addr string) error {
-			return checkPhoneTLS(ctx, p, addr, pin)
+			return h.checkPhoneTLS(ctx, p, addr, pin)
 		})
 		cancel()
 		h.Lock()
@@ -265,12 +265,18 @@ func (h *Hub) relayStatus() string {
 	if h.data.Address == "" {
 		return "未启用中继"
 	}
-	keys := []string{h.id.ID, h.data.Code}
+	keys := []string{h.id.ID}
+	if !h.data.Managed {
+		keys = append(keys, h.data.Code)
+	}
 	if h.lan.app != nil {
 		if h.lan.pin == "" {
 			return "无法读取手机配对身份，请检查工作台存储"
 		}
-		keys = append(keys, h.lan.pin, pairing.PhoneRoute(h.data.Code))
+		keys = append(keys, h.lan.pin)
+		if !h.data.Managed {
+			keys = append(keys, pairing.PhoneRoute(h.data.Code))
+		}
 	}
 	status := "中继在线"
 	for _, key := range keys {
@@ -282,6 +288,20 @@ func (h *Hub) relayStatus() string {
 		}
 	}
 	return status
+}
+
+// Registration alone cannot tell whether the proxy forwards joins and
+// inner TLS. Require a recent successful round trip before showing a code.
+func (h *Hub) relayUsable() bool {
+	if h.relayStatus() != "中继在线" {
+		return false
+	}
+	for _, c := range h.lan.checks {
+		if c.Kind == pairing.Relay {
+			return c.State == "online" && c.CheckedAt > time.Now().Unix()-55
+		}
+	}
+	return false
 }
 
 // ConnectionChecks is the read-only summary for an authenticated browser.
@@ -322,7 +342,7 @@ func (h *Hub) hubChecks(status string) []pairing.Check {
 			if path == pairing.LAN || h.lan.tail != "" {
 				c.State = "idle"
 			}
-			if (h.hasLANPeer() || h.lan.code != "") && (pairing.IPPath(h.data.LANHost) == path ||
+			if (h.hasLANPeer() || h.lan.code != "" && !h.relayOnly()) && (pairing.IPPath(h.data.LANHost) == path ||
 				h.data.Auto && (path == pairing.LAN || h.lan.tail != "")) {
 				c.State, c.Note = "offline", h.lan.problem
 			}
@@ -431,7 +451,7 @@ func (h *Hub) phoneRequest(w http.ResponseWriter, r *http.Request, path pairing.
 
 // Check a real TLS round trip back to our own private listener or phone relay.
 // Pin before sending anything. No bearer token or management request is used.
-func checkPhoneTLS(ctx context.Context, path pairing.Path, addr, pin string) error {
+func (h *Hub) checkPhoneTLS(ctx context.Context, path pairing.Path, addr, pin string) error {
 	t := &http.Transport{DisableKeepAlives: true}
 	defer t.CloseIdleConnections()
 	t.DialTLSContext = func(ctx context.Context, network, hostport string) (net.Conn, error) {
@@ -441,7 +461,7 @@ func checkPhoneTLS(ctx context.Context, path pairing.Path, addr, pin string) err
 		}
 		var raw net.Conn
 		if path == pairing.Relay {
-			c, err := dial(ctx, addr, "/link/join", pin, "")
+			c, err := h.dialRelay(ctx, addr, "/link/join", pin, "")
 			if err != nil {
 				return nil, err
 			}

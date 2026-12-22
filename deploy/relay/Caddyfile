@@ -26,7 +26,9 @@ https://{$LIFEAGENT_RELAY_HOST} {
 		path /link/wait /link/join
 	}
 	handle @relay {
-		reverse_proxy 127.0.0.1:7790
+		reverse_proxy 127.0.0.1:7790 {
+			header_up X-Real-IP {http.request.remote.host}
+		}
 	}
 	handle {
 		respond 404

@@ -1,0 +1,1 @@
+# Set one public HTTPS origin only after verifying the operator's managed relay.

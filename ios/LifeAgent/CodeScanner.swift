@@ -19,7 +19,7 @@ struct CodeScanner: View {
                 Button("取消") { completed = true; dismiss() }.padding().frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
                 Text("请扫描电脑工作台显示的配对码")
-                Button("输入 Hub 配对码") { complete(nil) }.padding()
+                Button("输入配对码或粘贴邀请") { complete(nil) }.padding()
             }.foregroundStyle(.white).shadow(radius: 4)
         }
         .task {
