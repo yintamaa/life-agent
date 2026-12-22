@@ -263,8 +263,17 @@ test("a revealed thread follows new rows only if the reader was at the bottom", 
   doc.dispatchEvent(new Event("visibilitychange"));
   assert.equal(el.scrollTop,1300);
 
+  // A thumbnail changes the scrollable content without resizing the viewport.
+  el.scrollHeight = 1800;
+  el.dispatchEvent(new Event("scroll"));
+  assert.equal(follow.current,true);
+  el.dispatchEvent(new Event("load"));
+  assert.equal(el.scrollTop,1800);
   el.scrollTop = 180;
   el.dispatchEvent(new Event("scroll"));
+  el.scrollHeight = 1540;
+  el.dispatchEvent(new Event("load"));
+  assert.equal(el.scrollTop,180);
   el.clientHeight = el.scrollHeight = 0;
   el.dispatchEvent(new Event("scroll"));
   el.clientHeight = 300;
@@ -280,5 +289,6 @@ test("a revealed thread follows new rows only if the reader was at the bottom", 
   assert.equal(resize,undefined);
   el.scrollHeight = 1800;
   doc.dispatchEvent(new Event("visibilitychange"));
+  el.dispatchEvent(new Event("load"));
   assert.equal(el.scrollTop,1600);
 });

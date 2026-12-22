@@ -143,26 +143,46 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
   };
 }
 
+// Shared by the paged message list and the live session observer.
+export function createTailTracker(follow: { current: boolean }, threshold: number) {
+  let previousTop = 0;
+  function align(el: HTMLElement) {
+    if (follow.current && !el.ownerDocument.hidden && el.clientHeight) {
+      el.scrollTop = el.scrollHeight;
+      previousTop = el.scrollTop;
+    }
+  }
+  function scroll(el: HTMLElement) {
+    if (el.ownerDocument.hidden || !el.clientHeight) return;
+    // A delayed scroll event from align() or browser scroll anchoring can
+    // arrive after a thumbnail expanded. Only scrolling up leaves the tail.
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
+    if (nearBottom || el.scrollTop < previousTop) follow.current = nearBottom;
+    previousTop = el.scrollTop;
+  }
+  return { align, scroll };
+}
+
 // A mobile tab can hide a mounted thread with display:none. New rows then
 // have no measurable height, and revealing them need not change the data.
 export function observeTail(el: HTMLElement, follow: { current: boolean }, threshold: number) {
   const doc = el.ownerDocument;
-  function align() {
-    if (follow.current && !doc.hidden && el.clientHeight) el.scrollTop = el.scrollHeight;
-  }
-  function onScroll() {
-    if (doc.hidden || !el.clientHeight) return;
-    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
-  }
+  const tracker = createTailTracker(follow, threshold);
+  const align = () => tracker.align(el);
+  const onScroll = () => tracker.scroll(el);
   const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(align) : undefined;
   observer?.observe(el);
   doc.addEventListener("visibilitychange", align);
+  // Lazy images change scrollHeight without resizing the viewport. The
+  // native load event does not bubble, so listen during capture.
+  el.addEventListener("load", align, { capture: true });
   el.addEventListener("scroll", onScroll);
   return {
     align,
     disconnect() {
       observer?.disconnect();
       doc.removeEventListener("visibilitychange", align);
+      el.removeEventListener("load", align, { capture: true });
       el.removeEventListener("scroll", onScroll);
     },
   };

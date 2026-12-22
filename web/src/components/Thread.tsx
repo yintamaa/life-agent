@@ -1,6 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { createReplyDrafts, type Outgoing } from "../packages/composer/replyDraft";
 import { sendOnEnter } from "../packages/composer";
+import { createTailTracker } from "../packages/session-sync";
 import { Md } from "../lib/md";
 import { collect } from "./PersonalPage";
 import { AttachmentPicker } from "./ChatMedia";
@@ -94,6 +95,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [entry] = useState(() => ({ count: conv.unread, at: Date.parse(conv.last_message_at) }));
   const [unreadID, setUnreadID] = useState("");
   const pinned = useRef(true);
+  const tail = useMemo(() => createTailTracker(pinned, 48), []);
   const jumpTo = (id: string) => {
     const row = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-mid]") ?? []).find(el => el.dataset.mid === id);
     if (!row) return;
@@ -110,8 +112,8 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const anchor = useRef<{ row: Element; top: number }>();
   const scrollToEnd = () => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
     pinned.current = true;
+    if (el) tail.align(el);
     setAway(false);
     setPendingNew(false);
   };
@@ -239,7 +241,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       el.scrollTop += mark.row.getBoundingClientRect().top - mark.top;
       pinned.current = false;
     } else if (pinned.current) {
-      el.scrollTop = el.scrollHeight;
+      tail.align(el);
     } else if (latest !== lastID.current) {
       setPendingNew(true);
     }
@@ -294,14 +296,15 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         <Workflow size={14} />{tr("此会话有")} {pending} {tr("项工作流待确认")}<span>{tr("查看记录 →")}</span>
       </a>}
       <div className="thread-body" ref={scroller}
+        onLoadCapture={e => tail.align(e.currentTarget)}
         onWheel={e => { if (e.deltaY < 0) nearTop(e.currentTarget); }}
-        onScroll={(e) => {
-        const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-        setAway(!pinned.current);
-        if (pinned.current) setPendingNew(false);
-        if (!pinned.current) nearTop(el);
-      }}>
+        onScroll={e => {
+          const el = e.currentTarget;
+          tail.scroll(el);
+          setAway(!pinned.current);
+          if (pinned.current) setPendingNew(false);
+          else nearTop(el);
+        }}>
         {!loading && more && <div className="thread-history">
           <button className="btn btn-ghost btn-sm" disabled={paging} onClick={() => earlier()}>{paging ? tr("正在加载历史消息…") : pageError ? tr("重试") : tr("加载更早消息")}</button>
           {pageError && <span className="composer-err" role="alert">{pageError}</span>}
