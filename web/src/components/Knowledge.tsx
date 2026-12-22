@@ -1,6 +1,6 @@
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { audience, LearningSwitch, MemoryReceipt, memoryError } from "../packages/memory";
+import { audience, LearningSwitch, MemoryReceipt, memoryError, memorySource } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
@@ -129,11 +129,11 @@ export function MemoryPage() {
           <div className="studio-meta"><span>{kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{audience(k)}</b><small>{stamp(k.updated!)}</small></div>
           <h2>{k.title}</h2>
           {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
-          <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? k.source.split(" · ")[0] : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>
+          <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>
           <footer>
           {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", k)}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}
           {k.state === "archive" && k.automatic ?
-            <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("restore", k)}>{tr("恢复")}</button> :
+            <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("restore", k)}>{tr("恢复记忆")}</button> :
             <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => open(k)}>{k.state === "pending" ? tr("查看并采纳") : k.state === "archive" ? tr("编辑并恢复") : tr("编辑")}</button>}
           {k.state === "active" && (!k.automatic || k.replaces) && <button disabled={writing} className="btn btn-quiet btn-sm" onClick={() => act("save", { ...k, state: "archive" })}>{tr("归档")}</button>}
           {k.state === "pending" ? <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => act("save", { ...k, state: "archive" })}>{tr("忽略")}</button> :

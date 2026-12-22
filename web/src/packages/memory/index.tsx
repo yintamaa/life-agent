@@ -60,6 +60,14 @@ export function audience(item: Pick<Receipt, "project" | "shared">) {
   return item.shared ? tr("项目 {0}", item.project) : item.project ? tr("仅小刺 · #{0}", item.project) : tr("仅小刺");
 }
 
+// Only the built-in attribution is UI text. Leave custom sources intact.
+export function memorySource(source: string, task: string) {
+  if (source === "自动记忆 · " + task) return tr("自动记忆");
+  if (source === "三个话题的相同偏好 · " + task) return tr("三个话题的相同偏好");
+  if (source === "独立复核通过 · " + task) return tr("独立复核通过");
+  return source;
+}
+
 export function MemoryReceipt({ receipt, changed, undo, href }: {
   receipt?: Receipt; changed?: boolean; undo: (id: string, updated: number, restore: boolean) => Promise<void>; href: string;
 }) {
