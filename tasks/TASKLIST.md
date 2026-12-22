@@ -7,6 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 已接入工作台。隔离 Hub、Android 模拟器及 iOS 客户端核心读到 Codex 和 agy，Claude 未上报。待正式切换、手机真机及其余工具实测 |
+| TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 本机 0f88ee1 已复现，按后续要求移除旧版，验证两个书签与三端入口 |
 | TASK-140 | 源码首次启动自动连接本机工作区与逐工具初检 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-140.md) | 本机 0f88ee1。Codex、Claude Code、agy 首发、追问和重启续聊通过，已拦截不支持的复核职责。T3、TRAE 和两端原生手机仍缺实测 |
 | TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | completed | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | GitHub main 已包含 9b07b02，三分支与主线回读通过。核实后台同步已卸载，写入当轮推送与验证要求 |
 | TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 本机 9b07b02 已上线，配置和原会话保留。主线 Web、Android 和 iOS 模拟器检查通过，待真机及真实模型回复复验 |
@@ -16,7 +17,7 @@
 | TASK-134 | 整理工作区改动并推送主线 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-134.md) | 主工作区已对齐增量包，6c34ad9 与 255a49b 已推送，GitHub main 回读一致 |
 | TASK-133 | 沿用底层 Agent 的原生权限与审批设置 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-133.md) | b655124b 已安装，原进程 c44f49cf 仍在线。当前会话无法连接 tmux，待切换后复验真实回合 |
 | TASK-132 | 本机工作台积压改动合并上线与后续及时更新 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-132.md) | c44f49cf 已在线，节点、网页、用量和 10 条会话关联复核通过。按要求立即升级，已修复一条中断任务状态。真机和续聊待验 |
-| TASK-131 | 本机上线会话去重和平台停止入口 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-131.md) | 去重已随 TASK-132 合并版上线，待实际取消、续聊及手机复验 |
+| TASK-131 | 会话去重与单一停止入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-131.md) | 6b5b674 已装，正式 Hub 忙碌仍运行 0f88ee1。三种工具的隔离实测可停止并续聊，待空闲切换、原窗口与真机复验 |
 | TASK-130 | 共享 Codex 提示和会话中断入口排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-130.md) | 核对 3 条平台任务和原窗口索引，三端离线复现提示与停止入口，未改产品 |
 | TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-129.md) | 去重版 a40219a 已装，本机回放 3 项变 1 项。正式 Hub 忙碌未切换，待空闲上线与真机核对 |
 | TASK-128 | 小刺 Moki 品牌更名 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-128.md) | 英文名确定为 Moki，待正式环境和设备升级验证 |

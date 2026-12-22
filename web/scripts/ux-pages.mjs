@@ -18,10 +18,10 @@ export async function auditPages(page, origin, out, width, failures) {
   const record = async (name, selector, screenshot = true) => {
     const root = page.locator(selector).first();
     await root.waitFor({ state: "visible", timeout: 3500 });
-    if (name === "today") await page.locator(".home-headline").filter({ hasNotText: "正在看一圈" }).waitFor();
+    if (name === "today") await page.locator(".desk-landscape h1").filter({ hasNotText: "正在更新" }).waitFor();
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const summary = await root.evaluate(el => {
-      el = el.closest("dialog") || el.closest(".desk-v2") || el.closest("main, .session-page") || el;
+      el = el.closest("dialog") || el.closest(".app") || el;
       const controls = [...el.querySelectorAll("button, input, select, textarea, a, summary")].filter(e => e.getClientRects().length);
       const label = e => (e.getAttribute("aria-label") || e.innerText || e.title || e.placeholder || "").trim().slice(0, 45);
       return {
@@ -96,9 +96,8 @@ export async function auditPages(page, origin, out, width, failures) {
       await record("more", "dialog.more-pages");
       await page.locator("dialog.more-pages").getByText("新建会话").tap();
     } else {
-      await page.locator(".rail-fold").click();
-      if (await page.locator(".rail-primary").isVisible()) throw Error("工作台未收起");
-      await page.locator(".rail-fold").click();
+      await page.locator(".rail-primary").waitFor();
+      await page.locator(".rail-agents").waitFor();
       await page.locator(".rail-create").click();
     }
     await record("new-session", ".new-session");
@@ -455,13 +454,12 @@ export async function auditPages(page, origin, out, width, failures) {
     if (await page.evaluate(() => window.lostPosts !== 1)) throw Error("轮次变化后误重试");
     await record("receipt-changed", ".receipt-note");
   }, "codex");
-  // The opt-in workspace has different navigation, layout and copy. Measure the
-  // whole shell instead of counting only controls inside main.
+  // Exercise the activity drawer and the path from Today to the assistant.
   const baseline = failures.length;
   try {
-    await page.goto(origin + "/?ui=2#/today");
+    await go("today");
     await startCounting();
-    await record("desk-today", ".desk-v2 .desk-switch");
+    await record("desk-today", ".desk-switch");
     await page.locator(".desk-trigger").click();
     await record("desk-overview", ".desk-drawer[open]");
     await page.keyboard.press("Escape");

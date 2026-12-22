@@ -1,4 +1,3 @@
-import { deskPreview } from "../lib/deskPreview";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -87,7 +86,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     }}>
     {!compact && item.pinned && <Pin className="session-pinned" size={13} aria-label="已置顶"/>}
     <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
-      project={compact && showActivity ? (deskPreview ? location || item.meta : project) : undefined}
+      project={compact && showActivity ? location || item.meta : undefined}
       subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title="整理会话" aria-label={"整理会话 " + item.title}
       aria-haspopup="menu" aria-controls={actions ? panelId : undefined}
@@ -345,7 +344,7 @@ export function SessionPicker({ initial, browseByTouch, position, remember, open
   const pages = useRef(position?.pages ?? new Map<string, PickerPage>());
   const restoreTop = useRef<number>();
   const { value: scope, onChange: setScope } = projects;
-  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(allEntries, true).choices : undefined, [filter, allEntries]);
+  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(byOrigin(allEntries, "all"), true).choices : undefined, [filter, allEntries]);
   useLayoutEffect(() => {
     if (position) setScope(position.scope);
   }, [position, setScope]);

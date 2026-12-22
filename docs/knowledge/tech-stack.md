@@ -30,7 +30,9 @@
 
 **项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
 
-**任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、运行工具和原生会话 ID 匹配，已加载的平台任务优先，原窗口在「全部」保留，等待确认时也在所属来源显示。`all` 只在前端合并。
+**任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、工具和原生会话 ID 匹配。`managedBy` 仅指向唯一执行中或等待审批的任务。宿主在原窗口保留处理审批的能力，遇到 `managedBy` 时提供任务链接，并让该任务负责停止。`all` 也会过滤有唯一执行方的重复记录。
+
+**停止本轮**从 `web/src/packages/composer/TurnStop` 导入 `TurnStop`，依赖 React、lucide-react 和包内样式。宿主根据目标选 `turn`、`request`、`wait` 或 `queue`，用 `<TurnStop kind="turn" onStop={stop} disabled={busy}/>` 渲染，可传 `compact` 显示带无障碍名称的方块。宿主负责权限、目标校验、请求和回执，把同一个回调交给 `composerKeyDown`。Esc 暂时另有用途或没有输入框时传 `shortcut={false}`。
 
 自动提交任务时传 `automatic: true`。详情、父任务的子项和无来源参数的列表保留原始触发标记。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。`origin=manual|automatic|approvals` 返回面向会话列表的 `automatic`，由触发标记、非空父任务编号或 `sub`、`note` 角色共同判断。分类在限量前完成，审批查询跨来源。旧 Hub 若按原始标记分流，客户端合并两路再归类，超出旧限量的记录仍需升级 Hub。列表标记不用于调度或授权。见[会话查找](session-finding.md)。
 

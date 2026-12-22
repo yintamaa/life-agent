@@ -80,7 +80,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     }
 
     func load() {
-        guard let web, let url = URL(string: "\(Self.scheme)://\(host)/?ui=2") else { return }
+        guard let web, let url = URL(string: "\(Self.scheme)://\(host)/") else { return }
         loading = true
         menuReady = false
         error = nil

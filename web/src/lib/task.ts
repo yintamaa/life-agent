@@ -1,4 +1,5 @@
 import type { Task, TaskStatus, TeamPhase } from "../types";
+import type { StopKind } from "../packages/composer/TurnStop";
 
 export const STATUS: Record<TaskStatus, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
   queued: { label: "排队中", tone: "off" },
@@ -26,7 +27,8 @@ export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Co
 
 export const canContinue = (s: TaskStatus) => s === "idle" || s === "failed" || s === "cancelled";
 export const isLive = (s: TaskStatus) => s === "running" || s === "waiting_approval" || s === "queued";
-export const stopLabel = (task: Task) => task.runtime === "t3" ? "停止等待" : task.status === "queued" ? "取消排队" : "停止执行";
+export const taskStopKind = (task: Task): StopKind =>
+  task.runtime === "t3" ? "wait" : task.status === "queued" ? "queue" : "turn";
 
 /** Extract the agent's suggested reply from a ```reply fenced block. */
 export function extractReply(result: string): string | null {

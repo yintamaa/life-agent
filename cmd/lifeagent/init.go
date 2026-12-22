@@ -101,7 +101,7 @@ func prepareLocal(toolName, project, model string, source bool) error {
 	if source && toolName == "" {
 		fmt.Println("已添加 Git 工作区。启动后仅在此项目启用通过检查的本机工具，可在「设置 → AI 工具与项目」停用。")
 	}
-	fmt.Println("已创建 config.yaml。启动后打开 http://127.0.0.1:7788/?ui=2#/today")
+	fmt.Println("已创建 config.yaml。启动后打开 http://127.0.0.1:7788/#/today")
 	return nil
 }
 

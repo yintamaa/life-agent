@@ -272,7 +272,7 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 - **看过程**：面板按需请求 `outside_events`，第一次从会话记录末尾读最近约 1 MB、最多 400 条事件，不落库。事件序号是“(行的字节偏移 + 1) × 256 + 行内序号”，之后按序号增量读取，每次返回游标之后的第一页（最多 400 条），中间没有可展示内容的行和超过 8 MB 的行（内嵌图片）会被跳过。工具调用和结果按 `call_id` 配对，并行调用不会串。还没有记录文件的新会话返回空列表。node 只打开扫描时发现的文件，前端传来的 ID 只用来查表。
 - **连接原会话**（[TASK-026](../tasks/context/TASK-026.md)）。内置节点的 `node.outside.control`、独立节点的 `outside.control` 均默认开启。原来省略该字段的配置升级重启后也会开启。只读使用或不信任 hub 及其客户端时，显式设为 `false`，修改后重启对应节点。原会话沿用原进程的目录、工具和权限，不受平台任务的工作区与并发限制。打开有控制通道的在线会话面板会自动连接一次，成功后可在同一会话发送消息或追加指令。只看列表不会连接，明确配置的 agy 历史详情见 3.8。手动断开或首次连接失败时显示「重新连接」。已连接的 Codex、Claude 与 agy ACP 通道意外断开时，节点会在 5 分钟内尝试恢复原连接，可点「停止重连」。不重发输入与审批。关面板保留连接，点「断开连接」或重启节点会释放连接。独立窗口继续运行，由节点启动的 ACP 进程退出。
   - Codex 通过本机 Unix socket 上的 WebSocket 发送 JSON-RPC，只连接共享 app-server 中已加载的线程。Codex 和 Claude 直连均不走 ACP。连接时校验线程 ID，使用 `turn/start`、`turn/steer`、`turn/interrupt` 操作。可粘贴或选择图片（最多 4 张 PNG/JPEG，合计 4 MiB），也可点「技能」选取原目录的技能。执行中「插话」影响当前轮次，「排队」使用原生队列，入队不会自动改为插话。运行进度和生成中文字来自原生通知，完成后从会话记录读取。支持一次性命令与文件变更审批、非敏感提问。仅有记录时请回原窗口操作。不会自动创建分支。
-  - Claude Code 通过原进程的消息通道接收指令。「请求停止」会发送优先消息，不能保证立即生效。本人输入插件确认当前主轮次后，本机页面可用「中断」直接停止该轮次。审批与答题另需在启动该会话时加载 PermissionRequest hook，可用 `claude --settings "$(./bin/lifeagent outside-settings)"`。仅转发连接后产生的新请求，最多等 90 秒，超时交回原窗口。不会修改全局设置。
+  - Claude Code 通过原进程的消息通道接收指令。「请求停止」会发送优先消息，不能保证立即生效。本人输入插件确认当前主轮次后，本机页面可用「停止本轮」直接停止该轮次。审批与答题另需在启动该会话时加载 PermissionRequest hook，可用 `claude --settings "$(./bin/lifeagent outside-settings)"`。仅转发连接后产生的新请求，最多等 90 秒，超时交回原窗口。不会修改全局设置。
   - Claude 可选本人输入。从仓库根目录执行 `sh integrations/claude-code/install.sh`，将插件副本装到 `$CLAUDE_CONFIG_DIR/skills/life-agent-input`（默认 `~/.claude/skills/life-agent-input`），新会话自动加载，已有目录不覆盖。用 `claude plugin list --json` 查看启用情况。要停用可执行 `claude plugin disable life-agent-input@skills-dir`。如果只想为一个新会话启用，用 `claude --plugin-dir "$PWD/integrations/claude-code"` 从仓库根目录启动一个会话，其他目录请改用插件的绝对路径。仅在本机直接打开网页，原会话已有 Peer 入口且插件握手成功后，主按钮为「本人输入」，「转达」保留跨会话来源。插件不加载审批 Hook，跳过 Life Agent 托管任务。仅使用信任的本机环境。未加载插件的旧会话和远端设备继续使用「转达」。详见[原生会话接入](knowledge/native-harness.md)。
   - 控制请求走 `POST /api/outside/{node}/{id}/control`，要求 `Idempotency-Key`。hub 检查节点与连接编号，node 复查登记或持锁状态。发送时核对状态与轮次，审批按单次请求编号处理。超时后请先核对原窗口。
 - **创建分支**。在未连接的空闲会话上点「创建分支」，输入指令后点「创建分支并发送」。hub 根据 `outside_id` 和节点名查找会话，节点再次检查状态、目录和历史文件。要求节点支持 `fork_turns`，CLI 支持 `claude --resume … --fork-session` 或 `codex exec fork`。新任务沿用原会话历史，后续追问只续接新 ID。分支的消息与审批独立于原窗口。已停会话可在「历史会话」选择「从历史继续」，沿用同样的分支和工作区规则，执行前复查原生文件。要保留原 ID，可复制面板中的命令在原机器上恢复。
@@ -369,6 +369,8 @@ done ◄── 没有新计划 ◄── summarizing ◄── 本轮子任务�
 我们的切入点是**消息驱动的工作**：任务带着完整的消息上下文进来，做完再回到消息里去。
 
 ## 5. 实现要点与已知限制
+
+[停止本轮](../tasks/context/TASK-131.md)由当前执行方处理。工作台任务按任务 ID 提交 `POST /api/tasks/{id}/cancel`，独立原窗口通过已有连接提交 `interrupt` 或经校验的 Claude `abort`。前端共用一个停止按钮，失败后保留原目标和草稿，不向另一条通道补发。普通会话停止后待发保留给用户取回，小刺主会话和原窗口各自沿用原有队列规则。
 
 普通会话详情通过 `GET /api/tasks/{id}` 的 `controls` 判断可用操作。`POST /api/tasks/{id}/action` 的 `mode` 为 `steer`、`queue` 或 `withdraw`。插话提交当前票据，复用本机节点 `InputTicket` 和 `Steer`，不自动降级。普通 Codex 走 app-server，Claude Code 走 stream-json，默认沿用各自权限。小刺、团队、工作流、交付与只读任务保留各自入口。
 
