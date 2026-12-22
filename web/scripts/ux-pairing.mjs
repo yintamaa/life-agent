@@ -164,6 +164,13 @@ try {
       }), id + " navigable at " + width);
     }
     assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await panel.getByRole("button", { name: "Switch to English" }).click();
+    await page.getByLabel("First message").waitFor();
+    assert.equal(await panel.locator("#generate").innerText(), "Generate pairing code");
+    assert.equal(await panel.locator("#qr").getAttribute("src"), null);
+    assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "English panel " + width);
+    await panel.getByRole("button", { name: "切换到中文" }).click();
+    await page.getByLabel("第一条消息").waitFor();
   }
   const label = await panel.locator("#identity").innerText();
   assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
@@ -179,6 +186,14 @@ try {
   });
   await panel.locator("#node-tab").click();
   await panel.locator("#digits").waitFor();
+  await panel.locator("#digits").fill("CODE");
+  await panel.locator("#language").click();
+  assert.equal(await panel.locator("#digits").inputValue(), "CODE");
+  assert.equal(await panel.locator("#digits").getAttribute("placeholder"), "12-character code");
+  assert.equal(await panel.locator("#list").getByText("工作电脑", { exact:true }).count(), 2);
+  await panel.locator("#language").click();
+  assert.equal(await panel.locator("#digits").inputValue(), "CODE");
+  await panel.locator("#digits").clear();
   for (const [i, id] of ids.entries()) {
     await panel.setViewportSize({ width: i ? 1024 : 320, height: 720 });
     const identity = "Hub 标识 " + id.slice(0, 10);
