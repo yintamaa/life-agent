@@ -135,8 +135,8 @@
 .session-page .outside-actions { color: var(--muted); }
 @container (max-width: 600px) {
   .session-page .task-detail { --gutter: 14px; }
-  .session-page .session-back { left: 8px; }
-  .session-page .task-head { padding-inline: 42px 12px; }
+  .session-page .session-back { left: 4px; }
+  .session-page .task-head { padding-inline: 52px 12px; }
   .session-page .task-workdir { padding-left: 14px; }
   .session-page .composer textarea { font-size: 16px; }
 }

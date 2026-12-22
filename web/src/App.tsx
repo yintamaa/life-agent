@@ -88,6 +88,20 @@ export default function App() {
   const session = hash.route === "session" ? hash.params.get("id") : null;
   const preview = hash.params.get("agent");
   const peek = preview && preview !== session ? preview : null;
+  const panelTriggerRef = useRef<HTMLElement | null>(null);
+  const prevPeekRef = useRef<string | null>(peek);
+  useEffect(() => {
+    const wasPeek = prevPeekRef.current;
+    prevPeekRef.current = peek;
+    if (wasPeek && !peek) {
+      const trigger = panelTriggerRef.current;
+      panelTriggerRef.current = null;
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      });
+    }
+  }, [peek]);
   const [agentTitles, setAgentTitles] = useState<Record<string, string>>({});
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
@@ -185,6 +199,9 @@ export default function App() {
       if (peek) closeDetail();
       return;
     }
+    if (!peek && document.activeElement instanceof HTMLElement && !document.activeElement.closest(".agent-panel")) {
+      panelTriggerRef.current = document.activeElement;
+    }
     const { route, params } = parseHash();
     params.set("agent", id);
     visit(`#/${route}?${params}`);
@@ -253,8 +270,8 @@ export default function App() {
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
-            onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
+          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} onClosePeek={closeDetail} peek={peek}
+            onCountsChanged={() => { loadWork(); api.counts().then(setCounts).catch(() => {}); }} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
@@ -270,7 +287,9 @@ export default function App() {
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
         <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
-          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
+          onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull}
+          onWorkChanged={() => { loadWork(); api.counts().then(setCounts).catch(() => {}); }}
+          agentTitles={agentTitles} outside={outside} />
       ))}
       <nav className="tabbar" aria-label="主导航">
         {tabs.filter(tab => primary.includes(tab.key)).map(({ key, label, icon: Icon, badge, alert }) => (

@@ -1,12 +1,13 @@
 import { ViewTabs } from "../packages/controls";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
+import { TaskTriageCard, type ApprovalFeed, type EndAction, type TriageApproval } from "../packages/task-triage";
 import { sendOnEnter } from "../packages/composer";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isMock, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -102,16 +103,12 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
   );
 }
 
-function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
+function NoteCard({ n, onPeek, triggerRef }: {
+  n: Note;
+  onPeek: (id: string) => void;
+  triggerRef?: (el: HTMLButtonElement | null) => void;
+}) {
   const col = column(n);
-  const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState<string | null>(null);
-  const [err, setErr] = useState("");
-  const act = (action: "accept" | "cancel" | "resume", text?: string) => {
-    setBusy(true); setErr("");
-    api.noteAction(n.id, action, text).then(() => { setReply(null); onChanged(); })
-      .catch((e) => setErr((e as Error).message)).finally(() => setBusy(false));
-  };
   // Same wording first; otherwise the i-th verdict belongs to the i-th criterion.
   const checkOf = (c: string, i: number) =>
     n.checks.find((x) => x.criterion === c) ?? (n.checks.length === n.done_when.length ? n.checks[i] : undefined);
@@ -126,57 +123,181 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
         {n.outcome === "cancelled" && " · 已取消"}
       </div>
       <NoteLive n={n} />
-      {col === "needs" && (
-        <div className="note-reason">
-          {n.pending_approvals > 0 && n.state !== "needs_user"
-            ? <><ShieldAlert size={13} /> 有 {n.pending_approvals} 个操作等你批准</>
-            : <><AlertTriangle size={13} /> {n.reason || "需要你决定"}</>}
-        </div>
-      )}
       <ul className="note-checks">
         {n.done_when.map((c, i) => {
           const ck = checkOf(c, i);
           return (
-            <li key={c} className={ck ? (ck.met ? "is-met" : "is-unmet") : ""} title={ck?.evidence}>
+            <li key={c} className={ck ? (ck.met ? "is-met" : "is-unmet") : ""}>
               {ck ? (ck.met ? <Check size={12} /> : <X size={12} />) : <CircleDashed size={12} />}
-              <span>{c}</span>
+              <span className="note-check-main">
+                <span>{c}</span>
+                {ck?.evidence && <span className="note-check-evidence">证据：{ck.evidence}</span>}
+              </span>
             </li>
           );
         })}
       </ul>
-      {reply !== null && (
-        <div className="note-reply">
-          <textarea rows={2} autoFocus value={reply} title="Enter 发送，Shift+Enter 换行"
-            onKeyDown={e => sendOnEnter(e, () => { if (!busy && reply.trim()) act("resume", reply); })} placeholder="告诉 Agent 接下来怎么做（留空就是“继续”）" onChange={(e) => setReply(e.target.value)} />
-          <div className="note-actions">
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("resume", reply)}>发送并继续</button>
-            <button className="btn btn-quiet btn-sm" onClick={() => setReply(null)}>取消回复</button>
-          </div>
-        </div>
-      )}
-      {err && <div className="note-err">{err}</div>}
       <div className="note-actions">
-        {col === "needs" && n.pending_approvals > 0 && n.state !== "needs_user" && (
-          <button className="btn btn-primary btn-sm" onClick={() => onPeek(n.task_id)}>查看审批</button>
-        )}
-        {n.state === "needs_user" && reply === null && (
-          <>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReply("")}>继续任务</button>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act("accept")}>验收通过</button>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act("cancel")}>取消任务</button>
-          </>
-        )}
         {n.task_id && (
-          <button className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>查看过程 <ChevronRight size={12} /></button>
+          <button ref={triggerRef} type="button" className="btn btn-quiet btn-sm note-open" onClick={() => onPeek(n.task_id)}>查看过程 <ChevronRight size={12} /></button>
         )}
       </div>
     </li>
   );
 }
 
-function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
+const IDLE_FEED: ApprovalFeed = { status: "idle", items: [] };
+
+function Wall({ notes, peek, onPeek, onClosePeek, onChanged, containerRef }: {
+  notes: Note[];
+  peek: string | null;
+  onPeek: (id: string) => void;
+  onClosePeek?: () => void;
+  onChanged: () => void;
+  containerRef: React.RefObject<HTMLElement>;
+}) {
   const [showClosed, setShowClosed] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [feeds, setFeeds] = useState<Record<string, ApprovalFeed>>({});
+  const reqSeq = useRef<Record<string, number>>({});
+  const mainRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const detailRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const wallHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const openRecord = useRef<{ noteId: string; taskId: string; scrollTop: number; fallbackIndex: number } | null>(null);
+  const prevPeek = useRef<string | null>(peek);
+  const prevNeeds = useRef<string[]>([]);
+
   const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
+  const needsList = groups[0].list;
+  const expandedNote = expandedId ? needsList.find((n) => n.id === expandedId) : undefined;
+  const hasLiveCountdown = !!(expandedNote && expandedNote.pending_approvals > 0 && peek !== expandedNote.task_id);
+  const now = useNow(hasLiveCountdown);
+
+  const loadApprovals = useCallback((taskId: string) => {
+    if (!taskId) return;
+    const seq = (reqSeq.current[taskId] ?? 0) + 1;
+    reqSeq.current[taskId] = seq;
+    setFeeds((cur) => ({
+      ...cur,
+      [taskId]: { status: "loading", items: cur[taskId]?.items ?? [] },
+    }));
+    api.approvals(true, taskId)
+      .then((list) => {
+        if (reqSeq.current[taskId] !== seq) return;
+        setFeeds((cur) => ({ ...cur, [taskId]: { status: "ready", items: list } }));
+      })
+      .catch((error) => {
+        if (reqSeq.current[taskId] !== seq) return;
+        setFeeds((cur) => ({
+          ...cur,
+          [taskId]: { status: "error", items: [], error: (error as Error).message },
+        }));
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!expandedNote || expandedNote.pending_approvals <= 0 || !expandedNote.task_id || peek === expandedNote.task_id) return;
+    loadApprovals(expandedNote.task_id);
+  }, [expandedNote?.id, expandedNote?.task_id, expandedNote?.pending_approvals, expandedNote?.updated_at, peek, loadApprovals]);
+
+  // Restore scroll and safe focus when closing AgentPanel back into the task list.
+  useEffect(() => {
+    const wasOpen = prevPeek.current;
+    prevPeek.current = peek;
+    if (!wasOpen || peek) return;
+    const rec = openRecord.current;
+    if (!rec || rec.taskId !== wasOpen) return;
+    openRecord.current = null;
+    if (containerRef.current) containerRef.current.scrollTop = rec.scrollTop;
+    const target = detailRefs.current[rec.noteId] ?? mainRefs.current[rec.noteId];
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    const next = needsList[Math.min(rec.fallbackIndex, needsList.length - 1)];
+    if (next && mainRefs.current[next.id]?.isConnected) {
+      mainRefs.current[next.id]?.focus({ preventScroll: true });
+      return;
+    }
+    wallHeadingRef.current?.focus({ preventScroll: true });
+  }, [peek, needsList, containerRef]);
+
+  // If the expanded waiting item disappears after an action or external update, move focus safely.
+  useEffect(() => {
+    const currentIds = needsList.map((n) => n.id);
+    const oldIds = prevNeeds.current;
+    prevNeeds.current = currentIds;
+    if (expandedId && !currentIds.includes(expandedId)) {
+      const oldIndex = Math.max(0, oldIds.indexOf(expandedId));
+      setExpandedId(null);
+      const active = document.activeElement;
+      if (active && active !== document.body && containerRef.current?.contains(active)) return;
+      const next = needsList[Math.min(oldIndex, needsList.length - 1)];
+      if (next && mainRefs.current[next.id]?.isConnected) {
+        mainRefs.current[next.id]?.focus({ preventScroll: true });
+      } else {
+        wallHeadingRef.current?.focus({ preventScroll: true });
+      }
+    }
+  }, [needsList, expandedId, containerRef]);
+
+  const openCardDetail = (n: Note) => {
+    if (!n.task_id) return;
+    const idx = needsList.findIndex((item) => item.id === n.id);
+    openRecord.current = {
+      noteId: n.id,
+      taskId: n.task_id,
+      scrollTop: containerRef.current?.scrollTop ?? 0,
+      fallbackIndex: idx >= 0 ? idx : 0,
+    };
+    onPeek(n.task_id);
+  };
+
+  const notifyWorkChanged = () => {
+    onChanged();
+    window.dispatchEvent(new Event("lifeagent:work-changed"));
+  };
+
+  const decideApproval = async (n: Note, approval: TriageApproval, allow: boolean) => {
+    const res = await api.decide(approval.id, allow);
+    if (n.task_id) {
+      setFeeds((cur) => {
+        const prev = cur[n.task_id];
+        if (!prev) return cur;
+        return {
+          ...cur,
+          [n.task_id]: {
+            ...prev,
+            items: prev.items.map((item) => item.id === approval.id ? res.approval : item),
+          },
+        };
+      });
+    }
+    notifyWorkChanged();
+    return {
+      status: res.approval.status,
+      decidedBy: res.approval.decided_by || undefined,
+      conflict: res.conflict,
+    };
+  };
+
+  const resumeNote = async (n: Note, instruction: string) => {
+    await api.noteAction(n.id, "resume", instruction);
+    notifyWorkChanged();
+  };
+
+  const endNote = async (n: Note, action: EndAction) => {
+    await api.noteAction(n.id, action);
+    setDrafts((cur) => {
+      if (!(n.id in cur)) return cur;
+      const next = { ...cur };
+      delete next[n.id];
+      return next;
+    });
+    notifyWorkChanged();
+  };
+
   if (!notes.length) return <div className="wall-empty">小刺分派的任务会显示在这里。</div>;
   return (
     <div className="wall">
@@ -191,10 +312,56 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
                 {showClosed ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {STATE_LABEL[k]} <span>{list.length}</span>
               </button>
             ) : (
-              <h3 className="wall-title">{STATE_LABEL[k]} <span>{list.length}</span></h3>
+              <h3 className="wall-title" ref={k === "needs" ? wallHeadingRef : undefined} tabIndex={k === "needs" ? -1 : undefined}>
+                {STATE_LABEL[k]} <span>{list.length}</span>
+              </h3>
             )}
             <ul className="note-list">
-              {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
+              {shown.map((n) => k === "needs" ? (
+                <TaskTriageCard
+                  key={n.id}
+                  task={{
+                    id: n.id,
+                    taskId: n.task_id || undefined,
+                    title: n.title,
+                    agentLabel: n.agent_title || n.agent,
+                    node: n.node || undefined,
+                    timeLabel: relTime(n.closed_at || n.updated_at),
+                    round: n.round,
+                    taskStatus: n.task_status || undefined,
+                    state: n.state,
+                    pendingApprovals: n.pending_approvals,
+                    reason: n.reason,
+                    activity: n.activity,
+                    doneWhen: n.done_when,
+                    checks: n.checks,
+                  }}
+                  expanded={expandedId === n.id}
+                  detailOpen={!!n.task_id && peek === n.task_id}
+                  now={now}
+                  draft={drafts[n.id] ?? ""}
+                  approvalFeed={(n.task_id ? feeds[n.task_id] : undefined) ?? IDLE_FEED}
+                  triggerRef={(el) => { mainRefs.current[n.id] = el; }}
+                  detailTriggerRef={(el) => { detailRefs.current[n.id] = el; }}
+                  onToggleExpand={() => setExpandedId((cur) => cur === n.id ? null : n.id)}
+                  onCollapse={() => setExpandedId((cur) => cur === n.id ? null : cur)}
+                  onDraftChange={(value) => setDrafts((cur) => ({ ...cur, [n.id]: value }))}
+                  onOpenDetail={() => openCardDetail(n)}
+                  onCloseDetail={onClosePeek}
+                  onReloadApprovals={() => n.task_id && loadApprovals(n.task_id)}
+                  onRefresh={onChanged}
+                  onDecideApproval={(approval, allow) => decideApproval(n, approval, allow)}
+                  onResume={(instruction) => resumeNote(n, instruction)}
+                  onEndTask={(action) => endNote(n, action)}
+                />
+              ) : (
+                <NoteCard
+                  key={n.id}
+                  n={n}
+                  onPeek={() => openCardDetail(n)}
+                  triggerRef={(el) => { detailRefs.current[n.id] = el; }}
+                />
+              ))}
             </ul>
           </section>
         );
@@ -326,11 +493,12 @@ async function readTopic(id: string) {
   }
 }
 
-export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+export function AssistantPage({ onCountsChanged, onPeek, onClosePeek, peek, resume }: {
   resume?: boolean;
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
+  onClosePeek?: () => void;
   peek: string | null;
 }) {
   const [state, setState] = useState<AssistantState | null>(null);
@@ -359,6 +527,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const wallRef = useRef<HTMLElement>(null);
 
   const request = useRef(0);
   const load = useCallback(async () => {
@@ -392,8 +561,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refresh.current(), 300); });
+    const onWorkChanged = () => refresh.current();
+    window.addEventListener("lifeagent:work-changed", onWorkChanged);
     const poll = setInterval(() => refresh.current(), isMock() ? 1500 : 15_000);
-    return () => { request.current++; clearTimeout(timer); unsub(); clearInterval(poll); };
+    return () => { request.current++; clearTimeout(timer); unsub(); window.removeEventListener("lifeagent:work-changed", onWorkChanged); clearInterval(poll); };
   }, [load]);
 
   useEffect(() => {
@@ -533,8 +704,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {staleReply && <button disabled={sending} className="assistant-exit-reply" onClick={() => setReplyTo("")}>问题已处理，退出回复</button>}
           </div>
         </section>
-        <section className="assistant-wall" id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
-          <Wall notes={notes} onPeek={onPeek} onChanged={changed} />
+        <section className="assistant-wall" ref={wallRef} id="assistant-work" role="tabpanel" aria-labelledby="assistant-work-tab" hidden={tab !== "wall"}>
+          <Wall notes={notes} peek={peek} onPeek={onPeek} onClosePeek={onClosePeek} onChanged={changed} containerRef={wallRef} />
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
           <div className="role-board">

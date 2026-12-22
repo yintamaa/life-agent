@@ -237,9 +237,8 @@ button.status-item:hover { background: var(--surface-2); }
 .task-approvals { flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; color: var(--badge-fg); font-size: 12px; font-weight: 600; }
 
 .task-detail { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.task-meta { flex-wrap: wrap; row-gap: 2px; }
+.task-meta { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; }
 .task-chip { color: var(--text-2); }
-.task-chip + .task-chip::before { content: "·"; margin-right: 6px; color: var(--muted); }
 .task-cost { color: var(--muted); font-variant-numeric: tabular-nums; }
 .task-workdir { display: flex; align-items: center; gap: 6px; padding: 5px 24px; border-bottom: 1px solid var(--border); color: var(--muted); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: left; min-width: 0; }
 .task-workdir span:not(.task-copied) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -315,7 +314,12 @@ button.status-item:hover { background: var(--surface-2); }
 .tl-approval-reason { color: var(--muted); font-size: 12px; }
 .tl-approval-actions { display: flex; gap: 8px; margin-top: 8px; }
 .tl-approval-actions .btn { height: 32px; padding: 0 14px; }
-.tl-approval-note { margin-top: 6px; font-size: 12px; color: var(--text-2); }
+.tl-approval-note { margin-top: 6px; font-size: 12px; color: var(--text-2); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.task-confirm { margin: 8px 16px 0; padding: 11px 13px; border-radius: 10px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border)); display: flex; flex-direction: column; gap: 6px; }
+.task-confirm strong { font-size: 13px; color: var(--text); }
+.task-confirm p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+.task-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.session-page .task-confirm { margin-inline: var(--gutter); }
 
 .reply-card { max-width: 760px; margin-top: 4px; padding: 10px 12px; border-radius: 8px; border: 1px dashed var(--border-strong); background: var(--surface); }
 .reply-card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
@@ -638,6 +642,8 @@ button.wall-title:hover { color: var(--text); }
 .note-checks li svg { flex-shrink: 0; margin-top: 3px; color: var(--off); }
 .note-checks li.is-met svg { color: var(--ok); }
 .note-checks li.is-unmet svg { color: var(--err); }
+.note-check-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.note-check-evidence { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .note-actions:empty { display: none; }
 .note-open { margin-left: auto; }
@@ -735,8 +741,10 @@ button.wall-title:hover { color: var(--text); }
 .panel-resize::after { content: ""; position: absolute; inset: 0 4px; }
 .panel-resize:is(:hover, :active, :focus-visible)::after { background: var(--accent); }
 .agent-panel-scrim { display: none; }
-.agent-panel-bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
+.agent-panel-bar { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
 .agent-panel-label { flex: 1; font-size: 12px; color: var(--muted); }
+.agent-panel-bar .icon-btn, .agent-panel-bar .btn { min-width: 36px; min-height: 36px; }
+.session-page .session-back { width: 36px; height: 36px; }
 .icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .agent-panel .thread-head { padding: 10px 16px; }
@@ -752,6 +760,10 @@ button.wall-title:hover { color: var(--text); }
 @media (max-width: 760px) {
   .agent-panel { width: 100vw; border-left: 0; padding-bottom: env(safe-area-inset-bottom); }
   .agent-panel-scrim { display: none; }
+  .agent-panel-bar { min-height: 52px; padding: 4px 8px 4px 12px; }
+  .agent-panel-bar .icon-btn, .agent-panel-bar .btn { min-width: 44px; min-height: 44px; }
+  .session-page .session-back { width: 44px; height: 44px; top: 10px; left: 4px; }
+  .tl-approval-actions .btn, .task-confirm-actions .btn { min-height: 44px; }
 }
 
 /* the agent's current step, above the composer */

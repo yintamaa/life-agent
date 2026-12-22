@@ -8,7 +8,7 @@ import { TaskDetail } from "./TaskDetail";
 import { PanelResize } from "./PanelResize";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, onWorkChanged, agentTitles, outside }: {
   full: boolean;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -17,6 +17,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   onOpenFull: (id: string) => void;
   /** switch the panel to another task (e.g. a team lead's subtask) */
   onOpen: (id: string) => void;
+  onWorkChanged?: () => void;
   agentTitles?: Record<string, string>;
   /** sessions you run yourself (null until first loaded); a "x:<node>:<id>" key opens one of them */
   outside?: OutsideSession[] | null;
@@ -26,15 +27,17 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); });
+    const onChanged = () => setVersion((v) => v + 1);
+    window.addEventListener("lifeagent:work-changed", onChanged);
     // Mock data and missed SSE ticks: a slow poll keeps the panel moving. An
     // outside session's transcript changes without any hub event, so poll it faster.
     const poll = setInterval(() => setVersion((v) => v + 1), ext ? 2000 : 5000);
-    return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
+    return () => { clearTimeout(timer); unsub(); window.removeEventListener("lifeagent:work-changed", onChanged); clearInterval(poll); };
   }, [!!ext]);
   useEffect(() => {
     if (full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !document.querySelector("dialog[open], .modal-scrim")) onClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !document.querySelector("dialog[open], .modal-scrim, .task-confirm")) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -61,7 +64,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
           <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (
-          <TaskDetail key={taskId} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
+          <TaskDetail key={taskId} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => { setVersion((v) => v + 1); onWorkChanged?.(); }} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
         )}
       </div>
     </>
