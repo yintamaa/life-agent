@@ -71,3 +71,26 @@
 .studio-dialog .btn.btn-primary[aria-disabled="true"]:not(:disabled) {
   background:var(--active); color:var(--text-2); box-shadow:none; cursor:not-allowed; transform:none;
 }
+.studio-dialog input[aria-readonly="true"] {
+  background:var(--surface-2); color:var(--text-2); cursor:default;
+}
+.studio-suggest, .studio-warn, .studio-confirm {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  padding:10px 12px; border-radius:var(--radius);
+  background:var(--surface-2); border:1px solid var(--border-strong);
+  font-size:13px; color:var(--text);
+}
+.studio-warn { display:grid; gap:8px; border-color:var(--warn); }
+.studio-warn p { margin:0; color:var(--text); }
+.studio-warn-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.studio-warn-actions .studio-check { margin:0; }
+.studio-inline-warn { color:var(--err); }
+.studio-secret { display:grid; gap:10px; margin-top:12px; }
+.studio-secret p { margin:0; }
+.studio-secret code { word-break:break-all; font-size:12px; color:var(--text-2); }
+.studio-secret-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.studio-confirm span { flex:1 1 200px; line-height:1.5; }
+.studio-empty-actions { margin-top:14px; }
+@media (max-width: 760px) {
+  .studio-dialog .btn, .studio-empty-actions .btn { min-height:40px; }
+}

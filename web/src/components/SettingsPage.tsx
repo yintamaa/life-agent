@@ -1,4 +1,5 @@
 import { isMock, postJSON, req } from "../api";
+import { AppearancePicker } from "../packages/appearance";
 import { ConfigForm, PreferenceFields, type Preferences, type Snapshot, type Change } from "../packages/preferences";
 import "./settings.css";
 
@@ -22,6 +23,9 @@ export function SettingsPage({ pages, value, onChange }: {
       <h1>设置</h1>
       {isMock() ? <p>示例模式不读取服务端配置。</p>
         : <ConfigForm groups={groups} load={load} save={save}/>}
+      <section className="settings-appearance" aria-label="外观设置">
+        <AppearancePicker variant="row" />
+      </section>
       <details>
         <summary>当前浏览器</summary>
         <PreferenceFields pages={pages} value={value} onChange={onChange}/>

@@ -18,6 +18,15 @@ export function readPreferences(pages: readonly Page[]): Preferences {
   };
 }
 
+export function subscribePreferences(pages: readonly Page[], onChange: (next: Preferences) => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== storageKey) return;
+    onChange(readPreferences(pages));
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
 export function PreferenceFields({ pages, value, onChange }: {
   pages: readonly Page[];
   value: Preferences;

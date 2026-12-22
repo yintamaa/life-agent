@@ -1,4 +1,4 @@
-import { readPreferences } from "./packages/preferences";
+import { readPreferences, subscribePreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
@@ -97,11 +97,22 @@ export default function App() {
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
-    const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
-    return () => { clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
-  }, [loadWork, refreshOutside, preferences.refreshSeconds]);
+    return () => { clearTimeout(timer); unsub(); clearInterval(o); };
+  }, [loadWork, refreshOutside]);
+
+  // Adjust periodic polling interval independently without tearing down the SSE stream.
+  useEffect(() => {
+    const loadNodes = () => api.nodes().then(setNodes).catch(() => setNodes([]));
+    const loadSources = () => api.sources()
+      .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
+      .catch(() => {});
+    const t = setInterval(() => { loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
+    return () => clearInterval(t);
+  }, [loadWork, preferences.refreshSeconds]);
+
+  useEffect(() => subscribePreferences(pages, setPreferences), []);
 
   useEffect(() => {
     const onHash = () => setHash(parseHash());

@@ -2,5 +2,6 @@
 .settings-page > div { width: min(100%, 744px); padding: 24px 18px 64px; margin: auto; }
 .settings-page h1 { font-size: 24px; margin: 0 0 20px; }
 .settings-page > div > details { border-top: 1px solid var(--border); }
+.settings-appearance { border-top: 1px solid var(--border); }
 .settings-page > div > details summary { cursor: pointer; padding: 16px 0; font-size: 16px; font-weight: 600; }
 .settings-page [role=alert] button { text-decoration: underline; }

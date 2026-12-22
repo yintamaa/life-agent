@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Circle, CircleDot } from "lucide-react";
 import { postJSON, req } from "../api";
 import type { WorkflowRun } from "../types";
+import { parseDevHash } from "../packages/controls/devSubscription";
 import { admin } from "./Knowledge";
 import "./deliveries.css";
 
@@ -79,7 +80,19 @@ export function Deliveries({ peek }: { peek: (id: string) => void }) {
   const [input, edit] = useState("");
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
-  const [focus, select] = useState(new URLSearchParams(location.hash.split("?")[1]).get("delivery"));
+  const [focus, select] = useState(() => parseDevHash(location.hash).delivery);
+  useEffect(() => {
+    const syncFocus = () => {
+      const next = parseDevHash(location.hash).delivery;
+      if (next) select(next);
+    };
+    window.addEventListener("hashchange", syncFocus);
+    window.addEventListener("popstate", syncFocus);
+    return () => {
+      window.removeEventListener("hashchange", syncFocus);
+      window.removeEventListener("popstate", syncFocus);
+    };
+  }, []);
   const seq = useRef(0);
   const reload = useCallback(async () => {
     const n = ++seq.current;
