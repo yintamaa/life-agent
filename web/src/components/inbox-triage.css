@@ -6,9 +6,11 @@ dialog.inbox-triage::backdrop { background: rgba(30,24,18,.32); }
 .triage-hint { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 12px; padding: 6px 18px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .triage-hint strong { flex: none; color: var(--text-2); }
 .triage-hint.action strong { color: var(--accent); }
-.inbox-triage .triage-model { display: flex; align-items: center; gap: 10px; }
+.inbox-triage .triage-model { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .inbox-triage .triage-model :is(select, input) {
-  min-width: 0; flex: 1; height: 32px; padding: 0 8px;
+  min-width: 0; flex: 1; min-height: 36px; padding: 0 8px;
   font: inherit; color: var(--text); background: var(--canvas);
   border: 1px solid var(--border-strong); border-radius: 6px;
 }
+.inbox-triage [aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.inbox-triage .triage-lock { opacity: .65; }

@@ -2,6 +2,8 @@ import { cardLink, feishuCard } from "../lib/feishuCard";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CheckCheck, ChevronDown, FileText, Image as ImageIcon, Link2, PanelsTopLeft, SlidersHorizontal, Smile, X } from "lucide-react";
 import { inlineEmotions } from "../lib/feishuEmoji";
+import { createSafePrefStore } from "../packages/settings-guard";
+import { ConfirmGuard } from "../packages/settings-guard/ConfirmGuard";
 import type { Message } from "../types";
 
 const options = [
@@ -16,67 +18,158 @@ type Key = typeof options[number][0];
 type Preferences = Record<Key | "receipts", boolean>;
 const defaults: Preferences = { images: true, inline: true, stickers: true, reactions: true, cards: true, links: true, receipts: false };
 const storageKey = "life-agent.feishu.display.v1";
-function read(): Preferences {
+const blockFlagKey = "life-agent.feishu.receipts-blocked.v1";
+
+function parseFeishuPreferences(raw: unknown): Preferences {
   const result = { ...defaults };
-  try {
-    const raw = JSON.parse(localStorage.getItem(storageKey) || "{}");
-    for (const [key] of options) if (typeof raw?.[key] === "boolean") result[key] = raw[key];
-    result.receipts = raw?.receipts === true;
-  } catch { /* Private browsing may disable site storage. */ }
+  const record = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  for (const [key] of options) if (typeof record[key] === "boolean") result[key] = record[key] as boolean;
+  result.receipts = record.receipts === true;
   return result;
 }
-let current = read();
-const listeners = new Set<() => void>();
-function update(value: Preferences) {
-  current = value;
-  listeners.forEach(fn => fn());
-}
+
+const feishuStore = createSafePrefStore<Preferences>({
+  storageKey,
+  blockFlagKey,
+  defaults,
+  parse: parseFeishuPreferences,
+  protectedKeys: ["receipts"],
+});
+
+let storageListenerCount = 0;
 function onStorage(event: StorageEvent) {
-  if (!event.key || event.key === storageKey) update(read());
+  if (!event.key || event.key === storageKey) feishuStore.receiveStorage(event.newValue);
 }
 function subscribe(fn: () => void) {
-  listeners.add(fn);
-  window.addEventListener("storage", onStorage);
+  const unsub = feishuStore.subscribe(fn);
+  storageListenerCount++;
+  if (storageListenerCount === 1 && typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
   return () => {
-    listeners.delete(fn);
-    if (!listeners.size) window.removeEventListener("storage", onStorage);
+    unsub();
+    storageListenerCount--;
+    if (storageListenerCount === 0 && typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
   };
 }
-export const useFeishuDisplay = () => useSyncExternalStore(subscribe, () => current);
+export const useFeishuDisplay = () => useSyncExternalStore(subscribe, () => feishuStore.snapshot().effective);
 
 export function FeishuSettings({ inline = false }: { inline?: boolean }) {
-  const prefs = useFeishuDisplay();
+  const snap = useSyncExternalStore(subscribe, feishuStore.snapshot);
+  const prefs = snap.effective;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [temporary, setTemporary] = useState(false);
-  const change = (value: Preferences) => {
-    update(value);
-    try { localStorage.setItem(storageKey, JSON.stringify(value)); setTemporary(false); }
-    catch { setTemporary(true); }
+  const trigger = useRef<HTMLButtonElement>(null);
+  const receiptsInput = useRef<HTMLInputElement>(null);
+  const [confirmEnable, setConfirmEnable] = useState(false);
+  const [statusNote, setStatusNote] = useState("");
+  const atDefault = feishuStore.isDefault() && !snap.saveFailed;
+
+  const applyChange = (value: Preferences, note = "") => {
+    const saved = feishuStore.update(value);
+    setStatusNote(saved ? note : "");
   };
+
+  const closeDialog = () => {
+    setConfirmEnable(false);
+    if (dialog.current?.open) dialog.current.close();
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
+
   const fields = <div className="feishu-options">
     <p>勾选后在聊天中直接显示。取消勾选不会删除消息，图片仍可点开查看。</p>
     {options.map(([key, label, Icon]) => <label key={key}>
       <Icon size={16} /><span>{label}</span>
-      <input type="checkbox" checked={prefs[key]} onChange={e => change({ ...prefs, [key]: e.target.checked })} />
+      <input type="checkbox" checked={prefs[key]} onChange={e => applyChange({ ...snap.desired, [key]: e.target.checked })} />
     </label>)}
     <label>
       <CheckCheck size={16} /><span>向飞书同步已读</span>
-      <input type="checkbox" checked={prefs.receipts} onChange={e => change({ ...prefs, receipts: e.target.checked })} />
+      <input
+        ref={receiptsInput}
+        type="checkbox"
+        checked={prefs.receipts}
+        onChange={e => {
+          if (e.target.checked) {
+            setConfirmEnable(true);
+          } else {
+            setConfirmEnable(false);
+            applyChange({ ...snap.desired, receipts: false }, "已关闭飞书已读同步");
+          }
+        }}
+      />
     </label>
     <p>开启后，在本机从列表点开飞书会话，会将聊天标为已读至已加载的最新来信，对方可见。后台同步和 AI 分拣不会上报。关闭后无法撤回已发送的回执。</p>
-    <div><small>{temporary ? "本次更改仅在当前页面生效" : "自动保存到此浏览器"}</small>
-      <button className="btn btn-ghost btn-sm" onClick={() => change(defaults)}>恢复默认</button>
+    {snap.saveFailed && <div className="sg-banner sg-banner-alert" role="alert">
+      <span>{snap.pausedProtected || !snap.desired.receipts
+        ? "未能保存到浏览器存储：已暂停向飞书同步已读，避免刷新后误发回执。允许存储后可重试保存。"
+        : "未能保存到浏览器存储：显示偏好仅在当前页面生效，已读同步保持暂停。"}</span>
+      <div className="sg-banner-actions">
+        <button type="button" onClick={() => {
+          if (feishuStore.retrySave()) setStatusNote("已保存到此浏览器");
+        }}>重试保存</button>
+      </div>
+    </div>}
+    {snap.externalChanged && <div className="sg-banner sg-banner-warn" role="status">
+      <span>其他标签页更新了飞书设置；为保护当前未保存选择，未自动覆盖。</span>
+      <div className="sg-banner-actions">
+        <button type="button" onClick={() => {
+          feishuStore.acceptExternal();
+          setStatusNote("已同步其他标签页设置");
+        }}>采用其他标签页设置</button>
+      </div>
+    </div>}
+    <div>
+      <small role="status">{statusNote || (snap.saveFailed ? "当前未确认持久化" : "自动保存到此浏览器")}</small>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        aria-disabled={atDefault || undefined}
+        onClick={() => {
+          if (atDefault) return;
+          applyChange(defaults, "已恢复默认设置");
+        }}
+      >恢复默认</button>
     </div>
+    {confirmEnable && <ConfirmGuard
+      title="开启向飞书同步已读？"
+      body="开启后，只要在本机点开飞书会话就会上报已读回执，对方可见且无法撤回。若浏览器存储不可写入，系统仍会暂停外发直到保存成功。"
+      cancelLabel="取消"
+      returnFocusTo={receiptsInput.current}
+      onCancel={() => setConfirmEnable(false)}
+      actions={[{
+        label: "确认开启",
+        tone: "danger",
+        onSelect: () => {
+          setConfirmEnable(false);
+          applyChange({ ...snap.desired, receipts: true }, "已开启飞书已读同步");
+        },
+      }]}
+    />}
   </div>;
   if (inline) return <details className="feishu-settings">
     <summary><SlidersHorizontal size={15} />飞书内容<ChevronDown size={14} /></summary>{fields}
   </details>;
   return <>
-    <button className="btn btn-ghost" aria-label="飞书内容" title="飞书内容" onClick={() => dialog.current?.showModal()}>
+    <button ref={trigger} type="button" className="btn btn-ghost" aria-label="飞书内容" title="飞书内容" aria-haspopup="dialog" onClick={() => {
+      setStatusNote("");
+      dialog.current?.showModal();
+    }}>
       <SlidersHorizontal size={15} /><span className="btn-label">飞书内容</span>
     </button>
-    <dialog ref={dialog} className="modal handoff template-editor feishu-dialog" aria-label="飞书内容">
-      <div className="handoff-head">飞书内容<button className="handoff-x" aria-label="关闭" onClick={() => dialog.current?.close()}><X size={16} /></button></div>
+    <dialog
+      ref={dialog}
+      className="modal handoff template-editor feishu-dialog"
+      aria-label="飞书内容"
+      onKeyDown={e => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") e.stopPropagation();
+      }}
+      onCancel={e => {
+        e.preventDefault();
+        if (!confirmEnable) closeDialog();
+      }}
+    >
+      <div className="handoff-head">飞书内容<button type="button" className="handoff-x" aria-label="关闭" onClick={closeDialog}><X size={16} /></button></div>
       {fields}
     </dialog>
   </>;

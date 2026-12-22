@@ -1,10 +1,20 @@
 import { Power, Plus, QrCode, RefreshCw, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isMock, type Connection, type LoginPrompt } from "../api";
 import { PlatformMark, STATE_LABEL } from "../platform";
+import { createRequestGate, createSettingsTaskStore, diffSettings } from "../packages/settings-guard";
+import { ConfirmGuard } from "../packages/settings-guard/ConfirmGuard";
 import { FeishuSettings } from "./FeishuContent";
 import { ChannelCatalog, ConfiguredSource } from "./ChannelCatalog";
 import type { Source } from "../types";
+
+const connectionStore = createSettingsTaskStore<Connection[]>();
+const connectionReadGate = createRequestGate();
+
+type PluginGuardHandle = {
+  dirtyCount: number;
+  save: () => Promise<boolean>;
+};
 
 type GuideProps = {
   sources: Source[];
@@ -29,10 +39,10 @@ export function ChannelGuide({ initiallyOpen, sources, refresh, loginID, showLog
   }
   const feishu = sources.find((s) => s.platform === "feishu" && s.can_login);
   return <>
-    {feishu && !loginID && <button className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
+    {feishu && !loginID && <button type="button" className="btn btn-primary inbox-login" onClick={() => showLogin(feishu.id)}>
       <QrCode size={15} />飞书扫码登录
     </button>}
-    <button ref={trigger} className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
+    <button ref={trigger} type="button" className="btn btn-ghost channel-guide-button" onClick={() => setOpened(true)} aria-label="接入渠道" aria-haspopup="dialog" title="管理渠道与插件"><Plus size={15} />接入渠道</button>
     {opened && <Connections sources={sources} refresh={refresh} loginID={loginID}
       showLogin={showLogin} close={dismiss} />}
   </>;
@@ -40,49 +50,116 @@ export function ChannelGuide({ initiallyOpen, sources, refresh, loginID, showLog
 
 function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [rows, setRows] = useState<Connection[]>();
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  const seq = useRef(0);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const mounted = useRef(true);
+  const snap = useSyncExternalStore(connectionStore.subscribe, connectionStore.snapshot);
+  const [rows, setRows] = useState<Connection[] | undefined>(() => (isMock() ? [] : snap.data));
+  const pluginGuards = useRef(new Map<string, PluginGuardHandle>());
+  const [dirtyMap, setDirtyMap] = useState<Record<string, number>>({});
+  const [pendingGuard, setPendingGuard] = useState<null | { kind: "close" } | { kind: "start"; id: string; name: string; count: number; returnTo: HTMLElement | null }>(null);
+  const [guardBusy, setGuardBusy] = useState(false);
 
-  const load = async () => {
-    const ticket = ++seq.current;
+  const busyAction = snap.inFlightAction;
+  const busyId = busyAction ? busyAction.slice(0, busyAction.lastIndexOf(":")) : "";
+
+  const load = useCallback(async () => {
+    const ticket = connectionReadGate.beginRead();
     try {
       const data = isMock() ? [] : await api.connections();
-      if (ticket !== seq.current) return;
-      setRows(data);
-    } catch (e) { if (ticket === seq.current) setError((e as Error).message); }
-  };
+      if (!connectionReadGate.isLatestRead(ticket)) return;
+      connectionStore.setData(data);
+      if (mounted.current) setRows(data);
+    } catch (e) {
+      if (connectionReadGate.isLatestRead(ticket)) {
+        connectionStore.setReadError((e as Error).message || "无法读取连接状态");
+      }
+    }
+  }, []);
+
   useEffect(() => {
+    mounted.current = true;
     const el = dialog.current!;
     el.showModal();
+    connectionStore.clearWriteError();
     void load();
-    const timer = setInterval(load, 3000);
-    return () => { clearInterval(timer); ++seq.current; el.close(); };
+    const timer = setInterval(() => { void load(); }, 3000);
+    return () => {
+      mounted.current = false;
+      clearInterval(timer);
+      connectionReadGate.invalidateReads();
+      if (el.open) el.close();
+    };
+  }, [load]);
+
+  const registerPluginGuard = useCallback((id: string, handle: PluginGuardHandle | null) => {
+    if (handle) {
+      pluginGuards.current.set(id, handle);
+      setDirtyMap(prev => (prev[id] === handle.dirtyCount ? prev : { ...prev, [id]: handle.dirtyCount }));
+    } else {
+      pluginGuards.current.delete(id);
+      setDirtyMap(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
   }, []);
+
+  const totalDirty = Object.values(dirtyMap).reduce((sum, n) => sum + n, 0);
+
   const act = async (id: string, action: string) => {
-    if (busy) return;
-    setBusy(id); setError(""); ++seq.current;
-    try {
+    const isFeishu = rows?.some((c) => c.id === id && c.platform === "feishu") ?? false;
+    connectionReadGate.invalidateReads();
+    const result = await connectionStore.runWrite(`${id}:${action}`, undefined, async () => {
       await api.connectionAction(id, action);
-      await load();
+      const next = isMock() ? [] : await api.connections();
+      if (mounted.current) setRows(next);
       refresh();
-      if (action === "start" && rows?.some((c) => c.id === id && c.platform === "feishu")) {
-        close();
-        showLogin(id);
-      }
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(""); }
+      return next;
+    });
+    if (result.ok && mounted.current && action === "start" && isFeishu) {
+      close();
+      showLogin(id);
+    }
   };
+
+  const requestClose = () => {
+    if (totalDirty > 0) {
+      setPendingGuard({ kind: "close" });
+      return;
+    }
+    close();
+  };
+
   // /connections only contains managed plugins. Built-ins are reported by
   // /sources, along with disconnected archives that must stay history-only.
   const builtins = sources.filter((s) => s.state !== "disabled" && !s.id.startsWith("extension:"));
   const configured = [...(rows ?? []), ...builtins];
-  return <dialog className="modal handoff connection-dialog" ref={dialog} aria-label="接入渠道" onCancel={close}>
-    <div className="handoff-head">接入渠道<button className="handoff-x" aria-label="关闭" onClick={close}><X size={16} /></button></div>
+  return <dialog
+    className="modal handoff connection-dialog"
+    ref={dialog}
+    aria-label="接入渠道"
+    aria-busy={!!busyAction || undefined}
+    onKeyDown={e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") e.stopPropagation();
+    }}
+    onCancel={e => {
+      e.preventDefault();
+      if (!pendingGuard) requestClose();
+    }}
+  >
+    <div className="handoff-head">接入渠道<button ref={closeBtnRef} type="button" className="handoff-x" aria-label="关闭" onClick={requestClose}><X size={16} /></button></div>
     <div className="handoff-body channel-guide">
-      {error && <p role="alert" className="notice">{error}</p>}
-      {!rows && !error && <p className="handoff-hint">正在读取连接状态…</p>}
+      {snap.readError && <div className="sg-banner sg-banner-alert" role="alert">
+        <span>读取渠道状态失败 · {snap.readError}</span>
+        <div className="sg-banner-actions">
+          <button type="button" onClick={() => void load()}>重试</button>
+        </div>
+      </div>}
+      {snap.writeError && <p role="alert" className="notice">渠道操作失败 · {snap.writeError}</p>}
+      {busyAction && <p className="handoff-hint" role="status">正在执行渠道操作…可先关闭窗口，操作会在当前标签页继续。</p>}
+      {!rows && !snap.readError && <p className="handoff-hint">正在读取连接状态…</p>}
       {configured.length > 0 && <h3>已配置渠道 <span>{configured.length}</span></h3>}
       {rows?.map((c) => (
         <section className="connection-card" key={c.id}>
@@ -102,22 +179,44 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
           </>}
           {!c.enabled && <p className="handoff-hint">{c.platform === "feishu" ? "飞书已停用，无法扫码或接收新消息。点击「启用飞书」后可重新连接。" : "已停止接收新消息。"}本地历史记录仍可查看，重启服务不会自动启用。</p>}
           {c.platform === "feishu" && <FeishuSettings inline />}
-          {!c.enabled && c.settings && <PluginSettings row={c} reload={load} />}
+          {!c.enabled && c.settings && <PluginSettings row={c} reload={load} onRegister={registerPluginGuard} />}
           {c.enabled && c.login && (c.platform === "feishu" && c.login === "available"
-            ? <button className="btn btn-primary" onClick={() => {
+            ? <button type="button" className="btn btn-primary" onClick={() => {
                 close();
                 if (loginID !== c.id) showLogin(c.id);
               }}><QrCode size={15} />{loginID === c.id ? "返回消息页扫码" : "扫码登录"}</button>
             : <DeviceLogin key={c.login} row={c} reload={async () => { await load(); refresh(); }} />)}
           <div className="connection-actions">
-            <button className={c.enabled ? "btn btn-ghost" : "btn btn-primary"} disabled={!!busy}
-              onClick={() => act(c.id, c.enabled ? "pause" : "start")}>
+            <button
+              type="button"
+              className={c.enabled ? "btn btn-ghost" : "btn btn-primary"}
+              aria-disabled={!!busyAction || undefined}
+              onClick={e => {
+                if (busyAction) return;
+                if (!c.enabled) {
+                  const guard = pluginGuards.current.get(c.id);
+                  if (guard && guard.dirtyCount > 0) {
+                    setPendingGuard({ kind: "start", id: c.id, name: c.name, count: guard.dirtyCount, returnTo: e.currentTarget });
+                    return;
+                  }
+                }
+                void act(c.id, c.enabled ? "pause" : "start");
+              }}
+            >
               <Power size={14} />{c.enabled ? "停用" : "启用"}{c.platform === "feishu" ? "飞书" : "此渠道"}
             </button>
-            {c.enabled && c.login !== "available" && <button className="btn btn-primary" disabled={!!busy || c.state === "syncing" || c.state === "connecting"} onClick={() => act(c.id, "refresh")}>
+            {c.enabled && c.login !== "available" && <button
+              type="button"
+              className="btn btn-primary"
+              aria-disabled={!!busyAction || c.state === "syncing" || c.state === "connecting" || undefined}
+              onClick={() => {
+                if (busyAction || c.state === "syncing" || c.state === "connecting") return;
+                void act(c.id, "refresh");
+              }}
+            >
               <RefreshCw size={14} />{c.state === "syncing" ? "同步中" : "重新连接"}
             </button>}
-            {busy === c.id && <span role="status">处理中…</span>}
+            {busyId === c.id && <span role="status">处理中…</span>}
           </div>
         </section>
       ))}
@@ -125,6 +224,56 @@ function Connections({ sources, refresh, close, loginID, showLogin }: GuideProps
       {rows && configured.length === 0 && <p className="handoff-hint">还没有配置消息渠道。展开下方渠道查看接入步骤。</p>}
       {rows && <ChannelCatalog configured={configured} />}
     </div>
+    {pendingGuard && <ConfirmGuard
+      title={pendingGuard.kind === "start" ? `「${pendingGuard.name}」有未保存的插件设置` : "放弃未保存的插件设置？"}
+      body={pendingGuard.kind === "start"
+        ? `当前有 ${pendingGuard.count} 项插件设置尚未保存。启用后插件配置将被收起并按旧配置运行，请选择先保存还是放弃更改。`
+        : `当前有 ${totalDirty} 项插件设置尚未保存，直接关闭窗口会丢弃这些更改。`}
+      cancelLabel="返回修改"
+      busy={guardBusy}
+      returnFocusTo={pendingGuard.kind === "start" ? pendingGuard.returnTo : closeBtnRef.current}
+      onCancel={() => { if (!guardBusy) setPendingGuard(null); }}
+      actions={pendingGuard.kind === "start" ? [
+        {
+          label: guardBusy ? "保存中…" : "保存并启用",
+          tone: "primary",
+          busy: guardBusy,
+          onSelect: async () => {
+            const handle = pluginGuards.current.get(pendingGuard.id);
+            if (!handle) { setPendingGuard(null); return; }
+            setGuardBusy(true);
+            const ok = await handle.save();
+            setGuardBusy(false);
+            if (ok) {
+              const targetId = pendingGuard.id;
+              setPendingGuard(null);
+              void act(targetId, "start");
+            } else {
+              setPendingGuard(null);
+            }
+          },
+        },
+        {
+          label: "放弃更改并启用",
+          tone: "danger",
+          busy: guardBusy,
+          onSelect: () => {
+            const targetId = pendingGuard.id;
+            setPendingGuard(null);
+            void act(targetId, "start");
+          },
+        },
+      ] : [
+        {
+          label: "放弃更改并关闭",
+          tone: "danger",
+          onSelect: () => {
+            setPendingGuard(null);
+            close();
+          },
+        },
+      ]}
+    />}
   </dialog>;
 }
 
@@ -234,27 +383,68 @@ function DeviceLogin({ row, reload, inline = false }: {
   </>;
 }
 
-function PluginSettings({ row, reload }: { row: Connection; reload: () => Promise<void> }) {
+function PluginSettings({ row, reload, onRegister }: {
+  row: Connection;
+  reload: () => Promise<void>;
+  onRegister: (id: string, handle: PluginGuardHandle | null) => void;
+}) {
   const [pending, setPending] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const fields = row.settings ?? [];
-  return <form className="connection-options" onSubmit={async (e) => {
-    e.preventDefault(); setSaving(true);
+  const base = Object.fromEntries(fields.map((f) => [f.name, f.value]));
+  const { count } = diffSettings(base, pending);
+
+  const save = useCallback(async () => {
+    if (savingRef.current) return false;
+    const latestBase = Object.fromEntries((row.settings ?? []).map((f) => [f.name, f.value]));
+    const latestDiff = diffSettings(latestBase, pending);
+    if (!latestDiff.count) return true;
+    savingRef.current = true;
+    setSaving(true);
+    setMessage("");
+    setIsError(false);
     try {
-      await api.saveExtensionSettings(row.id, Object.fromEntries(fields.map((f) => [f.name, pending[f.name] ?? f.value])));
-      await reload(); setPending({}); setMessage("已保存，启用后生效");
-    } catch (e) { setMessage((e as Error).message); }
-    finally { setSaving(false); }
+      await api.saveExtensionSettings(row.id, Object.fromEntries((row.settings ?? []).map((f) => [f.name, pending[f.name] ?? f.value])));
+      await reload();
+      setPending({});
+      setMessage("已保存，启用后生效");
+      return true;
+    } catch (e) {
+      setIsError(true);
+      setMessage((e as Error).message || "保存插件设置失败");
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [pending, reload, row.id, row.settings]);
+
+  useEffect(() => {
+    onRegister(row.id, { dirtyCount: count, save });
+  }, [count, onRegister, row.id, save]);
+
+  useEffect(() => () => onRegister(row.id, null), [onRegister, row.id]);
+
+  return <form className="connection-options" onSubmit={async (e) => {
+    e.preventDefault();
+    if (!savingRef.current && count > 0) void save();
   }}>
     {fields.map((f) => <label key={f.name} className="template-field">{f.title}
-      <select disabled={saving} value={pending[f.name] ?? f.value} onChange={(e) => {
-        setMessage(""); setPending({ ...pending, [f.name]: e.target.value });
+      <select aria-disabled={saving || undefined} value={pending[f.name] ?? f.value} onChange={(e) => {
+        if (savingRef.current) return;
+        setMessage("");
+        setIsError(false);
+        setPending({ ...pending, [f.name]: e.target.value });
       }}>
         {f.options.map((v) => <option key={v} value={v}>{v === "true" ? "开启" : v === "false" ? "关闭" : v}</option>)}
       </select>
     </label>)}
-    <button className="btn btn-ghost" disabled={saving || !Object.keys(pending).length}>保存设置</button>
-    {message && <span role="status" className="handoff-hint">{message}</span>}
+    <button type="submit" className="btn btn-ghost" aria-disabled={saving || count === 0 || undefined}>
+      {saving ? "保存中…" : count > 0 ? `保存设置（${count}）` : "保存设置"}
+    </button>
+    {message && <span role={isError ? "alert" : "status"} className={isError ? "notice" : "handoff-hint"}>{message}</span>}
   </form>;
 }
