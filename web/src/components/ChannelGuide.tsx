@@ -1,6 +1,6 @@
 import { Power, Settings2, QrCode, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, isMock, type Connection, type LoginPrompt } from "../api";
+import { api, type Connection, type LoginPrompt } from "../api";
 import { PlatformMark, STATE_LABEL } from "../platform";
 import { waitingForPhone } from "./SourceStrip";
 import { FeishuSettings } from "./FeishuContent";
@@ -63,7 +63,7 @@ function Connections({ sources, sourceState, refresh, close, loginID, showLogin 
   const load = async () => {
     const ticket = ++seq.current;
     try {
-      const data = isMock() ? [] : await api.connections();
+      const data = await api.connections();
       if (ticket !== seq.current) return;
       setLoadError("");
       setRows(data);

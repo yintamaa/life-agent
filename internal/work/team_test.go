@@ -89,7 +89,7 @@ func TestTeamAcrossNodes(t *testing.T) {
 	m.Presets = []Preset{
 		{Name: "lead", Title: "主管", Node: "mac", Workspace: "repo", Runtime: "claude-code"},
 		{Name: "dev", Title: "hub 开发", Node: "mac", Workspace: "repo", Runtime: "claude-code"},
-		{Name: "client", Title: "client 开发", Node: "laptop", Workspace: "client", Runtime: "claude-code", Instructions: "公司代码"},
+		{Name: "client", Title: "客户端 开发", Node: "laptop", Workspace: "client", Runtime: "claude-code", Instructions: "公司代码"},
 		{Name: "ghost", Title: "离线", Node: "ghost", Workspace: "x", Runtime: "claude-code"},
 	}
 	var nmu sync.Mutex
@@ -153,7 +153,7 @@ func TestTeamAcrossNodes(t *testing.T) {
 		t.Fatalf("lead %+v", lead)
 	}
 	brief := promptsOf(t, macRT, lead.ID, 1)[0]
-	for _, want := range []string{"你是 Agent 团队的主 Agent", "`client`（client 开发）：机器 laptop", "当前不可用", "```team-plan", "就是你自己所在的环境"} {
+	for _, want := range []string{"你是 Agent 团队的主 Agent", "`client`（客户端 开发）：机器 laptop", "当前不可用", "```team-plan", "就是你自己所在的环境"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("lead brief missing %q:\n%s", want, brief)
 		}

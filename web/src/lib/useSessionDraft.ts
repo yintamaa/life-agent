@@ -6,7 +6,7 @@ import { draftStorage } from "../packages/phone/draftStorage";
 // Browsers and old clients keep drafts in the current tab. Updated paired
 // shells also survive WebView recreation. Their counter rotates on re-pairing.
 const epoch = pairedPhone() ? /\bLifeAgentDraft\/(\d+)\b/.exec(navigator.userAgent)?.[1] : undefined;
-const namespace = (import.meta.env.MODE === "test" ? "demo." : "") + "life-agent.drafts.v1";
+const namespace = "life-agent.drafts.v1";
 const storage = typeof window !== "undefined" ? draftStorage(namespace, epoch) : undefined;
 export const drafts = createDrafts({ storage, namespace });
 const transient = createDrafts();

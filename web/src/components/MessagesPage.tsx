@@ -6,7 +6,7 @@ import { isAndroidApp, isIOSApp } from "../lib/push";
 import { InboxTriage } from "./InboxTriage";
 import { InboxFilters, parseView } from "../packages/inbox";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, isMock, req, subscribe } from "../api";
+import { api, ApiError, req, subscribe } from "../api";
 import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { ChannelGuide, FeishuLogin } from "./ChannelGuide";
@@ -69,7 +69,6 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   const { receipts } = useFeishuDisplay();
   const [receipt, setReceipt] = useState<{ at: number }>();
   const [version, setVersion] = useState(0);
-  const [mock, setMock] = useState(isMock());
   const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!notice) return;
@@ -115,7 +114,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
     } catch {
       if (seq === listSeq.current) setListError(true);
     } finally {
-      if (seq === listSeq.current) { setLoading(false); setMock(isMock()); }
+      if (seq === listSeq.current) { setLoading(false); }
     }
   }, [view, filters]);
 
@@ -192,7 +191,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       window.removeEventListener("online", restore);
       document.removeEventListener("visibilitychange", restore);
     };
-  }, [mock]);
+  }, []);
 
   // Fetch by ID so search, alert and deep links also work outside the first page.
   const linked = useRef(false);
@@ -229,7 +228,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       history.replaceState({ ...history.state, inboxMode: "external" }, "");
       history.pushState({ ...history.state, inboxDetail: c.id }, "");
     }
-    setReceipt(manual && receipts && !isMock() && c.source === "extension:larkx:larkx"
+    setReceipt(manual && receipts && c.source === "extension:larkx:larkx"
       ? { at: Date.parse(c.last_message_at) } : undefined);
     setSelected(c);
     if (c.unread > 0 || c.mentions > 0) {
@@ -268,14 +267,14 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   const [receiver, setReceiver] = useState<Receiver | null>();
   const [check, recheck] = useState(0);
   useEffect(() => {
-    if (work || !empty || mock) return;
+    if (work || !empty) return;
     let live = true;
     setReceiver(undefined);
     req<Receiver>("/api/device/info").then(info => {
       if (live) setReceiver(typeof info.ingest === "boolean" ? info : null);
     }).catch(() => { if (live) setReceiver(null); });
     return () => { live = false; };
-  }, [empty, work, mock, check]);
+  }, [empty, work, check]);
   const switchMode = (target: "work" | "external") => {
     jumpSeq.current++;
     if (history.state?.inboxDetail) history.back();
@@ -293,7 +292,6 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       <header className={`page-head${loginSource || connectionNotice || !sources.length ? " connection-head" : ""}`}>
         <div className="page-title-row">
           <h1>消息</h1>
-          {mock && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
           <div className="page-title-actions">
             {!work && sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
             <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
@@ -339,9 +337,9 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
           <Hedgehog mood="idle" size={60} />
           <strong>{waiting ? "等待手机首次上传" : "尚未连接外部消息来源"}</strong>
           {!waiting && <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>}
-          {!mock && <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
+          <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
             phone={phoneSettings()}
-            settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>}
+            settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>
           <button className="btn btn-primary" onClick={() => switchMode("work")}>查看工作台消息</button>
           <button className="btn btn-ghost" onClick={retry}>重新检查</button>
         </section>

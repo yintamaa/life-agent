@@ -1,7 +1,7 @@
 import { collect, writePersonal } from "./PersonalPage";
 import { useCallback, useState } from "react";
 import { InboxTriage } from "./InboxTriage";
-import { isMock, postJSON, req } from "../api";
+import { postJSON, req } from "../api";
 import { DailyReminder, PriorityBrief, reminderSeen, type Action, type Brief, type Item, type Reminder } from "../packages/priority";
 import { messageSummary, messageText } from "../packages/message-display";
 import type { Source } from "../types";
@@ -30,7 +30,7 @@ const dismiss = (day: string, at?: number) => {
 const loadReminder = () => req<Reminder>("/api/priorities?view=reminder");
 
 export function WorkdayReminder({ open }: { open: () => void }) {
-  return isMock() ? null : <DailyReminder load={loadReminder} seen={seen} dismiss={dismiss} open={open}/>;
+  return <DailyReminder load={loadReminder} seen={seen} dismiss={dismiss} open={open}/>;
 }
 
 export function InboxPriorities({ sources, filters, compact = false, home, version = 0, onExpand, onChat, onBrief, onDelegate, onPersonal, sourceStatus }: {
@@ -52,9 +52,6 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
       ...item, title: messageSummary(item.title), text: messageText(item.text),
     }) };
   }, [home, filters]);
-  if (isMock()) return home ? <section className="priority priority-home" aria-label="今日重点">
-    <h3>今日重点</h3><p>示例模式不读取飞书消息</p>
-  </section> : null;
   const last = source?.last_sync_at ? new Date(source.last_sync_at) : null;
   const synced = last && `飞书上次同步 ${last.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
   const status = sourceStatus || (!source || source.state === "ok" ? "" : source.state === "syncing" ? "飞书正在同步" : "飞书未连接，显示已保存事项");

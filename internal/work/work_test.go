@@ -209,7 +209,7 @@ func TestPresetsAndNotices(t *testing.T) {
 	m := New(st)
 	m.Presets = []Preset{
 		{Name: "dev", Title: "开发", Node: "mac", Workspace: "repo", Runtime: "claude-code", Instructions: "保持实现精简"},
-		{Name: "client", Title: "client", Node: "laptop", Workspace: "client", Runtime: "claude-code"},
+		{Name: "client", Title: "客户端", Node: "laptop", Workspace: "client", Runtime: "claude-code"},
 	}
 	var mu sync.Mutex
 	var notices []Notice

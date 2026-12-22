@@ -3,7 +3,7 @@ import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/control
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isMock, postJSON, req } from "../api";
+import { postJSON, req } from "../api";
 import { Md } from "../lib/md";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { LibraryView } from "./LibraryView";
@@ -91,7 +91,7 @@ export function MemoryPage() {
   }
   return <div className="page studio memory-page">
     <header className="page-head">
-      <div className="page-title-row"><h1>长期记忆</h1>{isMock() && <span className="mock-tag">示例数据 · 刷新后重置</span>}<div className="studio-meta">
+      <div className="page-title-row"><h1>长期记忆</h1><div className="studio-meta">
         {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>复盘</button>}
         <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>挂链接</button>
         <Contribute onSaved={() => { select("active"); search(""); refresh(); }}/>

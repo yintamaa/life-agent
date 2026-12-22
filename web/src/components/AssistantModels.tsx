@@ -2,7 +2,7 @@ import { createSubmissionGroup } from "../packages/composer/submission";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { reasoningSettings, useReasoningRevision } from "./useSessionCatalog";
 import { RuntimeTools } from "./RuntimeTools";
-import { api, isMock, req } from "../api";
+import { api, req } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
 import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
@@ -54,7 +54,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   useEffect(() => {
     setCatalog(undefined);
     setFailed(false);
-    if (isMock() || !runtime || !available) return;
+    if (!runtime || !available) return;
     const controller = new AbortController();
     req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setCatalog(data); }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
@@ -72,7 +72,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const manual = typing || (!!choice.model && !current && !!catalog);
   const native = runtime === "t3" || runtime === "traecli";
   const incomplete = !state || (native && !catalog) || !!catalog?.verification_required || (runtime === "agy" && !catalog && !failed) || available === false || (manual && !choice.model.trim()) || (switching && locked);
-  const picker = isMock() ? null : <div className="assistant-models">
+  const picker = <div className="assistant-models">
     {runtime && <RuntimeTools key={session} label="小刺运行时" value={runtime}
       title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"} disabled={busy || locked}
       target={state?.tool_target ?? { node: "", workspace: state?.main?.workspace || "default" }}

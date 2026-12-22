@@ -1,6 +1,6 @@
 import { Bell, BellOff, BellRing } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError, isMock, pushApi } from "../api";
+import { ApiError, pushApi } from "../api";
 import { disablePush, enablePush, isIOSApp, pushState, type PushState } from "../lib/push";
 
 /** Compact per-device notification switch for the 待办 header. */
@@ -10,7 +10,6 @@ export function PushControl({ showUnsupported = false }: { showUnsupported?: boo
   const [note, setNote] = useState("");
 
   useEffect(() => {
-    if (isMock()) { setSt("unsupported"); return; }
     pushState().then(setSt).catch(() => setSt("unsupported"));
   }, []);
 
@@ -27,7 +26,7 @@ export function PushControl({ showUnsupported = false }: { showUnsupported?: boo
   };
 
   if (st === null) return null;
-  if (st === "unsupported") return showUnsupported ? <div className="push-ctl"><span className="push-hint"><BellOff size={13} /> 这个浏览器收不到推送{isMock() ? "（示例数据模式）" : ""}</span></div> : null;
+  if (st === "unsupported") return showUnsupported ? <div className="push-ctl"><span className="push-hint"><BellOff size={13} /> 这个浏览器收不到推送</span></div> : null;
   return (
     <div className="push-ctl">
       {st === "app" && isIOSApp() ? (

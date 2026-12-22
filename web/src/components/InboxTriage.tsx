@@ -1,7 +1,7 @@
 import { ListFilter, X } from "lucide-react";
 import "./inbox-triage.css";
 import { useRef, useState } from "react";
-import { isMock, postJSON, req } from "../api";
+import { postJSON, req } from "../api";
 import { ModelMenu } from "../packages/model-picker";
 import type { Conversation } from "../types";
 
@@ -46,7 +46,7 @@ export function InboxTriage({ onChange, hasFeishu = true }: { onChange?: () => v
   };
   return <>
     <button className="btn btn-ghost channel-guide-button" aria-label="消息分拣" title="消息分拣"
-      onClick={() => { dialog.current?.showModal(); if (hasFeishu && !isMock() && !busy) void update(); }}>
+      onClick={() => { dialog.current?.showModal(); if (hasFeishu && !busy) void update(); }}>
       <ListFilter size={15} />{onChange ? "分拣设置" : "分拣"}
     </button>
     <dialog className="modal inbox-triage" ref={dialog} aria-label="消息分拣设置">
@@ -61,7 +61,7 @@ export function InboxTriage({ onChange, hasFeishu = true }: { onChange?: () => v
           <p className="handoff-hint">开启后会从同一批消息识别待办，区分需要你决定和可以先准备初稿的事项。关闭后继续用本地规则。不会自动派活、回复或上报已读。</p>
           <p className="handoff-hint">开启后，本机 Codex 会把 LarkAgentX 待分拣私聊和群聊中近 24 小时的上下文发给模型，判断是否有人在等你处理。每个会话最多 8 条，每条最多 400 字，可能消耗模型额度。分拣使用 Codex 默认登录，不读取个人配置文件。模型不可用时沿用规则。</p>
           {error && <span role="alert">{error}</span>}
-          {isMock() ? <span>示例模式仅展示分类</span> : !settings && busy ? <span role="status">正在读取设置…</span> : settings && <>
+          {!settings && busy ? <span role="status">正在读取设置…</span> : settings && <>
             <label><input type="checkbox" checked={settings.enabled}
               disabled={busy || !settings.editable || (!settings.enabled && (!settings.available || unsaved))}
               onChange={(e) => void update({ enabled: e.target.checked })} /> 启用飞书 AI 分拣</label>

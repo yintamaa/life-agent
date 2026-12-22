@@ -16,7 +16,7 @@ import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, isMock, req, subscribe } from "./api";
+import { api, ApiError, req, subscribe } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
 import { AgentsPage } from "./components/AgentsPage";
@@ -69,7 +69,7 @@ const parseHash = () => {
 function useLocalPairing() {
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    if (isMock() || isAndroidApp() || pairedPhone()) return;
+    if (isAndroidApp() || pairedPhone()) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout>;
     const check = () => req<{ pairing?: boolean }>("/api/device/info").then(info => {
@@ -205,7 +205,7 @@ export default function App() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
-    // Outside sessions change state without a page being told (no SSE in mock mode, or a lost tick).
+    // Outside sessions change state without a page being told (a lost event or reconnect).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
     return () => { latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
   }, [loadWork, refreshOutside, preferences.refreshSeconds]);

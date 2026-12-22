@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isMock, req } from "../api";
+import { req } from "../api";
 import type { ModelCatalog } from "../packages/model-picker";
 
 export const reasoningSettings = "#/settings?section=reasoning";
@@ -19,7 +19,7 @@ export function useReasoningRevision() {
 }
 
 export function useSessionCatalog(node?: string, workspace?: string, runtime?: string) {
-  const key = node && workspace && runtime && !isMock() ? new URLSearchParams({ node, workspace, runtime }).toString() : "";
+  const key = node && workspace && runtime ? new URLSearchParams({ node, workspace, runtime }).toString() : "";
   const defaults = useReasoningRevision();
   const [entry, setEntry] = useState<{ key: string; data: ModelCatalog }>();
   const [revision, setRevision] = useState(0);

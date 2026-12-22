@@ -13,7 +13,7 @@ import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
 import { ListPlus, ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, ApiError, isMock, newOpKey } from "../api";
+import { api, ApiError, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
 import { clockTime, dayLabel, sameDay } from "../lib/time";
 import type { Conversation, Message, Source } from "../types";
@@ -39,7 +39,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
   const [rulesOpen, setRulesOpen] = useState(false);
-  const destination = JSON.stringify([isMock(), conv.source, conv.id]);
+  const destination = JSON.stringify([false, conv.source, conv.id]);
   const store = useMemo(() => replyDraft(destination), [destination]);
   const { quote, text, busy, error, outgoing } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [confirmed, setConfirmed] = useState<Message>();

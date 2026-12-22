@@ -14,7 +14,7 @@ import { InboxPriorities } from "./InboxPriorities";
 import { dailySummary, prepareDraft, type Brief, type Item } from "../packages/priority";
 import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Inbox, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, ApiError, isMock, subscribe } from "../api";
+import { api, ApiError, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
@@ -97,8 +97,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refresh.current(), 500); });
-    // App refreshes the task list on SSE and every 30 s; mock mode has no SSE, so poll here too.
-    const poll = setInterval(() => { refresh.current(); if (isMock()) onRefreshTasks(); }, isMock() ? 5_000 : 30_000);
+    const poll = setInterval(() => refresh.current(), 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
@@ -216,7 +215,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
   );
   const onboarding = loaded && !failedFeeds.sources && !loadFailed && !tasks.length &&
     !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
-  const live = assistant?.busy && !assistant.can_start_topic && !models.switching && !isMock();
+  const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!assistant?.ticket;
   const { stop, button: stopButton, stopping } = useAssistantStop(live ? assistant?.main : null, pending || asking, load, setNote);
   const queueButton = useRef<HTMLButtonElement>(null);
@@ -266,7 +265,6 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
     <div className="page home">
       {deskPreview && <header className="desk-top">
         <Sun size={19}/><strong>今天</strong>
-        {isMock() && <span className="mock-tag">示例数据</span>}
         <div className="desk-tools">
           <ActivityDrawer label={errors.length ? `${errors.length} 个渠道异常` : "运行概览"}>{activity}</ActivityDrawer>
           <button className={hasDraft ? "has-draft" : undefined} aria-label={hasDraft ? "继续草稿" : "新建会话"} onClick={() => onNavigate("new")}><Plus size={20}/></button>
@@ -298,7 +296,6 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
             <div className="home-greet">
               <strong>{greeting(hour)}</strong><span>{date}</span>
               <AppearancePicker />
-              {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}
             </div>
             <h1 className="home-headline">{!loaded ? "小刺正在看一圈…" : summary || (loadFailed && askCount === 0 ? "有些数据没拉下来，稍后再看" : read.headline)}</h1>
           </div>
@@ -306,7 +303,7 @@ export function HomePage({ emptyNodes, onPreview, counts, onCounts, onOpenConver
         )}
         {onboarding && <StartHere links={{ agent: "#/settings?setup=agent",
           phone: isAndroidApp() || isIOSApp() ? "" : "#/settings?setup=phone", personal: "#/personal" }}/>}
-        {(!onboarding || !isMock()) && highlights}
+        {highlights}
         <dialog className="modal inbox-triage" ref={dialog} aria-label="交给小刺" onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
             event.preventDefault();

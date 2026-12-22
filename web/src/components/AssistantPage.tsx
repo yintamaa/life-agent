@@ -12,7 +12,7 @@ import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, isMock, req, subscribe } from "../api";
+import { api, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
 import { Md } from "../lib/md";
@@ -363,7 +363,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const sending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply", true);
-  const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
+  const newGoal = !openGoal && !replyTo ? goalMode : "";
   const models = useAssistantModels(state, sending, "chat", fresh, () => void load());
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
@@ -409,7 +409,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     const unsub = subscribe(() => {
       if (!timer) timer = setTimeout(() => { timer = undefined; refresh.current(); }, 150);
     });
-    const poll = setInterval(() => refresh.current(), isMock() ? 1500 : 15_000);
+    const poll = setInterval(() => refresh.current(), 15_000);
     return () => { request.current++; clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
@@ -436,12 +436,12 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const goalIssue = openCount ? "请先处理未完成的任务" : "";
   const reviewIssue = state?.review_issue || "";
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
-  const live = !blank && state?.busy && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused";
+  const live = !blank && state?.busy && !models.switching && !replyTo && !newGoal && goal?.state !== "paused";
   const steer = live && !!state?.ticket;
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
   const { stop, button: stopButton, stopping } = useAssistantStop(live ? state?.main : null, sending, changed, setErr);
-  const ready = !!models.available || isMock();
+  const ready = !!models.available;
   const canSend = ready && text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
     if (!canSend || sending) return;
@@ -473,7 +473,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
           <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
           <div className="assistant-title">
             <h1>小刺
-              {isMock() && <span className="mock-tag" title="后端未连接，正在展示示例数据">示例数据</span>}</h1>
+              </h1>
             <div className={`assistant-line${state && !state.main && !disabled ? " introduction" : ""}`}>{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
@@ -536,7 +536,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               </button>
             </div>)}
           </div>}
-          {!isMock() && <div className="goal-tools goal-row">
+          {<div className="goal-tools goal-row">
             {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>}
@@ -561,7 +561,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
             {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
             {models.picker}
-            {!blank && state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
+            {!blank && state?.main && !models.switching && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {!openGoal && <button type="button" aria-disabled={sending} disabled={!canSend} onClick={() => send("background")}
                 title="新建独立任务，只发送输入框中的内容，结束后向小刺回报">交给后台</button>}
               {state.busy && <span>{state.approvals?.length ? "本轮等你批准，后台可继续工作" : <span className="key-guide">{keys}</span>}{state.queued ? " · 等待 " + state.queued + " 条" : ""}</span>}

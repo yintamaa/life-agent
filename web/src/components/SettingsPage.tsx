@@ -7,7 +7,7 @@ import { PhoneActions } from "./PhoneActions";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
-import { api, ApiError, isMock, postJSON, req } from "../api";
+import { api, ApiError, postJSON, req } from "../api";
 import { ArrowLeft, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { PushControl } from "./PushControl";
@@ -102,18 +102,18 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const { editor, mobile, paired, manager, allowed, failed } = settings;
   const section = params.get("section");
   const setup = params.get("setup") || (section === "messages" ? "channels" : "");
-  const guide = !isMock() && ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
+  const guide = ["agent","channels","history","phone"].includes(setup) && !(mobile && setup === "phone");
   const preferences = section === "general" || section === "notifications";
   // The old device link opens local phone settings. Keep it separate from the Hub receiver.
   const group = groups.find(g => (g.id === "device" ? "receiver" : g.id) === section && allowed);
   const phone = mobile && (section === "device" || setup === "phone");
-  const paths = !mobile && !isMock() && section === "paths";
+  const paths = !mobile && section === "paths";
   const restrictedReasoning = section === "reasoning" && !allowed;
   const detail = guide || preferences || !!group || phone || paths || restrictedReasoning;
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const previous = useRef<{ y: number; href: string }>();
-  const { agent, channels, agentError, channelError } = useConnectionStatus(setupProbes, !detail && !isMock());
+  const { agent, channels, agentError, channelError } = useConnectionStatus(setupProbes, !detail);
   const start = pages.find(p => p.key === value.start)?.label;
   const localTitle = mobile ? "手机偏好" : "本机偏好";
   const connection: SettingLink[] = [];
@@ -122,9 +122,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
       manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳" });
   else if (pairing) connection.push({ title:"设备配对", icon:<QrCode/>, href:pairing, external:true,
     hint:"查看连接状态、配对设备或切换 Hub", keywords:"扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳" });
-  else if (!isMock()) connection.push({ title:"连接状态", icon:<Wifi/>, href:sectionLink("paths"),
+  else connection.push({ title:"连接状态", icon:<Wifi/>, href:sectionLink("paths"),
     hint:"查看工作台的局域网、Tailscale 和公网中继", keywords:"网络 线路 心跳" });
-  if (!isMock()) connection.push(
+  connection.push(
     { title:"AI 工具与项目", icon:<Bot/>, href:agentLink, keywords:"让 AI 帮我做事 模型 设置工具 " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
       hint:agentError ? "未能检查，点此重试" : !agent ? "正在检查…" : agent.state === "ready"
         ? "已检测到 " + agent.tools.length + " 个工具" : agent.state === "offline" ? "运行工具的电脑已离线" : "连接电脑上的 AI 工具" },
@@ -158,7 +158,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
     ]},
   ];
   if (rules.length) categories.push({ title:"工作台规则", links:rules });
-  if (!isMock()) categories.push({ title:"使用帮助", compact:true, links:[
+  categories.push({ title:"使用帮助", compact:true, links:[
     ...(!mobile ? [{ title:"手机安装指南", href:setupLinks.step("phone"), icon:<Smartphone/>, hint:"安装与扫码步骤", keywords:"安卓 Android iPhone iOS 配对 安装 在手机上用" }] : []),
     { title:"查看历史对话", href:setupLinks.step("history"), icon:<History/>, hint:"在电脑上查看 T3 和 TRAE 历史" },
     { title:"配置说明", href:setupLinks.guide, icon:<BookOpen/>, external:true, hint:"查看完整使用指南" },
@@ -212,7 +212,6 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
           {allowed && !editor.snapshot && <p className="settings-state" role={editor.error ? "alert" : "status"}>
             {editor.error ? <>{editor.error} <button onClick={editor.reload}>重新读取</button></> : "正在读取工作台规则…"}
           </p>}
-          {isMock() && <p className="settings-state">示例模式不读取服务端配置。</p>}
         </>}
         {guide && <Setup embedded paired={mobile} selected={setup} probes={setupProbes}
           renderTools={(nodes, replace) => <ProjectTools nodes={nodes} update={info =>

@@ -1,6 +1,6 @@
 import { Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, isMock, type Commands } from "../api";
+import { api, type Commands } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
 import type { Conversation, MessageRule, Template } from "../types";
 
@@ -69,7 +69,7 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
       <div className="handoff-body">
         <strong className="saved-target">{conv.title} · {conv.source}</strong>
         <a className="rule-history" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>查看本会话运行记录</a>
-        {conv.source.startsWith("extension:") && !isMock() && <OwnerCommands id={conv.id} />}
+        {conv.source.startsWith("extension:") && <OwnerCommands id={conv.id} />}
         <strong className="saved-target">来信工作流</strong>
         <p className="handoff-hint">仅匹配此会话的新来信。命中后到「Agent → 运行记录」核对消息，确认后才会把这条消息交给第一步。回复也需你确认。</p>
         {rules.map((r) => {

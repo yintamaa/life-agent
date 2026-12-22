@@ -1,8 +1,6 @@
 import { request, nativeEvents } from "./packages/phone";
-import type { createDemoStore } from "./packages/demo";
-import { byOrigin, type Origin } from "./packages/origin";
+import type { Origin } from "./packages/origin";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
-import type { mock } from "./mock";
 import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
 import type { UsageReport } from "./packages/usage";
 import type {
@@ -10,19 +8,9 @@ import type {
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
-// Only the isolated UX harness runs in test mode. Normal clients always use the hub.
-const useMock = import.meta.env.DEV && import.meta.env.MODE === "test";
-export const isMock = () => useMock;
-
 const enc = encodeURIComponent;
-let demo: ReturnType<typeof createDemoStore> | undefined;
 
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  // The isolated failure-injection harness supplies its own transport.
-  if (useMock && !import.meta.env.VITE_UX_TEST_TRANSPORT) {
-    demo ??= (await import("./packages/demo")).createDemoStore();
-    return demo(path, init) as T;
-  }
   const r = await request(path, init);
   if (!r.ok) {
     let msg = `${r.status}`;
@@ -36,11 +24,6 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) { super(message); }
-}
-
-async function call<T>(real: () => Promise<T>, fixture: (data: typeof mock) => T): Promise<T> {
-  if (useMock) return fixture((await import("./mock")).mock);
-  return real();
 }
 
 const post = (path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) =>
@@ -95,24 +78,22 @@ export const api = {
     const path = `/api/conversations/${enc(id)}/commands`;
     return agent === undefined ? req<Commands>(path, { headers: admin }) : postJSON<Commands>(path, { agent }, admin);
   },
-  sources: (counts = false) => call(() => req<Source[]>(counts ? "/api/sources?counts=1" : "/api/sources"), mock => mock.sources()),
-  counts: () => call(() => req<Counts>("/api/counts"), mock => mock.counts()),
-  conversation: (id: string) => call(() => req<Conversation>(`/api/conversations/${enc(id)}`), mock => mock.conversation(id)),
+  sources: (counts = false) => req<Source[]>(counts ? "/api/sources?counts=1" : "/api/sources"),
+  counts: () => req<Counts>("/api/counts"),
+  conversation: (id: string) => req<Conversation>(`/api/conversations/${enc(id)}`),
   conversations: (view: View, sources: string[] = [], before?: Conversation) => {
     const q = new URLSearchParams({ view, limit: "50" });
     sources.forEach((s) => q.append("source", s));
     if (before) { q.set("before", before.last_message_at); q.set("before_id", before.id); }
-    return call(() => req<Conversation[]>(`/api/conversations?${q}`), mock => mock.conversations(view, sources, before));
+    return req<Conversation[]>(`/api/conversations?${q}`);
   },
-  messages: (id: string, before?: string) => call(() =>
-    req<Message[]>(`/api/conversations/${enc(id)}/messages?limit=50${before ? "&before_id=" + enc(before) : ""}`),
-    mock => mock.messages(id, before)),
+  messages: (id: string, before?: string) => req<Message[]>(`/api/conversations/${enc(id)}/messages?limit=50${before ? "&before_id=" + enc(before) : ""}`),
   /** seenAt = newest message the user had on screen; newer messages stay unread. */
   read: (id: string, seenAt?: string) =>
-    call(() => post(`/api/conversations/${enc(id)}/read`, seenAt ? { seen_at: seenAt } : undefined), mock => mock.read(id)),
+    post(`/api/conversations/${enc(id)}/read`, seenAt ? { seen_at: seenAt } : undefined),
   /** Rejects with ApiError 409 if messages arrived after seenAt (they won't be dismissed). */
   done: (id: string, seenAt?: string) =>
-    call(() => post(`/api/conversations/${enc(id)}/done`, seenAt ? { seen_at: seenAt } : undefined), mock => mock.done(id)),
+    post(`/api/conversations/${enc(id)}/done`, seenAt ? { seen_at: seenAt } : undefined),
   history: (id: string, before?: number) => postJSON<{ messages: Message[]; before: number }>(
     `/api/conversations/${enc(id)}/history`, { before }, admin),
   readReceipt: (id: string, message_id: string, fingerprint: string) =>
@@ -129,71 +110,61 @@ export const api = {
   send: (id: string, text: string, opKey: string, reply_to?: string, fingerprint?: string) =>
     fingerprint ? postJSON<{ message_id: string } | undefined>(`/api/conversations/${enc(id)}/send`, { text, reply_to, fingerprint, receipt: true },
       { "Idempotency-Key": opKey, ...admin }) :
-      call(() => post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }), mock => mock.send(id, text)),
-  search: async (q: string, signal?: AbortSignal) => useMock
-    ? (await import("./mock")).mock.search(q)
-    : req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`, { signal }),
+      post(`/api/conversations/${enc(id)}/send`, { text, reply_to }, { "Idempotency-Key": opKey }),
+  search: async (q: string, signal?: AbortSignal) => req<SearchHit[]>(`/api/search?q=${enc(q)}&limit=50`, { signal }),
 
-  workflowInbox: () => call(() => req<Record<string, number>>("/api/workflow-inbox"), mock => mock.workflowInbox()),
-  messageRules: () => call(() => req<MessageRule[]>("/api/message-rules"), mock => mock.messageRules()),
+  workflowInbox: () => req<Record<string, number>>("/api/workflow-inbox"),
+  messageRules: () => req<MessageRule[]>("/api/message-rules"),
   addMessageRule: (spec: MessageRuleSpec) =>
-    call(() => postJSON<MessageRule>("/api/message-rules", spec), mock => mock.addMessageRule(spec)),
+    postJSON<MessageRule>("/api/message-rules", spec),
   pauseMessageRule: (id: string, paused: boolean) =>
-    call(() => postJSON<MessageRule>(`/api/message-rules/${enc(id)}/pause`, { paused }), mock => mock.pauseMessageRule(id, paused)),
+    postJSON<MessageRule>(`/api/message-rules/${enc(id)}/pause`, { paused }),
   deleteMessageRule: (id: string) =>
-    call(() => req<void>(`/api/message-rules/${enc(id)}`, { method: "DELETE" }), mock => mock.deleteMessageRule(id)),
+    req<void>(`/api/message-rules/${enc(id)}`, { method: "DELETE" }),
   workflowReply: (r: WorkflowRun, text: string) =>
-    call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/reply`, { revision: r.revision, text }),
-      mock => mock.workflowReply(r, text)),
-  templates: () => call(() => req<Template[]>("/api/templates"), mock => mock.templates()),
-  saveTemplate: (spec: TemplateSpec, id?: string) => call(() =>
-    req<Template>(id ? `/api/templates/${enc(id)}` : "/api/templates", {
+    postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/reply`, { revision: r.revision, text }),
+  templates: () => req<Template[]>("/api/templates"),
+  saveTemplate: (spec: TemplateSpec, id?: string) => req<Template>(id ? `/api/templates/${enc(id)}` : "/api/templates", {
       method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec),
-    }), mock => mock.saveTemplate(spec, id)),
-  deleteTemplate: (id: string) => call(() => req<void>(`/api/templates/${enc(id)}`, { method: "DELETE" }), mock => mock.deleteTemplate(id)),
-  resetResident: (id: string, task_id: string) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/reset-session`, { task_id }), mock => mock.resetResident(id, task_id)),
-  schedule: (id: string, paused: boolean) => call(() => postJSON<Template>(`/api/templates/${enc(id)}/schedule`, { paused }), mock => mock.schedule(id, paused)),
+    }),
+  deleteTemplate: (id: string) => req<void>(`/api/templates/${enc(id)}`, { method: "DELETE" }),
+  resetResident: (id: string, task_id: string) => postJSON<Template>(`/api/templates/${enc(id)}/reset-session`, { task_id }),
+  schedule: (id: string, paused: boolean) => postJSON<Template>(`/api/templates/${enc(id)}/schedule`, { paused }),
   workflowRuns: (conversation?: string | null, template?: string | null, include?: string | null) => {
     const params = new URLSearchParams();
     if (conversation) params.set("conversation_id", conversation);
     if (template) params.set("template_id", template);
     if (include) params.set("include", include);
-    return call(() => req<WorkflowRun[]>("/api/workflow-runs" + (params.size ? "?" + params : "")),
-      mock => mock.workflowRuns().filter((r) => (!conversation || r.conversation_id === conversation) && (!template || r.template_id === template)));
+    return req<WorkflowRun[]>("/api/workflow-runs" + (params.size ? "?" + params : ""));
   },
   startWorkflow: (id: string, instruction: string, key: string, conversation_id?: string) =>
-    call(() => postJSON<WorkflowRun>(`/api/templates/${enc(id)}/runs`, { instruction, conversation_id }, { "Idempotency-Key": key }),
-      mock => mock.startWorkflow(id, instruction, conversation_id)),
+    postJSON<WorkflowRun>(`/api/templates/${enc(id)}/runs`, { instruction, conversation_id }, { "Idempotency-Key": key }),
   workflowAction: (r: WorkflowRun, action: "confirm" | "retry" | "cancel" | "discard") =>
-    call(() => postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }, r.pack ? admin : {}),
-      mock => mock.workflowAction(r, action)),
+    postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }, r.pack ? admin : {}),
 
   // ---- agent orchestration ----
-  nodes: () => call(() => req<NodeStatus[]>("/api/nodes"), mock => mock.nodes()),
+  nodes: () => req<NodeStatus[]>("/api/nodes"),
   changeTool: (change: import("./packages/runtime-picker/choices").ToolChange) =>
     postJSON<import("./types").NodeInfo>("/api/nodes/tools", change, admin),
-  agents: () => call(() => req<AgentPreset[]>("/api/agents"), mock => mock.agents()),
+  agents: () => req<AgentPreset[]>("/api/agents"),
   tasks: (status: string, origin: Origin | "approvals") =>
-    call(() => req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`), mock => {
-      const rows = mock.tasks(status);
-      return origin === "approvals" ? rows.filter(t => t.pending_approvals > 0) : byOrigin(rows, origin);
-    }),
-  task: (id: string) => call(() => req<Task>(`/api/tasks/${enc(id)}`), mock => mock.task(id)),
+    req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`),
+  task: (id: string) => req<Task>(`/api/tasks/${enc(id)}`),
   /** Incremental: only events with seq > after. */
   taskEvents: (id: string, after: number, limit?: number) =>
-    call(() => req<TaskEvent[]>(`/api/tasks/${enc(id)}/events?after=${after}${limit ? "&limit=" + limit : ""}`), mock => mock.taskEvents(id, after).slice(0, limit)),
+    req<TaskEvent[]>(`/api/tasks/${enc(id)}/events?after=${after}${limit ? "&limit=" + limit : ""}`),
   /** opKey: keep the same key across automatic retries of one submit. */
   createTask: (body: CreateTaskReq, opKey: string) =>
-    call(() => postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }), mock => mock.createTask(body)),
-  taskInput: (id: string, text: string, effort?: string) => call(() => post(`/api/tasks/${enc(id)}/input`, { text, effort }), mock => mock.taskInput(id, text)),
+    postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }),
+  taskInput: (id: string, text: string, effort?: string) => post(`/api/tasks/${enc(id)}/input`, { text, effort }),
   taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }) =>
     post(`/api/tasks/${enc(id)}/action`, action),
-  taskCancel: (id: string) => call(() => post(`/api/tasks/${enc(id)}/cancel`), mock => mock.taskCancel(id)),
-  taskClose: (id: string) => call(() => post(`/api/tasks/${enc(id)}/close`), mock => mock.taskClose(id)),
-  children: (id: string) => call(() => req<Task[]>(`/api/tasks/${enc(id)}/children`), mock => mock.children(id)),
+  taskCancel: (id: string) => post(`/api/tasks/${enc(id)}/cancel`),
+  taskClose: (id: string) => post(`/api/tasks/${enc(id)}/close`),
+  children: (id: string) => req<Task[]>(`/api/tasks/${enc(id)}/children`),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
-  teamStart: (id: string, plan = "") => call(() => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`), mock => mock.teamStart(id)),
-  teamSummarize: (id: string) => call(() => post(`/api/tasks/${enc(id)}/team/summarize`), mock => mock.teamStart(id)),
+  teamStart: (id: string, plan = "") => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`),
+  teamSummarize: (id: string) => post(`/api/tasks/${enc(id)}/team/summarize`),
   outsideEffort: (node: string, id: string, lease: string, signal: AbortSignal) =>
     req<NativeView>(`/api/outside/${enc(node)}/${enc(id)}/native?effort=1`, { headers: { "X-Outside-Lease": lease }, signal }),
   outsideNative: (node: string, id: string, lease: string, skills = false, signal?: AbortSignal) =>
@@ -201,46 +172,39 @@ export const api = {
   outsideControl: (node: string, id: string, cmd: object, opKey: string, signal?: AbortSignal) =>
     post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey, ...admin }, signal).then(notify),
   /** Sessions the user runs themselves on each node. */
-  outside: () => call(() => req<OutsideSession[]>("/api/outside"), mock => mock.outside()),
+  outside: () => req<OutsideSession[]>("/api/outside"),
   /** Incremental like taskEvents; read live from the node. 404 once the session ended. */
   outsideEvents: (node: string, id: string, after: number) =>
-    call(() => req<TaskEvent[]>(`/api/outside/${enc(node)}/${enc(id)}/events?after=${after}`), mock => mock.outsideEvents(node, id, after)),
+    req<TaskEvent[]>(`/api/outside/${enc(node)}/${enc(id)}/events?after=${after}`),
   // ---- 小刺 (main session) ----
-  assistant: () => call(() => req<AssistantState>("/api/assistant"), mock => mock.assistant()),
+  assistant: () => req<AssistantState>("/api/assistant"),
   /** Talk to 小刺; queued while it is busy. */
-  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number}) => call(() => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }), mock => mock.ask(text)),
+  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number}) => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }),
   controlGoal: (id: string, command: "pause" | "resume" | "end") => post(`/api/assistant/goals/${enc(id)}/${command}`, {}),
-  handoff: () => call(() => postJSON<Task>("/api/assistant/handoff", {}), mock => mock.handoff()),
+  handoff: () => postJSON<Task>("/api/assistant/handoff", {}),
   noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>
-    call(() => post(`/api/assistant/notes/${enc(id)}`, { action, text }), mock => mock.noteAction(id, action, text)),
+    post(`/api/assistant/notes/${enc(id)}`, { action, text }),
   approvals: (pendingOnly: boolean, taskId?: string) =>
-    call(
-      () => req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`),
-      mock => mock.approvals(pendingOnly, taskId),
-    ),
+    req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`),
   /**
    * First decision across devices wins. Resolves with the effective approval;
    * `conflict` is "already" when another device decided first, "expired" when
    * the agent stopped waiting.
    */
-  decide: (id: string, allow: boolean): Promise<{ approval: Approval; conflict?: "already" | "expired" }> =>
-    call(
-      async () => {
-        try {
-          return { approval: await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow }) };
-        } catch (e) {
-          if (e instanceof ApiError && (e.status === 409 || e.status === 410)) {
-            const a = (e.body as { approval?: Approval } | undefined)?.approval;
-            if (a) return { approval: a, conflict: e.status === 409 ? "already" as const : "expired" as const };
-          }
-          throw e;
-        }
-      },
-      mock => mock.decide(id, allow),
-    ),
+  decide: async (id: string, allow: boolean): Promise<{ approval: Approval; conflict?: "already" | "expired" }> => {
+    try {
+      return { approval: await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow }) };
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 410)) {
+        const a = (e.body as { approval?: Approval } | undefined)?.approval;
+        if (a) return { approval: a, conflict: e.status === 409 ? "already" as const : "expired" as const };
+      }
+      throw e;
+    }
+  },
 };
 
-// ---- web push (never mocked: needs a real backend + service worker) ----
+// ---- web push (requires a backend + service worker) ----
 export const pushApi = {
   vapid: () => req<{ public_key: string }>("/api/push/vapid"),
   subscribe: (sub: PushSubscriptionJSON) => postJSON<void>("/api/push/subscribe", sub),
@@ -250,7 +214,7 @@ export const pushApi = {
 };
 
 /**
- * Subscribe to backend change events. Returns unsubscribe. No-op in mock mode.
+ * Subscribe to backend change events. Returns unsubscribe.
  * Each event carries the hub's change seq as its SSE id; on reconnect the
  * browser sends Last-Event-ID and the hub immediately reports anything missed.
  */
@@ -288,7 +252,7 @@ function connectEvents(recovering = false, delay = 3000) {
     // their error handler returns, so check the state after a short delay.
     retry = setTimeout(() => {
       retry = undefined;
-      if (es === stream && stream.readyState === EventSource.CLOSED && !useMock) {
+      if (es === stream && stream.readyState === EventSource.CLOSED) {
         connectEvents(true, Math.min(60000, delay * 2));
       }
     }, delay);
@@ -306,7 +270,7 @@ function closeEvents() {
 // refresh even if changes happened while the old stream was closed.
 function syncVisibility() {
   if (document.hidden) closeEvents();
-  else if (!es && !useMock && listeners.size) {
+  else if (!es && listeners.size) {
     connectEvents();
     notify();
   }
@@ -318,7 +282,7 @@ export function subscribe(onChange: () => void): () => void {
     window.addEventListener("lifeagent:changed", listener);
     return () => window.removeEventListener("lifeagent:changed", listener);
   }
-  if (useMock || typeof EventSource === "undefined") return () => {};
+  if (typeof EventSource === "undefined") return () => {};
   listeners.add(onChange);
   if (listeners.size === 1) document.addEventListener("visibilitychange", syncVisibility);
   if (!es && !document.hidden) connectEvents();

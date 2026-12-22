@@ -4,7 +4,7 @@ import { PairingLink } from "../packages/desk";
 import { ActionMenu } from "../packages/controls";
 import { Bot, ChartColumn, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isMock, newOpKey, subscribe } from "../api";
+import { api, newOpKey, subscribe } from "../api";
 import { actionName, ConfirmInputs, PackLauncher, StepLabel } from "../packages/workflow-packs";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { StepSummary } from "./WorkflowStep";
@@ -92,7 +92,6 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
     <header className="page-head">
       <div className="page-title-row">
         <h1>Agent</h1>
-        {isMock() && <span className="mock-tag">示例数据</span>}
         <div className="page-title-actions">
           {kind !== "runs" && kind !== "usage" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />新建{tab.label}</button>}
         </div>
@@ -121,7 +120,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
       {!data && !loadError && <p>加载中…</p>}
       {data && <>
         <p className="library-hint">{tab.hint}</p>
-        {kind === "workflow" && !isMock() && (pairedPhone() ? <p>请在电脑工作台的「工作流」中管理业务流程包。手机可查看运行记录。</p> : <PackLauncher storage={packStorage} list={api.packs} preview={api.previewPack} start={api.startPack}
+        {kind === "workflow" && (pairedPhone() ? <p>请在电脑工作台的「工作流」中管理业务流程包。手机可查看运行记录。</p> : <PackLauncher storage={packStorage} list={api.packs} preview={api.previewPack} start={api.startPack}
           newKey={newOpKey} onRun={id => { location.hash = "/agents?tab=runs&run=" + encodeURIComponent(id); }}/>)}
         {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>Meego 需求交付</h2><a className="btn btn-ghost" href="#/dev?delivery=new">从需求开始</a></div><p>写方案、独立评审、开发、测试与受保护的 MR 合入。方案和合入版本由你确认。</p></article>}
         {kind !== "runs" && !data.presets.length && <div className="library-empty">
