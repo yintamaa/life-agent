@@ -24,6 +24,7 @@ export function installFixtures({ interceptPages = false } = {}) {
     last_message_at: now, mentions: 1, needs_attention: true, can_send: false, last_preview: "测试消息", last_sender: "用户" };
   const todos = new Map();
   const get = {
+    "/api/usage/quota": [],
     "/api/usage": { as_of: now, days: [now.slice(0, 10)], rows: [] },
     "/api/counts": counts, "/api/nodes": [{ name: target.node, online: true, last_seen: now,
       info: { name: target.node, workspaces: [{ name: target.workspace, path: "/tmp/project" }],

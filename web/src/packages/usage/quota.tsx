@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from "react";
+
+export type QuotaTarget = { node: string; runtime?: string; status: string };
+type Window = { group?: string; minutes: number; remaining_percent?: number; remaining_count?: number; resets_at?: number };
+export type Quota = { runtime: string; status: string; plan?: string; blocked?: boolean; windows?: Window[] };
+export type QuotaSource = {
+  list: (signal: AbortSignal) => Promise<QuotaTarget[]>;
+  read: (node: string, runtime: string, signal: AbortSignal) => Promise<Quota>;
+};
+type Row = QuotaTarget & { result?: Quota; at?: number };
+
+function key(target: QuotaTarget) { return JSON.stringify([target.node, target.runtime]); }
+
+// List capabilities first. Each result belongs only to this open panel and
+// the current request. There is no polling or persisted account cache.
+export function useQuota(source: QuotaSource | undefined) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [error, setError] = useState("");
+  const [listing, setListing] = useState(true);
+  const [revision, reload] = useState(0);
+  const controller = useRef<AbortController>();
+  const active = useRef(new Set<string>());
+
+  async function read(target: QuotaTarget) {
+    const signal = controller.current?.signal;
+    const id = key(target);
+    if (!source || !signal || signal.aborted || !target.runtime || active.current.has(id)) return;
+    active.current.add(id);
+    const update = (row: Row) => {
+      if (!signal.aborted) setRows(list => list.map(item => key(item) === id ? row : item));
+    };
+    update({ ...target, status: "loading" });
+    try {
+      const result = await source.read(target.node, target.runtime, signal);
+      if (result.runtime !== target.runtime) throw Error("工具已变化");
+      update({ ...target, status: result.status, result, at: Date.now() });
+    } catch {
+      update({ ...target, status: "failed", result: undefined });
+    } finally {
+      if (!signal.aborted) active.current.delete(id);
+    }
+  }
+
+  useEffect(() => {
+    if (!source) {
+      setRows([]);
+      setError("");
+      setListing(true);
+      return;
+    }
+    const request = new AbortController();
+    controller.current = request;
+    active.current.clear();
+    setListing(true);
+    setError("");
+    setRows([]);
+    void source.list(request.signal).then(list => {
+      if (request.signal.aborted) return;
+      setRows(list);
+      for (const target of list) if (target.status === "ready") void read(target);
+    }).catch(failure => {
+      if (!request.signal.aborted) setError(failure?.status === 404 ? "当前工作台不支持查询套餐额度，请先更新 Hub。"
+        : failure?.status === 503 ? "尚未启用 Agent 协同，请先连接执行电脑。"
+        : "无法获取工具列表，请检查工作台连接后重试。");
+    }).finally(() => { if (!request.signal.aborted) setListing(false); });
+    return () => request.abort();
+  }, [source, revision]);
+
+  return { rows, error, pending: listing || rows.some(t => t.status === "loading"),
+    refresh: () => reload(r => r + 1), retry: read };
+}
+
+function period(minutes: number) {
+  if (!minutes) return "当前周期";
+  return minutes % 1440 === 0 ? (minutes / 1440) + " 天"
+    : minutes % 60 === 0 ? (minutes / 60) + " 小时" : minutes + " 分钟";
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+function stamp(date: Date) { return pad(date.getHours()) + ":" + pad(date.getMinutes()); }
+function resetDate(seconds: number) {
+  const d = new Date(seconds * 1000);
+  return (d.getMonth() + 1) + " 月 " + d.getDate() + " 日 " + stamp(d);
+}
+function percent(p: number) {
+  if (p > 0 && p < .1) return "<0.1%";
+  if (p > 99.9 && p < 100) return ">99.9%";
+  return Number(p.toFixed(1)) + "%";
+}
+
+function WindowRow({ window: w, now }: { window: Window; now: number }) {
+  const p = w.remaining_percent;
+  const expired = !!w.resets_at && w.resets_at * 1000 <= now;
+  const valid = p != null && Number.isFinite(p) && p >= 0 && p <= 100;
+  const count = w.remaining_count;
+  const text = valid ? percent(p) : count != null && Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString("zh-CN") + " 次" : "";
+  return <div className="quota-window">
+    <span>{period(w.minutes)}</span>
+    <strong>{expired ? "请刷新" : text ? "剩余 " + text : "未上报"}</strong>
+    {valid && !expired && <span className="quota-meter" aria-hidden><i style={{ width: p + "%" }}/></span>}
+    <span className="quota-reset">{expired ? "已到重置时间" : w.resets_at ? resetDate(w.resets_at) + " 重置" : "未提供重置时间"}</span>
+  </div>;
+}
+
+function statusText({ runtime, status }: Row) {
+  switch (status) {
+    case "ready": case "loading": return "正在查询套餐额度…";
+    case "offline": return "电脑已离线。重新连接后刷新。";
+    case "missing": return "未安装。安装后请在设置中重新检查工具。";
+    case "wrong_cli": return "请检查执行电脑上的工具版本和命令路径。";
+    case "disabled": return "已在执行电脑上停用。";
+    case "detected": return "尚未启用。请在执行电脑上确认工具授权。";
+    case "unavailable": return "未发现可用工具。请在执行电脑重新检查。";
+    case "unverified": return "工具或登录检查未通过。请在执行电脑确认登录，再到「AI 工具与项目」重新检查。";
+    case "upgrade": return "请更新执行电脑的节点后刷新。";
+    case "unsupported": return runtime === "t3" ? "暂不能查询，请到所用模型的服务商查看。"
+      : runtime === "traecli" ? "暂不能查询，请在 TRAE 中查看账号权益。" : "当前工具版本不支持查询，请在原工具中查看。";
+    case "unreported": return runtime === "claude-code" ? "当前登录未提供额度，可在 Claude Code 输入 /usage 核对。"
+      : runtime === "codex" ? "当前登录未提供额度，可在 Codex 输入 /status 核对。" : "工具未提供可用的套餐额度，请在原工具中核对。";
+    case "timeout": return "工具响应超时。请检查网络后重试。";
+    default: return "查询失败。请检查执行电脑的登录和网络后重试。";
+  }
+}
+
+function groupTitle(group: string) {
+  return group === "Gemini Models" ? "Gemini" : group === "Claude and GPT models" ? "Claude 与 GPT"
+    : group.startsWith("#") ? "模型组 " + group : group;
+}
+
+export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<string,string>; retry: (row: Row) => void }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const current = Date.now();
+    const next = Math.min(...rows.flatMap(row => (row.result?.windows ?? []).map(w => (w.resets_at ?? 0) * 1000)).filter(t => t > now));
+    if (!isFinite(next)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(next - current + 50, 0), 2147483647));
+    return () => clearTimeout(timer);
+  }, [rows, now]);
+
+  const other = (row: Row) => ["missing", "disabled", "detected"].includes(row.status);
+  const inactive = rows.filter(other);
+  const render = (row: Row) => {
+    const name = row.runtime ? names[row.runtime] || row.runtime : row.node;
+    const result = row.result;
+    const windows = row.status === "ok" ? result?.windows ?? [] : [];
+    const retryable = ["failed", "timeout", "unreported"].includes(row.status);
+    return <section className="quota-card" key={key(row)} aria-label={name + (row.runtime ? " · " + row.node : "")}
+      aria-live="polite" aria-busy={row.status === "loading"}>
+      <div className="usage-line">
+        <h3>{name}{result?.plan && <span className="quota-plan">{result.plan}</span>}</h3>
+        {row.runtime && <span className="quota-node">{row.node}</span>}
+        {row.at && row.status === "ok" && <span>{stamp(new Date(row.at))} 读取</span>}
+        {retryable && <button type="button" aria-label={"重试查询 " + name + " · " + row.node} onClick={() => retry(row)}>重试</button>}
+      </div>
+      {row.status !== "ok" && <p className="usage-note">{statusText(row)}</p>}
+      {result?.blocked && <p role="alert">服务商提示当前无法使用套餐内额度。</p>}
+      {windows.map((w,i) => <div key={i}>
+        {w.group && w.group !== windows[i-1]?.group && <h4>{groupTitle(w.group)}</h4>}
+        <WindowRow window={w} now={now}/>
+      </div>)}
+    </section>;
+  };
+  if (!rows.length) return <p className="usage-note">还没有连接执行电脑。连接后刷新即可查看套餐额度。</p>;
+  return <div className="quota-view">
+    <p className="usage-note">额度包含小刺以外的使用。同一账号在多台电脑上共享额度。重置时间按本机时区显示。</p>
+    {rows.filter(row => !other(row)).map(render)}
+    {inactive.length > 0 && <details className="quota-other" open={inactive.length === rows.length}>
+      <summary>未启用的工具（{inactive.length}）</summary>{inactive.map(render)}
+    </details>}
+  </div>;
+}

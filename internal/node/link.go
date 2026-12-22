@@ -450,6 +450,12 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			return nil, err
 		}
 		return nil, c.node.Decide(p.ID, p.Allow, p.Reason)
+	case "usage_quota":
+		var runtime string
+		if err := json.Unmarshal(f.Params, &runtime); err != nil {
+			return nil, err
+		}
+		return c.node.Quota(ctx, runtime), nil
 	case "model_catalog":
 		var runtime string
 		if err := json.Unmarshal(f.Params, &runtime); err != nil {
