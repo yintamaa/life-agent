@@ -1,5 +1,5 @@
-import { QueryFeedback, useQueryRecovery } from "../packages/controls";
-import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, Search, X } from "lucide-react";
+import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
+import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { postJSON, req } from "../api";
@@ -99,7 +99,7 @@ export function MemoryPage() {
     </header>
     {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
-        <label className="studio-find"><Search size={16}/><input ref={query.input} aria-label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={e => search(e.target.value)}/></label>
+        <QueryField className="studio-find" input={query.input} label="搜索知识" placeholder="搜索标题、内容或项目" value={q} onChange={search}/>
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
         <QueryFeedback query={query} label="知识"/>
         {data && !data.items.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? "没有匹配的知识" : state === "active" ? "让小刺记住第一件事" : state === "pending" ? "没有待审核的建议" : "暂无归档"}</h2>

@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { MoreHorizontal, Search, X } from "lucide-react";
 import "./controls.css";
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
@@ -43,6 +43,19 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+
+export function QueryField({ input, label, placeholder, value, onChange, className }: {
+  input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;
+  onChange: (value: string) => void; className?: string;
+}) {
+  return <div className={`query-field ${className ?? ""}`}>
+    <label className="query-input"><Search size={16} aria-hidden="true"/>
+      <input ref={input} aria-label={label} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}/>
+    </label>
+    {value && <button type="button" className="query-clear" aria-label="清除搜索" title="清除搜索"
+      onClick={() => { onChange(""); input.current?.focus(); }}><X size={16} aria-hidden="true"/></button>}
+  </div>;
+}
 
 export function QueryFeedback({ query, label }: {
   query: ReturnType<typeof import("./useQueryRecovery").useQueryRecovery>;
