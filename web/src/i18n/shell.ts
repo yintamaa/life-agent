@@ -191,8 +191,7 @@ export const shell = {
   "没有可选会话": "No sessions available",
   // Sidebar
   "等待审批": "Awaiting approval",
-  "小刺工作台首页": "Moki workspace home",
-  "小刺工作台": "Moki",
+  "小刺 Moki 首页": "Moki home",
   "搜索会话与消息 (⌘K)": "Search sessions and messages (⌘K)",
   // UsageShortcut
   "用量": "Usage",
