@@ -1,15 +1,149 @@
 .topic-history {
-  width:min(92vw,640px); max-height:80dvh; border:1px solid var(--border,#ddd);
-  padding:0; border-radius:18px; background:var(--surface,#fff); color:var(--text,#222);
+  width: min(92vw, 640px);
+  max-height: 80dvh;
+  border: 1px solid var(--border-strong, #cfc6bc);
+  padding: 0;
+  border-radius: 18px;
+  background: var(--surface, #fff);
+  color: var(--text, #222);
 }
-.topic-history::backdrop { background:#15121050; }
-.topic-history[open] { display:flex; flex-direction:column; }
-.topic-history header { display:flex; align-items:center; padding:8px 14px; gap:8px; border-bottom:1px solid var(--border,#ddd); }
-.topic-history strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.topic-history section { overflow:auto; padding:12px; overflow-wrap:anywhere; }
-.topic-history section > button { display:flex; width:100%; flex-direction:column; gap:6px; text-align:left; align-items:start; padding:12px; }
-.topic-history button { min-height:40px; min-width:40px; border-radius:10px; color:inherit; }
-.topic-history button:hover { background:var(--hover,#eee); }
-.topic-history small,.topic-history article b { color:var(--text-2,#555); }
-.topic-history article { padding:8px; }
-.topic-history p { white-space:pre-wrap; line-height:1.65; margin:6px; }
+.topic-history::backdrop { background: #15121066; }
+.topic-history[open] { display: flex; flex-direction: column; }
+.topic-history header {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 8px;
+  border-bottom: 1px solid var(--border, #ddd);
+}
+.topic-history strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.topic-history section {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.topic-history button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 10px;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.topic-history button:hover { background: var(--hover, #eee); }
+.topic-history button:focus-visible {
+  outline: 2px solid var(--accent, #8a5a3c);
+  outline-offset: 2px;
+}
+.topic-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.topic-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.topic-group-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2, #555);
+  padding: 2px 6px;
+}
+.topic-history .topic-item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #ddd);
+  background: var(--canvas, transparent);
+}
+.topic-history .topic-item.is-current {
+  border-color: var(--accent, #8b5a2b);
+  background: var(--accent-soft, #f5ede4);
+}
+.topic-item-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text, #222);
+}
+.topic-history small,
+.topic-history article b {
+  color: var(--text-2, #555);
+  font-size: 12px;
+}
+.topic-readonly-note {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong, #cfc6bc);
+  background: var(--surface-2, #f5f2ee);
+  color: var(--text-2, #555);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.topic-status {
+  margin: 12px 6px;
+  color: var(--text-2, #555);
+  font-size: 13.5px;
+}
+.topic-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--err, #b42318);
+  background: var(--err-soft, #fef2f2);
+  color: var(--text, #222);
+  font-size: 13px;
+}
+.topic-error span { flex: 1 1 180px; }
+.topic-history .topic-retry {
+  padding: 0 14px;
+  border: 1px solid var(--border-strong, #888);
+  background: var(--surface, #fff);
+  color: var(--text, #222);
+  font-weight: 550;
+}
+.topic-history article {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border, #eee);
+}
+.topic-history article:last-child { border-bottom: 0; }
+.topic-history article p {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  margin: 4px 0 0;
+  color: var(--text, #222);
+}
+@media (max-width: 760px) {
+  .topic-history {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 85dvh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+  }
+  .topic-history section {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}

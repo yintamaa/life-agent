@@ -53,12 +53,13 @@ function Editor({ entry, close }: { entry: Entry; close: (changed?: boolean) => 
   </StudioDialog>;
 }
 
-export function Contribute({ text = "", source = "", compact = false, project = "", title, onSaved }: { project?: string; title?: string; text?: string; source?: string; compact?: boolean; onSaved?: () => void }) {
+export function Contribute({ text = "", source = "", compact = false, quiet = false, project = "", title, onSaved }: { project?: string; title?: string; text?: string; source?: string; compact?: boolean; quiet?: boolean; onSaved?: () => void }) {
   const [open, set] = useState(false);
   const [saved, mark] = useState(false);
   useEffect(() => { if (saved) { const timer = setTimeout(() => mark(false), 2500); return () => clearTimeout(timer); } }, [saved]);
+  const cls = compact ? "icon-btn im-reply" : text ? "btn btn-quiet btn-sm" : quiet ? "btn btn-quiet" : "btn btn-primary";
   return <>
-    <button className={compact ? "icon-btn im-reply" : text ? "btn btn-quiet btn-sm" : "btn btn-primary"} aria-label={saved ? "已保存" : "贡献知识"} title={saved ? "已保存" : "贡献知识"} onClick={() => set(true)}>
+    <button className={cls} aria-label={saved ? "已保存" : "贡献知识"} title={saved ? "已保存" : "贡献知识"} onClick={() => set(true)}>
       {saved ? "已保存" : text ? <><BookmarkPlus size={15}/>{!compact && "存为知识"}</> : <><Plus size={15}/>贡献知识</>}
     </button>
     {open && <Editor entry={{ title: title || text.trim().split("\n")[0].slice(0, 36), kind: "知识", project, body: text, source: source.slice(0,300), state: "active" }} close={ok => { set(false); if (ok) { mark(true); onSaved?.(); } }}/>}

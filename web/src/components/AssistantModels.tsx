@@ -37,15 +37,23 @@ function modelDraft() {
     },
   };
 }
-const selections = { today: modelDraft(), chat: modelDraft() };
+const selections = { today: modelDraft(), chatCurrent: modelDraft(), chatNew: modelDraft() };
 
-export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections, fresh = false) {
+export function useAssistantModels(
+  state: AssistantState | null | undefined,
+  busy: boolean,
+  source: "today" | "chat",
+  fresh = false,
+  slotOverride?: keyof typeof selections,
+) {
   const active = state?.main?.runtime || state?.runtime;
-  const store = selections[source];
+  const slot: keyof typeof selections = slotOverride ?? (source === "chat" ? (fresh ? "chatNew" : "chatCurrent") : "today");
+  const store = selections[slot];
   const stored = useSyncExternalStore(store.subscribe, store.snapshot);
   const session = JSON.stringify([state?.main?.id, active]);
   const selected = stored?.session === session ? stored : undefined;
   const { target = "", draft, typing = false } = selected ?? {};
+  const hasCustomChoice = !!selected && (!!selected.target || !!selected.draft?.model || !!selected.draft?.effort || selected.typing);
   const setDraft = (next: ModelChoice, manual = typing) =>
     store.set({ session, target, draft: next, typing: manual });
   const runtime = target || active;
@@ -115,9 +123,18 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     {switching && <small className="runtime-hint">{locked ? "小刺正在处理消息，本轮结束后可切换。" : fresh ? "新话题将使用 " + RUNTIME_LABEL[runtime!] :
       "发送时切换到 " + RUNTIME_LABEL[runtime!] + "，带上最近对话和未完成任务。切回可继续原会话。"}</small>}
   </div>;
-  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
-    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode: fresh && !mode && !question ? "new_topic" : mode, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
-      store.set();
+  return { picker, incomplete, available, switching, hasCustomChoice, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) => {
+    const sendNewTopic = !!fresh && !!state?.main && !mode && !question;
+    return api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, {
+      main_id: state?.main?.id,
+      mode: sendNewTopic ? "new_topic" : mode,
+      ticket: mode === "steer" ? state?.ticket : undefined,
+      question,
+      goal_mode,
+      goal_limit,
+    }).then(task => {
+      if (store.snapshot()?.session === session) store.set();
       return task;
-    }) };
+    });
+  } };
 }
