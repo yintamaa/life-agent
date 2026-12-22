@@ -92,6 +92,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       entry.projectRoot = o.project_root;
       entry.automatic = o.automatic;
       entry.mirrored = o.mirrored;
+      entry.managedBy = o.managedBy;
       entry.subagents = o.subagents;
       return entry;
     });
@@ -99,7 +100,9 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
   }, [tasks, outside, titles, prefs, nodes]);
   const manual = useMemo(() => byOrigin(allEntries, "manual"), [allEntries]);
   const now = useNow(true, 60000);
-  const catalog = useMemo(() => sessionProjects(allEntries, false, now), [allEntries, now]);
+  // A managed window may have its own worktree path. Keep it searchable in
+  // the original transcript, without offering an otherwise empty project.
+  const catalog = useMemo(() => sessionProjects(byOrigin(allEntries, "all"), false, now), [allEntries, now]);
   const projects = useProjectTabs(catalog.choices);
   const projectEntries = projects.value ? catalog.groups.get(projects.value.key)?.items ?? [] : allEntries;
   const entries = useMemo(() => origin === "manual" && projectEntries === allEntries

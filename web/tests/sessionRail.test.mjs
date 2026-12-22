@@ -127,6 +127,14 @@ test("workspace, child tasks and outside windows share one project without losin
     assert.ok(!online.manual.some(row => row.id === "x:dev:two"));
     assert.equal(ws.path, "/alias/site");
 
+    const mirror = { ...windows[1], state: "working", project_root: "/trees/codex" };
+    const catalog = inspect([{ name: "dev", info: { workspaces: [ws] } }], [mirror]);
+    assert.equal(catalog.projects.choices.length, 1);
+    assert.equal(catalog.projects.choices[0].key, group.key);
+    assert.ok(catalog.allEntries.some(row => row.id === "x:dev:two")); // Search still knows the original node.
+    const approval = inspect([{ name: "dev", info: { workspaces: [ws] } }], [{ ...mirror, state: "needs" }]);
+    assert.equal(approval.projects.choices.length, 2);
+
     const old = inspect([{ name: "dev", info: { workspaces: [{ ...ws, project_root: undefined }] } }],
       [{ ...outside, project_root: undefined, cwd: ws.path }]);
     assert.equal(old.projects.choices.length, 1);
