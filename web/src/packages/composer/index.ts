@@ -43,11 +43,11 @@ export function retryDelay(attempt: number) {
   return [500, 1500, 4000][attempt] ?? null;
 }
 
-export function browserAction(input = "") {
-  if (!input.trimStart().startsWith("{")) return input || "操作浏览器或应用";
+export function browserAction(input = "", fallback = "操作浏览器或应用") {
+  if (!input.trimStart().startsWith("{")) return input || fallback;
   try {
     const action = JSON.parse(input);
     if (typeof action.title === "string" && action.title.trim()) return action.title;
   } catch {}
-  return "操作浏览器或应用";
+  return fallback;
 }

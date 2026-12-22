@@ -25,7 +25,6 @@ export const rest = {
   "历史会话": "Session history",
   "过去 7 天": "Last 7 days",
   "更早": "Earlier",
-  "团队任务 ·": "Team task ·",
   // lib/useTaskDraft
   "当前连接没有发送权限，草稿已保留。请检查设备授权。": "This connection lacks permission to send. Your draft is saved. Check device authorization.",
   "连接已失效，请重新连接工作台。": "Connection expired. Reconnect to the workbench.",

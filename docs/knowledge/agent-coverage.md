@@ -58,7 +58,7 @@
 
 - [TASK-148](../../tasks/context/TASK-148.md) 套餐额度与任务 Token 独立。隔离 Hub 实测 Codex 0.179.0 返回一个周期，agy 1.6.2 返回两组各两个周期，Claude Code 2.1.322 已登录但未提供额度。T3 与公网 TRAE CLI 未安装，也未确认可独立查询额度的接口。Web、Android 模拟器及 macOS 下的 iOS 客户端核心验证了读取、重试或恢复，尚缺正式 Hub、iOS 原生界面、实体设备和五工具全入口实测。
 
-- [TASK-144](../../tasks/context/TASK-144.md) 新建工作台默认只读显示 agy、Claude Code 和 Codex 的活跃窗口。保留旧配置，内置节点切换到其他 Hub 不继承本机默认可见范围。T3 和 TRAE CLI 仍只提供独立历史读取。正式工作台的 agy 查找、阅读及刷新已通过，手机仅有共享页面模拟与处理函数验证。未改变执行、审批或分支能力。
+- [TASK-144](../../tasks/context/TASK-144.md) 新建工作台默认只读显示 agy、Claude Code 和 Codex 的活跃窗口。保留旧配置，内置节点切换到其他 Hub 不继承本机默认可见范围。T3 和 TRAE CLI 仍只提供独立历史读取。正式工作台的 agy 查找、阅读及刷新已通过。隔离测试覆盖 Android 15 模拟器与 iOS LifeCore 配对、窗口移除及重开。iOS 原生界面和两端真机仍待验证。未改变执行、审批或分支能力。
 
 - [TASK-131](../../tasks/context/TASK-131.md) 统一工作台和独立原窗口的停止操作。隔离 Hub 的普通会话用 Codex 0.179.0、Claude Code 2.1.322、agy 1.6.2 实测取消、取回排队草稿和原线程续聊。今天和小刺另测 Codex。T3 只能停止等待，T3 和公网 TRAE CLI 本机未安装。原窗口的精确停止和转达、两种手机通信及预览去重有浏览器回放，正式环境、原窗口实连和真机验收仍有缺口。
 

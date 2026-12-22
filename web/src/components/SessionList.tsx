@@ -1,4 +1,4 @@
-import { tr } from "@life-agent/language/locale";
+import { locale, tr } from "@life-agent/language/locale";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -345,7 +345,8 @@ export function SessionPicker({ initial, browseByTouch, position, remember, open
   const pages = useRef(position?.pages ?? new Map<string, PickerPage>());
   const restoreTop = useRef<number>();
   const { value: scope, onChange: setScope } = projects;
-  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(byOrigin(allEntries, "all"), true).choices : undefined, [filter, allEntries]);
+  const language = locale();
+  const hiddenProjects = useMemo(() => filter === "已隐藏" ? sessionProjects(byOrigin(allEntries, "all"), true, Date.now(), tr).choices : undefined, [filter, allEntries, language]);
   useLayoutEffect(() => {
     if (position) setScope(position.scope);
   }, [position, setScope]);

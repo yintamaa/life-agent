@@ -83,7 +83,7 @@ export function ToolRow({ ev, result }: { ev: TaskEvent; result?: TaskEvent }) {
       <button className="tl-tool-head" onClick={() => result?.payload.text && setOpen((o) => !o)} aria-expanded={open}>
         <Icon size={13} className="tl-tool-icon" />
         <span className="tl-tool-name">{tool === "cua_repl.js" ? tr("界面操作") : tool}</span>
-        <span className="tl-tool-input">{tool === "cua_repl.js" ? browserAction(ev.payload.input) : ev.payload.input}</span>
+        <span className="tl-tool-input">{tool === "cua_repl.js" ? browserAction(ev.payload.input, tr("操作浏览器或应用")) : ev.payload.input}</span>
         {result?.payload.text ? <ChevronRight size={13} className={`tl-chev${open ? " is-open" : ""}`} /> : null}
       </button>
       {open && result?.payload.text && <pre className="tl-pre tl-tool-out">{result.payload.text}</pre>}

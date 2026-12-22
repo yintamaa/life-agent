@@ -73,7 +73,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
       set(next);
       input(draft => {
         if (!draft) return draft;
-        const target = checkRepo(draft.target, next.sources || []);
+        const target = checkRepo(draft.target, next.sources || [], tr);
         return target === draft.target ? draft : { ...draft, target };
       });
     } catch (e) {
@@ -125,7 +125,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
             <select aria-label={tr("筛选仓库")} value={repo} onChange={e => filter(e.target.value)}><option value="">{tr("全部仓库")}</option>
               {repo && !sources.some(d => d.repo === repo) && <option disabled value={repo}>{repo} {tr("· 不可用")}</option>}
               {sources.map(s => <option key={s.repo}>{s.repo}</option>)}</select>
-            <button className="btn btn-ghost" disabled={sources.every(d => d.paused)} onClick={() => input({ id: newOpKey(), target: chooseRepo(sources, repo) })}>{tr("录入事件")}</button>
+            <button className="btn btn-ghost" disabled={sources.every(d => d.paused)} onClick={() => input({ id: newOpKey(), target: chooseRepo(sources, repo, tr) })}>{tr("录入事件")}</button>
           </div>}
           {events?.map(e => <EventRow e={e} key={e.id} agents={agents} flows={flows} peek={onPeek} act={(id, action, target) => post("events/" + id, { action, target })}/>)}
         </>}
@@ -164,7 +164,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
       <form noValidate={!manual.target.repo} onSubmit={e => {
         e.preventDefault();
         if (busy || refreshError) return;
-        const target = checkRepo(manual.target, sources);
+        const target = checkRepo(manual.target, sources, tr);
         if (!target.repo || repoField.current?.value !== target.repo) {
           repoField.current?.focus();
           repoField.current?.scrollIntoView?.({ block: "center" });
@@ -174,7 +174,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
       }}>
         <label>{tr("仓库与策略")}<select ref={repoField} name="repo" value={manual.target.repo} disabled={busy}
           aria-required="true" aria-describedby="manual-target"
-          onChange={e => input({ ...manual, target: chooseRepo(sources, e.target.value) })}>
+          onChange={e => input({ ...manual, target: chooseRepo(sources, e.target.value, tr) })}>
           <option value="" disabled>{tr("请选择仓库与策略")}</option>
           {sources.filter(d => !d.paused).map(d => <option key={d.repo} value={d.repo}>
             {d.repo} · {tr(modes[d.mode])}{d.agent && d.mode !== "notify" ? " · " + d.agent : ""}
