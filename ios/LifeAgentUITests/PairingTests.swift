@@ -3,11 +3,15 @@ import XCTest
 final class PairingTests: XCTestCase {
     private func checkUpdateEntry(_ app: XCUIApplication) {
         let update = app.buttons["检查更新"]
-        XCTAssertTrue(update.waitForExistence(timeout: 5))
+        XCTAssertTrue(update.waitForExistence(timeout: 10), app.debugDescription)
+        if !update.isHittable { app.swipeUp() }
+        XCTAssertTrue(update.isHittable, app.debugDescription)
         update.tap()
-        XCTAssertTrue(app.navigationBars["检查更新"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Xcode")).firstMatch.exists)
+        XCTAssertTrue(app.navigationBars["检查更新"].waitForExistence(timeout: 15), app.debugDescription)
+        let instructions = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Xcode")).firstMatch
+        XCTAssertTrue(instructions.waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["检查更新"].waitForNonExistence(timeout: 10), app.debugDescription)
     }
 
     func testFirstLaunchAndInvalidInvite() {
@@ -22,6 +26,10 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
         XCTAssertTrue(app.buttons["刷新附近的 Hub"].waitForExistence(timeout: 5))
+        // Discovery replaces the initial hint after five seconds. Its
+        // multiline fallback moves the update button during a slow tap.
+        let discovering = app.staticTexts["正在查找可加入的 Hub…"]
+        XCTAssertTrue(discovering.waitForNonExistence(timeout: 20), app.debugDescription)
         checkUpdateEntry(app)
         app.buttons["输入配对码或粘贴邀请"].tap()
         let field = app.textFields["12 位配对码或 9 位匹配码"]
