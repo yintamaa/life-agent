@@ -38,7 +38,7 @@
 
 .query-field { display:flex; align-items:center; min-height:46px; }
 .query-input { display:flex; align-items:center; gap:8px; flex:1; min-width:0; }
-.query-input input { min-width:0; flex:1; }
+.query-input input { min-width:0; flex:1; min-height:30px; }
 .query-clear {
   display:grid; place-items:center; flex:none; width:44px; height:44px; margin:-8px -8px -8px 0;
   border:0; border-radius:var(--radius); background:transparent; color:inherit; cursor:pointer;

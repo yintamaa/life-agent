@@ -1,5 +1,5 @@
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, GitBranch, Link2 } from "lucide-react";
 import { postJSON, req } from "../api";
 import { admin, Contribute, stamp, StudioDialog } from "./Knowledge";
@@ -28,6 +28,7 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
   const [busy, lock] = useState(false);
   const list = [...new Set(links.split("\n").map(s => s.trim()).filter(Boolean))];
   async function inspect() {
+    if (busy || checking || !list.length) return;
     check(true); clear();
     try {
       const all: Inventory = { members: [], skipped: 0 };
@@ -44,7 +45,7 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
     <form onSubmit={async e => {
       e.preventDefault();
       if (busy || checking || !list.length) return;
-      lock(true);
+      lock(true); fail("");
       const bad:string[] = [], errors = new Set<string>();
       for (const link of list) {
         try { await change("add", { link, project, kind }); }
@@ -75,8 +76,8 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
       <small>每 24 小时重新检查范围并同步。小刺会在相关对话中引用正文{project && "，提问时单独写出 #" + project}。启用自动归纳后会将正文发送给模型。</small>
       {error && <div role="alert">{error}</div>}
       <footer><button disabled={busy} type="button" className="btn btn-quiet" onClick={close}>取消</button>
-        {(folder || code) && <button type="button" disabled={busy || checking || !list.length} className="btn btn-ghost" onClick={inspect}>{checking ? "查询中…" : "预览范围"}</button>}
-        <button className="btn btn-primary" disabled={busy || checking || !list.length}>{busy ? "添加中…" : "添加并同步"}</button></footer>
+        {(folder || code) && <button type="button" disabled={busy || !list.length} aria-disabled={checking || undefined} className="btn btn-ghost" onClick={inspect}>{checking ? "查询中…" : "预览范围"}</button>}
+        <button className="btn btn-primary" disabled={checking || !list.length} aria-disabled={busy || undefined}>{busy ? "添加中…" : "添加并同步"}</button></footer>
     </form>
   </StudioDialog>;
 }
@@ -96,13 +97,16 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
   const [offset, page] = useState(0);
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
-  const reset = () => { filter(""); select(""); search(""); page(0); flag(false); };
+  const sourcesRef = useRef<HTMLDivElement>(null);
+  const reset = () => { filter(""); select(""); search(""); page(0); flag(false); fail(""); };
   const [project, topic] = key ? JSON.parse(key) : ["",""];
   const params = new URLSearchParams({ source, project, topic, q, conflicts: conflicts ? "1" : "", offset: String(offset) });
   const query = useQueryRecovery("/api/library?" + params, readLibrary, q ? 220 : 0,
     v => v.sources.some(syncing) ? 2400 : v.auto ? 12000 : 60000);
   const { data, refresh, last } = query;
-  const pending = last?.sources.some(syncing);
+  const sources = (data ?? last)?.sources ?? [];
+  const pending = sources.some(syncing);
+  const failedSources = sources.filter(s => !s.disabled && (!!s.problem || !!s.failed)).length;
   useEffect(() => {
     if (!data) return;
     if (source && !data.sources.some(s => s.id === source)) { filter(""); page(0); }
@@ -117,7 +121,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
     catch (e) { fail((e as Error).message); }
     finally { lock(false); }
   }
-  const groups = last?.groups ?? [];
+  const groups = (data ?? last)?.groups ?? [];
   const count = groups.reduce((v,g) => v + g.count, 0);
   const scoped = !!(source || key || conflicts);
   const noMatch = count > 0 && (!!q.trim() || scoped);
@@ -129,11 +133,15 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
       <section>
         <div className="studio-meta library-stats"><b>{count} 条知识</b> · {groups.length} 个主题 · 已合并 {dup} 处重复
           {!!disputed && <button className="btn btn-ghost btn-sm" aria-pressed={conflicts} onClick={() => { select(""); flag(!conflicts); page(0); }}>{conflicts ? "取消筛选" : disputed + " 条同名待核对"}</button>}
+          {sources.length > 0 && (failedSources > 0 || pending) && <button type="button" className="btn btn-quiet btn-sm"
+            onClick={() => sourcesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            {failedSources > 0 ? failedSources + " 个来源失败" : "来源同步中"}
+          </button>}
         </div>
-        {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>已筛选 · {last?.sources.find(s => s.id === source)?.link} ×</button>}
+        {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>已筛选 · {sources.find(s => s.id === source)?.link} ×</button>}
         <div className="library-find">
           <QueryField className="studio-find" input={query.input} label="搜索全库" placeholder="搜索正文、标题或出处"
-            value={q} onChange={value => { search(value); page(0); }}/>
+            value={q} onChange={value => { search(value); page(0); }} onSubmit={query.submit}/>
           <select aria-label="选择主题" value={key} onChange={e => { select(e.target.value); page(0); }}>
             <option value="">全部主题</option>{groups.map(g => <option value={groupKey(g)} key={groupKey(g)}>{groupName(g)} ({g.count})</option>)}
           </select>
@@ -152,7 +160,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
           <h2>{noMatch ? "未找到匹配的知识" : pending ? "正在同步知识来源" : count ? "暂无可显示的知识" : "知识库暂无内容"}</h2>
           <p>{noMatch ? "换个关键词，或调整筛选条件。" : !pending && !count ? "添加知识来源，或在长期记忆中确认知识后再搜索。" : null}
             {pending && (noMatch ? "部分来源正在同步，结果会自动更新。" : "同步完成后会自动更新结果。")}</p>
-          {scoped && <button type="button" className="btn btn-ghost" onClick={() => { reset(); query.input.current?.focus(); }}>清除全部筛选</button>}
+          {(scoped || !!q.trim()) && <button type="button" className="btn btn-ghost" onClick={() => { reset(); query.input.current?.focus(); }}>{scoped ? "清除全部筛选" : "清除搜索"}</button>}
           {!count && !pending && <footer><button type="button" className="btn btn-ghost" onClick={() => show(true)}>添加知识来源</button></footer>}
         </div>}
         {data?.items.map(a => <article key={a.id} className="studio-card">
@@ -165,10 +173,11 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         {data && data.total > 25 && <div className="studio-row"><button className="btn btn-ghost" disabled={!offset} onClick={() => page(offset-25)}>上一页</button><small>{offset+1}–{offset+data.items.length} / {data.total}</small><button className="btn btn-ghost" disabled={offset+25 >= data.total} onClick={() => page(offset+25)}>下一页</button></div>}
       </section>
       <aside>
-        <div className="studio-card">
-          <h2><Link2 size={16}/>知识来源 · {data?.sources.length ?? 0}</h2>
+        <div ref={sourcesRef} className="studio-card">
+          <h2><Link2 size={16}/>知识来源 · {sources.length}</h2>
           <p>每 24 小时同步，失败后 1 小时重试。暂停会保留已同步的内容。</p>
-          {data?.sources.map(s => <div className="library-origin" key={s.id}>
+          {!data && !!last && <small className="library-stale">当前显示上次同步列表，刷新恢复后可操作。</small>}
+          {sources.map(s => <div className="library-origin" key={s.id}>
             <div className="studio-meta">{s.kind === "git" || s.kind === "codebase" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : "全局"}</b>{s.kind === "codebase" ? "Codebase" : s.kind === "lark_dir" ? "飞书目录" : ""}
               <span>{s.disabled ? "已暂停" : syncing(s) ? s.pending ? s.pending + " 项待同步" : "正在同步" : s.problem ? "同步失败" : s.failed ? s.failed + " 项失败" : "已同步"}</span></div>
             <Address link={s.link}/>
@@ -193,7 +202,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         <div className="studio-card">
           <h2>整理方式</h2>
           <p>默认在本机分段、归类、去重，标记同名差异。待审核与归档内容不参与整理。</p>
-          <label className="studio-check"><input type="checkbox" checked={!!last?.auto} disabled={locked} onChange={e => act("auto","",e.target.checked)}/>自动归纳全库</label>
+          <label className="studio-check"><input type="checkbox" checked={!!(data ?? last)?.auto} disabled={locked} onChange={e => act("auto","",e.target.checked)}/>自动归纳全库</label>
           <small>开启后按项目和主题分批发送全文给小刺的模型，生成有出处的笔记。每 24 小时最多 12 批，内容不变不重复调用。关闭后不再启动新任务，已发送内容无法撤回。</small>
         </div>
       </aside>
