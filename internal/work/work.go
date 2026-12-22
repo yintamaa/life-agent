@@ -214,6 +214,7 @@ func (m *Manager) Nodes(ctx context.Context) []NodeStatus {
 type AgentStatus struct {
 	Preset
 	Available bool   `json:"available"`
+	CanReview bool   `json:"can_review"`
 	Reason    string `json:"reason,omitempty"`
 }
 
@@ -230,6 +231,7 @@ func (m *Manager) Agents(ctx context.Context) []AgentStatus {
 			a.Reason = "节点上没有工作区 " + p.Workspace
 		} else {
 			a.Available = true
+			a.CanReview = info.ReadOnlyTurns && supportsReadOnly(p.Runtime)
 		}
 		if !p.VerifiedOnly || a.Available {
 			out = append(out, a)

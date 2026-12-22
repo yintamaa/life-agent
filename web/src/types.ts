@@ -91,6 +91,7 @@ export interface AgentPreset {
   model?: string;
   instructions?: string;
   available: boolean;
+  can_review?: boolean;
   reason?: string;
 }
 

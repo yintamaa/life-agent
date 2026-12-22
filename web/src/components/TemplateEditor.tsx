@@ -27,6 +27,8 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
   const [members, setMembers] = useState(initial?.members ?? []);
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [role, setRole] = useState<NonNullable<TemplateSpec["assistant_role"]>>(initial?.assistant_role ?? "");
+  const canReview = presets.some(p => p.name === agent && p.can_review);
+  const reviewBlocked = role === "reviewer" && initial?.assistant_role !== "reviewer" && !canReview;
   const [single, setSingle] = useState(!!initial?.single_conversation);
   const [limit, setLimit] = useState(initial?.cost_limit_usd?.toString() ?? "");
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
@@ -42,7 +44,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
     return () => el.close();
   }, []);
   const save = async () => {
-    if (busy) return;
+    if (busy || reviewBlocked) return;
     setBusy(true); setErr("");
     const spec: TemplateSpec = { kind, name: name.trim() };
     if (kind === "workflow") { spec.steps = steps; spec.draft_reply = draft; }
@@ -109,16 +111,19 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
         </>}
         {kind === "resident" && <>
           {!initial && !name && !notes && <div className="note-actions">
-            {starters.map((item) => <button className="btn btn-ghost btn-sm" type="button" key={item.name}
+            {starters.map((item) => <button className="btn btn-ghost btn-sm" type="button" key={item.name} disabled={item.kind === "reviewer" && !canReview}
               onClick={() => { setName(item.name); setNotes(item.notes); setRole(item.kind); }}>{item.name}</button>)}
           </div>}
           <label className="template-field">在小刺团队中的职责
             <select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
               <option value="">不参与小刺调度</option>
               <option value="worker">执行任务</option>
-              <option value="reviewer">只读复核</option>
+              <option value="reviewer" disabled={!canReview}>只读复核</option>
             </select>
           </label>
+          {!canReview && <p className="handoff-hint" role="status">
+            当前预设无法执行只读复核。{initial ? "如需复核，请另建支持只读复核的角色。" : "请改选支持只读复核的在线预设，或选择其他职责。"}
+          </p>}
           {role && <p className="handoff-hint">小刺会看到长期说明的前 200 字。每项任务独立开会话，沿用完整说明，不共享常驻聊天历史和费用阈值。关闭调度后已有任务也无法继续运行。{role === "reviewer" && "只读限制仅适用于小刺派出的复核任务。"}</p>}
           <label className="template-field">长期说明
             <textarea value={notes} required={!!role} maxLength={4000} rows={3} onChange={(e) => setNotes(e.target.value)}
@@ -184,7 +189,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
       </div>
       <div className="handoff-foot">
         <button type="button" disabled={busy} className="btn btn-ghost" onClick={onClose}>取消</button>
-        <button className="btn btn-primary" disabled={busy || !name.trim() || (kind === "team" && !members.length)}>{busy ? "保存中…" : "保存"}</button>
+        <button className="btn btn-primary" disabled={busy || reviewBlocked || !name.trim() || (kind === "team" && !members.length)}>{busy ? "保存中…" : "保存"}</button>
       </div>
     </form>
   </dialog>;

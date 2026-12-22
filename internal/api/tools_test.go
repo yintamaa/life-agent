@@ -98,6 +98,9 @@ esac
 			call("/api/nodes/tools", `{"node":"local","action":"enable"}`, true, 409, nil)
 			call("/api/nodes/tools", `{"node":"local","runtime":"t3","workspace":"repo","action":"enable","path":"elsewhere"}`, true, 400, nil)
 			for _, tool := range nodes[0].Info.Tools {
+				server.Work.Presets = append(server.Work.Presets, work.Preset{
+					Name: tool.Name, Runtime: tool.Name, Node: "local", Workspace: "repo", VerifiedOnly: true,
+				})
 				body := `{"node":"local","workspace":"repo","runtime":"` + tool.Name + `","action":"enable","key":"` + tool.Keys["repo"] + `"}`
 				call("/api/nodes/tools", body, false, 403, nil)
 				call("/api/nodes/tools", strings.Replace(body, `"repo"`, `"other"`, 1), true, 409, nil)
@@ -107,10 +110,25 @@ esac
 				if main.Main != nil || main.ToolTarget == nil || !main.ToolTarget.Local || !slices.Contains(main.Runtimes, tool.Name) {
 					t.Fatal("main tool unavailable or started without sending", main)
 				}
+				var candidates []work.AgentStatus
+				call("/api/agents", "", true, 200, &candidates)
+				canReview := tool.Name == "codex" || tool.Name == "claude-code"
+				if len(candidates) != 2 || !slices.ContainsFunc(candidates, func(a work.AgentStatus) bool {
+					return a.Name == tool.Name && a.Available && a.CanReview == canReview
+				}) {
+					t.Fatal("unexpected verified presets or read-only support", candidates)
+				}
+				review := `{"kind":"resident","name":"review-` + tool.Name + `","agent":"` + tool.Name + `","assistant_role":"reviewer","notes":"check"}`
+				if canReview {
+					call("/api/templates", review, true, 200, nil)
+				} else {
+					call("/api/templates", review, true, 400, nil)
+				}
 				if _, err := server.Work.SessionModels(t.Context(), "local", "other", tool.Name); err == nil {
 					t.Fatal("catalog outside project")
 				}
 				call("/api/nodes/tools", strings.Replace(body, `"enable"`, `"disable"`, 1), true, 200, nil)
+				call("/api/templates", strings.Replace(review, "review-", "unavailable-", 1), true, 400, nil)
 				if _, names := server.Work.RuntimeOptions(t.Context()); len(names) != 0 {
 					t.Fatal("revoked tool still available", names)
 				}

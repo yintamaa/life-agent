@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -149,6 +150,12 @@ func (m *Manager) SaveTemplate(ctx context.Context, id string, s store.TemplateS
 			return t, errors.New("请先重置会话，再修改常驻 Agent 的来源限制")
 		}
 		t = old
+	}
+	// An unavailable role must remain editable (including stopping a schedule).
+	// Recheck the live node when assigning a new read-only responsibility.
+	if s.AssistantRole == roles.Reviewer && t.AssistantRole != roles.Reviewer &&
+		!slices.ContainsFunc(m.Agents(ctx), func(a AgentStatus) bool { return a.Name == s.Agent && a.CanReview }) {
+		return store.Template{}, errors.New("当前预设无法执行只读复核，请选择支持只读复核的在线预设")
 	}
 	if t.IntervalMinutes != s.IntervalMinutes || t.Prompt != s.Prompt {
 		t.NextAt = nil
