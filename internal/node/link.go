@@ -59,6 +59,9 @@ type Frame struct {
 	Error    string           `json:"error,omitempty"`
 	Result   json.RawMessage  `json:"result,omitempty"`
 	Outside  []OutsideSession `json:"outside,omitempty"`
+
+	// Only the private local hello can carry readings across a Hub restart.
+	LocalQuotas []agent.QuotaReading `json:"local_quotas,omitempty"`
 }
 
 // DecideParams is the payload of the "decide" request.
@@ -93,6 +96,9 @@ type Client struct {
 	conn    *wsConn          // the live link, nil while down
 	outside []OutsideSession // latest snapshot, resent on reconnect
 	hasOut  bool
+
+	quotas          map[string]localQuota
+	quotaGeneration uint64
 }
 
 // NewClient opens the outbox under dataDir and wires itself as the node's hub.
@@ -189,6 +195,10 @@ func outsideFrame(list []OutsideSession) Frame {
 
 // Run keeps the link up until ctx is done (exponential backoff 1s → 30s).
 func (c *Client) Run(ctx context.Context) error {
+	if c.local {
+		// A different Hub selection ends Run. A hot swap only ends session.
+		defer c.clearLocalQuota("")
+	}
 	backoff := time.Second
 	for {
 		start := time.Now()
@@ -260,7 +270,11 @@ func (c *Client) session(ctx context.Context) error {
 	defer stop()
 
 	info := c.node.Info(ctx)
-	if err := conn.send(Frame{Type: "hello", Node: c.node.Name(), Info: &info, Recovery: true, OutboxID: c.outboxID}); err != nil {
+	hello := Frame{Type: "hello", Node: c.node.Name(), Info: &info, Recovery: true, OutboxID: c.outboxID}
+	if c.local {
+		hello.LocalQuotas = c.localReadings(ctx)
+	}
+	if err := conn.send(hello); err != nil {
 		return err
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
@@ -471,6 +485,9 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 		var runtime string
 		if err := json.Unmarshal(f.Params, &runtime); err != nil {
 			return nil, err
+		}
+		if c.local {
+			return c.readLocalQuota(ctx, runtime), nil
 		}
 		return c.node.Quota(ctx, runtime), nil
 	case "model_catalog":

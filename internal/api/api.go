@@ -46,6 +46,8 @@ import (
 type Server struct {
 	Draining         <-chan struct{} // close long-lived streams without cancelling ordinary HTTP requests
 	ConnectionChecks func() []pairing.Check
+	writes           sync.RWMutex
+	handingOver      bool
 
 	EditSettings func(*configedit.Change) (configedit.Snapshot, error)
 	inbox        inboxModel
@@ -133,6 +135,38 @@ func (s *Server) fanout() {
 // Handler returns the root handler.
 func (s *Server) Handler() http.Handler { return s.handler(false) }
 
+// PrepareUpgrade cannot interrupt a submission, even while a client is
+// still uploading the body. A failed check must leave the Hub writable.
+func (s *Server) PrepareUpgrade(check func() error) error {
+	if !s.writes.TryLock() {
+		return errors.New("工作台正在接收或处理提交，请在操作完成后重试")
+	}
+	defer s.writes.Unlock()
+	if err := check(); err != nil {
+		return err
+	}
+	s.handingOver = true
+	return nil
+}
+
+// TrackWrites covers both the workbench and the separate pairing routes.
+// Streaming GET requests reconnect and must not prevent a handover.
+func (s *Server) TrackWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			s.writes.RLock()
+			defer s.writes.RUnlock()
+			if s.handingOver {
+				writeErr(w, http.StatusServiceUnavailable, "工作台正在更新，此次操作未提交，请在重连后重试")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // PhoneHandler is mounted strictly behind pairlink's TLS and per-phone
 // credential checks. It confers a workbench identity, never local admin.
 func (s *Server) PhoneHandler() func(bool, http.ResponseWriter, *http.Request) {
@@ -202,7 +236,8 @@ func (s *Server) handler(phone bool) http.Handler {
 	if s.Static != nil {
 		mux.Handle("/", spa(s.Static))
 	}
-	var h http.Handler = mux
+	protected := s.TrackWrites(mux)
+	var h http.Handler = protected
 	if phone {
 		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, pattern := mux.Handler(r)
@@ -216,7 +251,7 @@ func (s *Server) handler(phone bool) http.Handler {
 			if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
 				platform = "ios"
 			}
-			mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, platform)))
+			protected.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, platform)))
 		})
 	} else if s.Auth != nil {
 		h = s.Auth.Middleware(h)

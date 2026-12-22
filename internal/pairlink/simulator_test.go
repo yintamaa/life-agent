@@ -124,6 +124,9 @@ func TestPhoneSimulator(t *testing.T) {
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	var quotaReads, undos, restores, retries, initialReads atomic.Uint32
+	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
+	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
+	var refreshedAt atomic.Int64
 	var progressed, imageFailed atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
@@ -195,12 +198,18 @@ func TestPhoneSimulator(t *testing.T) {
 			switch {
 			case r.URL.RawQuery == "":
 				quotaReads.CompareAndSwap(0, 1)
-				fmt.Fprint(w, `[{"node":"simulator","runtime":"codex","status":"timeout"}]`)
+				if at := refreshedAt.Load(); at > 0 {
+					fmt.Fprintf(w, `[{"node":"simulator","runtime":"codex","status":"ok","at":%d,"result":%s}]`, at, freshQuota)
+				} else {
+					fmt.Fprintf(w, `[{"node":"simulator","runtime":"codex","status":"timeout","at":%d,"result":{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":51}]}}]`, quotaAt)
+				}
 			case r.URL.Query().Get("node") != "simulator" || r.URL.Query().Get("runtime") != "codex":
 				http.Error(w, "unknown tool", http.StatusBadRequest)
+			case !quotaReads.CompareAndSwap(1, 2):
+				http.Error(w, "expected exactly one explicit retry", http.StatusConflict)
 			default:
-				quotaReads.Add(1)
-				fmt.Fprint(w, `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`)
+				refreshedAt.Store(time.Now().UnixMilli())
+				fmt.Fprint(w, freshQuota)
 			}
 		case "/api/nodes":
 			w.Header().Set("Content-Type", "application/json")

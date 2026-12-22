@@ -8,11 +8,43 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/pkg/agent"
 )
+
+func TestQuotaCarryOnlyOnLocalLink(t *testing.T) {
+	m := New(nil)
+	info := node.Info{Name: "desktop", Runtimes: []node.RuntimeInfo{{Name: "codex", Quota: "ready"}}}
+	local := &remoteLink{name: info.Name, info: info, local: true}
+	network := &remoteLink{name: info.Name, info: info}
+	remaining := 50.0
+	t0 := time.Now().Add(-time.Minute)
+	ok := agent.QuotaReading{Quota: agent.Quota{Runtime: "codex", Status: "ok", Plan: "unrecognized",
+		Windows: []agent.QuotaWindow{{Remaining: &remaining}, {Remaining: &remaining, ResetsAt: t0.Unix()}}}, At: t0.UnixMilli()}
+	fail := agent.QuotaReading{Quota: agent.Quota{Runtime: "codex", Status: "timeout"}, At: t0.Add(time.Second).UnixMilli()}
+	disabled, future := ok, ok
+	disabled.Runtime = "agy"
+	future.At = time.Now().Add(time.Minute).UnixMilli()
+	m.replace(local, ok, fail, disabled, future)
+	got := m.QuotaSnapshots(t.Context())
+	if len(m.quotas) != 1 || len(got) != 1 || got[0].Status != "timeout" || got[0].At != ok.At ||
+		got[0].checked.UnixMilli() != fail.At || got[0].Result == nil || got[0].Result.Plan != "" || len(got[0].Result.Windows) != 1 {
+		t.Fatal("incorrect carried readings", got)
+	}
+	m.replace(network, ok)
+	if len(m.quotas) != 0 {
+		t.Fatal("accepted network readings")
+	}
+	m.replace(local, ok)
+	m.replace(local)
+	if len(m.quotas) != 0 {
+		t.Fatal("a reconnect without readings retained an old result")
+	}
+}
 
 func TestQuotaOverNodeLink(t *testing.T) {
 	dir := t.TempDir()

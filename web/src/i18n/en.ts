@@ -219,6 +219,7 @@ export const english = {
   "当前连接无权修改记忆，原内容未变。请在有权限的工作台重试。": "This connection can’t edit memories. Nothing changed. Retry in a workspace with permission.",
   "当前工作台不支持此操作，请更新后重试。": "Update the workspace to use this action, then try again.",
   "记忆服务暂不可用，请稍后重试。": "Memory is temporarily unavailable. Try again later.",
+  "工作台正在更新，此次操作未提交，请在重连后重试": "The workbench is updating. Your request was not submitted. Try again after reconnecting.",
   "记忆更新失败，请刷新后重试。": "Couldn’t update memory. Refresh and try again.",
   "仅小刺": "Moki only",
   "已从 3 个话题记住偏好": "Preference remembered from 3 topics",

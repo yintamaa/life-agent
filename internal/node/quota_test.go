@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,8 +74,25 @@ esac
 	if _, err := n.ChangeTool(ctx, "repo", "codex", "enable", key); err != nil {
 		t.Fatal(err)
 	}
-	if got := n.Quota(ctx, "codex"); got.Status != "ok" || len(got.Windows) != 1 || *got.Windows[0].Remaining != 55 {
+	client := &Client{local: true, node: n}
+	n.SetHub(client)
+	if got := client.readLocalQuota(ctx, "codex"); got.Status != "ok" || len(got.Windows) != 1 || *got.Windows[0].Remaining != 55 {
 		t.Fatal("grant recovery", got)
+	}
+	if len(client.localReadings(ctx)) != 1 {
+		t.Fatal("no reading for the same local tool")
+	}
+	change := func(action string) {
+		t.Helper()
+		params, _ := json.Marshal(LocalRequest{Workspace: "repo", Runtime: "codex", Action: action, Key: key})
+		if _, err := client.handleLocal(ctx, Frame{Method: "local_tool", Params: params}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("disable")
+	change("enable")
+	if len(client.localReadings(ctx)) != 0 {
+		t.Fatal("reused a reading after the previous grant was revoked")
 	}
 	n.SetHub(&Client{})
 	if got := n.Quota(ctx, "codex"); got.Status != "detected" {

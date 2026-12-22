@@ -26,7 +26,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check agent entry points
-        run: go test ./internal/work ./cmd/lifeagent ./pkg/hubupdate -run 'TestAgentEntryParity|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit|TestHotUpgrade|TestSwapKeepsNodeAndSocket|TestLocalLinkUpgrade|TestLocalInputAtHandover|TestHubOnlyStepsBlockPlannedSwap|TestPackExampleCancelDuringRead'
+        run: go test ./internal/work ./internal/api ./internal/node ./pkg/agent ./cmd/lifeagent ./pkg/hubupdate -run 'TestAgentEntryParity|TestUpgradeProtectsSubmissions|TestQuota|TestReadQuota|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit|TestHotUpgrade|TestSwapKeepsNodeAndSocket|TestLocalLinkUpgrade|TestLocalInputAtHandover|TestHubOnlyStepsBlockPlannedSwap|TestPackExampleCancelDuringRead'
 
   web:
     runs-on: ubuntu-latest

@@ -21,6 +21,15 @@ type Quota struct {
 	Windows []QuotaWindow `json:"windows,omitempty"`
 }
 
+// QuotaReading adds the time of an actual check. Only temporary failures
+// preserve a previous result. A revoked grant or an absent report clears it.
+type QuotaReading struct {
+	Quota
+	At int64 `json:"at,omitempty"` // Unix milliseconds
+}
+
+func (q Quota) KeepsPrevious() bool { return q.Status == "failed" || q.Status == "timeout" }
+
 type QuotaWindow struct {
 	Group     string   `json:"group,omitempty"`
 	Minutes   int      `json:"minutes"`

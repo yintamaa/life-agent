@@ -187,11 +187,17 @@ func TestReadQuotaFailure(t *testing.T) {
 		if err := os.WriteFile(path, fmt.Appendf(nil, "#!/bin/sh\n%s\n", tc.script), 0700); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		// Only the timeout fixture needs a short deadline. Normal failure
+		// cases must get a chance to start the process on a loaded host.
+		ctx := t.Context()
+		if tc.status == "timeout" {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 500*time.Millisecond)
+			defer cancel()
+		}
 		got := ReadQuota(ctx, &Codex{Path: path})
-		cancel()
 		if got.Status != tc.status || len(got.Windows) > 0 {
-			t.Fatal(got)
+			t.Fatalf("want %s, got %+v", tc.status, got)
 		}
 	}
 }

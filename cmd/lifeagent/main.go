@@ -397,13 +397,16 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 
 	srv.ConnectionChecks = hub.ConnectionChecks
 	hub.ConfigureNetwork(srv.PhoneHandler())
-	worker.BeforeUpgrade = func() error { return srv.Work.PrepareHubUpgrade(hub.PrepareUpgrade) }
+	worker.BeforeUpgrade = func() error {
+		return srv.PrepareUpgrade(func() error { return srv.Work.PrepareHubUpgrade(hub.PrepareUpgrade) })
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/direct", hub.Direct)
-	mux.HandleFunc("/pairing", api.LocalPanel(hub.Panel()))
-	mux.HandleFunc("/api/pairing", api.LocalPanel(hub.Panel()))
+	pairing := srv.TrackWrites(api.LocalPanel(hub.Panel()))
+	mux.Handle("/pairing", pairing)
+	mux.Handle("/api/pairing", pairing)
 	if panelTransport != nil {
-		mux.HandleFunc("/api/this-node", api.LocalPanel(localPanel(panelTransport, hub)))
+		mux.Handle("/api/this-node", srv.TrackWrites(api.LocalPanel(localPanel(panelTransport, hub))))
 	}
 	mux.Handle("/", srv.Handler())
 	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}

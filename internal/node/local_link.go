@@ -56,7 +56,11 @@ func (c *Client) handleLocal(ctx context.Context, f Frame) (any, error) {
 		defer cancel()
 		return nil, c.node.Steer(ctx, q.TaskID, q.Ticket, q.Text)
 	case "local_tool":
-		return c.node.ChangeTool(ctx, q.Workspace, q.Runtime, q.Action, q.Key)
+		info, err := c.node.ChangeTool(ctx, q.Workspace, q.Runtime, q.Action, q.Key)
+		if err == nil {
+			c.clearLocalQuota(q.Runtime)
+		}
+		return info, err
 	case "local_models":
 		return c.node.ProjectModels(ctx, q.Runtime, q.Workspace)
 	case "local_catalog":

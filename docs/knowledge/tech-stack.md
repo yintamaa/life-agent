@@ -14,7 +14,7 @@
 
 **套餐额度**也在 `pkg/agent`。宿主核对当前工具、登录状态和项目授权后，调用 `agent.SupportsQuota(rt)` 和 `snapshot := agent.ReadQuota(ctx, rt)`。适配器用已配置的本机 CLI 读取账号周期，返回受限的 `agent.Quota`。比例为 0 到 100，重置时间为 Unix 秒，未报数值留空。接收远端结果先检查工具名、连接归属，再调用 `snapshot.Checked(time.Now())`。不要记录原始响应、诊断输出或账号标识。无需额外依赖、外部服务插件或数据表。
 
-在 `UsageButton` 或 `UsagePanel` 传入稳定的 `quota={api.quota}` 引用。省略时只提供历史统计。宿主实现 `QuotaSource` 的 `list(signal)` 与 `read(node, runtime, signal)`，负责鉴权和取消。工作台对应 `GET /api/usage/quota` 与 `GET /api/usage/quota?node=…&runtime=…`，列表附带 result 与毫秒时间 at，打开和每 15 秒只读列表，单项重试才用带参数接口。Hub 启动即采集，每 30 秒扫描，仅 ready 且 5 分钟未检查的工具自动读取。内存按节点和工具保留最近成功值，超时、临时失败或离线标明旧值，重新注册清空。手机沿用配对通道。切走即取消等待，不写入对话回执、浏览器存储或 HTTP 缓存。
+在 `UsageButton` 或 `UsagePanel` 传入稳定的 `quota={api.quota}` 引用。省略时只提供历史统计。宿主实现 `QuotaSource` 的 `list(signal)` 与 `read(node, runtime, signal)`，负责鉴权和取消。工作台对应 `GET /api/usage/quota` 与 `GET /api/usage/quota?node=…&runtime=…`，列表附带 result 与毫秒时间 at，打开和每 15 秒只读列表，单项重试才用带参数接口。Hub 启动即采集，每 30 秒扫描，仅 ready 且 5 分钟未检查的工具自动读取。内存按节点和工具保留最近成功值，超时、临时失败或离线标明旧值。远端重新注册清空。本机 Node 只在同一工作台连接周期内通过私有 hello 的可选 local_quotas 带回最近一次成功值和最后一次失败状态。每个 agent.QuotaReading 带原始检查时间 at，单位为毫秒。仅 Quota.KeepsPrevious() 允许保留上次结果。Hub 重新核对授权状态、有效期和来源，再按原检查时间调度。无此字段的旧端沿用首次采集路径。切换工作台、变更工具授权或完整重启会清除对应值。手机沿用配对通道。切走即取消等待，不写入对话回执、浏览器存储或 HTTP 缓存。
 
 **流程包**沿用 `pkg/workflow`，调用 `plan, err := pack.Resolve(binding, authorize)`，用 `run.Arguments(completed)` 解析每步输入，`run` 为 `workflow.PackRun`。宿主提供授权回调、存储、派发和恢复时校验。前端从 `web/src/packages/workflow-packs` 引入 `PackLauncher`，依赖 React 和 lucide-react，注入 `list`、`preview`、`start`、`newKey` 与 `onRun`。配置与进程协议见[工作流插件](../workflow-plugins.md)。
 

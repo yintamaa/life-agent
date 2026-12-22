@@ -194,7 +194,19 @@ func (m *Manager) ChangeTool(ctx context.Context, name, workspace, runtime, acti
 	if !ok {
 		return node.Info{}, errors.New("请在执行电脑上管理该节点的运行工具")
 	}
-	return local.ChangeTool(ctx, workspace, runtime, action, key)
+	info, err := local.ChangeTool(ctx, workspace, runtime, action, key)
+	if err == nil {
+		m.mu.Lock()
+		if m.nodes[name] == link {
+			if runtime == "" {
+				m.clearQuotaLocked(name)
+			} else {
+				delete(m.quotas, QuotaTarget{name, runtime, "ready"})
+			}
+		}
+		m.mu.Unlock()
+	}
+	return info, err
 }
 
 // Nodes lists known nodes.

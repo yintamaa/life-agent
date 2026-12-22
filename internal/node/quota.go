@@ -2,9 +2,72 @@ package node
 
 import (
 	"context"
+	"maps"
+	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
 )
+
+// These readings belong to one local attachment, never the durable event
+// outbox. Keep at most a success and its most recent failed refresh per tool.
+type localQuota struct {
+	runner     agent.Runtime
+	good, last agent.QuotaReading
+}
+
+func (c *Client) clearLocalQuota(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.quotaGeneration++
+	if name == "" {
+		clear(c.quotas)
+	} else {
+		delete(c.quotas, name)
+	}
+}
+
+func (c *Client) readLocalQuota(ctx context.Context, name string) agent.QuotaReading {
+	c.mu.Lock()
+	generation := c.quotaGeneration
+	c.mu.Unlock()
+	rt := c.node.quotaRuntime(ctx, name)
+	result := c.node.Quota(ctx, name)
+	check := agent.QuotaReading{Quota: result, At: time.Now().UnixMilli()}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ctx.Err() != nil || generation != c.quotaGeneration || rt == nil {
+		return check
+	}
+	if c.quotas == nil {
+		c.quotas = make(map[string]localQuota)
+	}
+	prev := c.quotas[name]
+	next := localQuota{runner: rt, last: check}
+	if result.Status == "ok" {
+		next.good = check
+	} else if result.KeepsPrevious() && rt == prev.runner {
+		next.good = prev.good
+	}
+	c.quotas[name] = next
+	return check
+}
+
+func (c *Client) localReadings(ctx context.Context) []agent.QuotaReading {
+	c.mu.Lock()
+	cached := maps.Clone(c.quotas)
+	c.mu.Unlock()
+	var readings []agent.QuotaReading
+	for name, q := range cached {
+		if c.node.quotaRuntime(ctx, name) != q.runner {
+			continue
+		}
+		if q.good.At > 0 && q.last.KeepsPrevious() {
+			readings = append(readings, q.good)
+		}
+		readings = append(readings, q.last)
+	}
+	return readings
+}
 
 // QuotaStatus uses the same enabled tools as normal sessions. A discovered
 // but unapproved binary is never launched to read an account.

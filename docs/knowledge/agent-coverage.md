@@ -71,7 +71,7 @@
 
 - [TASK-149](../../tasks/context/TASK-149.md) 五个运行时共用 Hub 记忆筛选。隔离工作台上 Codex、Claude Code、agy 从今天提交，在小刺新话题取回偏好。同项目的普通会话跨工具取回约定，另一项目未取到。Codex 和 Claude Code 互换主持、执行和只读复核角色通过。agy 和 Codex 互换主持与执行，均能取回项目约定。三者另测问答中重复偏好自然生效、新话题取回和冲突偏好归档后回退。Android 15 模拟器、iOS 客户端核心用临时接收端验证记忆操作。结构测试覆盖五种运行时，正式服务、原生 iOS 页面和真机仍有缺口。agy、T3、TRAE 仍不能承担只读复核，未自动降级。
 
-- [TASK-148](../../tasks/context/TASK-148.md) 套餐额度与任务 Token 独立，五种工具共用 Hub 后台快照，自动更新待正式复验。隔离 Hub 实测 Codex 0.179.0 返回一个周期，agy 1.6.2 返回两组各两个周期，Claude Code 2.1.322 已登录但未提供额度。T3 与公网 TRAE CLI 未安装，也未确认可独立查询额度的接口。Web、Android 模拟器及 macOS 下的 iOS 客户端核心验证了读取、重试或恢复，尚缺正式 Hub、iOS 原生界面、实体设备和五工具全入口实测。
+- [TASK-148](../../tasks/context/TASK-148.md) 套餐额度与任务 Token 独立，五种工具共用 Hub 后台快照，本机 Node 跨热更新和回退保留已授权工具的脱敏读数，自动更新待正式复验。隔离 Hub 实测 Codex 0.179.0 返回一个周期，agy 1.6.2 返回两组各两个周期，Claude Code 2.1.322 已登录但未提供额度。T3 与公网 TRAE CLI 未安装，也未确认可独立查询额度的接口。Web、Android 模拟器及 macOS 下的 iOS 客户端核心验证了读取、重试或恢复，尚缺正式 Hub、iOS 原生界面、实体设备和五工具全入口实测。
 
 - [TASK-144](../../tasks/context/TASK-144.md) 新建工作台默认只读显示 agy、Claude Code 和 Codex 的活跃窗口。保留旧配置，内置节点切换到其他 Hub 不继承本机默认可见范围。T3 和 TRAE CLI 仍只提供独立历史读取。正式工作台的 agy 查找、阅读及刷新已通过。隔离测试覆盖 Android 15 模拟器与 iOS LifeCore 配对、窗口移除及重开。iOS 原生界面和两端真机仍待验证。未改变执行、审批或分支能力。
 

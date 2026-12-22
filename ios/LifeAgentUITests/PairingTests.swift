@@ -111,6 +111,8 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(web.buttons["会话"].firstMatch.isHittable)
         control("套餐额度").tap()
         XCTAssertTrue(control("工具响应超时").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("仍显示上次结果").exists)
+        XCTAssertTrue(control("剩余 51%").exists)
         control("重试查询 Codex").tap()
         XCTAssertTrue(control("剩余 0%").waitForExistence(timeout: 10))
         XCTAssertTrue(control("剩余 73%").exists)

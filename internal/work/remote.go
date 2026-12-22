@@ -69,7 +69,7 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 	}
 	ctx := context.Background()
 	link := &remoteLink{local: local, name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}
-	old, err := m.openRemote(ctx, link, hello.OutboxID)
+	old, err := m.openRemote(ctx, link, hello)
 	if err != nil {
 		_ = conn.close(1011, "handshake failed")
 		return
@@ -146,12 +146,12 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 	}
 }
 
-func (m *Manager) openRemote(ctx context.Context, link *remoteLink, stream string) (*remoteLink, error) {
+func (m *Manager) openRemote(ctx context.Context, link *remoteLink, hello node.Frame) (*remoteLink, error) {
 	m.remoteMu.Lock()
 	defer m.remoteMu.Unlock()
 	link.cursor = "acked"
-	if stream != "" {
-		link.cursor += ":" + stream
+	if hello.OutboxID != "" {
+		link.cursor += ":" + hello.OutboxID
 	}
 	cur, err := m.store.Cursor(ctx, "node:"+link.name, link.cursor)
 	if err != nil {
@@ -167,7 +167,7 @@ func (m *Manager) openRemote(ctx context.Context, link *remoteLink, stream strin
 	if err := link.conn.send(node.Frame{Type: "welcome", Acked: link.acked}); err != nil {
 		return nil, err
 	}
-	return m.replace(link), nil
+	return m.replace(link, hello.LocalQuotas...), nil
 }
 
 func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Frame) error {
@@ -250,10 +250,20 @@ func (m *Manager) applyEvent(ctx context.Context, f node.Frame, cursor store.Nod
 }
 
 // replace attaches l and returns the link it displaced, if any.
-func (m *Manager) replace(l NodeLink) *remoteLink {
+func (m *Manager) replace(l NodeLink, readings ...agent.QuotaReading) *remoteLink {
 	m.mu.Lock()
 	old, _ := m.nodes[l.Name()].(*remoteLink)
 	m.clearQuotaLocked(l.Name())
+	// Do not carry readings over by node name or trust a network hello.
+	// An older local executor has no readings and gets a normal first check.
+	if link, ok := l.(*remoteLink); ok && link.local {
+		now := time.Now()
+		for _, q := range readings {
+			if q.At > 0 && q.At <= now.UnixMilli() && link.info.QuotaStatus(q.Runtime) == "ready" {
+				m.saveQuotaLocked(link.name, q.Quota.Checked(now), q.At)
+			}
+		}
+	}
 	m.nodes[l.Name()] = l
 	delete(m.outside, l.Name()) // the old connection's report; the new one sends its own
 	m.seen[l.Name()] = time.Now()

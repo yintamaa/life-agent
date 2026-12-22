@@ -40,6 +40,7 @@ func (m *Manager) QuotaTargets(ctx context.Context) []QuotaTarget {
 
 func (m *Manager) Quota(ctx context.Context, name, runtime string) (result agent.Quota) {
 	q := agent.Quota{Runtime: runtime, Status: "offline"}
+	var at int64
 	link, err := m.link(name)
 	if err != nil {
 		return q
@@ -59,20 +60,10 @@ func (m *Manager) Quota(ctx context.Context, name, runtime string) (result agent
 		if m.nodes[name] != link {
 			return
 		}
-		if m.quotas == nil {
-			m.quotas = make(map[QuotaTarget]quotaSnapshot)
+		if at <= 0 || at > time.Now().UnixMilli() {
+			at = time.Now().UnixMilli()
 		}
-		key := QuotaTarget{name, runtime, "ready"}
-		snap := quotaSnapshot{QuotaTarget: key, checked: time.Now()}
-		snap.Status = result.Status
-		if result.Status == "ok" {
-			snap.Result = &result
-			snap.At = snap.checked.UnixMilli()
-		} else if result.Status == "failed" || result.Status == "timeout" {
-			old := m.quotas[key]
-			snap.Result, snap.At = old.Result, old.At
-		}
-		m.quotas[key] = snap
+		m.saveQuotaLocked(name, result, at)
 	}()
 	var answer agent.Quota
 	switch l := link.(type) {
@@ -81,8 +72,12 @@ func (m *Manager) Quota(ctx context.Context, name, runtime string) (result agent
 	case *remoteLink:
 		raw, err := l.callResult(ctx, "usage_quota", runtime)
 		if err == nil && len(raw) <= 32<<10 {
-			if json.Unmarshal(raw, &answer) != nil {
-				answer = agent.Quota{}
+			var reading agent.QuotaReading
+			if json.Unmarshal(raw, &reading) == nil {
+				answer = reading.Quota
+				if l.local && answer.Runtime == runtime {
+					at = reading.At
+				}
 			}
 		}
 	}
@@ -101,7 +96,26 @@ func (m *Manager) Quota(ctx context.Context, name, runtime string) (result agent
 	return answer.Checked(time.Now())
 }
 
-// Keep only sanitized values for the current node connection in Hub memory.
+func (m *Manager) saveQuotaLocked(name string, result agent.Quota, at int64) {
+	if m.quotas == nil {
+		m.quotas = make(map[QuotaTarget]quotaSnapshot)
+	}
+	key := QuotaTarget{name, result.Runtime, "ready"}
+	old := m.quotas[key]
+	snap := quotaSnapshot{QuotaTarget: key, checked: time.UnixMilli(at)}
+	if old.checked.After(snap.checked) {
+		return
+	}
+	snap.Status = result.Status
+	if result.Status == "ok" {
+		snap.Result, snap.At = &result, at
+	} else if result.KeepsPrevious() {
+		snap.Result, snap.At = old.Result, old.At
+	}
+	m.quotas[key] = snap
+}
+
+// Keep only sanitized values for the current node connection in memory.
 // A disconnected node can show its last reading until it registers again.
 type quotaSnapshot struct {
 	QuotaTarget

@@ -69,6 +69,11 @@ case "$1" in
 --version) echo 'agy 1.6.2';;
 login) exit 0;;
 models) echo 'sample  Sample Model';;
+--help) echo '  usage   Show quota';;
+usage)
+  echo probe >> "$0.probes"
+  test -f "$0.offline" && exit 1
+  echo '{"status":"SUCCESS","command":{"data":{"buckets":[{"remaining_fraction":0.5,"window":"5h"}]}}}';;
 --disable-slash-commands)
   echo "$$" >>calls
   echo '{"event":"start","conversation_id":"22222222-2222-4222-a222-222222222222"}'
@@ -163,6 +168,33 @@ node:
 	if panel.Active != "local" {
 		t.Fatal(panel)
 	}
+	type snapshot struct {
+		Runtime, Status string
+		At              int64
+		Result          *struct{ Windows []any }
+	}
+	quota := func() snapshot {
+		var rows []snapshot
+		api("/api/usage/quota", "", "", &rows)
+		for _, row := range rows {
+			if row.Runtime == "agy" {
+				return row
+			}
+		}
+		t.Fatal("missing agy")
+		return snapshot{}
+	}
+	wait("automatic quota check", func() bool { return quota().At > 0 })
+	at := quota().At
+	write("agy.offline", "")
+	checkQuota := func(status, calls string) {
+		t.Helper()
+		q := quota()
+		probes, err := os.ReadFile(filepath.Join(dir, "agy.probes"))
+		if err != nil || string(probes) != calls || q.At != at || q.Status != status || q.Result == nil || len(q.Result.Windows) != 1 {
+			t.Fatalf("lost quota or repeated check: %+v, probes %q, %v", q, probes, err)
+		}
+	}
 	var initial store.Task
 	api("/api/tasks", `{"runtime":"agy","workspace":"repo","node":"desktop","instruction":"hold"}`, "", &initial)
 	path := "/api/tasks/" + initial.ID
@@ -195,6 +227,11 @@ node:
 		if err != nil || after.Hub.PID == first.Hub.PID || after.Node.PID != first.Node.PID {
 			t.Fatal(after, err)
 		}
+		if op == "upgrade" {
+			checkQuota("ok", "probe\n")
+			api("/api/usage/quota?node=desktop&runtime=agy", "", "", nil)
+		}
+		checkQuota("failed", "probe\nprobe\n")
 		for _, ua := range []string{"", "LifeAgentAndroid/0.5.0", "LifeAgentIOS/0.3.0", "LifeAgentAndroid/0.6.0", "LifeAgentIOS/0.4.0"} {
 			cur := read(ua)
 			if cur.Status != store.TaskRunning || cur.SessionID != task.SessionID || cur.Controls.Pending == nil || cur.Controls.Pending.ID != held.ID {
@@ -221,6 +258,14 @@ node:
 		}
 		return cur.Status == store.TaskIdle && cur.Result == "followup" && cur.Controls.Pending == nil && cur.SessionID == task.SessionID
 	})
+	checkQuota("failed", "probe\nprobe\n")
+	if err := os.Remove(filepath.Join(dir, "agy.offline")); err != nil {
+		t.Fatal(err)
+	}
+	api("/api/usage/quota?node=desktop&runtime=agy", "", "", nil)
+	if fresh := quota(); fresh.Status != "ok" || fresh.At <= at {
+		t.Fatal("quota did not recover", fresh)
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "calls"))
 	if err != nil || len(strings.Fields(string(data))) != 2 {
 		t.Fatalf("expected two CLI invocations: %s %v", data, err)
