@@ -90,7 +90,7 @@ try {
   assert.equal(panelReads, 0, "navigating the desk should never read invitations");
   for (const width of [1440, 761, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
-    await page.goto(origin + "/?ui=2#/settings");
+    await page.goto(origin + "/#/settings");
     const search = page.getByRole("textbox", { name: "搜索设置" });
     await search.fill("静音");
     const rule = page.locator(".pref-index a").filter({ hasText: "静音会话" });
@@ -122,7 +122,7 @@ try {
   }
   assert.equal(panelReads, 0, "settings should not read pairing invitations");
   await page.setViewportSize({ width: 1024, height: 640 });
-  await page.goto(origin + "/?ui=2#/new");
+  await page.goto(origin + "/#/new");
   const draft = page.getByLabel("第一条消息");
   await draft.fill("未发送的第一条消息");
   const header = page.locator(".new-session > header");
@@ -138,8 +138,8 @@ try {
   assert(await panel.evaluate(() => window.opener === null));
   assert.equal(await panel.locator("#qr").getAttribute("src"), null);
   assert.equal(await panel.locator("#back svg").count(), 1);
-  assert.equal(await panel.locator("#settings").getAttribute("href"), "/?ui=2#/settings");
-  assert.equal(await panel.locator("#brand").getAttribute("href"), "/?ui=2#/today");
+  assert.equal(await panel.locator("#settings").getAttribute("href"), "/#/settings");
+  assert.equal(await panel.locator("#brand").getAttribute("href"), "/#/today");
   assert.equal(await panel.locator("#host-tab").getAttribute("aria-current"), "page");
   for (const width of [1440, 761, 390, 320]) {
     await panel.setViewportSize({ width, height: 560 });
@@ -199,7 +199,7 @@ try {
   await draft.waitFor();
   assert.equal(await draft.inputValue(), "未发送的第一条消息");
   for (const [route, field] of [["new", "第一条消息"], ["personal", "新待办"]]) {
-    await page.goto(origin + "/?ui=2#/" + route);
+    await page.goto(origin + "/#/" + route);
     const text = page.getByLabel(field, { exact:true });
     await text.fill("去设置后要保留的文字");
     await page.locator(".sidebar .nav-row").filter({ hasText:"设置" }).click();
@@ -209,7 +209,7 @@ try {
     await text.waitFor();
     assert.equal(await text.inputValue(), "去设置后要保留的文字");
   }
-  await page.goto(origin + "/?ui=2#/settings");
+  await page.goto(origin + "/#/settings");
   await page.locator(".settings-page").evaluate(el => el.scrollTop = el.scrollHeight);
   await checkLink("scrolled settings");
   const openedFromSettings = context.waitForEvent("page");
@@ -224,7 +224,7 @@ try {
     const other = await context.newPage();
     if (type === "android") await other.addInitScript(() => { window.LifeAgentPair = {}; });
     else await other.route("**/api/device/info", route => route.fulfill({ json: { pairing: false } }));
-    await other.goto(origin + "/?ui=2#/settings?setup=phone");
+    await other.goto(origin + "/#/settings?setup=phone");
     await other.locator(".setup-check").first().waitFor();
     assert.equal(await other.locator("a[href^='/pairing']").count(), 0);
   }

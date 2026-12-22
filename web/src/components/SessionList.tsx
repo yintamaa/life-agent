@@ -1,4 +1,3 @@
-import { deskPreview } from "../lib/deskPreview";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -87,7 +86,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     }}>
     {!compact && item.pinned && <Pin className="session-pinned" size={13} aria-label="已置顶"/>}
     <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
-      project={compact && showActivity ? (deskPreview ? location || item.meta : project) : undefined}
+      project={compact && showActivity ? location || item.meta : undefined}
       subtitle={compact && !showActivity ? location : undefined} />
     <button className="session-actions" ref={trigger} title="整理会话" aria-label={"整理会话 " + item.title}
       aria-haspopup="menu" aria-controls={actions ? panelId : undefined}

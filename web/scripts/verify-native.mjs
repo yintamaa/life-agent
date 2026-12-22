@@ -18,7 +18,7 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on("response", r => { if (r.status() >= 500) errors.push(r.status()); });
-  await page.goto(root + "/?ui=2#/settings?setup=agent");
+  await page.goto(root + "/#/settings?setup=agent");
   await page.locator(".setup-tools a").filter({ hasText: title }).click();
   const project = page.getByRole("button", {name: /^节点 \/ 工作区/});
   await project.click();

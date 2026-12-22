@@ -129,7 +129,8 @@ test("new policy starts with a focused prototype even with a legacy backlog", as
   const describe = plan => brief("head", "out", "prior", plan);
   assert.match(describe(plan), /可点击/);
   assert.match(describe(plan), /UX_DESIGN=/);
-  assert.match(describe(plan), /ui=2/);
+  assert.match(describe(plan), /#\/today/);
+  assert.doesNotMatch(describe(plan), /ui=2/);
   assert.equal(strategy(0, [], pending, 107, [106]).item.cycle, 90);
   assert.equal(strategy(0, [], pending, 109, [106]).kind, "local");
   assert.doesNotMatch(describe(strategy(0, ["500"], pending, 106)), /UX_DESIGN=/);

@@ -21,7 +21,7 @@
 
 iOS 0.2.1 从「更多 → 手机设置 → 连接状态」查看[局域网、Tailscale 和公网中继](pairing.md#查看状态和换网)。前台约每 20 秒并行检测，换网及恢复前台时复查。后台使用 [App 刷新任务](https://developer.apple.com/documentation/swiftui/backgroundtask)，[由系统决定执行时机](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)。锁屏时凭据不可读取，不保证定时在线。
 
-新版工作台沿用页面标题，从底栏「更多」进入手机设置、审批与刷新。旧 Hub 在顶部保留操作按钮。连不上时可从错误页点「查看连接状态」，根据提示重试或重新配对。返回后用「会话 → 继续草稿」[接着写](guide.md#找回没发完的文字)。切换配对前先复制需要保留的文字。
+更新 Hub 后，iOS 从根路径打开与电脑相同的工作台。已安装的 App 即使带有旧版参数，刷新后也会看到统一界面。工作台沿用页面标题，从底栏「更多」进入手机设置、审批与刷新。旧 Hub 在顶部保留操作按钮。连不上时可从错误页点「查看连接状态」，根据提示重试或重新配对。返回后用「会话 → 继续草稿」[接着写](guide.md#找回没发完的文字)。切换配对前先复制需要保留的文字。
 
 ## 平台差异
 
