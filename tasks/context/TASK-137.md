@@ -49,6 +49,10 @@
 - 空闲后双击 `~/project/life-agent/bin/activate-mobile-137.command`，遇到任务、审批、待发或版本变化会停止。使用 `--check` 只检查。切换成功后刷新，目标资源为 `index-DnMyhRSx.js` 与 `index-C-KH0MyO.css`。优先使用此入口，旧切换脚本校验的是此前版本。
 - `~/project/life-agent/bin/mobile-137/` 下有 `index.html` 截图对比、`README.txt`、独立体验包 `moki-android-0.4.1-preview.apk`、构建说明、Mac 桌面包和 iOS 源码包。25 个文件通过 SHA-256 复核，桌面压缩包与磁盘程序逐字节一致。新版体验包需另行配对，不能覆盖正式包。再次冷启动后按原会话标题搜索，草稿标记、追问与独立新建文字仍在。已关闭隔离 Hub 和专用模拟器。没有推送、对外发布或发送 IM、邮件。
 
+## 主线配对回归
+
+2026-12-22 · TASK-139 合并后，主线 ab95462 的 [配对检查](https://github.com/yintamaa/life-agent/actions/runs/50962215272) 中，Web、交付记录、Android 模拟器通过。上一次 Android 自动点击后出现输入法设置，未改应用或用例，同代码重跑完成配对、草稿与冷启动。iOS 构建、单测和配对成功，但 XCTest 只查找 Button，实际 WebView 的「更多页面」是 Other。按同一视图内完整标签查找，保留真实点击、审批链接、手机设置和草稿断言。仅改测试，本机未接受 Xcode 许可，完整模拟器验证走主线 CI。
+
 ## 主动复验
 
 - 去掉黑色标题栏 | 用相同 Android 设备先开旧版再覆盖安装，新版连旧页面、新页面和离线页 | 旧页面保留操作，新页面不再额外占一栏，深色与浅色的状态栏可读 | 从更多进待我审批再返回，断线重试和进入设置可用 | 通过
