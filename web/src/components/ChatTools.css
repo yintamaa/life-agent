@@ -148,6 +148,21 @@ body .emoji-menu button { overflow: hidden; }
 .im-card p + p { margin-top: 5px; }
 .im-card small { color: var(--muted); }
 
+.page-recovery { padding: 8px clamp(12px, 2vw, 24px) 0; }
+.list-recovery { padding: 8px 10px; }
+.list-empty.is-recovery { padding: 20px 12px; align-items: stretch; }
+.thread-empty.is-recovery { padding: 24px 0; text-align: left; }
+.thread-banner { padding: 8px 24px 0; }
+.thread-recovery { display: flex; flex-direction: column; gap: 8px; padding: 0 24px 8px; max-height: 36dvh; overflow-y: auto; }
+.thread-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+@media (max-width: 760px) {
+  .thread-banner { padding: 8px 10px 0; }
+  .thread-recovery { padding: 0 10px 8px; }
+  .thread-history .btn,
+  .thread .im-quote .btn { min-height: 44px; min-width: 44px; }
+  .thread .im-quote { flex-wrap: wrap; }
+}
+
 .im-quote.quote-review { flex-wrap: wrap; }
 .im-quote.quote-review span { flex: 1 0 100%; white-space: normal; }
 .quote-review .btn { min-height: 44px; }

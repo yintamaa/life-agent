@@ -1,6 +1,8 @@
-import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { MoreHorizontal, Search, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { AlertCircle, MoreHorizontal, RotateCw, Search, X } from "lucide-react";
 import "./controls.css";
+
+export { describeFailure, formatFailureReason, type FailureCopy, type FailureInput, type FailureKind } from "./recovery";
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -73,6 +75,133 @@ export function QueryFeedback({ query, label }: {
     <button type="button" ref={query.button} className="btn btn-ghost" aria-disabled={waiting}
       onClick={() => { if (!waiting) void query.retry(); }}>{waiting ? "重试中…" : query.slow ? "中止并重试" : "重试"}</button>
   </div>;
+}
+
+export function useRecoveryFocus(
+  active: boolean,
+  containerRef: RefObject<HTMLElement>,
+  restoreFocus: () => void,
+) {
+  const wasActive = useRef(active);
+  const focusInside = useRef(false);
+
+  useEffect(() => {
+    if (!active) return;
+    const track = () => {
+      const el = containerRef.current;
+      focusInside.current = !!el && el.contains(document.activeElement);
+    };
+    track();
+    document.addEventListener("focusin", track, true);
+    return () => document.removeEventListener("focusin", track, true);
+  }, [active, containerRef]);
+
+  useEffect(() => {
+    if (wasActive.current && !active) {
+      const shouldRestore =
+        focusInside.current &&
+        (!document.activeElement || document.activeElement === document.body);
+      focusInside.current = false;
+      if (shouldRestore) {
+        requestAnimationFrame(() => {
+          if (!document.activeElement || document.activeElement === document.body) {
+            restoreFocus();
+          }
+        });
+      }
+    }
+    wasActive.current = active;
+  }, [active, restoreFocus]);
+}
+
+export function RecoveryBanner({
+  title,
+  detail,
+  hint,
+  busy = false,
+  busyLabel = "重试中…",
+  actionLabel,
+  onAction,
+  secondaryLabel,
+  onSecondary,
+  dismissLabel,
+  onDismiss,
+  compact = false,
+  tone = "error",
+  className = "",
+  containerRef,
+  actionRef,
+}: {
+  title: string;
+  detail?: string;
+  hint?: string;
+  busy?: boolean;
+  busyLabel?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
+  dismissLabel?: string;
+  onDismiss?: () => void;
+  compact?: boolean;
+  tone?: "error" | "warn";
+  className?: string;
+  containerRef?: RefObject<HTMLDivElement>;
+  actionRef?: RefObject<HTMLButtonElement>;
+}) {
+  return (
+    <div
+      ref={containerRef}
+      className={`recovery-banner${compact ? " is-compact" : ""}${tone === "warn" ? " is-warn" : ""}${className ? " " + className : ""}`}
+      role={busy ? "status" : "alert"}
+      aria-atomic="true"
+    >
+      <div className="recovery-main">
+        <AlertCircle size={compact ? 15 : 18} className="recovery-icon" aria-hidden="true" />
+        <div className="recovery-copy">
+          <strong className="recovery-title">{busy ? `${title} · 正在重试…` : title}</strong>
+          {detail && <span className="recovery-detail">{detail}</span>}
+          {hint && <span className="recovery-hint">{hint}</span>}
+        </div>
+      </div>
+      {(onAction || onSecondary || onDismiss) && (
+        <div className="recovery-actions">
+          {onAction && actionLabel && (
+            <button
+              ref={actionRef}
+              type="button"
+              className="recovery-btn is-primary"
+              aria-disabled={busy || undefined}
+              onClick={() => { if (!busy) onAction(); }}
+            >
+              <RotateCw size={14} className={busy ? "recovery-spin" : undefined} aria-hidden="true" />
+              <span>{busy ? busyLabel : actionLabel}</span>
+            </button>
+          )}
+          {onSecondary && secondaryLabel && (
+            <button
+              type="button"
+              className="recovery-btn"
+              aria-disabled={busy || undefined}
+              onClick={() => { if (!busy) onSecondary(); }}
+            >
+              {secondaryLabel}
+            </button>
+          )}
+          {onDismiss && (
+            <button
+              type="button"
+              className="recovery-btn is-quiet"
+              aria-label={dismissLabel || "关闭提示"}
+              onClick={onDismiss}
+            >
+              {dismissLabel ? <span>{dismissLabel}</span> : <X size={15} aria-hidden="true" />}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Keep panels mounted so switching views preserves in-progress work and focus targets.

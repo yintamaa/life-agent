@@ -1,4 +1,5 @@
 import { InboxTriage } from "./InboxTriage";
+import { describeFailure, RecoveryBanner, useRecoveryFocus } from "../packages/controls";
 import { Info, BellOff, AtSign, CircleDot, Hand, MessagesSquare, Siren, User, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -59,13 +60,19 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const listSeq = useRef(0);
   const jumpSeq = useRef(0);
   const [more, setMore] = useState(false);
-  const [listError, setListError] = useState(false);
+  const [listError, setListError] = useState<{ message: string; status?: number; kind: "initial" | "refresh" | "more" } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const pages = useRef(1);
   const [sources, setSources] = useState<Source[]>([]);
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [sourceError, setSourceError] = useState<{ message: string; status?: number } | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [workflowInbox, setWorkflowInbox] = useState<Record<string, number>>({});
   const inboxSeq = useRef(0);
   const [convs, setConvs] = useState<Conversation[]>([]);
+  const convsRef = useRef<Conversation[]>([]);
+  convsRef.current = convs;
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const { receipts } = useFeishuDisplay();
@@ -73,6 +80,11 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const [version, setVersion] = useState(0);
   const [mock, setMock] = useState(isMock());
   const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState<{ subject: string; message: string; status?: number; retry?: () => void } | null>(null);
+  const listPaneRef = useRef<HTMLDivElement>(null);
+  const listErrRef = useRef<HTMLDivElement>(null);
+  const sourceErrRef = useRef<HTMLDivElement>(null);
+  const readMarkRef = useRef<{ id: string; at: string } | null>(null);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 4000);
@@ -82,7 +94,21 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const sourceSeq = useRef(0);
   const loadSources = useCallback(() => {
     const id = ++sourceSeq.current;
-    return api.sources(true).then((items) => { if (id === sourceSeq.current) setSources(items); }).catch(() => {});
+    setSourceBusy(true);
+    return api.sources(true)
+      .then((items) => {
+        if (id !== sourceSeq.current) return;
+        setSources(items);
+        setSourcesLoaded(true);
+        setSourceError(null);
+      })
+      .catch((e) => {
+        if (id !== sourceSeq.current) return;
+        setSourceError({ message: (e as Error).message || "无法连接服务", status: e instanceof ApiError ? e.status : undefined });
+      })
+      .finally(() => {
+        if (id === sourceSeq.current) setSourceBusy(false);
+      });
   }, []);
   const loadCounts = useCallback(async () => {
     const id = ++inboxSeq.current;
@@ -94,36 +120,54 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
       if (id === inboxSeq.current) setWorkflowInbox(pending);
     } catch { /* retain the latest counts during reconnect */ }
   }, [onCounts]);
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async (targetPages = pages.current, mode: "initial" | "refresh" | "more" = "refresh") => {
     const seq = ++listSeq.current;
     const rows: Conversation[] = [];
+    let hasMore = false;
     try {
-      for (let page = 0; page < pages.current; page++) {
+      for (let page = 0; page < targetPages; page++) {
         const next = await api.conversations(view, filters, rows[rows.length - 1]);
         if (seq !== listSeq.current) return;
         rows.push(...next);
-        setMore(next.length === 50);
+        hasMore = next.length === 50;
         if (next.length < 50) break;
       }
-      setListError(false);
+      if (seq !== listSeq.current) return;
+      pages.current = targetPages;
+      setMore(hasMore);
+      setListError(null);
       setConvs([...new Map(rows.map((row) => [row.id, row])).values()]);
       setSelected((cur) => cur ? rows.find((c) => c.id === cur.id) ?? cur : cur);
-    } catch {
-      if (seq === listSeq.current) setListError(true);
+    } catch (e) {
+      if (seq === listSeq.current) {
+        const kind = mode === "more" ? "more" : convsRef.current.length === 0 ? "initial" : "refresh";
+        setListError({ message: (e as Error).message || "无法连接服务", status: e instanceof ApiError ? e.status : undefined, kind });
+      }
     } finally {
-      if (seq === listSeq.current) { setLoading(false); setMock(isMock()); }
+      if (seq === listSeq.current) { setLoading(false); setLoadingMore(false); setMock(isMock()); }
     }
   }, [view, filters]);
 
+  const restoreListFocus = useCallback(() => {
+    const first = listPaneRef.current?.querySelector<HTMLElement>(".conv-row, .inbox-more");
+    if (first) first.focus({ preventScroll: true });
+    else document.querySelector<HTMLElement>(".page-head .tab.is-active")?.focus({ preventScroll: true });
+  }, []);
+  useRecoveryFocus(!!listError, listErrRef, restoreListFocus);
+  useRecoveryFocus(!!sourceError, sourceErrRef, restoreListFocus);
+
   useEffect(() => {
     pages.current = 1;
-    setConvs([]); setMore(false); setLoading(true); loadList();
+    setListError(null);
+    setConvs([]); setMore(false); setLoading(true); setLoadingMore(false);
+    void loadList(1, "initial");
     return () => { listSeq.current++; };
   }, [loadList]);
 
   const filter = (ids: string[]) => {
     jumpSeq.current++;
     listSeq.current++;
+    setListError(null);
     setFilters(ids);
     setHistoryOnly(false);
     setSelected((c) => c && ids.length && !ids.includes(c.source) ? null : c);
@@ -136,11 +180,17 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   };
   const startFeishu = async (id: string) => {
     setStarting(true);
+    setActionError(null);
     try {
       await api.connectionAction(id, "start");
       await loadSources();
     } catch (e) {
-      setNotice(`启用飞书失败：${(e as Error).message}`);
+      setActionError({
+        subject: "启用飞书",
+        message: (e as Error).message || "无法连接服务",
+        status: e instanceof ApiError ? e.status : undefined,
+        retry: () => void startFeishu(id),
+      });
     } finally {
       setStarting(false);
     }
@@ -184,34 +234,57 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
 
   // Fetch by ID so search, alert and deep links also work outside the first page.
   const linked = useRef(false);
+  const jumpOpen = useCallback((id: string, conv?: Conversation, isJump = false) => {
+    const seq = ++jumpSeq.current;
+    setActionError(null);
+    (conv ? Promise.resolve(conv) : api.conversation(id)).then((c) => {
+      if (seq !== jumpSeq.current) return;
+      setFilters([]);
+      setView(c.is_alert ? "alert" : isJump ? (c.needs_attention ? "needs" : "all") : initialView);
+      open(c);
+    }).catch((e) => {
+      if (seq === jumpSeq.current) {
+        setActionError({
+          subject: "打开目标会话",
+          message: (e as Error).message || "无法连接服务",
+          status: e instanceof ApiError ? e.status : undefined,
+          retry: () => jumpOpen(id, undefined, isJump),
+        });
+      }
+    });
+  }, []);
   useEffect(() => {
     const id = jumpTo?.id ?? (!linked.current ? initialConv : null);
     linked.current = true;
     if (!id) return;
     if (jumpTo) onJumped?.();
-    const seq = ++jumpSeq.current;
-    (jumpTo?.conv ? Promise.resolve(jumpTo.conv) : api.conversation(id)).then((c) => {
-      if (seq !== jumpSeq.current) return;
-      setFilters([]);
-      setView(c.is_alert ? "alert" : jumpTo ? (c.needs_attention ? "needs" : "all") : initialView);
-      open(c);
-    }).catch(() => { if (seq === jumpSeq.current) setNotice("无法打开此会话"); });
-  }, [jumpTo?.nonce]);
+    jumpOpen(id, jumpTo?.conv, !!jumpTo);
+  }, [jumpTo?.nonce, jumpOpen]);
 
   const open = (c: Conversation, manual = false) => {
     jumpSeq.current++;
+    setActionError(null);
+    readMarkRef.current = null;
     setReceipt(manual && receipts && !isMock() && c.source === "extension:larkx:larkx"
       ? { at: Date.parse(c.last_message_at) } : undefined);
     setSelected(c);
-    if (c.unread > 0 || c.mentions > 0) {
-      api.read(c.id, c.last_message_at).then(() => {
-        setConvs((list) => list.map((x) => (x.id === c.id ? { ...x, unread: 0, mentions: 0 } : x)));
-        loadCounts(); loadSources();
-      }).catch(() => {});
-    }
   };
 
+  const markRead = useCallback((c: Conversation, seenAt: string) => {
+    if (c.unread <= 0 && c.mentions <= 0) return;
+    if (readMarkRef.current?.id === c.id && readMarkRef.current?.at === seenAt) return;
+    readMarkRef.current = { id: c.id, at: seenAt };
+    api.read(c.id, seenAt).then(() => {
+      setConvs((list) => list.map((x) => (x.id === c.id ? { ...x, unread: 0, mentions: 0 } : x)));
+      setSelected((cur) => (cur && cur.id === c.id ? { ...cur, unread: 0, mentions: 0 } : cur));
+      loadCounts(); loadSources();
+    }).catch(() => {
+      if (readMarkRef.current?.id === c.id && readMarkRef.current?.at === seenAt) readMarkRef.current = null;
+    });
+  }, [loadCounts, loadSources]);
+
   const done = (c: Conversation, seenAt?: string) => {
+    setActionError(null);
     api.done(c.id, seenAt).then(() => {
       setSelected((cur) => (cur && cur.id === c.id ? { ...cur, needs_attention: false, tier: undefined, triage_mode: undefined, triage_reason: undefined } : cur));
       if (["needs", "fyi", "noise"].includes(view)) setConvs((list) => list.filter((x) => x.id !== c.id));
@@ -221,7 +294,12 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
         setNotice("处理期间有新消息，已保留会话");
         refreshAll.current();
       } else {
-        setNotice(`操作失败：${(e as Error).message}`);
+        setActionError({
+          subject: "标记已处理",
+          message: (e as Error).message || "无法连接服务",
+          status: e instanceof ApiError ? e.status : undefined,
+          retry: () => done(c, seenAt),
+        });
       }
     });
   };
@@ -274,6 +352,17 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
         </div>}
       </header>
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
+      {actionError && (
+        <div className="page-recovery">
+          <RecoveryBanner
+            compact
+            {...describeFailure({ error: actionError.message, status: actionError.status, kind: "action", subject: actionError.subject })}
+            actionLabel={actionError.retry ? "重试" : undefined}
+            onAction={actionError.retry}
+            onDismiss={() => setActionError(null)}
+          />
+        </div>
+      )}
 
       {loginSource ? (
         <FeishuLogin key={loginSource.id} source={loginSource} refresh={() => refreshAll.current()}
@@ -290,20 +379,106 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
         </div>
       ) : (
         <div className={`panes${selected ? " has-selection" : ""}`}>
-          <div className="pane-list">
+          <div className="pane-list" ref={listPaneRef}>
+            {sourceError && (
+              <div className="list-recovery">
+                <RecoveryBanner
+                  containerRef={sourceErrRef}
+                  compact
+                  {...describeFailure({
+                    error: sourceError.message,
+                    status: sourceError.status,
+                    kind: sources.length ? "refresh" : "initial",
+                    subject: "渠道状态",
+                    hasCached: sources.length > 0,
+                  })}
+                  busy={sourceBusy}
+                  actionLabel="重试渠道"
+                  onAction={() => void loadSources()}
+                />
+              </div>
+            )}
+            {listError && convs.length > 0 && listError.kind === "refresh" && (
+              <div className="list-recovery">
+                <RecoveryBanner
+                  containerRef={listErrRef}
+                  compact
+                  {...describeFailure({
+                    error: listError.message,
+                    status: listError.status,
+                    kind: "refresh",
+                    subject: "会话列表",
+                    hasCached: true,
+                  })}
+                  busy={loading}
+                  actionLabel="重试刷新"
+                  onAction={() => { setLoading(true); void loadList(pages.current, "refresh"); }}
+                />
+              </div>
+            )}
             {(view === "needs" || view === "all") &&
               <InboxPriorities sources={sources} filters={filters} compact={view === "all"} version={version}
                 onExpand={() => setView("needs")} onChat={id => {
-                  const token = ++jumpSeq.current;
-                  api.conversation(id).then(chat => { if (token === jumpSeq.current) open(chat); })
-                    .catch(() => { if (token === jumpSeq.current) setNotice("无法打开会话，原文仍在事项中"); });
+                  const openPriorityChat = () => {
+                    const token = ++jumpSeq.current;
+                    setActionError(null);
+                    api.conversation(id).then(chat => { if (token === jumpSeq.current) open(chat); })
+                      .catch((e) => {
+                        if (token === jumpSeq.current) {
+                          setActionError({
+                            subject: "打开重点会话",
+                            message: (e as Error).message || "原文仍在事项中",
+                            status: e instanceof ApiError ? e.status : undefined,
+                            retry: openPriorityChat,
+                          });
+                        }
+                      });
+                  };
+                  openPriorityChat();
                 }} />}
-            <ConversationList pending={workflowInbox} items={convs} selected={selected?.id} onSelect={c => open(c, true)} loading={loading} emptyText={listError ? "会话加载失败" : EMPTY[view]}
-              emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"} />
-            {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
-              if (!listError) pages.current++;
-              setLoading(true); loadList();
-            }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
+            <ConversationList
+              pending={workflowInbox}
+              items={convs}
+              selected={selected?.id}
+              onSelect={c => open(c, true)}
+              loading={loading}
+              emptyText={EMPTY[view]}
+              emptyMood={view === "needs" || view === "alert" || view === "unread" ? "happy" : "idle"}
+              errorState={listError && convs.length === 0 ? (
+                <RecoveryBanner
+                  containerRef={listErrRef}
+                  {...describeFailure({
+                    error: listError.message,
+                    status: listError.status,
+                    kind: "initial",
+                    subject: "会话列表",
+                  })}
+                  busy={loading}
+                  actionLabel="重试加载"
+                  onAction={() => { setLoading(true); void loadList(1, "initial"); }}
+                />
+              ) : undefined}
+            />
+            {listError && convs.length > 0 && listError.kind === "more" && (
+              <div className="list-recovery">
+                <RecoveryBanner
+                  containerRef={listErrRef}
+                  compact
+                  {...describeFailure({
+                    error: listError.message,
+                    status: listError.status,
+                    kind: "pagination",
+                    subject: "更早会话",
+                  })}
+                  busy={loadingMore}
+                  actionLabel="重试加载"
+                  onAction={() => { setLoadingMore(true); void loadList(pages.current + 1, "more"); }}
+                />
+              </div>
+            )}
+            {more && (!listError || listError.kind !== "more") && <button className="btn btn-ghost inbox-more" disabled={loading || loadingMore} onClick={() => {
+              setLoadingMore(true); void loadList(pages.current + 1, "more");
+            }}>{loadingMore ? "加载中…" : "更早的会话"}</button>}
           </div>
           <div className="pane-thread">
             {selected ? (
@@ -311,7 +486,10 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
                 <button className="back-mobile" onClick={() => setSelected(null)}>← 返回</button>
                 <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
                   receipt={receipt} onNotice={setNotice}
-                  source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
+                  source={selectedSource} sourceError={sourceError} sourceBusy={sourceBusy} sourcesLoaded={sourcesLoaded}
+                  onRetrySources={() => void loadSources()}
+                  onLoaded={seenAt => markRead(selected, seenAt)}
+                  version={version} onDone={done} onSent={() => { void loadList(pages.current, "refresh"); loadCounts(); void loadSources(); }}
                   agentReady={agentReady} onHandoff={onHandoff} />
               </>
             ) : (

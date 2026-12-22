@@ -1,5 +1,6 @@
-import { createReplyDrafts, type Outgoing } from "../packages/composer/replyDraft";
+import { createReplyDrafts, type Outgoing, type SendErrorKind, type UncertainSend } from "../packages/composer/replyDraft";
 import { sendOnEnter } from "../packages/composer";
+import { describeFailure, RecoveryBanner, useRecoveryFocus } from "../packages/controls";
 import { collect } from "./PersonalPage";
 import { Gallery, AttachmentPicker } from "./ChatMedia";
 import "./ChatTools.css";
@@ -24,11 +25,16 @@ const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
 };
 
-export function Thread({ conv, source, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
+export function Thread({ conv, source, sourceError, sourceBusy = false, sourcesLoaded = false, onRetrySources, onLoaded, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
   receipt?: { at: number };
   onNotice: (text: string) => void;
   conv: Conversation;
   source?: Source;
+  sourceError?: { message: string; status?: number } | null;
+  sourceBusy?: boolean;
+  sourcesLoaded?: boolean;
+  onRetrySources?: () => void;
+  onLoaded?: (seenAt: string) => void;
   pending?: number;
   version: number;
   onDone: (c: Conversation, seenAt?: string) => void;
@@ -39,7 +45,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const [rulesOpen, setRulesOpen] = useState(false);
   const destination = JSON.stringify([isMock(), conv.source, conv.id]);
   const store = useMemo(() => replyDraft(destination), [destination]);
-  const { quote, text, busy, error, outgoing } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { quote, text, busy, error, errorKind, outgoing, uncertain } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [confirmed, setConfirmed] = useState<Message>();
   const [attaching, setAttaching] = useState(false);
   const sending = busy || attaching;
@@ -52,6 +58,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const larkx = conv.source === "extension:larkx:larkx";
   const disconnected = source?.state === "disabled";
   const extension = conv.source.startsWith("extension:");
+  const sourceMissing = !source && (extension || conv.platform === "feishu");
   const manual = !disconnected && !!source?.manual_send;
   const [check, setCheck] = useState<{ fingerprint?: string; can_reply?: boolean; can_react?: boolean; can_attach?: boolean; emoji_keys?: string[]; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
@@ -66,9 +73,10 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     return () => { active = false; };
   }, [manual, conv.id, attempt]);
   const canSend = manual ? !!check.fingerprint :
-    !disconnected && conv.can_send && (extension || conv.platform === "feishu" ? source?.can_send !== false : true);
+    !disconnected && !sourceMissing && conv.can_send && (extension || conv.platform === "feishu" ? source!.can_send !== false : true);
   const canReply = !extension || (larkx && manual && !!check.can_reply);
   const blocked = disconnected ? "仅历史消息，重新连接来源后可加载媒体"
+    : sourceMissing ? (sourceError ? "渠道状态未读取，请先重试刷新渠道，草稿可继续编辑和复制" : sourcesLoaded ? "当前渠道状态不可用，可先起草并复制" : "正在读取渠道状态…")
     : manual ? check.error : source?.can_login ? "请先扫码登录飞书" : source?.send_blocked;
   const interactive = ["feishu", "extension", "qq", "discord", "telegram", "slack"].includes(conv.platform);
   const [{ msgs, more: localMore }, setHistory] = useState<{ msgs: Message[]; more: boolean }>({ msgs: [], more: false });
@@ -80,12 +88,34 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   const fetching = useRef(false);
   const started = useRef(false);
   const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
+  const [retrying, setRetrying] = useState(false);
+  const [err, setErr] = useState<{ message: string; status?: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const msgErrRef = useRef<HTMLDivElement>(null);
+  const sourceErrRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  const msgSeq = useRef(0);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
   // MessagesPage keys this component by conversation ID.
   const [paging, setPaging] = useState(false);
   const [pageError, setPageError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const retryMessages = () => {
+    setRetrying(true);
+    setRefresh((n) => n + 1);
+  };
+  useRecoveryFocus(!!err, msgErrRef, () => {
+    const input = composerInputRef.current;
+    if (input && !input.disabled) input.focus({ preventScroll: true });
+    else headRef.current?.focus({ preventScroll: true });
+  });
+  useRecoveryFocus(!!sourceError, sourceErrRef, () => {
+    const input = composerInputRef.current;
+    if (input && !input.disabled) input.focus({ preventScroll: true });
+    else headRef.current?.focus({ preventScroll: true });
+  });
   const [pendingNew, setPendingNew] = useState(false);
   const [away, setAway] = useState(false);
   const [entry] = useState(() => ({ count: conv.unread, at: Date.parse(conv.last_message_at) }));
@@ -187,11 +217,11 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
   };
 
   useEffect(() => {
-    let live = true;
+    const seq = ++msgSeq.current;
     api.messages(conv.id)
       .then((rows) => {
-        if (!live) return;
-        setErr("");
+        if (seq !== msgSeq.current) return;
+        setErr(null);
         setHistory((prev) => {
           const fresh = { msgs: rows, more: rows.length === 50 };
           if (!prev.msgs.length) return fresh;
@@ -202,10 +232,16 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           const msgs = Array.from(merged.values()).sort(byTime);
           return { msgs, more: prev.more };
         });
+        onLoadedRef.current?.(rows.length ? rows[rows.length - 1].sent_at : conv.last_message_at);
       })
-      .catch((e) => live && setErr(String(e.message ?? e)))
-      .finally(() => live && setLoading(false));
-    return () => { live = false; };
+      .catch((e) => {
+        if (seq !== msgSeq.current) return;
+        setErr({ message: String(e.message ?? e), status: e instanceof ApiError ? e.status : undefined });
+      })
+      .finally(() => {
+        if (seq === msgSeq.current) { setLoading(false); setRetrying(false); }
+      });
+    return () => { msgSeq.current++; };
   }, [conv.id, version, refresh]);
 
   const handled = useRef<typeof receipt>();
@@ -252,11 +288,12 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
     : undefined;
   const isGroup = conv.kind === "group";
   const p = PLATFORM[conv.platform];
+  const initialLoadBlocked = loading || (!!err && msgs.length === 0);
 
   return (
     <section className="thread" aria-label={conv.title}>
       <header className="thread-head">
-        <div className="thread-title">
+        <div className="thread-title" ref={headRef} tabIndex={-1}>
           <span className="thread-name">{conv.title}</span>
           <span className="thread-meta">
             <span className="thread-chip" style={{ color: p.color }}>{p.label}</span>
@@ -276,7 +313,9 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
             </button>
           )}
           {(conv.needs_attention || conv.tier) && (
-            <button className="btn btn-ghost" onClick={() => onDone(conv, msgs.length ? msgs[msgs.length - 1].sent_at : conv.last_message_at)} title="从分拣列表移除">
+            <button className="btn btn-ghost" disabled={initialLoadBlocked}
+              onClick={() => onDone(conv, msgs.length ? msgs[msgs.length - 1].sent_at : conv.last_message_at)}
+              title={loading ? "正在加载消息…" : err && msgs.length === 0 ? "消息未加载，请先重试加载后再标记已处理" : "从分拣列表移除"}>
               <Check size={14} /> 标记已处理
             </button>
           )}
@@ -284,6 +323,24 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
       </header>
 
       <TriageHint conv={conv} />
+      {sourceError && (
+        <div className="thread-banner">
+          <RecoveryBanner
+            containerRef={sourceErrRef}
+            compact
+            {...describeFailure({
+              error: sourceError.message,
+              status: sourceError.status,
+              kind: source ? "refresh" : "initial",
+              subject: "渠道状态",
+              hasCached: !!source,
+            })}
+            busy={sourceBusy}
+            actionLabel={onRetrySources ? "重试渠道" : undefined}
+            onAction={onRetrySources}
+          />
+        </div>
+      )}
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />此会话有 {pending} 项工作流待确认<span>查看记录 →</span>
       </a>}
@@ -297,11 +354,26 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         if (!pinned.current) nearTop(el);
       }}>
         {!loading && more && <div className="thread-history">
-          <button className="btn btn-ghost btn-sm" disabled={paging} onClick={() => earlier()}>{paging ? "正在加载历史消息…" : pageError ? "重试" : "加载更早消息"}</button>
-          {pageError && <span className="composer-err" role="alert">{pageError}</span>}
+          <button className="btn btn-ghost btn-sm" disabled={paging} onClick={() => earlier()}>{paging ? "正在加载历史消息…" : pageError ? "重试加载更早消息" : "加载更早消息"}</button>
+          {pageError && <span className="composer-err" role="alert">加载更早消息失败 · {pageError}</span>}
         </div>}
-        {loading && <div className="thread-empty">加载中…</div>}
-        {!loading && err && <div className="thread-empty error">加载失败：{err}</div>}
+        {loading && !err && msgs.length === 0 && <div className="thread-empty">加载中…</div>}
+        {err && msgs.length === 0 && (
+          <div className="thread-empty is-recovery">
+            <RecoveryBanner
+              containerRef={msgErrRef}
+              {...describeFailure({
+                error: err.message,
+                status: err.status,
+                kind: "initial",
+                subject: "会话消息",
+              })}
+              busy={retrying}
+              actionLabel="重试加载"
+              onAction={retryMessages}
+            />
+          </div>
+        )}
         {!loading && !err && !paging && msgs.length === 0 && <div className="thread-empty">暂无消息</div>}
         {msgs.map((original, i) => {
           const extra = emotions.values[original.id];
@@ -356,11 +428,33 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         {unreadID && <button onClick={() => jumpTo(unreadID)}>定位未读</button>}
         <button onClick={scrollToEnd}><ArrowDown size={14} />{pendingNew ? "查看新消息" : "回到底部"}</button>
       </div>}
+      {err && msgs.length > 0 && (
+        <div className="thread-recovery">
+          <RecoveryBanner
+            containerRef={msgErrRef}
+            compact
+            {...describeFailure({
+              error: err.message,
+              status: err.status,
+              kind: "refresh",
+              subject: "消息记录",
+              hasCached: true,
+            })}
+            busy={retrying}
+            actionLabel="重试刷新"
+            onAction={retryMessages}
+          />
+        </div>
+      )}
       {busy && <div className="im-quote" role="status">正在发送，请等待结果…</div>}
-      <Composer conv={conv} showOutgoing={showOutgoing} dismiss={dismiss} jumpTo={jumpTo} emojiKeys={check.emoji_keys} canAttach={!!check.can_attach} canSend={canSend && (!quote || canReply)} blocked={blocked}
-        fingerprint={manual ? check.fingerprint : undefined} retry={manual ? () => setAttempt(n => n + 1) : undefined}
+      <Composer conv={conv} inputRef={composerInputRef} byID={byID} msgsErr={!!err} msgsLoading={loading} onNotice={onNotice}
+        showOutgoing={showOutgoing} dismiss={dismiss} jumpTo={jumpTo} emojiKeys={check.emoji_keys} canAttach={!!check.can_attach} canSend={canSend && (!quote || canReply)} blocked={blocked}
+        fingerprint={manual ? check.fingerprint : undefined}
+        retry={manual ? () => setAttempt(n => n + 1) : sourceMissing && sourceError ? onRetrySources : undefined}
+        retryLabel={manual ? "重新检查" : "重试渠道"}
         loadQuote={canLoadQuote ? () => earlier() : undefined} paging={paging}
-        store={store} text={text} sendError={error} review={review} confirm={quoteReady ? () => selectQuote(original) : undefined}
+        store={store} text={text} sendError={error} errorKind={errorKind} uncertain={uncertain}
+        review={review} confirm={quoteReady ? () => selectQuote(original) : undefined}
         quote={review && original ? original : quote} clearQuote={() => selectQuote()} busy={sending} setBusy={setAttaching} onSent={() => { onSent(); pinned.current = true; setRefresh((n) => n + 1); }} />
     </section>
   );
@@ -451,18 +545,43 @@ function MessageRow({ onCollect, m, thread, showName, compact, images, video, on
   );
 }
 
-function Composer({ loadQuote, paging, store, text, sendError, review, confirm, conv, showOutgoing, dismiss, jumpTo, emojiKeys, canAttach, canSend, blocked, fingerprint, retry, onSent, quote, clearQuote, busy, setBusy }: {
+function classifySendError(e: unknown): { kind: SendErrorKind; uncertain: boolean; message: string; status?: number } {
+  if (e instanceof ApiError) {
+    if (e.status === 501) return { kind: "unsupported", uncertain: false, message: "该渠道暂不支持发送", status: 501 };
+    if (e.status === 409) {
+      const inflight = /发送中|in[- ]?flight|pending/i.test(e.message);
+      return inflight
+        ? { kind: "inflight409", uncertain: true, message: "这条消息仍在发送中，请稍候核对或原号重试", status: 409 }
+        : { kind: "conflict", uncertain: false, message: e.message || "发送内容与原请求冲突，请重新发送", status: 409 };
+    }
+    if (e.status === 504) {
+      return { kind: "timeout504", uncertain: true, message: e.message || "发送超时，送达结果未确认", status: 504 };
+    }
+    return { kind: "definite", uncertain: false, message: e.message || `HTTP ${e.status}`, status: e.status };
+  }
+  const msg = e instanceof Error && e.message ? e.message : "连接中断";
+  return { kind: "network", uncertain: true, message: msg };
+}
+
+function Composer({ inputRef, byID, msgsErr, msgsLoading, onNotice, loadQuote, paging, store, text, sendError, errorKind, uncertain, review, confirm, conv, showOutgoing, dismiss, jumpTo, emojiKeys, canAttach, canSend, blocked, fingerprint, retry, retryLabel = "重新检查", onSent, quote, clearQuote, busy, setBusy }: {
+  inputRef: React.RefObject<HTMLTextAreaElement>;
+  byID: Map<string, Message>;
+  msgsErr: boolean;
+  msgsLoading: boolean;
+  onNotice: (text: string) => void;
   loadQuote?: () => void; paging: boolean;
-  store: ReturnType<typeof replyDraft>; text: string; sendError: string; review?: string; confirm?: () => void;
+  store: ReturnType<typeof replyDraft>; text: string; sendError: string; errorKind: SendErrorKind; uncertain: UncertainSend<Message>[];
+  review?: string; confirm?: () => void;
   showOutgoing: (item: Outgoing) => void; dismiss: (key: string) => void;
   jumpTo: (id: string) => void; emojiKeys?: string[]; canAttach: boolean;
-  fingerprint?: string; retry?: () => void;
+  fingerprint?: string; retry?: () => void; retryLabel?: string;
   conv: Conversation; canSend: boolean; blocked?: string; onSent: () => void; quote?: Message; clearQuote: () => void;
   busy: boolean; setBusy: (busy: boolean) => void;
 }) {
   const setText = (value: string) => store.edit(value, store.snapshot().quote);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = inputRef;
   const reviewArea = useRef<HTMLDivElement>(null);
+  const uncertainArea = useRef<HTMLDivElement>(null);
   const topic = !!quote && conv.source === "extension:larkx:larkx";
   const preview = quote && (topic ? feishuPreview(quote.text) : quote.text);
   const summary = quote && `${quote.is_self ? "自己" : quote.sender_name || "对方"} · ${(preview || (quote.type === "sticker" ? "[表情包]" : "[图片]")).replace(/\s+/g, " ").slice(0, 100)}`;
@@ -472,25 +591,38 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
     const timer = setTimeout(() => setSent(undefined), 4000);
     return () => clearTimeout(timer);
   }, [sent]);
-  useEffect(() => { if (quote && !review) { input.current?.focus(); setSent(undefined); } }, [quote, review]);
+  useEffect(() => { if (quote && !review) { input.current?.focus(); setSent(undefined); } }, [quote, review, input]);
   const [err, setErr] = useState("");
   const removeQuote = () => { clearQuote(); input.current?.focus(); };
 
   const draft = !canSend && conv.platform === "feishu";
   const [copied, setCopied] = useState(false);
   const disabled = !canSend;
-  const checking = !!retry && !canSend && !fingerprint && !blocked;
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); setErr(""); }
-    catch { input.current?.select(); setErr("请手动复制已选中的草稿"); }
+  const checking = !!retry && retryLabel === "重新检查" && !canSend && !fingerprint && !blocked;
+  const currentSig = JSON.stringify([quote?.id, text.trim()]);
+  const blocked504 = uncertain.find(item => item.kind === "timeout504" && item.signature === currentSig);
+  const copyText = async (content: string, doneLabel = "已复制草稿") => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(content === text);
+      setErr("");
+      onNotice(doneLabel);
+    } catch {
+      if (content === text) input.current?.select();
+      setErr("无法访问剪贴板，请手动选中复制");
+    }
   };
   const submit = async () => {
     const t = text.trim();
     if (busy || disabled) return;
     if (review) { reviewArea.current?.focus(); return; }
     if (!t) return;
+    if (blocked504) {
+      uncertainArea.current?.querySelector<HTMLElement>("button")?.focus();
+      return;
+    }
     const instant = !!fingerprint && conv.source === "extension:larkx:larkx";
-    const ticket = store.begin(JSON.stringify([quote?.id, t]), newOpKey, instant);
+    const ticket = store.begin(currentSig, newOpKey, instant);
     if (!ticket) return;
     setErr("");
     const item = { key: ticket.key, text: t, quote: summary };
@@ -503,13 +635,10 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
     try {
       result = await api.send(conv.id, t, item.key, quote?.id, fingerprint);
     } catch (e) {
-      const unknown = !(e instanceof ApiError) || [409, 504].includes(e.status);
-      if (instant) showOutgoing({ ...item, error: unknown ? "结果未确认，请先核对飞书" : "发送失败" });
+      const classified = classifySendError(e);
+      if (instant) showOutgoing({ ...item, error: classified.uncertain ? "结果未确认，请先核对飞书" : "发送失败" });
       if (fingerprint && e instanceof ApiError && [403, 502].includes(e.status)) retry?.();
-      ticket.finish(e instanceof ApiError && e.status === 501 ? "该渠道暂不支持发送"
-        : e instanceof ApiError && e.status === 409 ? "这条消息还在发送中，请稍候"
-        : e instanceof ApiError && e.status === 504 ? e.message
-        : `${unknown ? "结果未确认，请先核对" : "发送失败"}：${(e as Error).message}`, unknown);
+      ticket.finish(classified.message, classified.uncertain, { kind: classified.kind, quoteSummary: summary });
       return;
     }
     if (instant) {
@@ -520,6 +649,57 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
     if (topic || !result?.message_id) setSent(topic ? "topic" : "chat");
     onSent();
   };
+
+  const resendUncertain = async (entry: UncertainSend<Message>) => {
+    if (busy || disabled) return;
+    if (entry.quote) {
+      const orig = byID.get(entry.quote.id);
+      const valid = !msgsLoading && !msgsErr && !!orig && orig.type !== "system" &&
+        orig.conversation_id === conv.id && orig.sender_id === entry.quote.sender_id;
+      if (!valid) {
+        setErr("原引用消息当前无法核对，请先重试刷新消息或复制原文后发送");
+        return;
+      }
+    }
+    const freshKey = entry.kind === "timeout504";
+    const ticket = store.beginUncertain(entry.signature, newOpKey, freshKey, currentSig === entry.signature);
+    if (!ticket) return;
+    setErr("");
+    const instant = !!fingerprint && conv.source === "extension:larkx:larkx";
+    const out = { key: ticket.key, text: entry.text, quote: entry.quoteSummary };
+    if (instant) {
+      showOutgoing(out);
+      setSent(undefined);
+    }
+    let result;
+    try {
+      result = await api.send(conv.id, entry.text, ticket.key, entry.quote?.id, fingerprint);
+    } catch (e) {
+      const classified = classifySendError(e);
+      if (instant) showOutgoing({ ...out, error: classified.uncertain ? "结果未确认，请先核对飞书" : "发送失败" });
+      if (fingerprint && e instanceof ApiError && [403, 502].includes(e.status)) retry?.();
+      ticket.finish(classified.message, classified.uncertain, { kind: classified.kind, quoteSummary: entry.quoteSummary });
+      return;
+    }
+    if (instant) {
+      if (entry.key !== ticket.key) dismiss(entry.key);
+      if (result?.message_id) showOutgoing({ ...out, receipt: result.message_id });
+      else dismiss(ticket.key);
+    }
+    ticket.finish();
+    if ((!!entry.quote && conv.source === "extension:larkx:larkx") || !result?.message_id) {
+      setSent(entry.quote && conv.source === "extension:larkx:larkx" ? "topic" : "chat");
+    }
+    onSent();
+  };
+
+  const showSendBanner = !!err || (!!sendError && !uncertain.some(item => item.signature === currentSig));
+  const bannerFailure = showSendBanner ? describeFailure({
+    error: err || sendError,
+    kind: !err && errorKind === "unsupported" ? "unsupported" : "send",
+    subject: !err && errorKind === "unsupported" ? "当前会话" : "回复",
+    draftKept: !!text.trim(),
+  }) : null;
 
   return (
     <>
@@ -533,19 +713,63 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
         {topic ? "回复到话题" : "回复"} · {summary}</button>
       <button className="icon-btn" aria-label="取消引用" disabled={busy} onClick={removeQuote}><X size={14} /></button>
     </div>}
+    {uncertain.length > 0 && (
+      <div className="thread-recovery" ref={uncertainArea}>
+        {uncertain.map((entry) => {
+          const snippet = entry.text.replace(/\s+/g, " ").slice(0, 60) + (entry.text.length > 60 ? "…" : "");
+          const is504 = entry.kind === "timeout504";
+          const isInflight = entry.kind === "inflight409";
+          return (
+            <RecoveryBanner
+              key={entry.signature}
+              compact
+              tone="warn"
+              title={is504 ? "送达结果未确认（超时），请先到原渠道核对" : isInflight ? "消息仍在发送中，结果未确认" : "连接中断，送达结果未确认"}
+              detail={`原内容：「${snippet}」${entry.quoteSummary ? `（引用 ${entry.quoteSummary}）` : ""} · ${entry.error}`}
+              hint={is504
+                ? "直接回车已暂停，避免重复发送。确认原渠道未收到后再用新编号重发。"
+                : "可按原编号安全重试（服务端自动去重），或先到原渠道核对。"}
+              busy={busy}
+              busyLabel="发送中…"
+              actionLabel={canSend ? (is504 ? "已核实未送达，重发" : "原号重试") : undefined}
+              onAction={canSend ? () => void resendUncertain(entry) : undefined}
+              secondaryLabel="复制原文"
+              onSecondary={() => void copyText(entry.text, "已复制未确认消息")}
+              dismissLabel="已核实，关闭"
+              onDismiss={() => store.dismissUncertain(entry.signature)}
+            />
+          );
+        })}
+      </div>
+    )}
+    {bannerFailure && (
+      <div className="thread-recovery">
+        <RecoveryBanner
+          compact
+          {...bannerFailure}
+          busy={busy}
+          busyLabel="发送中…"
+          actionLabel={!err && errorKind !== "unsupported" && canSend && text.trim() && !review && !blocked504 ? "重试发送" : undefined}
+          onAction={!err && errorKind !== "unsupported" && canSend && text.trim() && !review && !blocked504 ? () => void submit() : undefined}
+          secondaryLabel={text.trim() ? "复制草稿" : undefined}
+          onSecondary={text.trim() ? () => void copyText(text) : undefined}
+          onDismiss={() => { setErr(""); store.clearError(); }}
+        />
+      </div>
+    )}
     {sent && <div role="status" className="im-quote"><Check size={14} />{sent === "topic" ? "已回复到话题" : "已发送，消息记录随同步更新"}</div>}
     {disabled && ["feishu", "qq", "discord", "telegram", "slack", "wecom", "dingtalk"].includes(conv.platform) && <div className="im-quote">
       {checking ? "正在检查此会话的发送权限…" : conv.platform === "feishu" ? blocked || "飞书消息只读，可复制草稿" : conv.platform === "dingtalk" ? "需启用 dingtalk.send 且会话回复地址仍有效，重启后需收到新消息" :
         <>需启用 {conv.platform}.send 并连接渠道</>}
-      {retry && !checking && <button className="btn btn-ghost btn-sm" onClick={retry}>重新检查</button>}
+      {retry && !checking && <button className="btn btn-ghost btn-sm" onClick={retry}>{retryLabel}</button>}
     </div>}
     <div className={`composer${fingerprint ? " chat-composer" : ""}${disabled && !draft ? " is-disabled" : ""}`} title={disabled && !checking ? blocked || "此会话当前只读" : undefined}>
       <textarea
         rows={1}
         value={text}
         ref={input} disabled={disabled && !draft && !checking} readOnly={busy && !fingerprint}
-        placeholder={checking ? "输入回复…" : draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
-        onChange={(e) => { setText(e.target.value); setCopied(false); setSent(undefined); }}
+        placeholder={checking ? "输入回复…" : draft ? "起草回复，复制后在飞书发送" : disabled ? ["notification", "extension"].includes(conv.platform) ? "请在原应用中回复" : `请在${PLATFORM[conv.platform].label}客户端回复` : blocked504 ? "上方有未确认的相同消息，请先核对后再发送…" : `回复 ${conv.title}${["discord", "telegram", "wecom", "dingtalk"].includes(conv.platform) ? "（以机器人身份）" : "（Enter 发送，Shift+Enter 换行）"}`}
+        onChange={(e) => { setText(e.target.value); setCopied(false); setSent(undefined); setErr(""); }}
         onKeyDown={(e) => {
           if (!busy && quote && e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); removeQuote(); }
           if (!disabled) sendOnEnter(e, submit);
@@ -563,13 +787,12 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
       }} />}
       {canAttach && canSend && fingerprint && !quote && <AttachmentPicker key={fingerprint} id={conv.id} title={conv.title}
         fingerprint={fingerprint} busy={busy} setBusy={setBusy} onSent={() => { setSent("chat"); onSent(); }} />}
-      {(err || sendError) && <span role="alert" className="composer-err">{err || sendError}</span>}
       {checking ? <span className="composer-hint">检查中</span> : draft ? (
-        <button className="btn btn-ghost" disabled={!text.trim()} onClick={copy}><Copy size={14} />{copied ? "已复制" : "复制草稿"}</button>
+        <button className="btn btn-ghost" disabled={!text.trim()} onClick={() => void copyText(text)}><Copy size={14} />{copied ? "已复制" : "复制草稿"}</button>
       ) : disabled ? (
         <span className="composer-hint"><ExternalLink size={13} /> 只读</span>
       ) : (
-        <button className="btn btn-primary" disabled={!text.trim() || busy || !!review} onClick={submit} aria-label="发送">
+        <button className="btn btn-primary" disabled={!text.trim() || busy || !!review || !!blocked504} onClick={submit} aria-label="发送">
           <SendHorizontal size={14} />
         </button>
       )}

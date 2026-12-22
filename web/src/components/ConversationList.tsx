@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AtSign, BellRing } from "lucide-react";
 import { feishuPreview } from "./FeishuContent";
 import { summarizeCard } from "../lib/preview";
@@ -6,7 +7,7 @@ import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { listTime } from "../lib/time";
 import type { Conversation } from "../types";
 
-export function ConversationList({ items, pending, selected, onSelect, loading, emptyText, emptyMood = "idle" }: {
+export function ConversationList({ items, pending, selected, onSelect, loading, emptyText, emptyMood = "idle", errorState }: {
   items: Conversation[];
   pending?: Record<string, number>;
   selected?: string;
@@ -14,8 +15,10 @@ export function ConversationList({ items, pending, selected, onSelect, loading, 
   loading: boolean;
   emptyText: string;
   emptyMood?: HedgehogMood;
+  errorState?: ReactNode;
 }) {
   if (!items.length) {
+    if (errorState) return <div className="list-empty is-recovery">{errorState}</div>;
     return loading ? <div className="list-empty">加载中…</div> : (
       <div className="list-empty"><Hedgehog mood={emptyMood} size={64} /><span>{emptyText}</span></div>
     );
