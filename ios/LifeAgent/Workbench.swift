@@ -131,7 +131,7 @@ private struct WorkbenchScreen: View {
                                 .disabled(session.checking)
                         }
                     } header: { Text("连接状态") } footer: {
-                        Text("优先局域网，其次是 Tailscale 和公网中继。未配置时请查看电脑「设备配对」。进入后台后由系统安排检测。")
+                        if !session.paths.revoked { Text(session.paths.guidance + " 进入后台后由系统安排检测。") }
                     }
                     Section("设备提醒") {
                         Text("App 打开时显示工作台提醒。需要后台推送时，请通过 Safari 将 HTTPS 工作台添加到主屏幕。")

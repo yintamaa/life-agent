@@ -111,7 +111,7 @@ func (n *Node) view() View {
 	n.Lock()
 	defer n.Unlock()
 	n.prune()
-	v := View{Role: "node", Name: n.cfg.Name, ShortID: n.id.ID[:10], Active: n.data.Active, Status: "未连接"}
+	v := View{Role: "node", DefaultRelay: n.defaultAddress, Name: n.cfg.Name, ShortID: n.id.ID[:10], Active: n.data.Active, Status: "未连接"}
 	if n.running != nil {
 		v.Status = "连接中，离线时自动重试"
 		if n.running.Client == nil || n.running.Online() {
@@ -141,7 +141,7 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 	route, path := "", "/link/direct"
 	if p.Relay {
 		route = p.ID
-		if op == "pair" {
+		if op == "pair" && route == "" {
 			route = code
 		}
 		path = "/link/join"
@@ -207,9 +207,21 @@ func (n *Node) act(a Action) error {
 		}
 		return nil
 	case "pair":
-		code := strings.ReplaceAll(a.Code, " ", "")
+		raw := strings.TrimSpace(a.Code)
+		code := strings.NewReplacer(" ", "", "-", "").Replace(raw)
 		p := Peer{Address: a.Address, Relay: a.Relay}
-		if a.Address == "" && !a.Relay {
+		if a.Address == "" && !a.Relay && strings.HasPrefix(raw, pairing.RelayPrefix) {
+			invite, err := pairing.ParseRelayInvite(raw)
+			if err != nil {
+				return err
+			}
+			p.ID, p.Address, p.Relay, code = invite.Node, invite.Relay, true, invite.Code
+		} else if a.Address == "" && pairing.IsMatchCode(code) {
+			if n.defaultAddress == "" {
+				return errors.New("此版本未提供默认中继，请粘贴完整跨网邀请，或展开下方选项填写自建中继地址")
+			}
+			p.Address, p.Relay = n.defaultAddress, true
+		} else if a.Address == "" && !a.Relay {
 			ap, suffix, err := pairing.ParseInvite(code)
 			if err != nil {
 				return err

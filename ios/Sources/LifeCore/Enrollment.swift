@@ -29,9 +29,14 @@ public actor Enrollment {
         let State: String
         let Key: String?
         let Name: String?
+        let Remaining: Int?
     }
     private let invite: Invite
-    private let client: HubClient
+    private var client: HubClient
+    private var confirmedPin: String?
+    private var approved = false
+    public private(set) var remaining = 120
+    public private(set) var selected: Link?
     private let secret: String
     private let id: String
     private let deviceName: String
@@ -56,6 +61,7 @@ public actor Enrollment {
         switch response.status {
         case 403: throw PhoneError.expired
         case 429: throw PhoneError.rateLimit
+        case 500...599: throw PhoneError.network
         default: return try response.decode(Result.self)
         }
     }
@@ -65,19 +71,36 @@ public actor Enrollment {
         let reply = try await exchange("pair")
         guard reply.State == "pending", let nonce = reply.Key, !nonce.isEmpty, let pin = await client.pin else { throw PhoneError.malformed }
         key = nonce
+        confirmedPin = pin
+        remaining = min(120, max(1, reply.Remaining ?? 120))
+        selected = await client.active
+        if invite.code.count == 9 && invite.pin == nil { reconnect(pin) }
         name = String((reply.Name ?? "").prefix(80))
         if cancelled { await cancel(); throw PhoneError.cancelled }
         return (Invite.digits(pin: pin, id: id, key: key), name)
     }
 
+    private func reconnect(_ pin: String) {
+        client.close()
+        client = HubClient(Invite(verified: invite, pin: pin))
+    }
+
     public func poll() async throws -> Hub? {
-        guard !cancelled, !key.isEmpty, let pin = await client.pin else { throw PhoneError.cancelled }
-        let reply = try await exchange("check")
-        if reply.State == "pending" { return nil }
-        guard reply.State == "approved", !cancelled else { throw PhoneError.cancelled }
+        guard !cancelled, !key.isEmpty, let pin = confirmedPin else { throw PhoneError.cancelled }
+        if !approved {
+            let reply: Result
+            do { reply = try await exchange("check") }
+            catch PhoneError.network {
+                if !cancelled { reconnect(pin) }
+                throw PhoneError.network
+            }
+            if reply.State == "pending" { return nil }
+            guard reply.State == "approved", !cancelled else { throw PhoneError.cancelled }
+            approved = true
+            client.close()
+        }
         try Task.checkCancellation()
         let hub = Hub(origin: invite.origin, pin: pin, name: name, token: secret, routes: invite.routes)
-        client.close()
         let verified = try HubClient(hub)
         defer { verified.close() }
         _ = try await verified.verify()
@@ -87,7 +110,7 @@ public actor Enrollment {
 
     public func cancel() async {
         cancelled = true
-        if !key.isEmpty {
+        if !approved && !key.isEmpty {
             _ = try? await exchange("cancel")
             key = ""
         }

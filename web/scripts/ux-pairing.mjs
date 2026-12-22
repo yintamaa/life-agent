@@ -1,5 +1,6 @@
 // Run after make build. Only use a fresh local Hub, with no projects, grants or invitations.
 import assert from "node:assert/strict";
+import { checkPairingStates } from "./pairing-states.mjs";
 import { checkLanguage, checkLanguagePosition } from "./ux-language.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -194,7 +195,7 @@ try {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
     const data = await response.json();
-    data.Requests = [{ Key: "mock", Name: "今天", Mobile: true }];
+    data.Requests = [{ Key: "mock", Name: "今天", Mobile: true, Path: "relay", Until: new Date(Date.now() + 90000).toISOString() }];
     return route.fulfill({ response, json: data });
   });
   const digits = await panel.getByLabel("输入手机显示的 8 位确认数字").elementHandle();
@@ -205,6 +206,8 @@ try {
   await panel.locator("#language").click();
   await panel.getByRole("heading", { name: "Pair with 今天" }).waitFor();
   assert.equal(await panel.getByLabel("Enter the 8 digits on your phone").inputValue(), "0123");
+  assert.match(await panel.locator("#requests .remaining").innerText(), /Confirm within \d+:\d\d/);
+  assert.match(await panel.locator("#requests p").innerText(), /Public relay/);
   assert(await grant.isChecked());
   await panel.locator("#language").click();
   assert(await digits.evaluate(el => el.isConnected));
@@ -227,10 +230,15 @@ try {
   await panel.locator("#digits").fill("CODE");
   await panel.locator("#language").click();
   assert.equal(await panel.locator("#digits").inputValue(), "CODE");
-  assert.equal(await panel.locator("#digits").getAttribute("placeholder"), "12-character code");
+  assert.equal(await panel.locator("#digits").getAttribute("placeholder"), "12-character code, 9 digits or invitation");
   assert.equal(await panel.locator("#list").getByText("工作电脑", { exact:true }).count(), 2);
   await panel.locator("#language").click();
   assert.equal(await panel.locator("#digits").inputValue(), "CODE");
+  await panel.locator("#digits").fill("012 345 678");
+  await panel.locator("#language").click();
+  assert.match(await panel.locator("#nodeHint").innerText(), /relay/);
+  await panel.locator("#language").click();
+  assert.equal(await panel.locator("#digits").inputValue(), "012 345 678");
   await panel.locator("#digits").clear();
   for (const [i, id] of ids.entries()) {
     await panel.setViewportSize({ width: i ? 1024 : 320, height: 720 });
@@ -294,8 +302,9 @@ try {
     assert.equal(await other.locator(".desk-pair").count(), 0);
     await other.getByRole("button", { name: "切换到中文" }).click();
   }
+  await checkPairingStates(context, origin, state);
   assert.deepEqual(failures, []);
-  console.log("Pairing entry, keyboard return, unsent draft and client restrictions passed.");
+  console.log("Pairing entry, relay choices, clipboard fallback, keyboard return, unsent draft and client restrictions passed.");
 } finally {
   await browser?.close();
   if (hub?.pid && hub.exitCode === null && hub.signalCode === null) {

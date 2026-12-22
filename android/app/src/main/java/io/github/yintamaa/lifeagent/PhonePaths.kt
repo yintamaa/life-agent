@@ -7,7 +7,6 @@ import java.io.Closeable
 import java.io.IOException
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLException
 
 /** A single route table per paired identity. No speculative workbench
  * requests: only the small authenticated discovery GET runs in parallel. */
@@ -65,8 +64,10 @@ internal class PhonePaths(
                     }
                 } finally { c.disconnect() }
             }
-        } catch (_: SSLException) { return PathCheck(path, Reach.IDENTITY) }
-        catch (_: Exception) { /* retain the previous set for offline recovery */ }
+        } catch (error: Exception) {
+            if (ConnectionIssue.identityFailure(error)) return PathCheck(path, Reach.IDENTITY)
+            // Retain the previous set for offline recovery.
+        }
         return PathCheck(path, Reach.OFFLINE)
     }
 
@@ -95,7 +96,7 @@ internal class PhonePaths(
         val current = if (previous.active == null || System.currentTimeMillis() - previous.at > 25_000)
             refresh(force = false) else previous
         if (current.revoked) throw Revoked()
-        val route = current.active ?: throw IOException("所有路径均不可达")
+        val route = current.requireActive()
         return trust.open(URL(origin(route, routes[route]) + path))
     }
 

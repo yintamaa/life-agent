@@ -89,10 +89,10 @@ func (r Routes) Valid() bool {
 	}
 	if r.Relay != "" {
 		u, err := url.Parse(r.Relay)
-		if err != nil || u.Scheme != "https" || len(r.Relay) > 512 || u.ForceQuery || strings.ContainsAny(r.Relay, "?#") {
+		if err != nil || u.Scheme != "https" || len(r.Relay) > 512 || strings.ContainsAny(r.Relay, "?#%\\") {
 			return false
 		}
-		if strings.HasSuffix(u.Host, ":") || !strings.HasPrefix(r.Relay, "https://") {
+		if strings.HasSuffix(u.Host, ":") || !strings.HasPrefix(r.Relay, "https://") || !relayHost(u.Hostname()) {
 			return false
 		}
 		if u.Port() != "" {
@@ -103,6 +103,29 @@ func (r Routes) Valid() bool {
 		}
 		if _, err = Endpoint(r.Relay); err != nil {
 			return false
+		}
+	}
+	return true
+}
+
+// Only advertise origins that both native URL parsers accept. International
+// DNS names must use their ASCII form. Allow IPv6 literals without zones.
+func relayHost(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	host = strings.TrimSuffix(host, ".")
+	if len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if ch != '-' && !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z') {
+				return false
+			}
 		}
 	}
 	return true

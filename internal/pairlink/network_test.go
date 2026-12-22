@@ -57,10 +57,14 @@ func TestTailscaleCommandWithoutTerminal(t *testing.T) {
 
 // Exercise both TLS layers without opening a LAN port or installing a root.
 func relayPhoneClient(t *testing.T, addr, route, pin string) *http.Client {
+	return relayPhoneWith(t, dial, addr, route, pin)
+}
+
+func relayPhoneWith(t *testing.T, connect relayDialer, addr, route, pin string) *http.Client {
 	t.Helper()
 	tr := &http.Transport{}
 	tr.DialTLSContext = func(ctx context.Context, network, target string) (net.Conn, error) {
-		ws, err := dial(ctx, addr, "/link/join", route, "")
+		ws, err := connect(ctx, addr, "/link/join", route, "")
 		if err != nil {
 			return nil, err
 		}

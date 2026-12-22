@@ -160,8 +160,9 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
         <ol>
           <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">{tr("下载 Android App ↗")}</a>}{tr("（Android 8.0 及以上）。")}
             {links.ios && <>{tr("iPhone 请按")}<a href={links.ios} target="_blank" rel="noreferrer">{tr("iOS 构建指南 ↗")}</a>{tr("从 Xcode 安装（iOS 16 及以上）。")}</>}</li>
-          <li>{tr("在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。使用中继也可输入 9 位匹配码和中继地址。")}</li>
-          <li>{tr("在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。在「手机设置 → 连接状态」查看各条线路。")}</li>
+          <li>{tr("同一网络下，在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。")}</li>
+          <li>{tr("用手机流量时，在电脑选「跨网连接」。中继可用后生成邀请，手机扫码或粘贴完整邀请。两端使用同一默认中继时，也可只输 9 位匹配码。")}</li>
+          <li>{tr("在电脑输入手机显示的 8 位数字，点「允许配对」。进入工作台后可在「手机设置 → 连接状态」检测线路。")}</li>
         </ol>
         {links.phone ? <a className="setup-primary" href={links.phone} target="_blank" rel="noopener noreferrer">{tr("打开设备配对 ↗")}</a>
           : <p>{tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>}

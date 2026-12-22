@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /** Wire-compatible with pkg/pairing.Invite. A locator is never an access token. */
 data class Invite(val code: String, val origin: String, val pin: String, val routes: Routes = Routes.single(origin)) {
-    val relayKey: String get() = if (code.length == 9) digest(("life-agent:phone:" + code).toByteArray()) else pin
+    val relayKey: String get() = if (pin.isEmpty() && code.length == 9) digest(("life-agent:phone:" + code).toByteArray()) else pin
     companion object {
         private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
         private const val PREFIX = "life-agent:pair:1:"
@@ -15,14 +15,36 @@ data class Invite(val code: String, val origin: String, val pin: String, val rou
             0x0a000000L to (1L shl 24), 0xc0a80000L to (1L shl 16),
             0xac100000L to (1L shl 20), 0x64400000L to (1L shl 22)
         )
+        const val RELAY_PREFIX = "life-agent:pair:3:"
+        fun matchCode(raw: String) = raw.trim().replace(" ", "").replace("-", "")
+            .takeIf { it.matches(Regex("[0-9]{9}")) }
+
         fun parse(raw: String, qr: Boolean = false, relay: String = ""): Invite? {
             if (raw.length > 2048) return null
             var entry = raw.trim()
+            if (entry.any { it.code > 127 }) return null
+            if (entry.startsWith(RELAY_PREFIX)) {
+                return runCatching {
+                    val encoded = entry.removePrefix(RELAY_PREFIX)
+                    if (!encoded.matches(Regex("[A-Za-z0-9_-]+"))) return null
+                    val bytes = Base64.getUrlDecoder().decode(encoded)
+                    val data = JSONObject(String(bytes, Charsets.UTF_8))
+                    val code = data.get("Code") as String
+                    val expected = data.get("Pin") as String
+                    val node = data.get("Node") as String
+                    val root = Routes.relayRoot(data.get("Relay") as String) ?: return null
+                    if (matchCode(code) != code || !expected.matches(Regex("[a-f0-9]{64}")) ||
+                        !node.matches(Regex("[a-f0-9]{64}"))) return null
+                    Invite(code, root, expected, Routes(relay = root))
+                }.getOrNull()
+            }
             if (qr && entry.startsWith("life-agent:pair:2:")) {
                 return runCatching {
                     val bytes = Base64.getUrlDecoder().decode(entry.removePrefix("life-agent:pair:2:"))
                     val data = JSONObject(String(bytes, Charsets.UTF_8))
-                    val typed = parse(data.getString("Code")) ?: return null
+                    val rawCode = data.getString("Code")
+                    if (rawCode.length > 24) return null
+                    val typed = parse(rawCode) ?: return null
                     val expected = data.getString("Pin")
                     val routes = Routes.fromJson(data) ?: return null
                     if (!expected.matches(Regex("[a-f0-9]{64}")) ||
@@ -30,9 +52,9 @@ data class Invite(val code: String, val origin: String, val pin: String, val rou
                     typed.copy(pin = expected, routes = routes)
                 }.getOrNull()
             }
-            if (!qr && entry.replace(" ", "").matches(Regex("[0-9]{9}"))) {
+            if (!qr) matchCode(entry)?.let { code ->
                 val root = Routes.relayRoot(relay.trim()) ?: return null
-                return Invite(entry.replace(" ", ""), root, "", Routes(relay = root))
+                return Invite(code, root, "", Routes(relay = root))
             }
             var pin = ""
             if (qr) {
