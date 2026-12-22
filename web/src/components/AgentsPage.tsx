@@ -1,7 +1,9 @@
 import { ActionMenu } from "../packages/controls";
 import { Bot, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isMock, subscribe } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api, ApiError, isMock, subscribe } from "../api";
+import { buildConversationWatermark, createReviewReplyStore } from "../packages/composer/confirmedSend";
+import "../packages/composer/confirmed-send.css";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { StepSummary } from "./WorkflowStep";
 import { RuleInfo } from "./MessageRules";
@@ -211,7 +213,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         {kind === "runs" && !runs.length && <div className="library-empty"><Hedgehog mood="idle" size={64} />{pendingOnly ? "没有待确认的运行记录" : conversation ? "此会话还没有运行记录" : "还没有工作流运行记录"}
           <button className="btn btn-ghost" onClick={() => select("workflow")}>查看工作流</button></div>}
         {kind === "runs" && runs.map((r) => <RunRow key={r.id} r={r} busy={busy} display={display} onPeek={onPeek}
-          phase={phase(r)} open={open} send={(text) => act(() => api.workflowReply(r, text))}
+          phase={phase(r)} open={open} reload={load}
           act={(action) => act(() => api.workflowAction(r, action))} />)}
       </>}
     </div>
@@ -219,13 +221,20 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   </div>;
 }
 
-function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
+const reviewReplyStore = createReviewReplyStore();
+
+function RunRow({ r, display, busy, act, onPeek, phase, open, reload }: {
   r: WorkflowRun; display: (name?: string) => string; busy: boolean;
   phase?: keyof typeof TEAM_PHASE;
   open: (id: string) => void;
-  send: (text: string) => void;
+  reload: () => Promise<void>;
   act: (action: "confirm" | "retry" | "cancel" | "discard") => void; onPeek: (id: string) => void;
 }) {
+  useEffect(() => {
+    if (r.state !== "draft") {
+      reviewReplyStore(`workflow-reply:${r.id}`).syncRun(r.reply ?? "", r.revision, r.state);
+    }
+  }, [r.id, r.reply, r.revision, r.state]);
   const [label, tone] = phase && phase !== "done" ? [TEAM_PHASE[phase].label, TEAM_PHASE[phase].tone] : runStatus[r.state];
   return <article className="library-item">
     <div className="library-heading">
@@ -237,7 +246,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
       <div className="library-heading">
         <strong>{r.trigger ? `${r.trigger.title} · ${r.trigger.owner ? "飞书" : r.trigger.source}` : "来自会话"}</strong>
         {r.trigger && <span className="muted">{r.trigger.is_bot && "自动消息 · "}{r.trigger.sender} · {new Date(r.trigger.sent_at).toLocaleString()}</span>}
-        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => open(r.conversation_id!)}>查看原会话</button>
+        <button type="button" className="btn btn-ghost btn-sm" aria-disabled={busy || undefined} onClick={() => { if (!busy) open(r.conversation_id!); }}>查看原会话</button>
       </div>
       {r.trigger && <blockquote>{r.trigger.text}</blockquote>}
       {r.trigger && r.current === 0 && r.state === "waiting" && <span>{r.trigger.owner ? "确认后由 Agent 处理本人指令并生成草稿。发送前需另行确认。" : "请核对外部消息和下方步骤。确认后将按节点权限执行。"}</span>}
@@ -251,7 +260,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
         {step.output && <details><summary>查看结果</summary><pre className="tl-pre">{step.output}</pre></details>}
       </li>)}
     </ol>
-    {r.state === "draft" && <ReviewReply run={r} busy={busy} send={send} discard={() => act("discard")} />}
+    {r.state === "draft" && <ReviewReply run={r} busy={busy} open={open} reload={reload} />}
     {["sent", "sending", "uncertain"].includes(r.state) && <div className="run-source"><strong>回复正文</strong><blockquote>{r.reply}</blockquote></div>}
     {r.error && <p className="composer-err">{r.error}</p>}
     {r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>查看 Meego 交付与确认</a> : <div className="library-actions">
@@ -265,36 +274,274 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
   </article>;
 }
 
-function ReviewReply({ run, busy, send, discard }: {
-  run: WorkflowRun; busy: boolean; send: (text: string) => void; discard: () => void;
+function ReviewReply({ run, busy, open, reload }: {
+  run: WorkflowRun; busy: boolean; open: (id: string) => void; reload: () => Promise<void>;
 }) {
-  const [text, setText] = useState(run.reply ?? "");
+  const store = useMemo(() => reviewReplyStore(`workflow-reply:${run.id}`), [run.id]);
+  const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const [conv, setConv] = useState<Conversation>();
-  const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [convStatus, setConvStatus] = useState<"loading" | "ok" | "error">("loading");
+  const [convError, setConvError] = useState("");
+  const [copyNote, setCopyNote] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const confirmBox = useRef<HTMLDivElement>(null);
+  const convSeq = useRef(0);
+
   useEffect(() => {
-    let live = true;
-    api.conversation(run.conversation_id!).then((c) => { if (live) setConv(c); })
-      .catch(() => { if (live) setError("原会话暂不可用，仍可复制正文。"); });
-    return () => { live = false; };
-  }, [run.conversation_id]);
-  const destination = conv && `${conv.title} · ${conv.source}`;
-  return <div className="reply-review">
-    <label className="template-field">回复至 {destination ?? run.conversation_id}{conv && !conv.can_send && " · 只读"}
-      <textarea rows={4} value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setCopied(false); }}
-        placeholder="没有识别到明确的回复草稿，请核对上方结果后填写正文。" />
+    store.syncRun(run.reply ?? "", run.revision, run.state);
+  }, [store, run.reply, run.revision, run.state]);
+
+  const checkConversation = useCallback(async () => {
+    if (!run.conversation_id) return undefined;
+    const seq = ++convSeq.current;
+    setChecking(true);
+    setConvError("");
+    try {
+      const next = await api.conversation(run.conversation_id);
+      if (seq !== convSeq.current) return undefined;
+      setConv(next);
+      setConvStatus("ok");
+      store.syncContext(buildConversationWatermark(next));
+      return next;
+    } catch {
+      if (seq !== convSeq.current) return undefined;
+      setConvStatus("error");
+      setConvError("原会话暂不可用，请重试检查或复制正文。");
+      return undefined;
+    } finally {
+      if (seq === convSeq.current) setChecking(false);
+    }
+  }, [run.conversation_id, store]);
+
+  useEffect(() => {
+    void checkConversation();
+    return () => { convSeq.current++; };
+  }, [checkConversation, run.updated_at, run.revision]);
+
+  useEffect(() => {
+    if (state.confirming !== "none") {
+      confirmBox.current?.focus({ preventScroll: true });
+    }
+  }, [state.confirming]);
+
+  useEffect(() => {
+    if (!copyNote) return;
+    const timer = setTimeout(() => setCopyNote(""), 3000);
+    return () => clearTimeout(timer);
+  }, [copyNote]);
+
+  const locked = busy || state.sending;
+  const needsAck = state.contextChanged || state.revisionChanged;
+  const destination = conv ? `${conv.title} · ${conv.source}` : run.conversation_id ?? "";
+  const canSend = !!conv?.can_send && !locked && !state.uncertain && !needsAck && !!state.text.trim();
+
+  const handleConfirmSend = async () => {
+    if (locked || state.uncertain || !conv?.can_send || needsAck) return;
+    const fresh = await checkConversation();
+    if (!fresh) return;
+    if (!fresh.can_send) {
+      setConvError("当前会话已变为只读，无法发送，请复制正文。");
+      store.cancelConfirm();
+      return;
+    }
+    const afterCheck = store.snapshot();
+    if (afterCheck.contextChanged || afterCheck.revisionChanged) {
+      return;
+    }
+    const ticket = store.beginSend();
+    if (!ticket) return;
+    try {
+      await api.workflowReply(run, ticket.text);
+      ticket.finish();
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : undefined;
+      const message = e instanceof Error && e.message ? e.message : "发送结果未确认，请先核对原会话";
+      ticket.finish({ error: message, status });
+    } finally {
+      await reload();
+    }
+  };
+
+  const handleConfirmDiscard = async () => {
+    if (locked || state.uncertain) return;
+    const ticket = store.beginDiscard();
+    if (!ticket) return;
+    try {
+      await api.workflowAction(run, "discard");
+      ticket.finish();
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : undefined;
+      const message = e instanceof Error && e.message ? e.message : "操作结果未确认，请先刷新核对";
+      ticket.finish({ error: message, status });
+    } finally {
+      await reload();
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!state.text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(state.text);
+      setCopyNote("已复制正文");
+    } catch {
+      editor.current?.select();
+      setCopyNote("无法访问剪贴板，已选中正文请手动复制");
+    }
+  };
+
+  const handleRefreshStatus = async () => {
+    if (reloading) return;
+    setReloading(true);
+    try {
+      await Promise.all([reload(), checkConversation()]);
+    } finally {
+      setReloading(false);
+    }
+  };
+
+  return <div className="reply-review" aria-busy={state.sending || undefined}>
+    <label className="template-field">回复至 {destination}{conv && !conv.can_send && " · 只读"}
+      <textarea
+        ref={editor}
+        rows={4}
+        value={state.text}
+        readOnly={locked || state.uncertain}
+        onChange={(e) => { store.edit(e.target.value); setCopyNote(""); }}
+        placeholder="没有识别到明确的回复草稿，请核对上方结果后填写正文。"
+      />
     </label>
     {run.trigger && conv?.can_send && <p className="handoff-hint">支持引用的渠道会直接回复触发消息。</p>}
-    {error && <span role="alert">{error}</span>}
+
+    {convStatus === "error" && (
+      <div className="reply-review-alert is-err" role="alert">
+        <div>{convError}</div>
+        <div className="reply-alert-actions">
+          <button type="button" className="btn btn-ghost btn-sm" aria-disabled={checking || undefined}
+            onClick={() => { if (!checking) void checkConversation(); }}>
+            {checking ? "检查中…" : "重新检查"}
+          </button>
+        </div>
+      </div>
+    )}
+
+    {needsAck && (
+      <div className="reply-review-alert is-warn" role="alert">
+        <div>
+          {state.contextChanged
+            ? `原会话有新消息（${state.latestSummary}），已保留你的草稿，请核对是否仍需发送。`
+            : "工作流状态已更新，已保留你的草稿，请核对后再发送。"}
+        </div>
+        <div className="reply-alert-actions">
+          {run.conversation_id && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(run.conversation_id!)}>查看原会话</button>
+          )}
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => {
+            store.acknowledgeChanges(run.revision, conv ? buildConversationWatermark(conv) : undefined);
+            editor.current?.focus({ preventScroll: true });
+          }}>
+            已核对，继续使用草稿
+          </button>
+        </div>
+      </div>
+    )}
+
+    {state.uncertain && (
+      <div className="reply-review-alert is-err" role="alert">
+        <div>发送结果未确认，请先刷新状态或查看原会话，避免重复外发：{state.error}</div>
+        <div className="reply-alert-actions">
+          <button type="button" className="btn btn-primary btn-sm" aria-disabled={reloading || undefined}
+            onClick={() => { if (!reloading) void handleRefreshStatus(); }}>
+            {reloading ? "刷新中…" : "刷新核对状态"}
+          </button>
+          {run.conversation_id && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(run.conversation_id!)}>查看原会话</button>
+          )}
+          <button type="button" className="btn btn-quiet btn-sm" onClick={() => {
+            store.unlockUncertain();
+            editor.current?.focus({ preventScroll: true });
+          }}>
+            已核对，解除锁定
+          </button>
+        </div>
+      </div>
+    )}
+
+    {!state.uncertain && state.error && (
+      <div className="reply-review-alert is-err" role="alert">{state.error}</div>
+    )}
+
+    {state.sending && <div className="reply-review-status" role="status">正在处理回复，请等待结果…</div>}
+    {copyNote && <div className="reply-review-status" role="status">{copyNote}</div>}
+
+    {state.confirming !== "none" && (
+      <div
+        ref={confirmBox}
+        className="reply-confirm"
+        role="group"
+        tabIndex={-1}
+        aria-label={state.confirming === "send" ? "确认发送回复" : "确认不发送"}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            store.cancelConfirm();
+            editor.current?.focus({ preventScroll: true });
+          }
+        }}
+      >
+        {state.confirming === "send" ? (
+          <>
+            <strong>确认发送到「{destination}」？</strong>
+            <div className="reply-confirm-meta">
+              {run.trigger ? "将回复原触发消息 · " : ""}正文（{state.text.trim().length} 字）：{state.text.trim().slice(0, 80)}
+              {state.text.trim().length > 80 ? "…" : ""}
+            </div>
+            <div className="reply-alert-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                store.cancelConfirm();
+                editor.current?.focus({ preventScroll: true });
+              }}>返回修改</button>
+              <button type="button" className="btn btn-primary btn-sm" aria-disabled={locked || undefined}
+                onClick={() => { if (!locked) void handleConfirmSend(); }}>
+                {state.sending ? "发送中…" : "确认发出"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <strong>结束工作流并放弃发送？</strong>
+            <div className="reply-confirm-meta">放弃后不会向「{destination}」发送任何消息，已编辑草稿将被清空。</div>
+            <div className="reply-alert-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                store.cancelConfirm();
+                editor.current?.focus({ preventScroll: true });
+              }}>保留草稿</button>
+              <button type="button" className="btn btn-primary btn-sm" aria-disabled={locked || undefined}
+                onClick={() => { if (!locked) void handleConfirmDiscard(); }}>
+                {state.sending ? "处理中…" : "确认不发送"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    )}
+
     <div className="library-actions">
-      <button className="btn btn-ghost" disabled={busy} onClick={() => { if (confirm("结束工作流并放弃发送？")) discard(); }}>不发送</button>
-      <button className="btn btn-ghost" disabled={!text.trim()} onClick={async () => {
-        try { await navigator.clipboard.writeText(text); setCopied(true); }
-        catch { setError("无法访问剪贴板，请选中正文手动复制。"); }
-      }}>{copied ? "已复制" : "复制正文"}</button>
-      {conv?.can_send && <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => {
-        if (confirm(`发送到「${destination}」？\n\n${text.trim()}`)) send(text.trim());
-      }}>确认发送</button>}
+      <button type="button" className="btn btn-ghost" aria-disabled={locked || state.uncertain || undefined}
+        onClick={() => { if (!locked && !state.uncertain) store.requestConfirm("discard"); }}>
+        不发送
+      </button>
+      <button type="button" className="btn btn-ghost" aria-disabled={!state.text.trim() || undefined}
+        onClick={() => { void handleCopy(); }}>
+        {copyNote === "已复制正文" ? "已复制" : "复制正文"}
+      </button>
+      {conv?.can_send && (
+        <button type="button" className="btn btn-primary" aria-disabled={!canSend || undefined}
+          onClick={() => { if (canSend) store.requestConfirm("send"); }}>
+          {state.sending ? "发送中…" : "确认发送"}
+        </button>
+      )}
     </div>
   </div>;
 }

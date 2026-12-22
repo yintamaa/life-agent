@@ -1,0 +1,148 @@
+/* Scoped styles for confirmed external send recovery bars, inline confirmations, and media gallery recovery. */
+
+.attach-recovery {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.attach-recovery.is-uncertain,
+.attach-recovery.is-failed {
+  border-color: color-mix(in srgb, var(--err) 45%, var(--border-strong));
+  background: var(--err-soft);
+}
+.attach-recovery-text {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.attach-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attach-dialog .attach-uncertain {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border-strong));
+  background: var(--err-soft);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.attach-dialog .attach-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+.attach-dialog .attach-check input {
+  margin-top: 3px;
+  flex: none;
+}
+.attach-dialog footer {
+  flex-wrap: wrap;
+}
+.attach-dialog .btn[aria-disabled="true"],
+.chat-attach[aria-disabled="true"],
+.reply-review .btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.chat-attach[aria-disabled="true"] input {
+  pointer-events: none;
+}
+
+.gallery-error {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  color: #fff;
+  text-align: center;
+}
+.gallery-error p {
+  margin: 0;
+}
+.chat-gallery footer {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.chat-gallery .gallery-zoom {
+  min-width: 44px;
+  text-align: center;
+}
+
+.reply-review-alert,
+.reply-confirm {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.reply-review-alert.is-warn {
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--border-strong));
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+}
+.reply-review-alert.is-err {
+  border-color: color-mix(in srgb, var(--err) 45%, var(--border-strong));
+  background: var(--err-soft);
+}
+.reply-review-alert .reply-alert-actions,
+.reply-confirm .reply-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.reply-confirm:focus,
+.reply-review-alert:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.reply-confirm-meta {
+  color: var(--text-2);
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+.reply-review-status {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+@media (max-width: 760px) {
+  .attach-recovery .btn,
+  .attach-dialog footer .btn,
+  .reply-review .library-actions .btn,
+  .reply-review-alert .btn,
+  .reply-confirm .btn,
+  .gallery-error .btn {
+    min-height: 44px;
+  }
+  .chat-gallery footer :is(button, a) {
+    width: 40px;
+    height: 40px;
+  }
+}

@@ -89,26 +89,32 @@ export function EmojiPicker({ insert, onPick, mine, disabled, keys }: {
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape") { close(); trigger.current?.focus({ preventScroll: true }); }
     };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && !menu.current?.contains(e.target) && e.target.contains(trigger.current)) close();
+    };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
     document.addEventListener("keydown", escape);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", outside, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", escape);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", outside, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [pos]);
   return <>
-    <button ref={trigger} type="button" disabled={disabled} title={label} aria-label={label}
+    <button ref={trigger} type="button" aria-disabled={disabled || undefined} title={label} aria-label={label}
       aria-expanded={!!pos} className="icon-btn emoji-trigger" onClick={e => {
+        if (disabled) return;
         const r = e.currentTarget.getBoundingClientRect();
+        const menuW = Math.min(252, Math.max(160, window.innerWidth - 16));
+        const menuH = Math.min(176, Math.max(120, window.innerHeight - 16));
         open(pos ? undefined : {
-          left: Math.max(8, Math.min(r.left - 88, window.innerWidth - 252)),
-          top: Math.max(8, Math.min(r.top > 180 ? r.top - 174 : r.bottom + 6, window.innerHeight - 176)),
+          left: Math.max(8, Math.min(r.left - 88, window.innerWidth - menuW)),
+          top: Math.max(8, Math.min(r.top > menuH ? r.top - menuH + 2 : r.bottom + 6, window.innerHeight - menuH)),
         });
       }}>{insert ? <Smile size={18} /> : <SmilePlus size={16} />}</button>
     {pos && createPortal(<div className="emoji-menu" ref={menu} role="group" aria-label={label} style={pos}>
@@ -117,7 +123,11 @@ export function EmojiPicker({ insert, onPick, mine, disabled, keys }: {
         const active = mine?.includes(key);
         const title = (insert ? "插入" : active ? "取消回应" : "回应") + " · " + name;
         return <button key={key} type="button" aria-pressed={active} aria-label={title} title={title}
-          onClick={() => { open(undefined); onPick(insert ? emotionSymbol(key) : key); }}>
+          onClick={() => {
+            open(undefined);
+            onPick(insert ? emotionSymbol(key) : key);
+            if (!insert) requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+          }}>
           {emotionSymbol(key)}
         </button>;
       })}
@@ -139,15 +149,22 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
   value?: Emotions; onReact?: (key: string, active: boolean) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState("");
+  const [failedKey, setFailedKey] = useState<string>();
   const mine = value?.mine ?? [];
   const toggle = async (key: string) => {
-    if (!onReact || busy) return;
+    if (!onReact || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
+    setFailedKey(undefined);
     try { await onReact(key, !mine.includes(key)); }
-    catch (e) { setError((e as Error).message || "回应失败，请刷新核对"); }
-    finally { setBusy(false); }
+    catch (e) {
+      setError((e as Error).message || "回应失败，请刷新核对");
+      setFailedKey(key);
+    }
+    finally { busyRef.current = false; setBusy(false); }
   };
   const entries = Object.entries(value?.reactions ?? {});
   const [copied, setCopied] = useState(false);
@@ -177,7 +194,7 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
               {onReact && <>
                 {quick.map(key => <button type="button" className="quick-react" key={key} aria-pressed={mine.includes(key)}
                   title={(mine.includes(key) ? "取消回应 · " : "回应 · ") + (labels.get(key) || key)}
-                  disabled={busy} onClick={() => toggle(key)}>{emotionSymbol(key)}</button>)}
+                  aria-disabled={busy || undefined} onClick={() => { if (!busyRef.current) void toggle(key); }}>{emotionSymbol(key)}</button>)}
                 <EmojiPicker onPick={toggle} mine={mine} keys={keys} disabled={busy} />
               </>}
               {onReply && <button className="im-reply im-reply-topic" aria-label="回复到话题" title="回复到话题" onClick={onReply}><Reply size={16} /></button>}
@@ -208,10 +225,14 @@ export function FeishuReactions({ onCollect, children, message, value, keys, onR
       if (!onReact) return <span key={key} title={key}>{text}</span>;
       const active = mine.includes(key);
       const label = (active ? "取消回应" : "回应") + " · " + key;
-      return <button key={key} className="reaction-chip" title={label} aria-label={label + " " + n}
-        aria-pressed={active} disabled={busy} onClick={() => toggle(key)}>{text}</button>;
+      return <button key={key} type="button" className="reaction-chip" title={label} aria-label={label + " " + n}
+        aria-pressed={active} aria-disabled={busy || undefined} onClick={() => { if (!busyRef.current) void toggle(key); }}>{text}</button>;
     })}
     </div>}
-    {error && <small role="alert" className="composer-err">{error}</small>}
+    {error && <div role="alert" className="reaction-error composer-err">
+      <span>{error}</span>
+      {failedKey && onReact && <button type="button" className="btn btn-quiet btn-sm" aria-disabled={busy || undefined}
+        onClick={() => { if (!busyRef.current) void toggle(failedKey); }}>重试</button>}
+    </div>}
   </>;
 }
