@@ -161,8 +161,10 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const retryLabel = unknown?.action === "queue" ? "排到下一轮" : unknown?.action === "owner" ? "本人输入" :
     peer ? "转达" : active && !terminal ? "立即追加" : "发送";
   const enterRetry = canRetry && unknown.action === primary;
-  const enterHint = unknown ? enterRetry ? "Enter 原号重试" : "请先处理下方回执" : "Enter 发送";
-  function submit() {
+  const explicitOnly = draft.explicitOnly && !unknown && !draft.pending;
+  const enterHint = explicitOnly ? "原稿需用按钮新号重发" : unknown ? enterRetry ? "Enter 原号重试" : "请先处理下方回执" : "Enter 发送";
+  function submit(explicit = false) {
+    if (explicitOnly && !explicit) return;
     if (!canSubmit) return;
     clearImageFeedback();
     if (unknown && (!enterRetry || !canSend)) {
@@ -281,7 +283,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             <button type="button" key={i} aria-label={`移除图片 ${i + 1}`} disabled={busy} onClick={() => box.edit({ images: images.filter((_, n) => i !== n) })}>
               <img src={img.url} alt={`图片 ${i + 1}`} /><X size={12} />
             </button>)}</div>}
-          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label="发给原会话" title={enterHint + "，Shift+Enter 换行"} value={input}
+          <textarea ref={editor} rows={2} enterKeyHint={explicitOnly ? "done" : "send"} aria-label="发给原会话" title={enterHint + "，Shift+Enter 换行"} value={input}
             placeholder={peer ? "发给 Claude…" : terminal ? "发送到 agy 原终端…" : active ? (queue ? "追加到当前轮次，或排到下一轮…" : "追加到当前轮次…") : "在原会话继续…"} onChange={(e) => {
               clearImageFeedback();
               if (intent) cancel("已取消等待，修改后可重新发送");
@@ -307,9 +309,9 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
               </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? "读取中…" : "技能"}</button>)}
             <span className="key-guide">{enterHint} · Shift+Enter 换行</span>
             <div className="native-send">
-              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("queue")}>排到下一轮</button>}
-              {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>转达</button>}
-              {!enterRetry && <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{draft.pending ? "发送中" : intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>}
+              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("queue")}>{explicitOnly && "新号 · "}排到下一轮</button>}
+              {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>{explicitOnly && "新号 · "}转达</button>}
+              {!enterRetry && <button type={explicitOnly ? "button" : "submit"} onClick={explicitOnly ? () => submit(true) : undefined} className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{explicitOnly && !intent && "新号 · "}{draft.pending ? "发送中" : intent ? "等待连接" : !c.lease && !manual ? "连接并发送" : owner ? "本人输入" : peer ? "转达" : active && !terminal ? "立即追加" : "发送"}</button>}
             </div>
           </div>
         </form>}
@@ -324,8 +326,11 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       <div className="receipt-actions">
         {canRetry && <button type="button" className={enterRetry ? "btn btn-primary" : "btn btn-ghost"} disabled={!canSend}
           onClick={e => { if (e.detail === 0) editor.current?.focus({ preventScroll: true }); void send(unknown.action); }}>原号重试 · {retryLabel}</button>}
-        <button type="button" className="btn btn-quiet" onClick={e => { box.acknowledge(); setError(""); setInfo("已核对，下次发送将使用新编号"); if (e.detail === 0) editor.current?.focus(); }}>已核对</button>
+        <button type="button" className="btn btn-quiet" onClick={e => { box.acknowledge(); setError(""); setInfo(box.snapshot().explicitOnly ? "" : "已核对，新草稿将使用新编号"); if (e.detail === 0) editor.current?.focus(); }}>已核对，保留</button>
       </div>
+    </div>}
+    {explicitOnly && !intent && !question && !(waiting && c.lease) && <div role="status" className="composer-hint">
+      原稿已保留，回车不会发送。确认未送达后可用按钮新号重发。
     </div>}
     {draft.pending && !busy && <div role="status" className="composer-hint">上一条正在发送，可继续起草。</div>}
     {!pending && (busy || error || info) && <div role="status" className={error ? "tl-error" : "composer-hint"}>{busy ? "正在提交…" : error || info}</div>}
