@@ -7,7 +7,7 @@ import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { appendMemoryEvents, MemoryContext } from "../packages/memory";
+import { appendMemoryEvents, MemoryContext, memoryReplies } from "../packages/memory";
 import { TurnUsage } from "../packages/usage";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
@@ -228,7 +228,7 @@ function StateDivider({ ev }: { ev: TaskEvent }) {
   );
 }
 
-export function EventView({ ev }: { ev: TaskEvent }) {
+export function EventView({ ev, learned }: { ev: TaskEvent; learned?: boolean }) {
   const p = ev.payload;
   switch (ev.type) {
     case "memory_context":
@@ -270,7 +270,7 @@ export function EventView({ ev }: { ev: TaskEvent }) {
         <div className={`tl-result${p.is_error ? " is-error" : ""}`}>
           <div className="tl-result-head">{p.is_error ? tr("失败") : tr("结果")}<TurnUsage {...p}/></div>
           <Md text={p.text ?? ""} />
-          {!p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
+          {!learned && !p.is_error && p.text && <Contribute text={p.text} source={"任务结果 · " + ev.at} />}
         </div>
       );
   }
@@ -401,6 +401,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   }, [events]);
 
   const rows = useMemo(() => toRows(toItems(events)), [events]);
+  const handled = useMemo(() => memoryReplies(events), [events]);
   const byId = useMemo(() => Object.fromEntries(approvals.map((a) => [a.id, a])), [approvals]);
   const reply = task?.conversation_id ? extractReply(task.result) : null;
 
@@ -527,7 +528,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
               : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
-              : <EventView ev={r.it.ev} />}
+              : <EventView ev={r.it.ev} learned={handled.has(r.it.ev.seq)} />}
           </Fragment>
         ))}
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (
