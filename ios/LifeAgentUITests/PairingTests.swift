@@ -90,7 +90,7 @@ final class PairingTests: XCTestCase {
         undo.tap()
         XCTAssertTrue(control("已撤销，可从归档恢复").waitForExistence(timeout: 10))
         web.buttons["已归档"].firstMatch.tap()
-        let restore = web.buttons["恢复"].firstMatch
+        let restore = web.buttons["恢复记忆"].firstMatch
         XCTAssertTrue(restore.waitForExistence(timeout: 10))
         restore.tap()
         XCTAssertTrue(control("当前连接无权修改记忆").waitForExistence(timeout: 10))

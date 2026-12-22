@@ -38,6 +38,25 @@ test("memory has scope and undo, no speculative confirmation or stale title", as
   assert.match(paused, /跳过暂停期间/);
 });
 
+test("only built-in memory attribution changes with the interface language", async t => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => server.close());
+  const { memorySource, audience } = await server.ssrLoadModule("/src/packages/memory");
+  const { initLanguage, selectLanguage } = await server.ssrLoadModule("/src/packages/language/locale.ts");
+  const { english } = await server.ssrLoadModule("/src/i18n/en.ts");
+  initLanguage(english);
+  selectLanguage("en");
+  assert.equal(memorySource("自动记忆 · a", "a"), "Automatic memory");
+  assert.equal(memorySource("三个话题的相同偏好 · a", "a"), "Same preference in 3 topics");
+  assert.equal(memorySource("独立复核通过 · a", "a"), "Passed independent review");
+  assert.equal(memorySource("今天 · 原文", "a"), "今天 · 原文");
+  assert.equal(memorySource("自动记忆 · 备忘", "a"), "自动记忆 · 备忘");
+  assert.equal(audience({ shared: true, project: "今天" }), "Project 今天");
+  selectLanguage("zh-CN");
+  assert.equal(memorySource("自动记忆 · a", "a"), "自动记忆");
+});
+
 test("team action freezes the shown members and respects plan-only, IM and changed recipients", async t => {
   const { dispatchChoice } = await load(t, "team-dispatch");
   const team = { id: "example", members: ["dev", "test"] };
