@@ -1,4 +1,5 @@
 import { deskPreview } from "../lib/deskPreview";
+import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AGENT_STATE, dirName, isLiveAgent, outsideKey, parseOutsideKey } from "../lib/agents";
@@ -73,7 +74,7 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   const project = dirName((item.projectRoot || item.workspace || item.path || "").replace(/\\/g, "/"));
   const location = [project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
-  const meta = [item.meta, item.path].filter(Boolean).join(" · ");
+  const meta = [...new Set([...(item.meta?.split(" · ") ?? []), item.path].filter(Boolean))].join(" · ");
   function close() {
     setActions(null);
     trigger.current?.focus({ preventScroll: true });
@@ -251,6 +252,7 @@ function SessionEmpty({ sessions, clearProject, showAll, filtered, history }: {
 }
 
 export function SessionRail({ search, onNewSession, ...props }: ListProps & { onNewSession: () => void; search: (filter: SessionFilter) => void }) {
+  const hasDraft = useNewDrafts().length > 0;
   const { projects, entries, projectEntries, temporary, display, origin, setOrigin } = props.sessions;
   const pageSize = display.value.groupSize;
   const now = useNow(true, 60000);
@@ -279,7 +281,7 @@ export function SessionRail({ search, onNewSession, ...props }: ListProps & { on
     return () => cancelAnimationFrame(id);
   }, [props.selected, selectedGroup, key]);
   return <section className="rail-agents" aria-label="Agent 会话">
-    <button aria-label="新建会话" className="rail-create" onClick={onNewSession}><Plus size={17}/>新建会话</button>
+    <button aria-label={hasDraft ? "继续草稿" : "新建会话"} className="rail-create" onClick={onNewSession}><Plus size={17}/>{hasDraft ? "继续草稿" : "新建会话"}</button>
     <div className="session-tools">
       <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
       <select className="session-view" aria-label="会话来源" value={origin}

@@ -41,3 +41,18 @@ func TestPanelEscapesRouteAttributes(t *testing.T) {
 		t.Fatal("host routes must not become executable markup")
 	}
 }
+
+func TestConnectionStatusAndPhoneRelay(t *testing.T) {
+	page := string(Page(Routes{API: "/devices", NodeAPI: "/node"}))
+	for _, token := range []string{`id="checks"`, `id="probe"`, `id="auto" checked`, `id="legacyQr"`, `id="codeHint"`,
+		"需先在下方配置公网中继", "请等中继在线", "手机 App 或另一台电脑", "Tailscale", "使用中", "授权失效", "上次检测"} {
+		if !strings.Contains(page, token) {
+			t.Errorf("missing %q", token)
+		}
+	}
+	for _, legacy := range []string{"仅用于电脑节点", "使用旧版匹配码", "更换旧版匹配码"} {
+		if strings.Contains(page, legacy) {
+			t.Errorf("obsolete instruction %q", legacy)
+		}
+	}
+}

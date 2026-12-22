@@ -39,6 +39,8 @@
 
         <activity
             android:name=".MainActivity"
+            android:theme="@style/WorkbenchTheme"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
             android:launchMode="singleTask">

@@ -30,7 +30,8 @@ test("priority brief shows three actionable items, hidden urgent count and indep
     assert.match(home([]), /今日重点/);
     assert.match(home([]), /AI 未开启/);
     assert.match(home([]), /上次同步 10:20/);
-    assert.match(home([]), /暂未发现/);
+    assert.match(home([]), /暂无待跟进/);
+    assert.doesNotMatch(home([]), /0 件待跟进|暂未发现需要优先处理的事项/);
     assert.match(home(items), /交给小刺/);
     assert.match(home(items.slice(4)), /等回复 1/);
     assert.match(home(items), /请求-2/);

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"net"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
@@ -28,8 +28,10 @@ type Node struct {
 	cfg                node.Config
 	exe, legacy, token string
 	running            *runtime
+	dial               func(context.Context, string, string, string, string, bool) (*websocket.Conn, error)
 }
 type runtime struct {
+	paths *nodePaths
 	*node.Client
 	n      *node.Node
 	cancel context.CancelFunc
@@ -68,7 +70,7 @@ func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local
 	if local != nil && cfg.Name == "local" {
 		cfg.Name = "node-" + s.id.ID[:8]
 	}
-	n := &Node{state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach, self: self}
+	n := &Node{dial: dialTransport, state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach, self: self}
 	if local != nil {
 		if n.data.Active == "" {
 			n.data.Active = "local"
@@ -115,6 +117,9 @@ func (n *Node) view() View {
 		if n.running.Client == nil || n.running.Online() {
 			v.Status = "已连接"
 		}
+		if n.running.paths != nil {
+			v.Checks = n.running.paths.view(v.Status == "已连接")
+		}
 	}
 	if n.local != nil {
 		v.Embedded = true
@@ -132,7 +137,7 @@ func (n *Node) view() View {
 	}
 	return v
 }
-func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.Channel, string, error) {
+func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.Channel, hello, error) {
 	route, path := "", "/link/direct"
 	if p.Relay {
 		route = p.ID
@@ -141,12 +146,12 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 		}
 		path = "/link/join"
 	}
-	ws, err := dialTransport(ctx, p.Address, path, route, "", p.LAN)
+	ws, err := n.dial(ctx, p.Address, path, route, "", p.LAN)
 	if err != nil {
 		if p.LAN {
-			return nil, "", errors.New("无法连接，请确认两台电脑在同一网络，配对码仍然有效")
+			return nil, hello{}, errors.New("无法连接，请检查私网是否互通，配对码是否有效")
 		}
-		return nil, "", err
+		return nil, hello{}, err
 	}
 	raw := wrap(ws)
 	raw.SetDeadline(time.Now().Add(10 * time.Second))
@@ -174,19 +179,19 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 	}
 	if err == nil && reply.Error != "" {
 		err = errors.New(reply.Error)
+		if reply.Error == pairing.ErrRevoked.Error() {
+			err = pairing.ErrRevoked
+		}
 	}
 	if err != nil {
 		raw.Close()
-		return nil, "", err
+		return nil, hello{}, err
 	}
 	raw.SetDeadline(time.Time{})
-	return ch, reply.Name, nil
+	return ch, reply, nil
 }
 func (n *Node) probe(p Peer) error {
-	ch, _, err := n.connect(n.ctx, p, "probe", "")
-	if err == nil {
-		ch.Close()
-	}
+	_, _, err := n.probeRoutes(n.ctx, p)
 	return err
 }
 func (n *Node) act(a Action) error {
@@ -196,6 +201,11 @@ func (n *Node) act(a Action) error {
 	next := n.data
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
+	case "check":
+		if n.running != nil && n.running.paths != nil {
+			n.running.paths.refresh()
+		}
+		return nil
 	case "pair":
 		code := strings.ReplaceAll(a.Code, " ", "")
 		p := Peer{Address: a.Address, Relay: a.Relay}
@@ -210,12 +220,12 @@ func (n *Node) act(a Action) error {
 		} else if len(code) != 9 || !routePattern.MatchString(code) {
 			return errors.New("请输入九位匹配码")
 		}
-		ch, name, err := n.connect(n.ctx, p, "pair", code)
+		ch, reply, err := n.connect(n.ctx, p, "pair", code)
 		if err != nil {
 			return err
 		}
 		defer ch.Close()
-		p.Name, p.ID = name, ch.Peer
+		p.Name, p.ID = reply.Name, ch.Peer
 		clear(n.pending)
 		n.request(p, ch.Verify)
 		return nil
@@ -231,10 +241,11 @@ func (n *Node) act(a Action) error {
 			delete(n.pending, a.ID)
 			return errors.New("核对数字不一致，已取消配对")
 		}
-		if err := n.probe(q.Peer); err != nil {
+		paired, _, err := n.probeRoutes(n.ctx, q.Peer)
+		if err != nil {
 			return err
 		}
-		next.Peers[q.ID] = q.Peer
+		next.Peers[q.ID] = paired
 		if err := n.save(next); err != nil {
 			return err
 		}
@@ -260,9 +271,12 @@ func (n *Node) act(a Action) error {
 				return errors.New("未保存此 Hub")
 			}
 			if p.ID != "legacy" && p.ID != "local" {
-				if err := n.probe(p); err != nil {
+				verified, _, err := n.probeRoutes(n.ctx, p)
+				if err != nil {
 					return err
 				}
+				p = verified
+				next.Peers[p.ID] = p
 			}
 			var err error
 			candidate, err = n.prepare(p)
@@ -315,16 +329,12 @@ func (n *Node) prepare(p Peer) (*runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	rt := &runtime{Client: cl, n: local}
 	if p.ID != "legacy" {
-		cl.Tunnel = func(ctx context.Context) (net.Conn, error) {
-			ch, _, err := n.connect(ctx, p, "link", "")
-			if err != nil {
-				return nil, err
-			}
-			return ch, nil
-		}
+		rt.paths = newNodePaths(n, p)
+		cl.Tunnel = rt.paths.dial
 	}
-	return &runtime{Client: cl, n: local}, nil
+	return rt, nil
 }
 func (n *Node) start(rt *runtime) {
 	ctx, cancel := context.WithCancel(n.ctx)
@@ -341,6 +351,9 @@ func (n *Node) start(rt *runtime) {
 		n.local.ResumeLocal()
 		n.attach(true)
 	} else {
+		if rt.paths != nil {
+			rt.wg.Go(func() { rt.paths.watch(ctx, rt) })
+		}
 		rt.wg.Go(func() { rt.Run(ctx) })
 	}
 }

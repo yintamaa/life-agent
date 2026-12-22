@@ -68,7 +68,7 @@ export function EffortPicker({ catalog, model, value, onChange, disabled, retry,
     {!unavailable && !value && preferred && !workspace && <span className="effort-hint" role="status">
       当前模型不支持工作台默认的「{effortName(preferred)}」，跟随工具默认{defaultLevel && "（" + effortName(defaultLevel) + "）"}。
     </span>}
-    {unavailable && <span className="effort-hint" role="status">{hint}
+    {(unavailable || !!catalog.warning) && <span className="effort-hint" role="status">{hint}
       {!native && retry && <button type="button" disabled={disabled} onClick={retry}>重试</button>}
     </span>}
   </>;

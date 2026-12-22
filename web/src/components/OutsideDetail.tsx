@@ -3,8 +3,9 @@ import { Md } from "../lib/md";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supports } from "../lib/outsideControl";
-import { api, ApiError, newOpKey } from "../api";
-import { activityLine, AGENT_STATE, elapsed, type AgentState } from "../lib/agents";
+import { api, ApiError } from "../api";
+import { useTaskDraft } from "../lib/useTaskDraft";
+import { activityLine, AGENT_STATE, branchDraftKey, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import type { NativeView, OutsideSession, TaskEvent } from "../types";
@@ -201,50 +202,37 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
 }
 
 function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const operation = useRef({ text: "", key: "" });
+  const { text, edit, send, busy, error } = useTaskDraft(branchDraftKey(session));
+  const [expanded, setExpanded] = useState(!!text);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const stopped = session.state === "stopped";
   const original = session.runtime === "agy";
   const idle = original ? stopped && !!session.resume_original : session.state === "idle" || stopped;
   if (!expanded) return idle ? (
     <div className="takeover">
-      <button className={stopped ? "btn btn-primary" : "btn btn-quiet btn-sm"} onClick={() => setExpanded(true)}>{original ? "继续原会话" : stopped ? "从历史继续" : "创建分支"}</button>
+      <button className={stopped ? "btn btn-primary" : "btn btn-quiet btn-sm"} onClick={() => setExpanded(true)}>{original ? "继续原会话" : stopped ? "从历史继续" : "创建分支"}{text && " · 草稿"}</button>
     </div>
   ) : null;
 
-  async function submit() {
+  function submit() {
     const instruction = text.trim();
     if (!instruction || busy || !idle) return;
-    if (operation.current.text !== instruction) operation.current = { text: instruction, key: newOpKey() };
-    setBusy(true);
-    setError("");
-    try {
-      const task = await api.createTask({
-        node: session.node, outside_id: session.id, resume_original: original || undefined, instruction,
-        title: (original ? "续聊 · " : "分支 · ") + (session.title || instruction.slice(0, 32)),
-      }, operation.current.key);
-      onOpen(task.id);
-    } catch (e) {
-      if (e instanceof ApiError && e.status !== 409) operation.current.text = "";
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    void send(key => api.createTask({
+      node: session.node, outside_id: session.id, resume_original: original || undefined, instruction,
+      title: (original ? "续聊 · " : "分支 · ") + (session.title || instruction.slice(0, 32)),
+    }, key), task => { if (editor.current?.isConnected) onOpen(task.id); });
   }
 
   return (
     <div className="takeover">
       <label htmlFor="fork-input">{original ? "新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。" : "新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。"}</label>
-      <textarea id="fork-input" autoFocus
+      <textarea id="fork-input" ref={editor} autoFocus
         onKeyDown={e => { sendOnEnter(e, submit); }} rows={2} disabled={busy} value={text}
-        placeholder="接下来要做什么？" title="Enter 发送，Shift+Enter 换行" onChange={(e) => setText(e.target.value)} />
+        placeholder="接下来要做什么？" title="Enter 发送，Shift+Enter 换行" onChange={(e) => edit(e.target.value)} />
       {error && <div role="alert" className="composer-err">{error}</div>}
       <div>
         <small className="muted">{original ? "Enter 发送" : stopped ? "Enter 创建任务并继续" : "Enter 创建分支并发送"} · Shift+Enter 换行</small>
-        <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>取消</button>
+        <button className="btn btn-quiet" disabled={busy} onClick={() => setExpanded(false)}>{text ? "收起" : "取消"}</button>
         <button className="btn btn-primary" disabled={busy || !idle || !text.trim()} onClick={submit}>
           {busy ? "提交中…" : idle ? (original ? "发送到原会话" : stopped ? "创建任务并继续" : "创建分支并发送") : "等待会话空闲"}
         </button>

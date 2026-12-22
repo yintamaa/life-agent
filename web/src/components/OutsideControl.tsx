@@ -2,7 +2,8 @@ import { composerKeyDown, deliveryState, liveKeys, queueKey, retryDelay, type De
 import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
-import { outsideKey } from "../lib/agents";
+import { outsideDraftKey } from "../lib/agents";
+import { drafts } from "../lib/useSessionDraft";
 import { supports } from "../lib/outsideControl";
 import { api, ApiError, newOpKey } from "../api";
 import "./OutsideControl.css";
@@ -12,7 +13,20 @@ import type { NativeSkill, OutsideSession } from "../types";
 const outboxes = new Map<string, ReturnType<typeof createOutbox>>();
 function forSession(key: string) {
   let box = outboxes.get(key);
-  if (!box) { box = createOutbox(); outboxes.set(key, box); }
+  if (!box) {
+    const saved = drafts.read(key);
+    const outbox = createOutbox(saved.text, !!saved.fields.review);
+    outbox.subscribe(() => {
+      const { text, pending, unknown, review, images, skill } = outbox.snapshot();
+      const check = pending || unknown || review || images.length || skill;
+      const last = drafts.read(key);
+      if (text !== last.text || !!check !== !!last.fields.review) {
+        drafts.replace(key, last, { text, fields: check ? { review: "1" } : {} });
+      }
+    });
+    outboxes.set(key, outbox);
+    box = outbox;
+  }
   return box;
 }
 
@@ -27,7 +41,7 @@ function readImage(file: File): Promise<string> {
 
 export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision }: { settingsRevision?: number; opened: { current: { manual: boolean; attempts: number; channel: string } }; sequence: number; queued?: number; session: OutsideSession; refreshOutside: () => Promise<void> }) {
   const c = o.control!;
-  const box = forSession(JSON.stringify([outsideKey(o), o.session_id, o.cwd, c.channel]));
+  const box = forSession(outsideDraftKey(o));
   const draft = useSyncExternalStore(box.subscribe, box.snapshot);
   const { text: input, images, skill, unknown } = draft;
   const file = useRef<HTMLInputElement>(null);
@@ -152,7 +166,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const owner = peer && c.owner_input;
   const preciseStop = owner && !!c.turn_id;
   const active = o.state === "working" || o.state === "needs";
-  const hasDraft = !draft.pending && !reading && !!(input.trim() || images.length || skill);
+  const hasDraft = !draft.pending && !draft.review && !reading && !!(input.trim() || images.length || skill);
   const canSend = !!c.lease && !pending && !busy && hasDraft;
   const canSubmit = hasDraft && !intent && pending !== "detach" && (!busy || pending === "attach");
   const primary = owner ? "owner" : "send";
@@ -339,6 +353,10 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
         </form>}
     {!question && (imageCancelled || imageError) && <div role="status" className={imageError ? "tl-error" : "composer-hint"}>
       {imageCancelled && "已取消待发。"}{imageError || "确认草稿后请重新发送。"}
+    </div>}
+    {draft.review && <div role="status" className="tl-error receipt-note">
+      <span>只恢复了文字。请核对原会话的送达情况、图片和技能后再发。</span>
+      <button type="button" className="btn btn-quiet" onClick={() => box.acknowledge()}>已核对</button>
     </div>}
     {unknown && <div role="status" className="tl-error receipt-note">
       <span>{draft.conflict ? "请求已登记，请先核对原会话，避免重复发送。" :

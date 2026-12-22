@@ -102,7 +102,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
           {paired ? <>
             <p role="status">{agent.state === "offline" ? "运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。" :
               "已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。"}</p>
-            <p>如果电脑另开了项目工作台，请在新窗口生成配对码，再从右上角「手机设置 → 重新配对」接入。</p>
+            <p>如果电脑另开了项目工作台，请在新窗口生成配对码，再从手机的「手机设置 → 重新配对」接入。</p>
           </> : agent.state === "empty" || agent.state === "workspace" ? <>
             <p>先在电脑上选一个项目，AI 才知道要处理哪些文件。</p>
             <h3>用新版 Mac 测试包？</h3>
@@ -138,12 +138,12 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
       <code>./bin/lifeagent trae --root "/离线副本目录" list</code>
       </>}
       {selected === "phone" && <>
-        <p>在同一 Wi-Fi 下，把电脑工作台带到手机上。</p>
+        <p>手机会自动尝试局域网、Tailscale 和已配置的公网中继。</p>
         <ol>
           <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">下载 Android App ↗</a>}（Android 8.0 及以上）。
             {links.ios && <>iPhone 请按<a href={links.ios} target="_blank" rel="noreferrer">iOS 构建指南 ↗</a>从 Xcode 安装（iOS 16 及以上）。</>}</li>
-          <li>在电脑生成配对码。手机打开 App，扫码或输入 12 位配对码。</li>
-          <li>在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。</li>
+          <li>在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。使用中继也可输入 9 位匹配码和中继地址。</li>
+          <li>在电脑输入手机显示的确认数字。手机会自动打开同一份工作台。在「手机设置 → 连接状态」查看各条线路。</li>
         </ol>
         {links.phone ? <a className="setup-primary" href={links.phone} target="_blank" rel="noopener noreferrer">打开设备配对 ↗</a>
           : <p>请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。</p>}

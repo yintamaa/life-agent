@@ -12,6 +12,55 @@ async function server(t) {
   return v;
 }
 
+test("五个工具入口的草稿都能从普通入口找回，列表不暴露正文或本机目录", async t => {
+  const v = await server(t);
+  const { drafts } = await v.ssrLoadModule("/src/lib/useSessionDraft.ts");
+  const { newDraftKey, useNewDrafts } = await v.ssrLoadModule("/src/lib/useTaskDraft.ts");
+  const { RUNTIME_LABEL } = await v.ssrLoadModule("/src/lib/task.ts");
+  const tools = Object.keys(RUNTIME_LABEL);
+  for (const runtime of tools) {
+    const key = newDraftKey(runtime);
+    drafts.replace(key, drafts.read(key), { text:"private", fields:{runtime, target:"node\0project", path:"/hidden"} });
+  }
+  let list;
+  function Picker() { list = useNewDrafts(); return null; }
+  renderToStaticMarkup(createElement(Picker));
+  assert.deepEqual(list.map(item => item.href), [...tools].reverse().map(tool => "#/new?tool=" + tool));
+  assert.doesNotMatch(JSON.stringify(list), /private|hidden/);
+  assert(list.every(item => item.label.includes("project")));
+});
+
+test("发送未确认时复用操作号，明确拒绝或更改目标后换号，只在成功后清稿", async t => {
+  const v = await server(t);
+  const { ApiError } = await v.ssrLoadModule("/src/api.ts");
+  const { useTaskDraft } = await v.ssrLoadModule("/src/lib/useTaskDraft.ts");
+  let current;
+  function Form() { current = useTaskDraft("new:"); return null; }
+  function open() {
+    renderToStaticMarkup(createElement(Form));
+    return current;
+  }
+  open().edit("sample", { model:"one" });
+  const keys = [];
+  const reject = async status => {
+    await open().send(async key => { keys.push(key); throw new ApiError(status, String(status)); }, assert.fail);
+    assert.equal(open().text, "sample");
+  };
+  await reject(502);
+  assert.match(open().error, /会话可能已创建/);
+  await reject(408);
+  await reject(409);
+  await reject(403);
+  assert.equal(new Set(keys).size, 1);
+  await reject(502);
+  assert.notEqual(keys[4], keys[0]);
+  open().edit("sample", { model:"two" });
+  await open().send(async key => { keys.push(key); return "created"; }, result => assert.equal(result, "created"));
+  assert.notEqual(keys[4], keys[5]);
+  assert.equal(open().text, "");
+  assert.equal(open().error, "");
+});
+
 test("模型目录控制等级，切换后不会把原模型的档位当作受支持", async t => {
   const v = await server(t);
   const { effortOptions, effortName, EffortPicker } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");

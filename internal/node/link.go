@@ -85,6 +85,7 @@ type Client struct {
 	node          *Node
 	db            *sql.DB
 	kick          chan struct{}
+	reconnect     chan struct{}
 
 	mu      sync.Mutex
 	conn    *wsConn          // the live link, nil while down
@@ -121,7 +122,7 @@ func NewClient(hubURL, token string, n *Node, dataDir string) (*Client, error) {
 		db.Close()
 		return nil, err
 	}
-	c := &Client{outboxID: stream, hubURL: wsURL(hubURL), token: token, node: n, db: db, kick: make(chan struct{}, 1)}
+	c := &Client{outboxID: stream, hubURL: wsURL(hubURL), token: token, node: n, db: db, kick: make(chan struct{}, 1), reconnect: make(chan struct{}, 1)}
 	n.SetHub(c)
 	return c, nil
 }
@@ -200,6 +201,9 @@ func (c *Client) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-c.reconnect:
+			backoff = time.Second
+			continue
 		case <-time.After(backoff):
 		}
 		backoff = min(backoff*2, 30*time.Second)
@@ -504,3 +508,18 @@ func (c *Client) Retire(commit func() error) error {
 	return nil
 }
 func (c *Client) Online() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.conn != nil }
+
+// Reconnect wakes the existing session loop. It never creates a second
+// client, changes the pinned Hub, or replays an RPC.
+func (c *Client) Reconnect() {
+	c.mu.Lock()
+	conn := c.conn
+	c.mu.Unlock()
+	if conn != nil {
+		conn.Close()
+	}
+	select {
+	case c.reconnect <- struct{}{}:
+	default:
+	}
+}

@@ -49,7 +49,9 @@ class NativeApprovalsActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        usePhoneTheme()
         super.onCreate(savedInstanceState)
+        actionBar?.elevation = 0f
         prefs = Prefs(applicationContext)
         title = "待我审批"
         actionBar?.setDisplayHomeAsUpEnabled(true)
@@ -58,8 +60,11 @@ class NativeApprovalsActivity : Activity() {
         status = label("", 15f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         refresh = button("刷新") { load() }
         setContentView(column().apply {
-            addView(status)
-            addView(refresh)
+            addView(LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(status, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(refresh)
+            })
             addView(ListView(context).apply {
                 itemsCanFocus = true
                 adapter = this@NativeApprovalsActivity.adapter
@@ -200,12 +205,13 @@ class NativeApprovalsActivity : Activity() {
     }
 
     private fun label(value: String, size: Float) = TextView(this).apply {
+        setTextAppearance(android.R.style.TextAppearance_Material_Body1)
         text = value
         textSize = size
         setPadding(0, dp(4), 0, dp(4))
     }
 
-    private fun button(value: String, click: () -> Unit) = Button(this).apply {
+    private fun button(value: String, click: () -> Unit) = Button(this, null, 0, R.style.PhoneAction).apply {
         text = value
         minHeight = dp(48)
         setOnClickListener { click() }

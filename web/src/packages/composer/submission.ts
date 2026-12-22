@@ -21,12 +21,13 @@ export function createSubmissionGroup() {
         receipt = { accepted: false, error: "" };
         publish(pending);
       },
-      async run(request: () => Promise<unknown>, accepted: () => void) {
+      async run<T>(request: () => Promise<T>, accepted: (result: T) => void) {
         if (pending) return;
         receipt = { accepted: false, error: "" };
         publish(true);
+        let result: T;
         try {
-          await request();
+          result = await request();
         } catch (reason) {
           receipt = { accepted: false, error: reason instanceof Error && reason.message || "发送未确认" };
           publish(false);
@@ -34,7 +35,7 @@ export function createSubmissionGroup() {
         }
         receipt = { accepted: true, error: "" };
         publish(false);
-        accepted();
+        accepted(result);
       },
     };
   };

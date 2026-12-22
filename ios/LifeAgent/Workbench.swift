@@ -33,26 +33,22 @@ private struct WorkbenchScreen: View {
     let replace: () -> Void
     let forget: () -> Void
     @Environment(\.scenePhase) private var phase
-    @State private var approvals = false
+    @Environment(\.colorScheme) private var scheme
     @State private var confirming = false
-    @State private var refresh = false
     @State private var replaceAfterDismiss = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Text("小刺工作台").font(.headline)
-                Spacer()
-                Button("待我审批") { approvals = true }.disabled(session.error != nil)
-                Menu {
-                    Button("刷新") { refresh = true }
+            // Old Hubs have no device section in More. Keep their actions usable.
+            if !session.menuReady && !session.loading && session.error == nil {
+                HStack {
+                    Button("待我审批") { session.openApprovals = true }
+                    Spacer()
                     Button("手机设置") { session.openSettings = true }
-                } label: {
-                    Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44)
-                }.accessibilityLabel("更多操作")
+                    Spacer()
+                    Button("刷新") { session.confirmReload = true }
+                }.padding(.horizontal, 16).frame(minHeight: 44)
             }
-            .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 50)
-            .foregroundStyle(.white).tint(.white).background(Color(rgb: 0x1F2937).ignoresSafeArea(edges: .top))
 
             if let banner = session.banner {
                 HStack {
@@ -73,6 +69,7 @@ private struct WorkbenchScreen: View {
                     VStack(spacing: 16) {
                         Image(systemName: "wifi.exclamationmark").font(.largeTitle)
                         Text(issue.localizedDescription).multilineTextAlignment(.center)
+                        Button("查看连接状态") { session.openSettings = true }
                         if issue != .authorization && issue != .identity {
                             Button("重试") { session.load() }.buttonStyle(.borderedProminent)
                         }
@@ -83,16 +80,18 @@ private struct WorkbenchScreen: View {
                 }
             }
         }
+        .background(Color(rgb: scheme == .dark ? 0x1C1916 : 0xFCFAF7).ignoresSafeArea())
+        .preferredColorScheme(session.appearance)
         .onChange(of: phase) { value in
             if value == .active { session.start() }
             if value == .background { session.pause() }
         }
-        .onChange(of: session.error) { if $0 != nil { approvals = false; session.openSettings = false } }
-        .alert("重新加载工作台？", isPresented: $refresh) {
+        .onChange(of: session.error) { if $0 != nil { session.openApprovals = false; session.confirmReload = false; session.openSettings = false } }
+        .alert("重新加载工作台？", isPresented: $session.confirmReload) {
             Button("取消", role: .cancel) {}
             Button("刷新") { session.load() }
-        } message: { Text("尚未发送的草稿可能丢失。") }
-        .sheet(isPresented: $approvals) {
+        } message: { Text(session.menuReady ? "附件和未保存的设置可能丢失。" : "未发送的内容可能丢失。") }
+        .sheet(isPresented: $session.openApprovals) {
             ApprovalsView(client: session.client, onFailure: session.stopIfInvalid)
         }
         .sheet(isPresented: $session.openSettings, onDismiss: {
@@ -108,6 +107,26 @@ private struct WorkbenchScreen: View {
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
                         Button("断开并移除本机配对", role: .destructive) { confirming = true }
+                    }
+                    Section {
+                        ForEach(session.paths.checks, id: \.path) { check in
+                            LabeledContent(check.path.rawValue) {
+                                let state = check.path == session.paths.active ? "使用中" : check.state.rawValue
+                                Text(state + (check.milliseconds > 0 ? " · \(check.milliseconds) ms" : ""))
+                                    .monospacedDigit()
+                            }
+                        }
+                        if let at = session.paths.at {
+                            LabeledContent("上次检测") { Text(at, style: .time) }
+                        }
+                        if session.error == .authorization {
+                            Text("授权已失效，请重新配对。")
+                        } else {
+                            Button(session.checking ? "检测中…" : "立即检测") { Task { await session.checkPaths() } }
+                                .disabled(session.checking)
+                        }
+                    } header: { Text("连接状态") } footer: {
+                        Text("优先局域网，其次是 Tailscale 和公网中继。未配置时请查看电脑「设备配对」。进入后台后由系统安排检测。")
                     }
                     Section("设备提醒") {
                         Text("App 打开时显示工作台提醒。需要后台推送时，请通过 Safari 将 HTTPS 工作台添加到主屏幕。")

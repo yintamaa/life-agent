@@ -1,12 +1,12 @@
-// A tab-scoped draft. The host owns routing and transport. Nothing is serialized.
+// The host can restore text, never a ticket, connection, image or selected skill.
 export type Attachment = { url: string; size: number };
 export type Ticket = { key: string; action: string; revision: number; target?: string };
 type Snapshot = {
   text: string; images: Attachment[]; skill: string; revision: number;
-  pending?: Ticket; unknown?: Ticket; conflict?: boolean;
+  pending?: Ticket; unknown?: Ticket; conflict?: boolean; review?: boolean;
 };
-export function createOutbox() {
-  let state: Snapshot = { text: "", images: [], skill: "", revision: 0 };
+export function createOutbox(text = "", review = false) {
+  let state: Snapshot = { text, images: [], skill: "", revision: 0, review };
   const listeners = new Set<() => void>();
   function update(patch: Partial<Snapshot>) {
     state = { ...state, ...patch };
@@ -21,9 +21,9 @@ export function createOutbox() {
     edit(patch: Partial<Pick<Snapshot, "text" | "images" | "skill">>) {
       update({ ...patch, revision: state.revision + 1 });
     },
-    acknowledge() { if (!state.pending) update({ unknown: undefined, conflict: false }); },
+    acknowledge() { if (!state.pending) update({ unknown: undefined, conflict: false, review: false }); },
     begin(action: string, newKey: () => string, target?: string): Ticket | undefined {
-      if (state.pending || state.conflict) return;
+      if (state.pending || state.conflict || state.review) return;
       const previous = state.unknown;
       if (previous && (previous.target !== target || previous.action !== action || previous.revision !== state.revision)) return;
       const ticket = previous ?? { key: newKey(), action, target, revision: state.revision };

@@ -13,6 +13,11 @@ struct WelcomeView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var manual = false
     @State private var entry = ""
+    @State private var relay = ""
+    private var needsRelay: Bool {
+        let value = entry.replacingOccurrences(of: " ", with: "")
+        return value.count == 9 && value.utf8.allSatisfy { (48...57).contains($0) }
+    }
     @State private var scanning = false
     @State private var error = ""
     @State private var attempt: Enrollment?
@@ -42,20 +47,28 @@ struct WelcomeView: View {
                             confirmation
                         } else if manual {
                             title("输入 Hub 配对码", size: 25)
-                            Text("在电脑「设置 → 设备配对」生成 12 位码。")
-                            TextField("XXXX  XXXX  XXXX", text: $entry)
+                            Text("输入电脑「设备配对」的 12 位配对码，或 9 位匹配码和中继地址。")
+                            TextField("12 位配对码或 9 位匹配码", text: $entry)
                                 .font(.system(size: 22, design: .monospaced))
                                 .keyboardType(.asciiCapable).textInputAutocapitalization(.characters)
                                 .autocorrectionDisabled().focused($editing).foregroundStyle(ink)
                                 .submitLabel(.go).onSubmit { submit(entry) }
                                 .frame(minHeight: 60).background(soft, in: RoundedRectangle(cornerRadius: 14))
-                                .accessibilityLabel("12 位配对码").onAppear { editing = true }
+                                .accessibilityLabel("12 位配对码或 9 位匹配码").onAppear { editing = true }
+                            if needsRelay {
+                                TextField("中继 HTTPS 地址", text: $relay)
+                                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .foregroundStyle(ink).padding(.horizontal, 10).frame(minHeight: 54)
+                                    .background(soft, in: RoundedRectangle(cornerRadius: 14))
+                                    .submitLabel(.go).onSubmit { submit(entry) }
+                                Text("地址见电脑「设备配对」。无需填写注册密钥。").font(.footnote)
+                            }
                             feedback
                             action("请求配对", primary: true) { submit(entry) }
                             action("返回", plain: true) { manual = false; error = "" }
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
-                            Text("在电脑上打开「设置 → 设备配对」\n生成配对码，让手机和电脑连同一个 Wi-Fi。").lineSpacing(3)
+                            Text("在电脑打开「设备配对」生成配对码。\n自动尝试局域网、Tailscale 和已配置的公网中继。").lineSpacing(3)
                             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
                             feedback
                             action("扫码连接", primary: true) { error = ""; scanning = true }
@@ -127,7 +140,7 @@ struct WelcomeView: View {
         editing = false
         error = ""
         do {
-            let request = try Enrollment(invite: Invite(text, qr: qr), deviceName: UIDevice.current.model)
+            let request = try Enrollment(invite: Invite(text, qr: qr, relay: relay), deviceName: UIDevice.current.model)
             attempt = request
             job = Task { @MainActor in
                 do {

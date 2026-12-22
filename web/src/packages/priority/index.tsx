@@ -150,14 +150,17 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
   </button> : null;
   const current = items.filter(item => item.state === group);
   const hasGroups = items.length > open.length || group !== "open";
+  const capture = home && setCapture && brief?.auto_todo !== undefined;
+  const method = brief ? brief.ai ? "飞书 AI 已开启，失败时用规则" : "本地规则 · 飞书 AI 未开启" : failed ? "状态未知" : "读取中";
   return <section className={`priority${home ? " priority-home" : ""}`} aria-label="今日重点">
     <header><h3 ref={heading} tabIndex={-1}>今日重点</h3>
       {urgent > 0 && !home && <strong>{urgent} 件优先</strong>}
-      {home && brief && <span className="priority-total">{open.length} 件待跟进</span>}
+      {home && brief && <span className="priority-total">{open.length ? `${open.length} 件待跟进` : "暂无待跟进"}</span>}
       {settings}
     </header>
-    {home && setCapture && brief?.auto_todo !== undefined && <details className="priority-setting">
+    {capture && <details className="priority-setting">
       <summary>聊天自动转待办 · {brief.auto_todo ? "已开启" : "已关闭"}</summary>
+      <div className="priority-meta">{method}</div>
       <p>新的私聊请求、群里提到你的请求和你的承诺可自动加入个人待办。关闭后保留已有待办，新的建议仍在今日重点。不会代发消息或派活。</p>
       {brief.editable ? <label><input type="checkbox" checked={brief.auto_todo} disabled={busy} onChange={async event => {
         const enabled = event.target.checked;
@@ -169,7 +172,7 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
         finally { setRefresh(value => value + 1); setBusy(false); }
       }}/> 自动加入个人待办</label> : <p>请在工作台所在电脑或有管理权限的手机上修改。</p>}
     </details>}
-    <div className="priority-meta">{brief ? brief.ai ? "飞书 AI 已开启，失败时用规则" : "本地规则 · 飞书 AI 未开启" : failed ? "状态未知" : "读取中"} · {sync}</div>
+    <div className="priority-meta">{!capture && method + " · "}{sync}</div>
     {!home && brief && !brief.ai && <div className="priority-meta">可在「分拣」开启 AI 识别更多请求</div>}
     {failed && <div role="alert">刷新失败，{brief ? "显示上次结果" : "请重试"} <button onClick={() => setRefresh(value => value + 1)}>重试</button></div>}
     {brief && (!home || hasGroups) && <div className="priority-switch">
@@ -181,7 +184,7 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
     </div>}
     {error && <div role="alert">{error}</div>}
     {notice && <div role="status">{notice} {undo && <button disabled={busy} onClick={() => void act(undo)}>撤销</button>}</div>}
-    {brief && current.length === 0 && !failed && <p>{group === "open" ? "暂未发现需要优先处理的事项。" : "这一栏已清空"}</p>}
+    {brief && current.length === 0 && !failed && (!home || group !== "open") && <p>{group === "open" ? "暂未发现需要优先处理的事项。" : "这一栏已清空"}</p>}
     {(group === "done" || group === "ignored") && <small>仅显示最近 7 天的聊天事项</small>}
     {(more ? current : current.slice(0, 3)).map((item, index) => <article key={`${item.personal ? "personal" : "chat"}:${item.id}`}>
       {home && <span className="priority-order" aria-hidden>{index + 1}</span>}

@@ -27,13 +27,17 @@ func (s *Server) registerDevice(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/device/test", s.deviceTest)
 	mux.HandleFunc("GET /api/device/info", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, map[string]any{
+		status := map[string]any{
 			"ingest":  s.Device != nil,
 			"stream":  s.Feed != nil,
 			"user":    UserFrom(r.Context()),
 			"manage":  phoneManager(r),
 			"pairing": directLocalRequest(r),
-		})
+		}
+		if s.ConnectionChecks != nil {
+			status["checks"] = s.ConnectionChecks()
+		}
+		writeJSON(w, status)
 	})
 }
 

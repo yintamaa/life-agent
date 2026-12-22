@@ -1,18 +1,21 @@
-import { PairingLink, PairingURL } from "../packages/desk";
+import { PairingLink, PairingURL, HubConnections, type ConnectionCheck } from "../packages/desk";
 import { effortName } from "../packages/model-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
-import { pairedPhone } from "../packages/phone";
+import { pairedPhone, phoneMenu, phoneSettings } from "../packages/phone";
+import { PhoneActions } from "./PhoneActions";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
 import { api, ApiError, isMock, postJSON, req } from "../api";
-import { ArrowLeft, Bot, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
+import { ArrowLeft, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { PushControl } from "./PushControl";
 import { ConfigForm, PreferenceFields, SettingsDirectory, durationLabel, useConfigEditor,
   type Category, type Preferences, type Snapshot, type Change, type SettingLink } from "../packages/preferences";
 import "./settings.css";
+
+const readConnections = (signal: AbortSignal) => req<{ checks?: ConnectionCheck[] }>("/api/device/info", { signal });
 
 const setupProbes = {
   agents: async () => {
@@ -104,8 +107,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   // The old device link opens local phone settings. Keep it separate from the Hub receiver.
   const group = groups.find(g => (g.id === "device" ? "receiver" : g.id) === section && allowed);
   const phone = mobile && (section === "device" || setup === "phone");
+  const paths = !mobile && !isMock() && section === "paths";
   const restrictedReasoning = section === "reasoning" && !allowed;
-  const detail = guide || preferences || !!group || phone || restrictedReasoning;
+  const detail = guide || preferences || !!group || phone || paths || restrictedReasoning;
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const previous = useRef<{ y: number; href: string }>();
@@ -115,9 +119,11 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
   const connection: SettingLink[] = [];
   if (mobile) connection.push({ title:"手机连接", icon:<Smartphone/>, href:sectionLink("device"),
     hint:!paired ? "旧版连接" : failed ? "暂时无法检查权限" : manager === undefined ? "正在检查…" :
-      manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备" });
+      manager ? "已连接 · 可管理工作台" : "已连接 · 查看管理权限", keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳" });
   else if (pairing) connection.push({ title:"设备配对", icon:<QrCode/>, href:pairing, external:true,
-    hint:"连接手机、电脑或切换 Hub", keywords:"扫码 二维码 安卓 android node 连接 配对码 中继 权限" });
+    hint:"查看连接状态、配对设备或切换 Hub", keywords:"扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳" });
+  else if (!isMock()) connection.push({ title:"连接状态", icon:<Wifi/>, href:sectionLink("paths"),
+    hint:"查看工作台的局域网、Tailscale 和公网中继", keywords:"网络 线路 心跳" });
   if (!isMock()) connection.push(
     { title:"AI 工具与项目", icon:<Bot/>, href:agentLink, keywords:"让 AI 帮我做事 模型 设置工具 " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
       hint:agentError ? "未能检查，点此重试" : !agent ? "正在检查…" : agent.state === "ready"
@@ -212,17 +218,20 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
           renderTools={(nodes, replace) => <ProjectTools nodes={nodes} update={info =>
             replace(nodes.map(node => node.name === info.name ? {...node, info} : node))}/>}
           links={{ ...setupLinks, pair:pairing, phone:pairing }}/>}
+        {paths && !guide && <HubConnections read={readConnections}/>}
         {!guide && preferences && <section className="settings-detail">
           <h1>{localTitle}</h1>
           <div className="pref-options">
             <div><span>外观与主题</span><AppearancePicker/></div>
-            <div><span>设备通知</span>{mobile ? <small>在右上角菜单的「手机设置」中管理</small> : <PushControl showUnsupported/>}</div>
+            <div><span>设备通知</span>{mobile ? <a href={phoneSettings()}>在手机设置中管理</a> : <PushControl showUnsupported/>}</div>
           </div>
           <PreferenceFields pages={pages} value={value} onChange={onChange} mobile={mobile}/>
         </section>}
         {!guide && !preferences && phone && <section className="setup-check">
           <h2>已连接电脑工作台</h2>
-          <p>在右上角菜单的「手机设置」中查看提醒和重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
+          <PhoneActions settingsLabel="查看连接状态"/>
+          <p>在「手机设置」中查看局域网、Tailscale 和公网中继状态，管理提醒或重新配对。{isIOSApp() ? "iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。" : "可按需选择上传的通知和短信。"}</p>
+          {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>查看连接状态</a>}
           {paired && (failed ? <p role="alert">暂时无法检查管理权限，正在重试。</p> :
             manager === undefined ? <p role="status">正在检查权限…</p> : manager ? <p>这台手机可以管理工作台。请在设置里选择要修改的规则。</p> :
             <p>要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。</p>)}

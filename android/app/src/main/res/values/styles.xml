@@ -1,10 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="AppTheme" parent="android:Theme.Material.Light.DarkActionBar">
-        <!-- Android 15 draws content under the action bar by default; this app keeps the classic layout. -->
+    <style name="AppTheme" parent="android:Theme.Material.Light">
+        <!-- The secondary activities retain their native Up affordance. -->
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
-        <item name="android:colorPrimary">#1F2937</item>
-        <item name="android:colorPrimaryDark">#111827</item>
-        <item name="android:colorAccent">#2563EB</item>
+        <item name="android:colorPrimary">#FCFAF7</item>
+        <item name="android:colorPrimaryDark">#FCFAF7</item>
+        <item name="android:statusBarColor">#FCFAF7</item>
+        <item name="android:navigationBarColor">#FCFAF7</item>
+        <item name="android:colorAccent">#85421F</item>
+        <item name="android:colorControlHighlight">#189D562A</item>
+        <item name="android:windowBackground">#FCFAF7</item>
+        <item name="android:colorBackgroundFloating">#FFFFFF</item>
+        <item name="android:textColorPrimary">#292521</item>
+        <item name="android:textColorSecondary">#655F58</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+    </style>
+    <style name="PhoneNight" parent="android:Theme.Material">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+        <item name="android:colorPrimary">#1C1916</item>
+        <item name="android:colorPrimaryDark">#1C1916</item>
+        <item name="android:statusBarColor">#1C1916</item>
+        <item name="android:navigationBarColor">#1C1916</item>
+        <item name="android:colorAccent">#F6B892</item>
+        <item name="android:colorControlHighlight">#22F6B892</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowBackground">#1C1916</item>
+        <item name="android:colorBackgroundFloating">#292521</item>
+        <item name="android:textColorPrimary">#F6EFE7</item>
+        <item name="android:textColorSecondary">#CDC5BB</item>
+    </style>
+    <style name="PhoneAction" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:background">@drawable/phone_action</item>
+        <item name="android:textColor">@color/phone_action_text</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal" tools:targetApi="26">10dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <style name="WorkbenchTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FCFAF7</item>
+        <item name="android:colorAccent">#8A5A3C</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
     </style>
 </resources>

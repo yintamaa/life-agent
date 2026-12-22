@@ -48,11 +48,13 @@ export function ModelPicker({ catalog, value, onChange, disabled = false }: {
   value: string;
   onChange: (value: string) => void;
 }) {
-  const [manual, setManual] = useState(() => !!value && !catalog?.models?.some(model => model.id === value));
+  const [typing, setManual] = useState(false);
+  // A restored model may arrive before its catalog. Do not steal message focus.
+  const manual = typing || (!!value && !!catalog && !catalog.models?.some(model => model.id === value));
   return <div className="session-model-picker">
     <ModelMenu catalog={catalog} value={value} disabled={disabled} manual={manual}
       onChange={id => { setManual(false); onChange(id); }}
       onCustom={() => { if (!manual) { setManual(true); onChange(""); } }}/>
-    {manual && <ModelIdInput autoFocus disabled={disabled} placeholder="留空使用默认模型" value={value} onChange={onChange}/>}
+    {manual && <ModelIdInput autoFocus={typing} disabled={disabled} placeholder="留空使用默认模型" value={value} onChange={onChange}/>}
   </div>;
 }

@@ -147,6 +147,28 @@ func Relay(secret string) http.Handler {
 }
 
 func forward(from, to *websocket.Conn) {
+	// An event stream can be silent indefinitely in one direction. Probe
+	// the outer socket independently without inserting bytes into TLS.
+	done := make(chan struct{})
+	defer close(done)
+	from.SetPongHandler(func(string) error {
+		return from.SetReadDeadline(time.Now().Add(90 * time.Second))
+	})
+	go func() {
+		tick := time.NewTicker(25 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				if from.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
+					from.Close()
+					return
+				}
+			}
+		}
+	}()
 	for {
 		from.SetReadDeadline(time.Now().Add(90 * time.Second))
 		typ, b, err := from.ReadMessage()

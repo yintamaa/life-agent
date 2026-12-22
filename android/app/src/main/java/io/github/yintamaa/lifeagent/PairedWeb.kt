@@ -19,7 +19,12 @@ import java.util.concurrent.Executors
  * the pinned client. WebView sees an isolated origin per Hub and no device
  * token. Never override WebView SSL errors or inject credentials into HTML.
  */
-internal class PairedWeb(private val web: WebView, private val hub: Hub, private val onFailure: (Int) -> Unit) {
+internal class PairedWeb(
+    private val web: WebView,
+    private val hub: Hub,
+    private val onAppearance: (Boolean) -> Unit,
+    private val onFailure: (Int) -> Unit,
+) {
     val origin = "https://hub-${hub.pin.take(48)}.invalid"
     private val client = HubClient.from(hub)
     private val workers = Executors.newFixedThreadPool(4)
@@ -31,6 +36,10 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
         WebViewCompat.addWebMessageListener(web, "LifeAgentPair", setOf(origin)) { _, message, source, main, reply ->
             if (!main || !sameOrigin(source) || closed) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
+            if (raw == """{"appearance":"dark"}""" || raw == """{"appearance":"light"}""") {
+                onAppearance(raw == """{"appearance":"dark"}""")
+                return@addWebMessageListener
+            }
             workers.execute {
                 val result = JSONObject()
                 try {
@@ -53,7 +62,7 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
         }
         workers.shutdownNow()
         val pending = active.toList()
-        Thread { pending.forEach { it.disconnect() } }.start()
+        Thread { pending.forEach { release(it) } }.start()
     }
 
     // Intercepted errors may arrive before onPageStarted or never trigger
@@ -68,6 +77,7 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
     private fun connect(path: String, method: String): HttpURLConnection {
         val c = client.open(path, method)
         active.add(c)
+        if (path == "/api/events") Connections.eventStreams[c] = hub
         if (closed) {
             release(c)
             error("Hub changed")
@@ -76,6 +86,7 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
     }
 
     private fun release(c: HttpURLConnection) {
+        Connections.eventStreams.remove(c)
         if (active.remove(c)) c.disconnect()
     }
 
@@ -117,9 +128,11 @@ internal class PairedWeb(private val web: WebView, private val hub: Hub, private
         val uri = request.url
         if (!sameOrigin(uri) || request.method != "GET") return failure(403)
         val path = (uri.encodedPath ?: "/") + (uri.encodedQuery?.let { "?$it" } ?: "")
-        val c = try { connect(path, "GET") } catch (_: Exception) { return unavailable(503) }
+        val c = try { connect(path, "GET") }
+            catch (_: PhonePaths.Revoked) { return unavailable(401) }
+            catch (_: Exception) { return unavailable(503) }
         try {
-            if (path == "/api/events") c.readTimeout = 0
+            if (path == "/api/events") c.readTimeout = 75_000
             for ((key,value) in request.requestHeaders) {
                 if (key.lowercase() in permitted) c.setRequestProperty(key, value)
             }

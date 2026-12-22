@@ -1,4 +1,5 @@
 import { PairingLink } from "../packages/desk";
+import { phoneSettings } from "../packages/phone";
 import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
 import { awaitingFirstMessage, ReceiverHelp, type Receiver } from "../packages/inbox/receiver";
 import { isAndroidApp, isIOSApp } from "../lib/push";
@@ -339,7 +340,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
           <strong>{waiting ? "等待手机首次上传" : "尚未连接外部消息来源"}</strong>
           {!waiting && <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>}
           {!mock && <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
-            phone={/LifeAgentSettings\/1\b/.test(navigator.userAgent) ? "life-agent://phone/settings" : undefined}
+            phone={phoneSettings()}
             settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>}
           <button className="btn btn-primary" onClick={() => switchMode("work")}>查看工作台消息</button>
           <button className="btn btn-ghost" onClick={retry}>重新检查</button>

@@ -61,8 +61,8 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
             <span className="agent-panel-label">{ext ? "会话预览" : "Agent 实时过程"}</span>
             <UsageShortcut/>
             <PairingLink/>
-            <button className="btn btn-quiet btn-sm" onClick={() => onOpenFull(taskId)} title="在主区打开">
-              <Maximize2 size={14}/>展开
+            <button className="btn btn-quiet btn-sm" aria-label="展开" onClick={() => onOpenFull(taskId)} title="在主区打开">
+              <Maximize2 size={16}/><span>展开</span>
             </button>
             <button className="icon-btn" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><X size={16} /></button>
           </div>

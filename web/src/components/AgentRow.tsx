@@ -1,9 +1,10 @@
 import { ChevronRight } from "lucide-react";
 import { richPreview } from "../packages/richtext";
-import { activityLine, dirName, elapsed, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
+import { activityLine, branchDraftKey, dirName, elapsed, outsideDraftKey, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
+import { useHasDraft } from "../lib/useSessionDraft";
 import type { OutsideSession, Task } from "../types";
 import { StatusMark } from "./StatusMark";
 
@@ -11,6 +12,7 @@ import { StatusMark } from "./StatusMark";
 export interface AgentItem {
   id: string; // task id (what the live panel opens)
   title: string;
+  draftKeys?: string[];
   state: AgentState;
   activity?: string;
   /** shown under the title when the agent is not live */
@@ -50,6 +52,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
   const live = o.state === "working" || o.state === "needs";
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
+    draftKeys: [outsideDraftKey(o), branchDraftKey(o)],
     activity: o.state === "needs" ? `等你在${/^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where}里确认${o.activity ? `：${o.activity}` : ""}` : o.activity,
     fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ")
       : o.last_text ? richPreview(o.last_text) ?? o.last_text : undefined,
@@ -64,6 +67,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
  */
 export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean }) {
   const timing = !!(a.inTurn && a.turnAt);
+  const hasDraft = useHasDraft(...(a.draftKeys ?? ["task:" + a.id]));
   const now = useNow(timing);
   const line = activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
@@ -72,7 +76,7 @@ export function AgentRow({ a, onOpen, selected, compact, subtitle, project }: { 
       title={a.title + (a.meta ? "\n" + a.meta : "")} onClick={() => onOpen(a.id)} aria-current={selected || undefined}>
       <span className="agent-row-mark"><StatusMark state={a.state} /></span>
       <span className="agent-row-main">
-        <span className="agent-row-title">{a.title}</span>
+        <span className="agent-row-title">{hasDraft && <span className="draft-tag">草稿</span>}{a.title}</span>
         <span className="agent-row-sub">{subtitle || line}</span>
         {project && <span className="agent-row-meta">{project}</span>}
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}

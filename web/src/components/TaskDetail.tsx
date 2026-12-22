@@ -2,6 +2,8 @@ import { browserAction, composerKeyDown, idleKeys, liveKeys, noSteer, queueKey, 
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
+import { sendFailure, useSubmission } from "../lib/useTaskDraft";
+import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute } from "./Knowledge";
 import { TurnUsage } from "../packages/usage";
 import {
@@ -342,8 +344,9 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const { catalog, retry, enabled } = useSessionCatalog(adjustable ? task.node : undefined, task?.workspace, task?.runtime);
   const savedEffort = task?.team?.selection?.effort ?? task?.effort ?? "";
   const effort = pendingEffort ? pendingEffort.slice(1) : savedEffort;
-  const posting = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const submission = useSubmission("task:" + taskId);
+  const { busy } = submission;
+  const confirmClose = useConfirmation();
   const [deferred, defer] = useState<Delivery>();
   const pending = task?.controls?.pending;
   const ticket = task?.controls?.ticket;
@@ -396,29 +399,29 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const byId = useMemo(() => Object.fromEntries(approvals.map((a) => [a.id, a])), [approvals]);
   const reply = task?.conversation_id ? extractReply(task.result) : null;
 
-  const act = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setActionErr("");
-    try { await fn(); onChanged(); } catch (e) {
-      if (current.current === taskId) setActionErr((e as Error).message);
-    } finally { setBusy(false); refresh(value => value + 1); }
+  const act = (fn: () => Promise<unknown>, send = false) => {
+    setActionErr("");
+    return submission.run(async () => {
+      try { await fn(); }
+      catch (reason) { throw send ? sendFailure(reason) : reason; }
+    }, onChanged).finally(() => refresh(value => value + 1));
   };
   const submit = (steer = false) => {
     const t = input.trim();
-    if (!t || busy || posting.current || !task || task.id !== taskId || (steer && !ticket)) return;
+    if (!t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
     if (task.status === "running" || task.status === "queued") {
       if (task.controls?.queue) {
         if (!steer && pending) {
           setActionErr("已有待发消息，请先撤回或等待发送。");
           return;
         }
-        posting.current = true;
         void act(async () => {
           await api.taskAction(taskId, steer ? { mode: "steer", text: t, ticket } :
             { mode: "queue", text: t, turn_at: task.turn_at, effort: adjustable && pendingEffort ? effort : undefined });
           setInput("");
           if (!steer) setPendingEffort("");
           if (current.current === taskId) stick.current = true;
-        }).finally(() => { posting.current = false; });
+        }, true);
         return;
       }
       if (!deferred) defer({ text: input, target: taskId, until: Date.now() + 300000 });
@@ -428,12 +431,11 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
       setActionErr("请先处理当前审批，草稿已保留。");
       return;
     }
-    posting.current = true;
     void act(async () => {
       await api.taskInput(task.id, t, adjustable && pendingEffort ? effort : undefined);
       setInput(""); setPendingEffort("");
       if (current.current === task.id) stick.current = true;
-    }).finally(() => { posting.current = false; });
+    }, true);
   };
 
   useEffect(() => {
@@ -467,7 +469,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
 
   return (
     <section className="task-detail" aria-label={task.title}>
-      <header className="thread-head task-head">
+      <header className="thread-head task-head task-conversation">
         <div className="thread-title">
           <span className="thread-name">{displayTitle ?? task.title}</span>
           <span className="thread-meta task-meta">
@@ -484,10 +486,19 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
             <button className="btn btn-ghost" disabled={busy} onClick={stop} title={`${stopLabel(task)}（Esc）`}><Square size={13} /> {stopLabel(task)}</button>
           )}
           {canContinue(task.status) && (
-            <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api.taskClose(task.id))}><Ban size={13} /> 关闭任务</button>
+            <button className="btn btn-quiet task-close" aria-label="关闭任务" title="关闭任务" disabled={busy} onClick={confirmClose.show}><Ban size={16} /><span>关闭任务</span></button>
           )}
         </div>
       </header>
+      {confirmClose.open && <ActionDialog className="draft-confirm" title="关闭任务" busy={busy} onDismiss={confirmClose.close}>
+        <h3>关闭「{displayTitle ?? task.title}」？</h3>
+        <p>关闭后无法继续追问。{input && "本机还有未发送的草稿。"}</p>
+        <footer>
+          <button data-initial-focus className="btn btn-quiet" disabled={busy} onClick={confirmClose.close}>取消</button>
+          <button className="btn btn-danger" disabled={busy || !canContinue(task.status)}
+            onClick={() => { confirmClose.close(); void act(() => api.taskClose(task.id)); }}>关闭任务</button>
+        </footer>
+      </ActionDialog>}
       {task.parent_id && task.team?.role !== "note" && (
         <button className="task-parent" onClick={() => onParent(task.parent_id!)}>
           <ArrowUpLeft size={12} /> 团队任务的第 {task.team?.round ?? 1} 轮子任务 · 返回主 Agent
@@ -504,7 +515,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
 
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {rows.length === 0 && <div className="thread-empty">等待 Agent 输出…</div>}
+        {rows.length === 0 && !task.error && <div className="thread-empty">{live ? "等待 Agent 输出…" : "暂无会话记录"}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && isLive(task.status)} />
         ) : (
@@ -540,7 +551,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           placeholder={task.status === "done" ? "任务已关闭" : task.status === "waiting_approval" ? "等待审批中，可以先写草稿" :
             ticket ? "补充本轮要求，或排到下一轮…" :
             live ? "当前无法插话，可以排到下一轮" : isLead(task) ? "和主 Agent 讨论或调整计划…" : "继续追问或补充要求…"}
-          onChange={e => { defer(undefined); setActionErr(""); setInput(e.target.value); }}
+          onChange={e => { defer(undefined); submission.dismiss(); setActionErr(""); setInput(e.target.value); }}
           onKeyDown={event => !missingThread && composerKeyDown(event, {
             submit: () => {
               if (canQueue && !ticket) setActionErr(pending ? "已有待发消息，请先撤回或等待发送。" : noSteer);
@@ -549,11 +560,11 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
             queue: canQueue ? () => submit() : undefined,
             stop: deferred ? () => defer(undefined) : live ? stop : undefined,
           })} />}
-        {actionErr && <span role="alert" className="composer-err">{actionErr}</span>}
+        {(actionErr || submission.error) && <span role="alert" className="composer-err">{actionErr || submission.error}</span>}
         {!missingThread && <div className="composer-toolbar">
           {deferred ? <div role="status" className="delivery-wait">此任务仅支持留在页面等待，离开将取消待发<button onClick={() => defer(undefined)}>取消发送</button></div> :
             <>{enabled && <EffortPicker settingsHref={reasoningSettings} catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
-              disabled={busy} retry={retry} onChange={level => { setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
+              disabled={busy} retry={retry} onChange={level => { submission.dismiss(); setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
             <span className="key-guide">{keys}</span>
             <div className="composer-send">
               {ticket && <button className="btn btn-quiet" aria-label="排到下一轮" title={`排到下一轮（${queueKey}）`} disabled={busy || !input.trim() || !!pending} onClick={() => submit()}>排队</button>}

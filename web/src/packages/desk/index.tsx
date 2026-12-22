@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 import { Activity, QrCode, X } from "lucide-react";
 import "./desk.css";
 
@@ -50,5 +50,65 @@ export function Overview({ title, meta, children, mascot }: {
       </svg>
       {mascot}
     </div>
+  </section>;
+}
+
+// A regular browser cannot use the paired native tunnel. Show the Hub's
+// own checks without exposing the local-only controls or claiming a route.
+const strategy = { lan:"局域网", tailscale:"Tailscale", relay:"公网中继" };
+const state = { unconfigured:"未配置", idle:"未启用", checking:"检测中", online:"可用", offline:"不可达", revoked:"授权失效" };
+export interface ConnectionCheck {
+  Kind: keyof typeof strategy; State: keyof typeof state; LatencyMS?: number; CheckedAt?: number;
+}
+
+export function HubPathList({ checks }: { checks: ConnectionCheck[] }) {
+  return <dl className="desk-paths">{checks.map(c => <div key={c.Kind}>
+    <dt>{strategy[c.Kind]}</dt>
+    <dd data-state={c.State}>{state[c.State] || "待检测"}{c.LatencyMS ? " · " + c.LatencyMS + " ms" : ""}</dd>
+    <dd>{c.CheckedAt ? new Date(c.CheckedAt * 1000).toLocaleTimeString("zh-CN", {hour12:false}) : ""}</dd>
+  </div>)}</dl>;
+}
+
+export function HubConnections({ read }: { read: (signal: AbortSignal) => Promise<{ checks?: ConnectionCheck[] }> }) {
+  const [checks, setChecks] = useState<ConnectionCheck[]>();
+  const [refresh, setRefresh] = useState(0);
+  const [latency, setLatency] = useState<number>();
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController;
+    async function load() {
+      setChecking(true);
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const start = performance.now();
+      try {
+        const info = await read(controller.signal);
+        if (live) {
+          setChecks(info.checks || []);
+          setLatency(Math.max(1, Math.round(performance.now() - start)));
+        }
+      } catch { if (live) setLatency(0); }
+      finally { clearTimeout(timeout); }
+      if (live) { setChecking(false); timer = setTimeout(load, 20_000); }
+    }
+    const recheck = () => setRefresh(n => n + 1);
+    window.addEventListener("online", recheck);
+    void load();
+    return () => { live = false; clearTimeout(timer); controller.abort(); window.removeEventListener("online", recheck); };
+  }, [read, refresh]);
+  return <section className="desk-connections">
+    <h2>连接状态</h2>
+    {latency === 0 ? <p role="alert">浏览器暂时连不上工作台，请检查网络和电脑。恢复后会自动重试。</p>
+      : latency === undefined ? <p role="status">正在读取…</p>
+      : <>
+        <strong>浏览器已连接 · {latency} ms</strong>
+        <p>浏览器沿用当前网址。以下是 Hub 的接入自测，已配对的电脑节点和手机 App 会自动选择线路。</p>
+        {checks?.length ? <HubPathList checks={checks}/> : <p>Hub 暂未提供连接状态，请在电脑上检查工作台版本。</p>}
+      </>}
+    <button className="btn btn-ghost" type="button" disabled={checking} onClick={() => setRefresh(n => n + 1)}>
+      {checking ? "检测中…" : "刷新状态"}
+    </button>
   </section>;
 }

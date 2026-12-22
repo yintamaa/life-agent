@@ -111,22 +111,15 @@ struct EventStreamDecoder {
     }
 }
 
-public final class HubClient: Sendable {
+final class EndpointClient: Sendable {
+    private let bridge: RelayBridge?
     private let trust: HubTrust
     private let session: URLSession
     private let token: String?
     var pin: String? { trust.pin }
 
-    public convenience init(_ hub: Hub) throws {
-        guard hub.valid else { throw PhoneError.identity }
-        self.init(origin: hub.origin, pin: hub.pin, token: hub.token)
-    }
-
-    convenience init(_ invite: Invite) {
-        self.init(origin: invite.origin, pin: invite.pin, token: nil)
-    }
-
-    private init(origin: URL, pin: String?, token: String?) {
+    init(origin: URL, pin: String?, token: String?, bridge: RelayBridge? = nil) {
+        self.bridge = bridge
         trust = HubTrust(origin: origin, pin: pin)
         self.token = token
         let config = URLSessionConfiguration.ephemeral
@@ -141,22 +134,25 @@ public final class HubClient: Sendable {
         session = URLSession(configuration: config, delegate: trust, delegateQueue: nil)
     }
 
-    deinit { session.invalidateAndCancel() }
-    public func close() { session.invalidateAndCancel() }
+    deinit { close() }
+    func close() { session.invalidateAndCancel(); bridge?.close() }
 
     static let allowedHeaders: Set<String> = [
         "accept", "content-type", "range", "idempotency-key", "last-event-id",
         "x-lifeagent-admin", "x-lifeagent-fingerprint", "x-outside-lease"
     ]
 
-    func request(_ path: String, method: String, headers: [String: String], body: Data?) throws -> URLRequest {
+    func request(_ path: String, method: String, headers: [String: String], body: Data?, probe: Bool = false) throws -> URLRequest {
         guard let parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil,
               parts.fragment == nil, path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"),
               !parts.path.contains("\\"), !parts.path.split(separator: "/").contains(".."),
               let url = URL(string: trust.origin.absoluteString + path),
               url.scheme == "https", url.host == trust.origin.host, url.port == trust.origin.port,
               url.user == nil, url.password == nil else { throw PhoneError.restricted }
-        if token == nil {
+        if probe {
+            guard method == "GET", path == (token == nil ? "/link/health" : "/link/routes") || (token != nil && path == "/api/device/info")
+                else { throw PhoneError.restricted }
+        } else if token == nil {
             guard path == "/link/phone", method == "POST" else { throw PhoneError.restricted }
         } else {
             guard ["GET", "POST", "PUT", "DELETE"].contains(method),
@@ -168,7 +164,8 @@ public final class HubClient: Sendable {
         var result = URLRequest(url: url)
         result.httpMethod = method
         result.httpBody = body
-        result.setValue("LifeAgentIOS/0.1", forHTTPHeaderField: "User-Agent")
+        if probe { result.timeoutInterval = 5 }
+        result.setValue("LifeAgentIOS/0.2", forHTTPHeaderField: "User-Agent")
         if let token { result.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         for (key, value) in headers where Self.allowedHeaders.contains(key.lowercased()) {
             guard !value.contains("\n"), !value.contains("\r") else { throw PhoneError.restricted }
@@ -177,9 +174,9 @@ public final class HubClient: Sendable {
         return result
     }
 
-    public func send(_ path: String, method: String = "GET", headers: [String: String] = [:],
-                     body: Data? = nil) async throws -> Reply {
-        let req = try request(path, method: method, headers: headers, body: body)
+    func send(_ path: String, method: String = "GET", headers: [String: String] = [:],
+                     body: Data? = nil, probe: Bool = false) async throws -> Reply {
+        let req = try request(path, method: method, headers: headers, body: body, probe: probe)
         do {
             let (data, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse, !(300...399).contains(http.statusCode) else {

@@ -8,8 +8,6 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
@@ -24,6 +22,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 
 /**
@@ -33,10 +34,31 @@ import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var web: WebView
+    private lateinit var content: LinearLayout
+    private lateinit var legacyActions: LinearLayout
+    private var menuReady = false
+    private var dark = false
+    private lateinit var defaultAgent: String
     private lateinit var errorView: ScrollView
     private lateinit var errorContent: LinearLayout
     private var issue: ConnectionIssue? = null
     private var loadedHub: Hub? = null
+    private var foreground = false
+    private var failedAt = 0L
+    // Only a failed top-level page may be loaded again. A network change
+    // must not replace an already loaded workbench or re-submit an action.
+    private val recover = object : Runnable {
+        override fun run() {
+            val hub = loadedHub ?: return
+            if (!foreground || issue != ConnectionIssue.UNREACHABLE || hub.pin.isEmpty() || hub != prefs.hub) return
+            val report = Connections.report(hub)
+            when {
+                report.revoked -> showError(ConnectionIssue.REVOKED)
+                report.active != null && report.at > failedAt -> load(currentRoute())
+                else -> web.postDelayed(this, 2000)
+            }
+        }
+    }
     @Volatile private var paired: PairedWeb? = null
     private var resetHistory = false
     private var fileRequest: ValueCallback<Array<Uri>>? = null
@@ -53,7 +75,7 @@ class MainActivity : Activity() {
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
         web.settings.domStorageEnabled = true
-        web.settings.userAgentString = web.settings.userAgentString + " " + HubClient.userAgent + " LifeAgentSettings/1"
+        defaultAgent = web.settings.userAgentString + " " + HubClient.userAgent + " LifeAgentSettings/1"
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 if (!sameOrigin(Uri.parse(view.url.orEmpty()))) return false
@@ -77,11 +99,16 @@ class MainActivity : Activity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
-                if (u.toString() == "life-agent://phone/settings") {
-                    // A trusted page may open the settings UI after a tap. It
-                    // never receives permission to change collection settings.
+                if (u.scheme == "life-agent") {
+                    // Only a tap in the connected main frame may open local UI.
                     if (request.isForMainFrame && request.hasGesture() &&
-                        sameOrigin(Uri.parse(view.url.orEmpty())) && loadedHub == prefs.hub) openSettings()
+                        sameOrigin(Uri.parse(view.url.orEmpty())) && loadedHub == prefs.hub && issue == null) {
+                        when (u.toString()) {
+                            "life-agent://phone/settings" -> openSettings()
+                            "life-agent://phone/approvals" -> openApprovals()
+                            "life-agent://phone/reload" -> confirmRefresh()
+                        }
+                    }
                     return true
                 }
                 if (sameOrigin(u)) return false
@@ -94,7 +121,15 @@ class MainActivity : Activity() {
                 return true
             }
 
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                menuReady = false
+                legacyActions.visibility = View.GONE
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
+                if (!menuReady && issue == null && sameOrigin(Uri.parse(url.orEmpty()))) {
+                    legacyActions.visibility = View.VISIBLE
+                }
                 if (resetHistory && sameOrigin(Uri.parse(url.orEmpty()))) {
                     view.clearHistory()
                     resetHistory = false
@@ -115,10 +150,35 @@ class MainActivity : Activity() {
             visibility = View.GONE
             addView(errorContent)
         }
-        setContentView(FrameLayout(this).apply {
-            addView(web)
-            addView(errorView)
-        })
+        legacyActions = LinearLayout(this).apply {
+            visibility = View.GONE
+            fun action(label: String, run: () -> Unit) {
+                addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = label
+                    setOnClickListener { run() }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            action("待我审批", ::openApprovals)
+            action("手机设置", ::openSettings)
+            action("刷新", ::confirmRefresh)
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(legacyActions)
+            addView(FrameLayout(context).apply {
+                addView(web)
+                addView(errorView)
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(content)
+        applyAppearance(isNight())
 
         if (savedInstanceState != null && prefs.hub.pin.isEmpty()) web.restoreState(savedInstanceState)
         handleIntent(intent, savedInstanceState == null)
@@ -126,6 +186,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (!prefs.configured) {
             startActivity(Intent(this, WelcomeActivity::class.java))
             return
@@ -134,6 +195,13 @@ class MainActivity : Activity() {
         // after a 401 page), not only the address.
         if (loadedHub != prefs.hub) load("")
         HubService.start(this)
+        if (issue == ConnectionIssue.UNREACHABLE) web.post(recover)
+    }
+
+    override fun onPause() {
+        foreground = false
+        web.removeCallbacks(recover)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -160,7 +228,13 @@ class MainActivity : Activity() {
             resetHistory = true
             web.clearHistory()
             if (hub.pin.isNotEmpty()) {
-                val bridge = PairedWeb(web, hub) { code ->
+                val bridge = PairedWeb(web, hub, { dark ->
+                    if (loadedHub == hub && prefs.hub == hub && issue == null) {
+                        menuReady = true
+                        legacyActions.visibility = View.GONE
+                        applyAppearance(dark)
+                    }
+                }) { code ->
                     if (prefs.hub == hub && loadedHub == hub) {
                         showError(ConnectionIssue.fromResponse(code, issue))
                     }
@@ -171,6 +245,8 @@ class MainActivity : Activity() {
                 }
                 paired = bridge
             } else applyTokenCookie(prefs)
+            web.settings.userAgentString = if (paired == null) defaultAgent else
+                "$defaultAgent LifeAgentMenu/1 LifeAgentDraft/${prefs.draftGeneration}"
             loadedHub = hub
         }
         issue = null
@@ -212,7 +288,14 @@ class MainActivity : Activity() {
     private fun showError(problem: ConnectionIssue) {
         if (issue == problem || isFinishing || isDestroyed) return
         issue = problem
-        val night = isNight()
+        web.removeCallbacks(recover)
+        if (problem == ConnectionIssue.UNREACHABLE && prefs.hub.pin.isNotEmpty()) {
+            failedAt = System.currentTimeMillis()
+            if (foreground) web.postDelayed(recover, 2000)
+        }
+        val night = dark
+        legacyActions.visibility = View.GONE
+        applyAppearance(night)
         val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
         val ink = Color.parseColor(if (night) "#FFF4DC" else "#42291F")
         val pad = (20 * resources.displayMetrics.density).toInt()
@@ -245,11 +328,16 @@ class MainActivity : Activity() {
                     setOnClickListener { run() }
                 }, LinearLayout.LayoutParams(-1, -2))
             }
-            if (problem.retry) action("重试", true) { load(currentRoute()) }
+            if (problem.retry) action("重试", true) {
+                HubService.start(this@MainActivity, HubService.ACTION_CHECK)
+                load(currentRoute())
+            }
+            if (prefs.hub.pin.isNotEmpty()) action("查看连接状态", false) { openSettings() }
             if (problem.pair) action("重新配对", !problem.retry) {
                 startActivity(Intent(context, WelcomeActivity::class.java)
                     .putExtra(WelcomeActivity.EXTRA_REVOKED, problem == ConnectionIssue.REVOKED))
             }
+            if (prefs.hub.pin.isEmpty()) action("手机设置", false) { openSettings() }
         }
         web.visibility = View.INVISIBLE
         errorView.visibility = View.VISIBLE
@@ -259,28 +347,32 @@ class MainActivity : Activity() {
     private fun isNight() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
 
-    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_DARK, dark))
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 3, 0, "待我审批").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-        menu.add(0, 1, 0, "刷新")
-        menu.add(0, 2, 1, "手机设置")
-        return true
+    private fun applyAppearance(dark: Boolean) {
+        this.dark = dark
+        val color = Color.parseColor(if (dark) "#1C1916" else "#FCFAF7")
+        content.setBackgroundColor(color)
+        web.setBackgroundColor(color)
+        for (i in 0 until legacyActions.childCount) {
+            (legacyActions.getChildAt(i) as Button).setTextColor(Color.parseColor(if (dark) "#EEE8E1" else "#5F554C"))
+        }
+        WindowCompat.getInsetsController(window, content).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        1 -> {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("重新加载工作台？")
-                .setMessage("尚未发送的草稿可能丢失。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("刷新") { _, _ -> load(currentRoute()) }
-                .show()
-            true
-        }
-        2 -> { openSettings(); true }
-        3 -> { startActivity(Intent(this, NativeApprovalsActivity::class.java)); true }
-        else -> super.onOptionsItemSelected(item)
+    private fun openApprovals() = startActivity(Intent(this, NativeApprovalsActivity::class.java).putExtra(EXTRA_DARK, dark))
+
+    private fun confirmRefresh() {
+        android.app.AlertDialog.Builder(this, if (dark) android.R.style.Theme_Material_Dialog_Alert
+            else android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("重新加载工作台？")
+            .setMessage(if (menuReady) "附件和未保存的设置可能丢失。" else "未发送的内容可能丢失。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("刷新") { _, _ -> if (loadedHub == prefs.hub) web.reload() }
+            .show()
     }
 
     @Deprecated("Activity back handling; fine for this single-WebView app")

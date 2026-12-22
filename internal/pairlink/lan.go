@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,16 +32,26 @@ import (
 // Its only public routes are enrollment and the TLS-authenticated node tunnel.
 type localNetwork struct {
 	app                    func(bool, http.ResponseWriter, *http.Request)
-	listener               net.Listener
+	listener               net.Listener // primary address for typed invitations
+	links                  map[pairing.Path]net.Listener
+	key                    *ecdsa.PrivateKey
+	tail                   string
+	checks                 []pairing.Check
+	wake                   chan struct{}
+	legacyQR               string
+	qrRoutes               pairing.Routes
+	lastUse                map[string]usage
+	relayed                map[*stream]bool
 	pin, code, qr, problem string
 	until                  time.Time
 	requests               map[string]map[*http.Request]context.CancelFunc
 }
 
 type Network struct {
-	Host, Code, QR, Problem string
-	Until                   time.Time
-	Interfaces              []string
+	Host, Code, QR, LegacyQR, Problem string
+	Tailscale                         string
+	Until                             time.Time
+	Interfaces                        []string
 }
 
 func privateIPs() []string {
@@ -85,22 +96,28 @@ func (h *Hub) ConfigureNetwork(app func(bool, http.ResponseWriter, *http.Request
 	defer h.Unlock()
 	h.lan.app = app
 	h.lan.requests = make(map[string]map[*http.Request]context.CancelFunc)
-	if h.hasLANPeer() {
-		if err := h.listen(h.data.LANHost); err != nil {
+	h.lan.wake = make(chan struct{}, 1)
+	h.lan.relayed = make(map[*stream]bool)
+	h.lan.links = make(map[pairing.Path]net.Listener)
+	h.lan.lastUse = make(map[string]usage)
+	if h.hasLANPeer() && h.data.LANHost != "" {
+		if err := h.listen(h.data.LANHost, h.data.Auto); err != nil {
 			h.lan.problem = err.Error()
 		}
 	}
-	go func() {
-		<-h.ctx.Done()
-		h.Lock()
-		defer h.Unlock()
-		h.closeNetwork()
-	}()
+	if h.data.Address != "" {
+		if err := h.ensureKey(); err != nil {
+			h.lan.problem = err.Error()
+		} else {
+			h.restart()
+		}
+	}
+	go h.networkLoop()
 }
 
 func (h *Hub) hasLANPeer() bool {
 	for _, p := range h.data.Peers {
-		if p.LAN {
+		if p.LAN || h.data.Auto || h.data.Private {
 			return true
 		}
 	}
@@ -108,12 +125,20 @@ func (h *Hub) hasLANPeer() bool {
 }
 
 func (h *Hub) closeNetwork() {
+	for path, ln := range h.lan.links {
+		ln.Close()
+		delete(h.lan.links, path)
+	}
 	if h.lan.listener != nil {
 		h.lan.listener.Close()
 		h.lan.listener = nil
 	}
-	for id := range h.lan.requests {
-		h.disconnectPhone(id)
+	for _, requests := range h.lan.requests {
+		for req, cancel := range requests {
+			if pathOf(req) != pairing.Relay {
+				cancel()
+			}
+		}
 	}
 	for c, p := range h.sessions {
 		if p.LAN {
@@ -133,12 +158,12 @@ func (h *Hub) networkView() *Network {
 	if h.lan.app == nil {
 		return nil
 	}
-	n := &Network{Interfaces: privateIPs(), Problem: h.lan.problem}
+	n := &Network{Interfaces: privateIPs(), Tailscale: h.lan.tail, Problem: h.lan.problem}
 	if h.lan.listener != nil {
-		n.Host = h.data.LANHost
+		n.Host = listenerHost(h.lan.listener)
 		if time.Now().Before(h.lan.until) {
 			n.Code = h.lan.code
-			n.QR = h.lan.qr
+			n.QR, n.LegacyQR = h.lan.qr, h.lan.legacyQR
 			n.Until = h.lan.until
 		}
 	}
@@ -181,21 +206,9 @@ func rotatingCertificate(host string, key *ecdsa.PrivateKey, der []byte, now fun
 	}
 }
 
-func (h *Hub) listen(host string) error {
-	if h.ctx.Err() != nil || h.lan.app == nil {
-		return errors.New("配对服务尚未就绪")
-	}
-	if h.lan.listener != nil && host == h.data.LANHost {
+func (h *Hub) ensureKey() error {
+	if h.lan.key != nil {
 		return nil
-	}
-	available := false
-	for _, ip := range privateIPs() {
-		if ip == host {
-			available = true
-		}
-	}
-	if !available {
-		return errors.New("请先连接 Wi-Fi 或局域网，再选择这台电脑的网络")
 	}
 	next := h.data
 	if len(next.LANKey) == 0 {
@@ -207,12 +220,11 @@ func (h *Hub) listen(host string) error {
 		if err != nil {
 			return err
 		}
+		if err = h.save(next); err != nil {
+			return err
+		}
 	}
 	key, err := x509.ParseECPrivateKey(next.LANKey)
-	if err != nil {
-		return err
-	}
-	der, err := lanCertificate(host, key)
 	if err != nil {
 		return err
 	}
@@ -220,71 +232,118 @@ func (h *Hub) listen(host string) error {
 	if err != nil {
 		return err
 	}
-	var ln net.Listener
-	start := next.LANPort
+	h.lan.key = key
+	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(public))
+	return nil
+}
+
+func (h *Hub) openPrivate(host string) (net.Listener, error) {
+	if h.ctx.Err() != nil || h.lan.app == nil {
+		return nil, errors.New("配对服务尚未就绪")
+	}
+	if pairing.IPPath(host) == "" {
+		return nil, errors.New("请选择可用的私网地址")
+	}
+	if err := h.ensureKey(); err != nil {
+		return nil, err
+	}
+	key := h.lan.key
+	der, err := lanCertificate(host, key)
+	if err != nil {
+		return nil, err
+	}
+	start := h.data.LANPort
 	if start < pairing.FirstPort || start >= pairing.FirstPort+pairing.Ports {
 		start = pairing.FirstPort
 	}
 	for i := 0; i < pairing.Ports; i++ {
 		port := pairing.FirstPort + (start-pairing.FirstPort+i)%pairing.Ports
-		ln, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP(host), Port: port})
-		if err == nil {
-			next.LANHost, next.LANPort = host, port
-			break
+		ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP(host), Port: port})
+		if err != nil {
+			continue
 		}
-	}
-	if err != nil {
-		return errors.New("配对端口暂不可用，请检查网络并重试")
-	}
-	if err = h.save(next); err != nil {
-		ln.Close()
-		return err
-	}
-	h.closeNetwork()
-	h.lan.listener = ln
-	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(public))
-	h.lan.problem = ""
-	// Refresh without stopping a long-lived listener or invalidating existing devices.
-	cfg := &tls.Config{GetCertificate: rotatingCertificate(host, key, der, time.Now), MinVersion: tls.VersionTLS12}
-	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.Lock()
-		current := h.lan.listener == ln
-		h.Unlock()
-		if !current {
-			http.Error(w, "连接已关闭", 403)
-			return
-		}
-		switch r.URL.Path {
-		case "/link/direct":
-			c, e := upgrade.Upgrade(w, r, nil)
-			if e == nil {
-				h.accept(c, lanTransport)
+		cfg := &tls.Config{GetCertificate: rotatingCertificate(host, key, der, time.Now), MinVersion: tls.VersionTLS12}
+		path := pairing.IPPath(host)
+		srv := phoneServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h.Lock()
+			current := h.lan.links[path] == ln
+			h.Unlock()
+			if !current {
+				http.Error(w, "连接已关闭", 403)
+				return
 			}
-		case "/link/phone":
-			h.enroll(w, r)
-		default:
-			h.workbench(w, r)
+			h.phoneRequest(w, r, path)
+		}))
+		go func() { _ = srv.Serve(tls.NewListener(ln, cfg)); _ = srv.Close() }()
+		return ln, nil
+	}
+	return nil, errors.New("配对端口暂不可用，请检查所选网络并重试")
+}
+
+func (h *Hub) listen(host string, auto bool) error {
+	ips := privateIPs()
+	if !slices.Contains(ips, host) {
+		return errors.New("请先连接 Wi-Fi 或可互访的私网，再选择这台电脑的网络")
+	}
+	path := pairing.IPPath(host)
+	ln := h.lan.links[path]
+	created := ln == nil || listenerHost(ln) != host
+	if created {
+		var err error
+		ln, err = h.openPrivate(host)
+		if err != nil {
+			return err
 		}
-	}), ReadHeaderTimeout: 8 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32768}
-	go func() { _ = srv.Serve(tls.NewListener(ln, cfg)); _ = srv.Close() }()
+	}
+	next := h.data
+	next.Auto, next.LANHost, next.LANPort = auto, host, ln.Addr().(*net.TCPAddr).Port
+	if !auto && h.data.Auto && len(next.Peers) != 0 {
+		next.Private = true
+	}
+	if next.Auto != h.data.Auto || next.LANHost != h.data.LANHost || next.LANPort != h.data.LANPort {
+		if err := h.save(next); err != nil {
+			if created {
+				ln.Close()
+			}
+			return err
+		}
+	}
+	if old := h.lan.links[path]; old != nil && old != ln {
+		h.dropPath(path)
+	}
+	h.lan.links[path], h.lan.listener = ln, ln
+	h.lan.checks = nil
+	h.lan.problem = ""
+	// listen is also used by "换一个码". Retire that invitation before
+	// replacing the listener so reconcile cannot close the new address.
+	if h.lan.code != "" {
+		h.clearInvite()
+	}
+	h.reconcile(ips)
+	h.checkSoon()
 	return nil
 }
 
-func (h *Hub) endInvite() {
+func (h *Hub) clearInvite() {
 	h.lan.until = time.Time{}
-	h.lan.code, h.lan.qr = "", ""
+	h.lan.qrRoutes = pairing.Routes{}
+	h.lan.code, h.lan.qr, h.lan.legacyQR = "", "", ""
 	for key, q := range h.pending {
 		if q.LAN {
 			delete(h.pending, key)
 		}
 	}
+}
+
+func (h *Hub) endInvite() {
+	h.clearInvite()
 	if !h.hasLANPeer() {
 		h.closeNetwork()
 	}
 }
 
-func (h *Hub) invite(host string) error {
-	if err := h.listen(host); err != nil {
+func (h *Hub) invite(host string, auto bool) error {
+	if err := h.listen(host, auto); err != nil {
 		return err
 	}
 	code, err := pairing.Invite(h.lan.listener.Addr().(*net.TCPAddr).AddrPort(), pairing.Code())
@@ -295,12 +354,9 @@ func (h *Hub) invite(host string) error {
 	if err != nil {
 		return err
 	}
-	for key, q := range h.pending {
-		if q.LAN {
-			delete(h.pending, key)
-		}
-	}
-	h.lan.code, h.lan.qr = code, base64.StdEncoding.EncodeToString(png)
+	h.lan.code, h.lan.qr, h.lan.legacyQR = code, base64.StdEncoding.EncodeToString(png), ""
+	h.lan.qrRoutes = pairing.Routes{}
+	h.updateQR()
 	h.lan.until = time.Now().Add(3 * time.Minute)
 	time.AfterFunc(3*time.Minute, func() {
 		h.Lock()
@@ -310,6 +366,32 @@ func (h *Hub) invite(host string) error {
 		}
 	})
 	return nil
+}
+
+// Alternate paths can become available while the user is scanning. The
+// typed code belongs to its original address and cannot silently change.
+func (h *Hub) updateQR() {
+	if h.lan.code == "" {
+		return
+	}
+	r := h.routes()
+	if r == h.lan.qrRoutes {
+		return
+	}
+	h.lan.qrRoutes = r
+	if h.lan.legacyQR != "" {
+		h.lan.qr, h.lan.legacyQR = h.lan.legacyQR, ""
+	}
+	if r.Relay == "" && (r.LAN == "" || r.Tailscale == "") {
+		return
+	}
+	payload, err := (pairing.MultiInvite{Code: h.lan.code, Pin: h.lan.pin, Routes: r}).QR()
+	if err != nil {
+		return
+	}
+	if alt, err := qrcode.Encode(payload, qrcode.Medium, 512); err == nil {
+		h.lan.legacyQR, h.lan.qr = h.lan.qr, base64.StdEncoding.EncodeToString(alt)
+	}
 }
 
 func (h *Hub) validInvite(code string) bool {
@@ -347,7 +429,9 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.last = time.Now()
-		if !h.validInvite(a.Code) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
+		viaRelay := pathOf(r) == pairing.Relay
+		match := viaRelay && h.data.Address != "" && a.Code == h.data.Code
+		if (!match && !h.validInvite(a.Code)) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
 			http.Error(w, "配对码错误或已过期", 403)
 			return
 		}
@@ -355,7 +439,11 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "请重新发起配对", 409)
 			return
 		}
-		q := h.request(Peer{ID: a.ID, Name: a.Name, LAN: true, Mobile: true}, "")
+		platform := "Android"
+		if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
+			platform = "iOS"
+		}
+		q := h.request(Peer{ID: a.ID, Name: a.Name, LAN: !match, Mobile: true, Relay: viaRelay, Platform: platform, Path: pathOf(r)}, "")
 		q.Verify = pairing.PhoneDigits(h.lan.pin, a.ID, q.Key)
 		h.pending[q.Key] = q
 		state = phoneReply{"pending", q.Key, h.name}
@@ -386,11 +474,21 @@ func (h *Hub) workbench(w http.ResponseWriter, r *http.Request) {
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer "))))
 	h.Lock()
 	p, ok := h.data.Peers[id]
-	if !ok || !p.Mobile || h.lan.listener == nil {
+	if !ok || !p.Mobile || h.lan.app == nil || (h.lan.listener == nil && pathOf(r) != pairing.Relay && len(h.lan.links) == 0) {
 		h.Unlock()
 		http.Error(w, "配对已撤销，请重新配对", 401)
 		return
 	}
+	if r.URL.Path == "/link/routes" && r.Method == http.MethodGet {
+		routes := h.routes()
+		h.markUse(id, pathOf(r), false)
+		h.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(routes)
+		return
+	}
+	h.markUse(id, pathOf(r), true)
 	ctx, cancel := context.WithCancel(r.Context())
 	if h.lan.requests[id] == nil {
 		h.lan.requests[id] = map[*http.Request]context.CancelFunc{}

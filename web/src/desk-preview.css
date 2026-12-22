@@ -39,6 +39,9 @@
 .desk-tools { margin-left:auto; }
 .desk-tools > button { display:grid; place-items:center; min-width:36px; min-height:36px; }
 .desk-tools .desk-trigger { display:flex; }
+.desk-tools .has-draft { position: relative; }
+.desk-tools .has-draft::after { content:""; position:absolute; right:6px; top:6px; width:7px; height:7px; background:var(--accent); border-radius:50%; }
+.desk-summary a { color:var(--accent); text-decoration:underline; text-underline-offset:4px; font-weight:600; }
 .desk-v2 .home-scroll { padding:26px var(--desk-pad); }
 .desk-v2 .home-scroll > :is(.desk-landscape,.home-grid,.desk-switch,.notice),.desk-v2 .home-ask {
   max-width:var(--desk-width); margin-inline:auto;
@@ -80,6 +83,9 @@
   .desk-v2 .desk-landscape { padding:19px 16px; }
   .desk-top { padding:6px 14px; min-height:54px; gap:6px; }
   .desk-tools { gap:2px; }
+  .desk-tools > button { min-width:44px; min-height:44px; }
+  .desk-summary { flex-wrap:wrap; }
+  .desk-summary a { display:flex; align-items:center; min-height:44px; }
   .desk-tools .desk-trigger { padding:0 7px; font-size:12px; gap:5px; }
   .desk-v2 .desk-meta,.desk-summary { font-size:12px; gap:5px; }
   .desk-switch { margin-block:8px 12px; }

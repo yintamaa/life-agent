@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yintamaa/life-agent/pkg/configedit"
+	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
 func TestPhoneHandlerPrivileges(t *testing.T) {
@@ -60,6 +61,26 @@ func TestPhoneHandlerPrivileges(t *testing.T) {
 	s.Handler().ServeHTTP(w, r)
 	if w.Code != 403 && w.Code != 401 {
 		t.Fatalf("browser-supplied identity granted permissions: %d", w.Code)
+	}
+}
+
+func TestDeviceInfoIncludesReadOnlyConnectionSummary(t *testing.T) {
+	s, _, _ := setup(t)
+	s.ConnectionChecks = func() []pairing.Check {
+		return []pairing.Check{
+			{Kind: pairing.LAN, State: "online", LatencyMS: 4},
+			{Kind: pairing.Tailscale, State: "idle"},
+			{Kind: pairing.Relay, State: "unconfigured"},
+		}
+	}
+	req := httptest.NewRequest("GET", "https://remote.example.org/api/device/info", nil)
+	w := httptest.NewRecorder()
+	s.PhoneHandler()(false, w, req)
+	body := w.Body.String()
+	for _, expected := range []string{`"checks":[`, `"Kind":"lan"`, `"LatencyMS":4`, `"Kind":"tailscale"`, `"Kind":"relay"`, `"pairing":false`} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("expected %s in %s", expected, body)
+		}
 	}
 }
 
