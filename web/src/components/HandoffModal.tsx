@@ -1,5 +1,5 @@
 import { sendOnEnter } from "../packages/composer";
-import { ActionDialog } from "../packages/controls";
+import { ActionDialog, useQueryRecovery } from "../packages/controls";
 import { Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ModelPicker, type ModelCatalog } from "../packages/model-picker";
@@ -7,7 +7,7 @@ import { api, ApiError, isMock, newOpKey, req } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
-import type { AgentPreset, Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
+import type { Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
 
 type Attempt = { intent: string; key: string };
 // Tab memory only. Do not mix message, personal or changed team contexts.
@@ -34,7 +34,13 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const selected = saved.find((s) => s.id === selectedID);
   const flow = selected?.kind === "workflow";
   const [nodes, setNodes] = useState<NodeStatus[] | null>(null);
-  const [presets, setPresets] = useState<AgentPreset[] | null>(null);
+  const presetQuery = useQueryRecovery(newSession ? null : "agents", api.agents, 0, () => 0);
+  // A late retry must not insert target cards above a workspace being touched.
+  const [collapsed, setCollapsed] = useState(false);
+  const presets = collapsed ? undefined : presetQuery.data;
+  const goal = useRef<HTMLTextAreaElement>(null);
+  const workspaceSelect = useRef<HTMLSelectElement>(null);
+  const presetList = useRef<HTMLDivElement>(null);
   const [loadErr, setLoadErr] = useState("");
   const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
     ? JSON.stringify([template.id, template.agent, template.members]) : "";
@@ -76,12 +82,11 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
     if (!newSession && (!template || template.kind === "workflow")) {
       api.templates().then((items) => setSaved(personalID ? items.filter(item => item.kind === "team") : template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
     }
-    if (!newSession) api.agents().then(setPresets).catch(() => setPresets([]));
   }, [template, personalID, newSession]);
 
-  // Default: first available preset, otherwise custom.
+  // Only a successful list may supply a default. Keep an explicit fallback on retry.
   useEffect(() => {
-    if (choice || presets === null) return;
+    if (choice || !presets) return;
     setChoice(presets.find((p) => p.available)?.name ?? CUSTOM);
   }, [presets, choice]);
 
@@ -106,6 +111,14 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   }, [team, choice, presets]);
   const custom = choice === CUSTOM && !team;
   const preset = presets?.find((p) => p.name === choice);
+  useLayoutEffect(() => {
+    if (selected || newSession || !choice) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== submitButton.current?.closest("dialog")) return;
+    const workspace = workspaceSelect.current;
+    const checked = presetList.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled');
+    (custom && workspace && !workspace.disabled ? workspace : checked ?? goal.current)?.focus();
+  }, [choice, custom, selected, newSession, presets]);
   const effRuntime = custom ? runtime : preset?.runtime;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
   const ready = selected ? !wrongSource : custom ? !!chosen && runtimes.some(r => r.name === runtime) : !!preset?.available;
@@ -156,7 +169,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
   const title = newSession ? "新建会话" : template ? template.name : conv ? "交给 Agent" : "新建任务";
   const recipient = selected?.name || (custom ? [RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
-  const display = (id?: string) => presets?.find(p => p.name === id)?.title || id;
+  const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   return (
     <ActionDialog className="handoff" title={title} busy={busy} onDismiss={dismiss}>
         <div className="handoff-head">
@@ -166,7 +179,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
         </div>
         <div className="handoff-body">
           {personalID && <small className="muted">确认后创建关联任务。只发送下方指令，待办由你手动完成。</small>}
-          <textarea data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
+          <textarea ref={goal} data-initial-focus aria-label="任务目标" readOnly={busy} rows={4} value={instruction} onChange={(e) => setInstruction(e.target.value)}
             placeholder={newSession ? "输入第一条消息…" : selected?.kind === "team" ? "希望团队完成什么？写下目标和验收要求…" : flow ? "本次运行的目标或补充信息（可选）" : conv ? "帮我排查这个告警 / 按群里的需求改代码并起草回复" : "要 Agent 做什么？例如：给 README 补一段快速开始"}
             title={flow ? undefined : "Enter 提交，Shift+Enter 换行"}
             onKeyDown={e => { if (!flow || e.metaKey || e.ctrlKey) sendOnEnter(e, submit); }} />
@@ -189,6 +202,23 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
                   : "各次派活共享上下文，跨渠道派活前请确认信息可以共享。"}</>
               : <ol className="library-steps">{selected.steps?.map((s, i) => <li key={i}><StepSummary step={s} teams={saved} /></li>)}</ol>}
           </div>}
+          {!newSession && !selected && !presets && (
+            <div>
+              <span role="status">{presetQuery.busy ? "正在读取 Agent 预设…" :
+                presetQuery.data ? (presetQuery.data.length ? "预设已恢复，仍用自定义" : "暂无预设，仍用自定义") :
+                `预设读取失败（第 ${presetQuery.failures} 次）${custom ? "，仍用自定义" : ""}`}</span>
+              {(presetQuery.error || collapsed) && <div>
+                {presetQuery.data ? <button type="button" className="btn btn-ghost" disabled={busy || !presetQuery.data.length}
+                  onClick={() => setCollapsed(false)}>展开预设</button> :
+                <button type="button" className="btn btn-ghost" disabled={busy}
+                  aria-disabled={presetQuery.busy} onClick={() => { if (!presetQuery.busy) void presetQuery.retry(); }}>
+                  {presetQuery.busy ? "重试中…" : "重试预设"}
+                </button>}
+                {!custom && <button type="button" className="btn btn-quiet" disabled={busy || noNode}
+                  onClick={() => { setCollapsed(true); setChoice(CUSTOM); }}>改用自定义</button>}
+              </div>}
+            </div>
+          )}
           {!newSession && !selected && presets && presets.length > 1 && (
             <div className="team-toggle">
               <label className="team-switch">
@@ -207,7 +237,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
 
           {!selected && presets && presets.length > 0 && team && <div className="preset-caption">谁来当主 Agent（在它的机器上调研、拆解）</div>}
           {!selected && presets && presets.length > 0 && (
-            <div className="preset-list" role="radiogroup" aria-label="Agent">
+            <div ref={presetList} className="preset-list" role="radiogroup" aria-label="Agent">
               {presets.map((p) => (
                 <button key={p.name} role="radio" aria-checked={choice === p.name} disabled={busy || !p.available}
                   className={`preset${choice === p.name ? " is-on" : ""}`} onClick={() => setChoice(p.name)}
@@ -233,7 +263,7 @@ export function HandoffModal({ newSession, personalID, initialInstruction, conv,
                 <>
                   <label>
                     <span>节点 / 工作区</span>
-                    <select value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
+                    <select ref={workspaceSelect} value={target} onChange={(e) => { setModel(""); setTarget(e.target.value); }} disabled={busy || noNode}>
                       {noNode && <option>没有在线节点</option>}
                       {options.map((o) => <option key={o.key} value={o.key}>{o.node.name} / {o.ws.name}</option>)}
                     </select>
