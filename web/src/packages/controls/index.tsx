@@ -43,6 +43,22 @@ export function ActionDialog({ title, busy, onDismiss, children, className = "" 
 }
 
 export { useQueryRecovery } from "./useQueryRecovery";
+export {
+  planRailFocus,
+  resolveSearchOrigin,
+  resolveSessionOpen,
+  shouldBlockGlobalSearch,
+  type FocusGroupSnapshot,
+  type GlobalSearchGuard,
+  type RailFocusTarget,
+  type RailMutation,
+  type RailMutationKind,
+  type SearchOriginState,
+  type SearchRequest,
+  type SessionEntrySource,
+  type SessionOpenAction,
+  type SessionOpenInput,
+} from "./sessionLocator";
 
 export function QueryField({ input, label, placeholder, value, onChange, className }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder: string; value: string;

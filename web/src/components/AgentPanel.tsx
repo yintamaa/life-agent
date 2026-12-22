@@ -1,5 +1,5 @@
 import { ArrowLeft, Maximize2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import type { OutsideSession } from "../types";
@@ -8,11 +8,12 @@ import { TaskDetail } from "./TaskDetail";
 import { PanelResize } from "./PanelResize";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusToken, onClose, onOpenFull, onOpen, agentTitles, outside }: {
   full: boolean;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
   taskId: string;
+  focusToken?: number;
   onClose: () => void;
   onOpenFull: (id: string) => void;
   /** switch the panel to another task (e.g. a team lead's subtask) */
@@ -22,7 +23,12 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   outside?: OutsideSession[] | null;
 }) {
   const ext = parseOutsideKey(taskId);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (!focusToken) return;
+    panelRef.current?.focus({ preventScroll: true });
+  }, [focusToken]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); });
@@ -43,7 +49,7 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
   return (
     <>
       {!full && <div className="agent-panel-scrim" onClick={onClose} aria-hidden />}
-      <div className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
+      <div ref={panelRef} tabIndex={-1} className={full ? "main session-page" : "agent-panel"} role={full ? "main" : "complementary"}
         aria-label={full ? "会话" : "Agent 实时过程"}>
         {full ? (
           <button className="session-back icon-btn" aria-label="返回" title="返回" onClick={onClose}><ArrowLeft size={18}/></button>

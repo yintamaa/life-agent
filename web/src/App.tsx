@@ -1,6 +1,13 @@
 import { readPreferences } from "./packages/preferences";
 import { SettingsPage } from "./components/SettingsPage";
-import { ActionDialog } from "./packages/controls";
+import {
+  ActionDialog,
+  resolveSessionOpen,
+  shouldBlockGlobalSearch,
+  type SearchRequest,
+  type SessionEntrySource,
+} from "./packages/controls";
+import type { OriginFilter } from "./packages/origin";
 import { Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, subscribe } from "./api";
@@ -53,7 +60,10 @@ const parseHash = () => {
 export default function App() {
   const [preferences, setPreferences] = useState(() => readPreferences(pages));
   const [hash, setHash] = useState(parseHash);
-  const [search, setSearch] = useState<"消息" | SessionFilter | null>(null);
+  const [search, setSearch] = useState<SearchRequest<SessionFilter, OriginFilter> | null>(null);
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  const [panelFocus, setPanelFocus] = useState<{ id: string; token: number } | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
@@ -109,8 +119,13 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
-        setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
+        if (shouldBlockGlobalSearch({
+          searchOpen: searchRef.current !== null,
+          handoffOpen: !!handoff,
+          busyNewSession: !!document.querySelector('.new-session[aria-busy="true"]'),
+          otherModalOpen: !!document.querySelector('dialog[open]:not(.session-search), .modal-scrim'),
+        })) return;
+        setSearch(o => o ? null : { mode: (parseHash().route || preferences.start) === "messages" ? "消息" : "最近" });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -150,12 +165,27 @@ export default function App() {
     params.set("agent", id);
     visit(`#/${route}?${params}`);
   };
-  // Rows in the rail and on Today mix independent sessions and delegated work.
-  const openRow = (id: string) => {
-    if (id === peek) return closeDetail();
+  // Rows in the rail, on Today, and in Search share open/preview semantics except
+  // only clicking an already-previewed row in the rail toggles it closed.
+  const openSession = (source: SessionEntrySource, id: string) => {
     const task = taskFeed.tasks.find(t => t.id === id);
-    if (task?.parent_id || task?.team?.role === "note" || task?.team?.role === "sub") openPreview(id);
-    else openFull(id);
+    const subordinate = !!(task?.parent_id || task?.team?.role === "note" || task?.team?.role === "sub");
+    const action = resolveSessionOpen({
+      id,
+      source,
+      currentFull: session,
+      currentPreview: peek,
+      subordinate,
+    });
+    if (action.kind === "close-preview") return closeDetail();
+    if (action.kind === "open-preview") openPreview(action.id);
+    else if (action.kind === "open-full") openFull(action.id);
+    if (source === "search" || action.kind === "focus-preview" || action.kind === "focus-full") {
+      setPanelFocus(prev => ({ id: action.id, token: (prev?.token ?? 0) + 1 }));
+    }
+  };
+  const openSearch = (next: SessionFilter | SearchRequest<SessionFilter, OriginFilter>) => {
+    setSearch(typeof next === "string" ? { mode: next } : next);
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
@@ -185,11 +215,11 @@ export default function App() {
   const currentExtra = extra.find(tab => tab.key === route);
   const extraBadge = extra.reduce((sum, tab) => sum + tab.badge, 0);
   const newSession = () => { setSearch(null); setMore(false); visit("#/new"); };
-  const showSearch = () => setSearch(route === "messages" ? "消息" : "最近");
+  const showSearch = () => setSearch({ mode: route === "messages" ? "消息" : "最近" });
   return (
     <div className={`app${peek ? " has-panel" : ""}`}>
       <Sidebar groupSize={preferences.groupSize} active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
-        sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
+        sessions={sessions} onSessions={openSearch} onNewSession={newSession} peek={peek ?? session} onPeek={id => openSession("rail", id)}
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "new" ? (
@@ -204,8 +234,8 @@ export default function App() {
           <SettingsPage pages={pages} value={preferences} onChange={setPreferences}/>
         ) : route === "today" ? (
           <HomePage counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
-            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
-            onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
+            tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={openSearch}
+            onOpenTask={openFull} onPeek={id => openSession("home", id)} onNavigate={navigate} />
         ) : route === "personal" ? (
           <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
@@ -228,6 +258,7 @@ export default function App() {
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
         <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
+          focusToken={panelFocus?.id === id ? panelFocus.token : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles} outside={outside} />
       ))}
       <nav className="tabbar" aria-label="主导航">
@@ -241,7 +272,7 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => setSearch("最近")}>
+        <button className={`tabbar-item${session || route === "new" ? " is-active" : ""}`} onClick={() => setSearch({ mode: "最近" })}>
           <span className="tabbar-icon"><Search size={20} strokeWidth={1.8} /></span>
           <span>会话</span>
         </button>
@@ -256,12 +287,13 @@ export default function App() {
           <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => { setMore(false); navigate(key); }}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
           </button>)}
-          <button onClick={() => { setMore(false); setSearch("消息"); }}><Search size={19}/>搜索消息</button>
+          <button onClick={() => { setMore(false); setSearch({ mode: "消息" }); }}><Search size={19}/>搜索消息</button>
         </nav>
         <button className="rail-create" onClick={newSession}><Plus size={18}/>新建会话</button>
       </ActionDialog>}
-      {search && <SearchModal onNew={newSession} mode={search} setMode={setSearch} sessions={sessions} selected={peek ?? session}
-        onOpen={id => { setSearch(null); openRow(id); }}
+      {search && <SearchModal onNew={newSession} mode={search.mode} originOverride={search.originOverride} sourceLabel={search.sourceLabel}
+        setMode={mode => setSearch(prev => prev ? { ...prev, mode } : { mode })} sessions={sessions} selected={peek ?? session}
+        onOpen={id => { setSearch(null); openSession("search", id); }}
         onClose={() => setSearch(null)}
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />}

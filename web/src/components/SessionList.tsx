@@ -1,8 +1,14 @@
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Folder, ListTree, Pencil, Pin, PinOff, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dirName, isLiveAgent } from "../lib/agents";
+import {
+  planRailFocus,
+  resolveSearchOrigin,
+  type RailFocusTarget,
+  type RailMutationKind,
+} from "../packages/controls";
 import { useStableCursor } from "../packages/controls/useStableCursor";
-import { OriginSwitch, originLabels } from "../packages/origin";
+import { byOrigin, OriginSwitch, originLabels, type OriginFilter } from "../packages/origin";
 import { canHide, filters, filterSessions, groupSessions, sessionView, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
@@ -15,7 +21,11 @@ interface ListProps {
   open: (id: string) => void;
 }
 
-function SessionRow({ sessions, item, selected, open, compact }: ListProps & { item: SessionEntry; compact?: boolean }) {
+function SessionRow({ sessions, item, selected, open, compact, onMutate }: ListProps & {
+  item: SessionEntry;
+  compact?: boolean;
+  onMutate?: (kind: RailMutationKind, item: SessionEntry) => void;
+}) {
   const [actions, setActions] = useState<"menu" | "name" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
@@ -23,11 +33,11 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   const location = [project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
   const meta = [item.meta, item.path].filter(Boolean).join(" · ");
-  function close() {
+  function close(managedFocus = false) {
     setActions(null);
-    trigger.current?.focus({ preventScroll: true });
+    if (!managedFocus) trigger.current?.focus({ preventScroll: true });
   }
-  return <div className={"session-row" + (compact ? " compact" : "")}
+  return <div className={"session-row" + (compact ? " compact" : "")} data-session-id={item.id}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setActions(null); }}
     onMouseDown={e => {
       // Safari does not focus buttons on mouse down. Keep inline actions mounted until click.
@@ -48,12 +58,21 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
     </button>
     {actions === "menu" && <div className="session-controls">
       {item.hidden ? <button onClick={() => { sessions.update(item.id, { hiddenAt: undefined }); close(); }}><Eye size={13}/>恢复显示</button> : <>
-        <button onClick={() => { sessions.update(item.id, { pinned: !item.pinned }); close(); }}>
+        <button onClick={() => {
+          const kind: RailMutationKind = item.pinned ? "unpin" : "pin";
+          onMutate?.(kind, item);
+          sessions.update(item.id, { pinned: !item.pinned });
+          close(!!onMutate);
+        }}>
           {item.pinned ? <><PinOff size={13}/>取消置顶</> : <><Pin size={13}/>置顶</>}
         </button>
         <button onClick={() => setActions("name")}><Pencil size={13}/>改名</button>
         {canHide(item) && <button title="在此浏览器隐藏，有新活动时重新显示"
-          onClick={() => { sessions.update(item.id, { hiddenAt: item.updatedAt, pinned: false }); close(); }}>
+          onClick={() => {
+            onMutate?.("hide", item);
+            sessions.update(item.id, { hiddenAt: item.updatedAt, pinned: false });
+            close(!!onMutate);
+          }}>
           <EyeOff size={13}/>隐藏</button>}
       </>}
     </div>}
@@ -71,24 +90,36 @@ function SessionRow({ sessions, item, selected, open, compact }: ListProps & { i
   </div>;
 }
 
-function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize: number; group: SessionGroup; first: boolean }) {
+function RailGroup({ pageSize, group, first, focusTargetId, onGroupMutate, ...props }: ListProps & {
+  pageSize: number;
+  group: SessionGroup;
+  first: boolean;
+  focusTargetId?: string;
+  onGroupMutate?: (kind: RailMutationKind, item: SessionEntry, groupKey: string, visibleIds: string[]) => void;
+}) {
   const { items, key, name, detail } = group;
   const live = items.filter(a => isLiveAgent(a.state)).length;
   const needs = items.filter(a => a.state === "needs").length;
   const index = items.findIndex(a => a.id === props.selected);
+  const focusIndex = focusTargetId ? items.findIndex(a => a.id === focusTargetId) : -1;
   const [collapsed, fold] = useState<boolean>();
-  const folded = collapsed ?? (key === "history" || (!!detail && !live && !first));
+  const folded = focusIndex >= 0 ? false : (collapsed ?? (key === "history" || (!!detail && !live && !first)));
   const [limit, setLimit] = useState(pageSize);
   const active = key !== "history" && index >= 0 ? props.selected : null;
   useEffect(() => {
     if (active) fold(false);
   }, [active]);
+  useLayoutEffect(() => {
+    if (focusIndex >= 0) fold(false);
+  }, [focusIndex]);
   const visible = items.slice(0, limit);
   // Opening an older result must not mount hundreds of rows to reach it.
   if (index >= limit) visible.push(items[index]);
+  if (focusIndex >= limit && focusIndex !== index) visible.push(items[focusIndex]);
+  const visibleIds = visible.map(a => a.id);
   const Icon = key === "pins" ? Pin : key.startsWith("team:") ? ListTree : detail ? Folder : null;
   return <section className={key === "history" ? "session-history" : ""}>
-    <button className="rail-agents-title" aria-expanded={!folded} title={detail} onClick={() => {
+    <button className="rail-agents-title" data-group-key={key} aria-expanded={!folded} title={detail} onClick={() => {
       fold(!folded); setLimit(pageSize);
     }}>
       <ChevronRight size={13} className={"nav-chev" + (folded ? "" : " is-open")} aria-hidden />
@@ -98,7 +129,8 @@ function RailGroup({ pageSize, group, first, ...props }: ListProps & { pageSize:
       </span>
     </button>
     {!folded && <div className="rail-agents-list">
-      {visible.map(item => <SessionRow key={item.id} {...props} item={item} compact />)}
+      {visible.map(item => <SessionRow key={item.id} {...props} item={item} compact
+        onMutate={onGroupMutate ? (kind, target) => onGroupMutate(kind, target, key, visibleIds) : undefined} />)}
       {(items.length > visible.length || limit > pageSize) && <div className="session-more">
         {items.length > visible.length && <button className="rail-agents-more" onClick={() => setLimit(limit + pageSize)}>
           更多 · 剩 {items.length - visible.length} 条</button>}
@@ -113,16 +145,50 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
   const now = useNow(view === "recent", 60000);
   const groups = useMemo(() => groupSessions(entries, view, false, now), [entries, view, now]);
   const rail = useRef<HTMLElement>(null);
+  const searchBtn = useRef<HTMLButtonElement>(null);
+  const [pendingFocus, setPendingFocus] = useState<RailFocusTarget | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const selectedGroup = groups.find(g => g.items.some(a => a.id === props.selected))?.key;
   useEffect(() => {
     if (!selectedGroup) return;
     const id = requestAnimationFrame(() => rail.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(id);
   }, [props.selected, selectedGroup, view]);
+  useLayoutEffect(() => {
+    if (!pendingFocus || !rail.current) return;
+    let target: HTMLElement | null = null;
+    if (pendingFocus.kind === "action" || pendingFocus.kind === "row") {
+      const row = Array.from(rail.current.querySelectorAll<HTMLElement>("[data-session-id]"))
+        .find(el => el.dataset.sessionId === pendingFocus.id);
+      target = row?.querySelector<HTMLElement>(pendingFocus.kind === "action" ? ".session-actions" : ".agent-row") ?? null;
+    } else if (pendingFocus.kind === "group") {
+      target = Array.from(rail.current.querySelectorAll<HTMLElement>("[data-group-key]"))
+        .find(el => el.dataset.groupKey === pendingFocus.key) ?? null;
+    }
+    if (!target) target = searchBtn.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+    setPendingFocus(null);
+  }, [pendingFocus, groups]);
+  function handleGroupMutate(kind: RailMutationKind, item: SessionEntry, groupKey: string, visibleIds: string[]) {
+    const snapshots = groups.map(g => ({
+      key: g.key,
+      visibleIds: g.key === groupKey ? visibleIds : g.items.slice(0, pageSize).map(a => a.id),
+    }));
+    setPendingFocus(planRailFocus(snapshots, { kind, id: item.id, groupKey }));
+    setAnnouncement(
+      kind === "pin" ? `已置顶「${item.title}」`
+        : kind === "unpin" ? `已取消置顶「${item.title}」`
+        : `已隐藏「${item.title}」，可在已隐藏会话中恢复`,
+    );
+  }
+  const focusTargetId = pendingFocus && (pendingFocus.kind === "action" || pendingFocus.kind === "row")
+    ? pendingFocus.id
+    : undefined;
   return <section ref={rail} className="rail-agents" aria-label="Agent 会话">
     <button aria-label="新建会话" className="rail-create" onClick={onNewSession}><Plus size={17}/>新建会话</button>
     <div className="session-tools">
-      <button title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
+      <button ref={searchBtn} title="搜索与整理会话" onClick={() => search("最近")}><Search size={14}/>查找会话</button>
       <select className="session-view" aria-label="会话排列方式" value={view}
         title="按会话更新时间或所属项目浏览" onChange={e => setView(sessionView(e.target.value))}>
         <option value="recent">最近活动</option>
@@ -131,23 +197,37 @@ export function SessionRail({ pageSize, search, onNewSession, ...props }: ListPr
 
     </div>
     <OriginSwitch label="会话来源" value={props.sessions.origin} onChange={props.sessions.setOrigin} />
+    <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
     {!entries.length && <small className="muted">{props.sessions.origin === "all" ? "暂无会话" : `暂无${originLabels[props.sessions.origin]}的会话`}</small>}
     {temporary && <small>偏好仅在本标签页生效</small>}
-    {groups.map((group, i) => <RailGroup pageSize={pageSize} key={pageSize + props.sessions.origin + view + group.key} first={i === 0} group={group} {...props} />)}
+    {groups.map((group, i) => <RailGroup pageSize={pageSize} key={pageSize + props.sessions.origin + view + group.key} first={i === 0} group={group}
+      focusTargetId={focusTargetId} onGroupMutate={handleGroupMutate} {...props} />)}
     {entries.some(a => a.hidden) && <button className="rail-agents-more" onClick={() => search("已隐藏")}>管理已隐藏会话</button>}
   </section>;
 }
 
-export function SessionPicker({ initial, ...props }: ListProps & { initial: SessionFilter }) {
+export function SessionPicker({ initial, originOverride, sourceLabel, ...props }: ListProps & {
+  initial: SessionFilter;
+  originOverride?: OriginFilter;
+  sourceLabel?: string;
+}) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(initial);
+  const [localOrigin, setLocalOrigin] = useState<OriginFilter | undefined>(originOverride);
   const targetLabel = useId();
   const scrollRequested = useRef(false);
   const [limit, setLimit] = useState(30);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<Pick<SessionGroup, "key" | "name">>();
-  const { entries, view } = props.sessions;
+  const { view } = props.sessions;
+  const originState = resolveSearchOrigin(props.sessions.origin, originOverride, localOrigin);
+  const entries = useMemo(
+    () => (originState.effectiveOrigin === props.sessions.origin
+      ? props.sessions.entries
+      : byOrigin(props.sessions.allEntries, originState.effectiveOrigin)),
+    [originState.effectiveOrigin, props.sessions.origin, props.sessions.entries, props.sessions.allEntries],
+  );
   const now = useNow(view === "recent", 60000);
   const groups = useMemo(() => groupSessions(filterSessions(entries, filter, ""), "projects", true), [entries, filter]);
   const selectedGroup = groups.find(g => g.key === scope?.key);
@@ -197,7 +277,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
           if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (e.key === "Enter") {
             e.preventDefault();
-            if (target) props.open(target.id);
+            if (!e.repeat && target) props.open(target.id);
           }
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -217,9 +297,17 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         }}/>
     </div>
     <div className="session-filters">
-      <OriginSwitch label="搜索来源" value={props.sessions.origin} onChange={next => {
-        props.sessions.setOrigin(next); setScope(undefined); reset(); input.current?.focus();
+      <OriginSwitch label="搜索来源" value={originState.effectiveOrigin} onChange={next => {
+        if (originState.scoped) setLocalOrigin(next);
+        else props.sessions.setOrigin(next);
+        setScope(undefined); reset(); input.current?.focus();
       }} />
+      {originState.diverged && <div className="session-scope-note" role="status">
+        <span>仅本次搜索按「{originLabels[originState.effectiveOrigin]}」查看{sourceLabel ? `（${sourceLabel}）` : ""} · 侧栏仍为「{originLabels[props.sessions.origin]}」</span>
+        <button type="button" className="btn btn-quiet btn-sm" onClick={() => {
+          setLocalOrigin(props.sessions.origin); setScope(undefined); reset(); input.current?.focus();
+        }}>切回「{originLabels[props.sessions.origin]}」</button>
+      </div>}
       {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => {
         setFilter(f); reset(); input.current?.focus();
       }}>{f}</button>)}

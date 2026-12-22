@@ -1,6 +1,7 @@
 import { Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { QueryFeedback, useQueryRecovery } from "../packages/controls";
+import type { OriginFilter } from "../packages/origin";
 import { api } from "../api";
 import { PlatformMark } from "../platform";
 import { listTime } from "../lib/time";
@@ -11,9 +12,11 @@ import { SessionPicker } from "./SessionList";
 
 type Mode = "消息" | SessionFilter;
 
-export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, selected, onOpen }: {
+export function SearchModal({ onNew, mode, originOverride, sourceLabel, setMode, onClose, onPick, sessions, selected, onOpen }: {
   onNew: () => void;
   mode: Mode;
+  originOverride?: OriginFilter;
+  sourceLabel?: string;
   setMode: (mode: Mode) => void;
   onClose: () => void;
   onPick: (h: SearchHit) => void;
@@ -22,6 +25,8 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
   onOpen: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const lastSessionMode = useRef<SessionFilter>(mode === "消息" ? "最近" : mode);
+  if (mode !== "消息") lastSessionMode.current = mode;
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -34,13 +39,13 @@ export function SearchModal({ onNew, mode, setMode, onClose, onPick, sessions, s
     }}
     onCancel={onClose} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="session-tabs">
-      <button aria-pressed={mode !== "消息"} onClick={() => setMode("最近")}>会话</button>
+      <button aria-pressed={mode !== "消息"} onClick={() => { if (mode === "消息") setMode(lastSessionMode.current); }}>会话</button>
       <button aria-pressed={mode === "消息"} onClick={() => setMode("消息")}>消息</button>
       <button className="picker-create" onClick={onNew}><Plus size={15}/>新建会话</button>
       <button aria-label="关闭搜索" title="关闭 (Esc)" onClick={onClose}><X size={16}/></button>
     </div>
     {mode === "消息" ? <MessageSearch onPick={onPick}/> :
-      <SessionPicker initial={mode} sessions={sessions} selected={selected} open={onOpen}/>}
+      <SessionPicker initial={mode} originOverride={originOverride} sourceLabel={sourceLabel} sessions={sessions} selected={selected} open={onOpen}/>}
   </dialog>;
 }
 

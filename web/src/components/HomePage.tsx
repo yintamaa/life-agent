@@ -17,6 +17,8 @@ import { feishuPreview } from "./FeishuContent";
 import { summarizeCard } from "../lib/preview";
 import { Avatar } from "./Avatar";
 import { AgentRow } from "./AgentRow";
+import type { SearchRequest } from "../packages/controls";
+import type { OriginFilter } from "../packages/origin";
 import type { Sessions } from "./useSessions";
 import type { SessionFilter } from "../lib/sessionList";
 import { PushControl } from "./PushControl";
@@ -36,7 +38,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
   tasks: Task[];
   tasksState: "loading" | "ok" | "off" | "error";
   sessions: Sessions;
-  onSessions: (filter: SessionFilter) => void;
+  onSessions: (filter: SessionFilter | SearchRequest<SessionFilter, OriginFilter>) => void;
   onRefreshTasks: () => void;
   onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
@@ -343,7 +345,7 @@ export function HomePage({ counts, onCounts, onOpenConversation, onOpenTask, onP
                     {showIdle && idleOutside.map(a => <li key={a.id}><AgentRow a={a} onOpen={onPeek} /></li>)}
                   </ul>
                 )}
-              {past > 0 && <button className="ask-more" onClick={() => onSessions("历史")}>历史会话 · {past}<ChevronRight size={13}/></button>}
+              {past > 0 && <button className="ask-more" onClick={() => onSessions({ mode: "历史", originOverride: "manual", sourceLabel: "首页历史会话" })}>历史会话 · {past}<ChevronRight size={13}/></button>}
             </section>
 
             <section aria-labelledby="h-src">
