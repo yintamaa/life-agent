@@ -181,7 +181,9 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;
+        const decisionOpen = Array.from(document.querySelectorAll('[data-decision-guard="open"]'))
+          .some((el) => !el.closest("[hidden]"));
+        if (handoff || decisionOpen || document.querySelector('.new-session[aria-busy="true"]')) return;
         if (history.state?.sessionPicker) return history.back();
         setSearch(o => o ? null : (parseHash().route || preferences.start) === "messages" ? "消息" : "最近");
       }
@@ -329,8 +331,14 @@ export default function App() {
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
-            onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
+          <AssistantPage
+            resume={hash.params.get("topic") === "current"}
+            initialTab={hash.params.get("tab")}
+            focusNoteId={hash.params.get("note")}
+            onPeek={openPreview}
+            peek={peek}
+            onCountsChanged={() => api.counts().then(setCounts).catch(() => {})}
+          />
         ) : route === "messages" ? (
           <MessagesPage activity={{ items: workMessages(ts, outside ?? []), state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
               onRefresh: loadWork, onOpen: id => {

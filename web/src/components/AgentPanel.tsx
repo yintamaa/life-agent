@@ -1,6 +1,6 @@
 import { PairingLink } from "../packages/desk";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import type { OutsideSession } from "../types";
@@ -24,6 +24,23 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, onClose
 }) {
   const ext = parseOutsideKey(taskId);
   const [version, setVersion] = useState(0);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (full) return;
+    const prev = document.activeElement;
+    if (prev instanceof HTMLElement && !prev.closest(".agent-panel")) {
+      returnFocusRef.current = prev;
+    }
+    return () => {
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (target && target.isConnected) {
+        requestAnimationFrame(() => {
+          if (target.isConnected && document.activeElement === document.body) target.focus();
+        });
+      }
+    };
+  }, [full]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); });
