@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { createSubmissionGroup } from "../packages/composer/submission";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChevronDown } from "lucide-react";
 import { api, isMock, req } from "../api";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -16,9 +17,37 @@ const levels: Record<string, string> = {
   xhigh: "很高", max: "最高", ultra: "超高", persistent: "持续",
 };
 
-export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean) {
+const entry = createSubmissionGroup();
+export const assistantSubmissions = { today: entry(), chat: entry(), priority: entry() };
+
+// Keep an explicit model selection with its draft, only for the same main session.
+type Selection = { session: string; target: string; draft?: ModelChoice; typing: boolean };
+function modelDraft() {
+  let value: Selection | undefined;
+  const listeners = new Set<() => void>();
+  return {
+    snapshot: () => value,
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => { listeners.delete(notify); };
+    },
+    set(next?: Selection) {
+      value = next;
+      listeners.forEach(notify => notify());
+    },
+  };
+}
+const selections = { today: modelDraft(), chat: modelDraft() };
+
+export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections) {
   const active = state?.main?.runtime || state?.runtime;
-  const [target, pick] = useState("");
+  const store = selections[source];
+  const stored = useSyncExternalStore(store.subscribe, store.snapshot);
+  const session = JSON.stringify([state?.main?.id, active]);
+  const selected = stored?.session === session ? stored : undefined;
+  const { target = "", draft, typing = false } = selected ?? {};
+  const setDraft = (next: ModelChoice, manual = typing) =>
+    store.set({ session, target, draft: next, typing: manual });
   const runtime = target || active;
   const switching = !!state?.main && runtime !== active;
   const parked = state?.main?.team?.sessions?.[runtime ?? ""] ?? state?.main?.team?.parked;
@@ -28,8 +57,6 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const catalog = loaded?.runtime === runtime ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
-  const [draft, setDraft] = useState<ModelChoice>();
-  const [typing, setTyping] = useState(false);
   useEffect(() => {
     if (isMock() || !runtime) return;
     const controller = new AbortController();
@@ -41,10 +68,8 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
 
   // A different tab can change the active runtime while this page is open.
   useEffect(() => {
-    setDraft(undefined);
-    setTyping(false);
-    pick("");
-  }, [active, state?.main?.id]);
+    if (state && stored && stored.session !== session) store.set();
+  }, [state, stored, session, store]);
 
   const choice = draft ?? saved ?? defaults;
   const models = catalog?.models ?? [];
@@ -53,11 +78,11 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const efforts = current?.efforts ?? [...(runtime === "agy" ? ["none"] : []), "low", "medium", "high", "xhigh", "max"];
   const effort = catalog?.effort || current?.default_effort;
   const available = state?.runtimes && runtime ? state.runtimes.includes(runtime) : state?.agent_ready;
-  const incomplete = (runtime === "agy" && ((!catalog && !failed) || !!catalog?.verification_required)) || available === false || (manual && !choice.model.trim()) || (switching && locked);
+  const incomplete = !state || (runtime === "agy" && ((!catalog && !failed) || !!catalog?.verification_required)) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = isMock() ? null : <div className="assistant-models">
     {runtime && <label className="runtime-choice" title={locked ? "本轮结束后可以切换运行时" : "选择小刺运行时"}>
       <select aria-label="小刺运行时" value={runtime} disabled={busy || locked || !state?.runtimes?.length}
-        onChange={e => { pick(e.target.value); setDraft(undefined); setTyping(false); }}>
+        onChange={e => { store.set({ session, target: e.target.value, typing: false }); }}>
         {!state?.runtimes?.includes(runtime) && <option value={runtime} disabled>{RUNTIME_LABEL[runtime] ?? runtime} · 不可用</option>}
         {state?.runtimes?.map(id => <option key={id} value={id}>{RUNTIME_LABEL[id] ?? id}</option>)}
       </select><ChevronDown size={12}/>
@@ -67,8 +92,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
         <select aria-label="小刺模型" disabled={busy} value={manual ? custom : choice.model}
           onChange={e => {
             const id = e.target.value;
-            setTyping(id === custom);
-            setDraft({ model: id === custom ? "" : id, effort: "" });
+            setDraft({ model: id === custom ? "" : id, effort: "" }, id === custom);
           }}>
           <option value="">默认{catalog.default ? " · " + catalog.default : ""}</option>
           {models.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
@@ -93,9 +117,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   </div>;
   return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
     api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
-      pick("");
-      setDraft(undefined);
-      setTyping(false);
+      store.set();
       return task;
     }) };
 }

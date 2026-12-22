@@ -48,3 +48,8 @@
 .assistant-question { padding:8px; background:var(--surface-2); border-radius:8px; margin-block:4px; }
 .assistant-question span { flex:1 1 180px; overflow-wrap:anywhere; color:var(--text); font-size:14px; }
 .assistant-question button[aria-pressed=true] { color:var(--accent); }
+.home-ask button[aria-disabled="true"], .assistant-composer button[aria-disabled="true"] {
+  opacity: .6;
+  cursor: wait;
+}
+.assistant-composer [role="alert"], .home-note[role="alert"] { overflow-wrap: anywhere; }
