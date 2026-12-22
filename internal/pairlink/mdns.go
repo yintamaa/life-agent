@@ -40,10 +40,10 @@ func announcement(id string, ap netip.AddrPort, ttl uint32) ([]byte, error) {
 	return msg.Pack()
 }
 
-func readAnnouncement(data []byte, from netip.Addr) (pairing.Nearby, bool, bool) {
+func readAnnouncements(data []byte, from netip.Addr, report func(pairing.Nearby, bool)) {
 	var msg dnsmessage.Message
 	if len(data) > 1500 || msg.Unpack(data) != nil || !msg.Response || !msg.Authoritative {
-		return pairing.Nearby{}, false, false
+		return
 	}
 	for _, r := range append(msg.Answers, msg.Additionals...) {
 		srv, ok := r.Body.(*dnsmessage.SRVResource)
@@ -55,9 +55,10 @@ func readAnnouncement(data []byte, from netip.Addr) (pairing.Nearby, bool, bool)
 			continue
 		}
 		n, ok := pairing.Candidate(id, netip.AddrPortFrom(from, srv.Port), pairing.LAN)
-		return n, r.Header.TTL == 0, ok
+		if ok {
+			report(n, r.Header.TTL == 0)
+		}
 	}
-	return pairing.Nearby{}, false, false
 }
 
 func localLANs() map[netip.Addr]*net.Interface {

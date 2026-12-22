@@ -13,20 +13,30 @@ package pairlink
 #include <string.h>
 #include <arpa/inet.h>
 
+// DNSServiceProcessResult may deliver several callbacks before returning.
+// Preserve the batch, including removals, until Go processes each event.
+typedef struct {
+ uint32_t iface;
+ int added;
+ char name[64];
+} MokiEvent;
+
 typedef struct {
  DNSServiceRef ref;
  uint32_t iface;
- int added, port, ready;
- char name[64], ip[INET_ADDRSTRLEN];
+ int port, ready, count;
+ char ip[INET_ADDRSTRLEN];
+ MokiEvent events[64];
 } MokiService;
 
 static void browseResult(DNSServiceRef ref, DNSServiceFlags flags, uint32_t iface, DNSServiceErrorType err,
  const char *name, const char *type, const char *domain, void *context) {
  MokiService *s = context;
- if (err || strlen(name) >= sizeof(s->name)) return;
- strlcpy(s->name, name, sizeof(s->name));
- s->iface = iface;
- s->added = (flags & kDNSServiceFlagsAdd) != 0;
+ if (err || s->count >= 64 || strlen(name) >= sizeof(s->events[0].name)) return;
+ MokiEvent *e = &s->events[s->count++];
+ strlcpy(e->name, name, sizeof(e->name));
+ e->iface = iface;
+ e->added = (flags & kDNSServiceFlagsAdd) != 0;
  s->ready = 1;
 }
 
@@ -55,7 +65,7 @@ static int nextService(MokiService *s) {
  // invalidating the Bonjour subscription. Let Go check cancellation.
  if (result < 0 && errno == EINTR) return 0;
  if (result <= 0) return result;
- s->ready = 0;
+ s->ready = s->count = 0;
  if (DNSServiceProcessResult(s->ref)) return -1;
  return s->ready;
 }
@@ -112,19 +122,22 @@ func watchBonjour(ctx context.Context, iface int, report func(pairing.Nearby, bo
 		if result == 0 {
 			continue
 		}
-		id := C.GoString(&s.name[0])
-		if pairing.BeaconLabel(id) == "" {
-			continue
-		}
-		if s.added == 0 {
-			if row, ok := live[id]; ok {
-				report(row, true)
-				delete(live, id)
+		for i := 0; i < int(s.count) && ctx.Err() == nil; i++ {
+			e := &s.events[i]
+			id := C.GoString(&e.name[0])
+			if pairing.BeaconLabel(id) == "" {
+				continue
 			}
-		} else if len(live) < 32 {
-			if row, ok := resolveBonjour(ctx, id, s.iface); ok {
-				live[id] = row
-				report(row, false)
+			if e.added == 0 {
+				if row, ok := live[id]; ok {
+					report(row, true)
+					delete(live, id)
+				}
+			} else if len(live) < 32 {
+				if row, ok := resolveBonjour(ctx, id, e.iface); ok {
+					live[id] = row
+					report(row, false)
+				}
 			}
 		}
 	}

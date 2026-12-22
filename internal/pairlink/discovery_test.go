@@ -17,25 +17,39 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/pkg/pairing"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 func TestDiscoveryAnnouncement(t *testing.T) {
-	id := pairing.NewBeacon()
 	ap := netip.MustParseAddrPort("192.168.1.3:32163")
-	for _, ttl := range []uint32{0, 10} {
-		raw, err := announcement(id, ap, ttl)
+	one, two := pairing.NewBeacon(), pairing.NewBeacon()
+	var batch dnsmessage.Message
+	for i, id := range []string{one, two} {
+		raw, err := announcement(id, ap, uint32(i*10))
 		must(t, err)
-		n, gone, ok := readAnnouncement(raw, ap.Addr())
-		if !ok || gone != (ttl == 0) || n.ID != id || n.Address != "https://"+ap.String() {
-			t.Fatal("announcement did not round trip")
-		}
-		if _, _, ok := readAnnouncement(raw, netip.MustParseAddr("100.64.1.1")); ok {
-			t.Fatal("wrong interface")
-		}
-		if _, _, ok := readAnnouncement(raw[:20], ap.Addr()); ok {
-			t.Fatal("truncated")
+		var m dnsmessage.Message
+		must(t, m.Unpack(raw))
+		if i == 0 {
+			batch = m
+		} else {
+			batch.Additionals = m.Answers
 		}
 	}
+	data, err := batch.Pack()
+	must(t, err)
+	seen := map[string]bool{}
+	readAnnouncements(data, ap.Addr(), func(n pairing.Nearby, gone bool) {
+		if n.Address != "https://"+ap.String() {
+			t.Fatal("wrong address")
+		}
+		seen[n.ID] = gone
+	})
+	if len(seen) != 2 || !seen[one] || seen[two] {
+		t.Fatal("withdrawal hid the next announcement")
+	}
+	unexpected := func(pairing.Nearby, bool) { t.Fatal("invalid announcement") }
+	readAnnouncements(data, netip.MustParseAddr("100.64.1.1"), unexpected)
+	readAnnouncements(data[:20], ap.Addr(), unexpected)
 }
 
 func TestOnlyOwnOnlineTailscaleDevices(t *testing.T) {
@@ -121,10 +135,23 @@ func TestDiscoveryRequestIsSingleUseAndStillNeedsApproval(t *testing.T) {
 	}
 }
 
-func TestDiscoverAndJoinOnLAN(t *testing.T) {
+func discoveryTestLAN(t *testing.T) string {
+	t.Helper()
 	if os.Getenv("MOKI_DISCOVERY_TEST") != "1" {
-		t.Skip("requires a private LAN and temporary advertisement")
+		t.Skip("requires a private LAN and temporary advertisements")
 	}
+	lan := localLANs()
+	for _, ip := range privateIPs() {
+		if lan[netip.MustParseAddr(ip)] != nil {
+			return ip
+		}
+	}
+	t.Fatal("MOKI_DISCOVERY_TEST requires an active multicast LAN")
+	return ""
+}
+
+func TestDiscoverAndJoinOnLAN(t *testing.T) {
+	ip := discoveryTestLAN(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	h, err := NewHub(ctx, t.TempDir(), "test", nil)
@@ -134,7 +161,7 @@ func TestDiscoverAndJoinOnLAN(t *testing.T) {
 	must(t, err)
 	defer n.Close()
 	must(t, n.act(Action{Op: "browse"}))
-	must(t, h.act(Action{Op: "invite", Address: privateIPs()[0], Single: true, Discover: true}))
+	must(t, h.act(Action{Op: "invite", Address: ip, Single: true, Discover: true}))
 	defer h.act(Action{Op: "cancel-invite"})
 	// Keep one visible node page through multiple withdrawals and retries.
 	// A lost subscription can go unnoticed when only the first invite is tested.
@@ -257,5 +284,47 @@ func TestDiscoveryOnTailscaleInterface(t *testing.T) {
 			must(t, err)
 			time.Sleep(200 * time.Millisecond)
 		}
+	}
+}
+
+// A late browser often receives all Bonjour services in a single batch.
+// It must be possible to select either one, regardless of arrival order.
+func TestDiscoverMultipleHubs(t *testing.T) {
+	ip := discoveryTestLAN(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var hubs []*Hub
+	for _, name := range []string{"first", "second"} {
+		h, err := NewHub(ctx, t.TempDir(), name, nil)
+		must(t, err)
+		h.ConfigureNetwork(func(bool, http.ResponseWriter, *http.Request) {})
+		must(t, h.act(Action{Op: "invite", Address: ip, Single: true, Discover: true}))
+		defer h.act(Action{Op: "cancel-invite"})
+		hubs = append(hubs, h)
+	}
+	first, second := hubs[0].view().Network.Beacon, hubs[1].view().Network.Beacon
+	n, err := NewNode(ctx, node.Config{Name: "trial", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}, "/bin/true", "", "")
+	must(t, err)
+	defer n.Close()
+	var target pairing.Nearby
+	for _, op := range []string{"browse", "rescan"} {
+		must(t, n.act(Action{Op: op}))
+		until(t, func() bool {
+			var sawFirst, sawSecond bool
+			for _, row := range n.view().Nearby {
+				switch row.Label {
+				case first:
+					sawFirst = true
+				case second:
+					sawSecond = true
+					target = row
+				}
+			}
+			return sawFirst && sawSecond
+		})
+	}
+	must(t, n.act(Action{Op: "nearby", ID: target.ID, Address: target.Address}))
+	if len(hubs[0].view().Requests) != 0 || len(hubs[1].view().Requests) != 1 || len(hubs[1].view().Peers) != 0 {
+		t.Fatal("request must reach the selected Hub only and still require approval")
 	}
 }

@@ -223,18 +223,15 @@ func (n *Node) receiveNearby(ctx context.Context, b *browser, conn *net.UDPConn,
 		if err != nil {
 			return
 		}
-		var c pairing.Nearby
-		var goodbye, ok bool
 		if path == pairing.LAN {
 			if addr.Port() != 5353 || !strings.Contains(string(buf[:size]), "_moki-hub") {
 				continue
 			}
-			c, goodbye, ok = readAnnouncement(buf[:size], addr.Addr())
-		} else {
-			c, ok = pairing.ParseDatagram(string(buf[:size]), addr.Addr())
-		}
-		if ok {
-			n.observe(b, c, goodbye)
+			readAnnouncements(buf[:size], addr.Addr(), func(row pairing.Nearby, gone bool) {
+				n.observe(b, row, gone)
+			})
+		} else if row, ok := pairing.ParseDatagram(string(buf[:size]), addr.Addr()); ok {
+			n.observe(b, row, false)
 		}
 	}
 }
