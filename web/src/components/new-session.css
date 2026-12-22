@@ -17,3 +17,39 @@
 }
 .first-message textarea:focus-visible { outline: none; }
 .first-message:has(textarea:focus-visible) { border-color: var(--accent); }
+.handoff-banner, .handoff-inline-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.handoff-banner { margin-bottom: 10px; }
+.handoff-banner-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.handoff-inline-status.is-offline {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+  margin-top: 8px;
+}
+.handoff-guard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, var(--border));
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.handoff-guard p { margin: 0; }
+.handoff-guard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

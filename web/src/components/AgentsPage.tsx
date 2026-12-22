@@ -179,6 +179,9 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
                   if (confirm(`移除「${rule.title}」的消息规则？`)) act(() => api.deleteMessageRule(rule.id));
                 }}>移除规则</button>
               </div>)}
+            {(t.kind === "resident" || t.kind === "team") && agent && !agent.available && agent.reason && (
+              <p className="handoff-hint">{t.kind === "team" ? "主持人" : "当前"}离线：{agent.reason}</p>
+            )}
             <div className="library-actions">
               {t.kind === "workflow" && <>
                 <button className="btn btn-ghost" onClick={() => { location.hash = "/agents?tab=runs&template=" + encodeURIComponent(t.id); }}>查看运行记录</button>
@@ -194,8 +197,12 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
                   }
                 }}>{resetting === t.id ? "重置中…" : "重置会话"}</button>}
               {t.task_id && <button className="btn btn-ghost" onClick={() => onPeek(t.task_id!)}>查看会话</button>}
-              <button className="btn btn-primary" disabled={resetting === t.id || (!!task && isLive(task.status))} onClick={() => onLaunch(t)}><Play size={13} />
-                {t.kind === "workflow" ? "运行工作流" : t.kind === "team" ? "交给团队" : task ? "继续派活" : "派活"}
+              <button className="btn btn-primary" disabled={resetting === t.id || (!!task && isLive(task.status))}
+                title={(t.kind === "resident" || t.kind === "team") && agent && !agent.available ? (agent.reason || "当前离线，可先起草草稿") : undefined}
+                onClick={() => onLaunch(t)}><Play size={13} />
+                {(t.kind === "resident" || t.kind === "team") && agent && !agent.available
+                  ? "离线 · 可起草"
+                  : t.kind === "workflow" ? "运行工作流" : t.kind === "team" ? "交给团队" : task ? "继续派活" : "派活"}
               </button>
             </div>
           </article>;

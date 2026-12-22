@@ -57,7 +57,13 @@ export default function App() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
-  const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
+  const [handoff, setHandoff] = useState<{
+    personalID?: string;
+    personal?: { title: string; done: boolean; taskCount: number };
+    conv?: Conversation;
+    template?: Template;
+    instruction?: string;
+  } | null>(null);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const agentReady = nodes.some(n => n.online && (n.info?.workspaces?.length ?? 0) > 0);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
@@ -193,7 +199,7 @@ export default function App() {
         memoryBadge={counts?.memory_pending} devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {!session && <main className="main">
         {route === "new" ? (
-          <HandoffModal newSession onClose={closeDetail} onRun={() => {}} onCreated={t => {
+          <HandoffModal newSession onClose={closeDetail} onRun={() => {}} onRefreshWork={loadWork} onOpenCreated={openFull} onCreated={t => {
             loadWork();
             if (location.hash !== "#/new") return;
             sessions.setOrigin("manual");
@@ -207,7 +213,11 @@ export default function App() {
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onOpenTask={openFull} onPeek={openRow} onNavigate={navigate} />
         ) : route === "personal" ? (
-          <PersonalPage delegate={item => setHandoff({ personalID: item.id, instruction: item.title })}
+          <PersonalPage delegate={item => setHandoff({
+            personalID: item.id,
+            personal: { title: item.title, done: item.done, taskCount: item.tasks.length },
+            instruction: item.title,
+          })}
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
@@ -266,7 +276,8 @@ export default function App() {
         onPick={(h) => { setSearch(null); navigate("messages"); setJumpTo({ id: h.conversation_id, nonce: Date.now() }); }}
       />}
       {handoff && (
-        <HandoffModal personalID={handoff.personalID} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
+        <HandoffModal personalID={handoff.personalID} personal={handoff.personal} initialInstruction={handoff.instruction} conv={handoff.conv} template={handoff.template}
+          onRefreshWork={loadWork}
           onRun={(id) => { setHandoff(null); navigate(`agents?run=${encodeURIComponent(id)}`); }} onClose={() => setHandoff(null)}
           onCreated={(t) => {
             setHandoff(null);
