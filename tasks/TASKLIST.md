@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-151 | 首页选择工作台、连接其他 Hub 与附近发现的现状和设计 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-151.md) | [结论](../docs/knowledge/hub-selection.md)及[离线演示](../docs/ux/hub-picker.html)。核对三 Hub、Android 模拟器和 iOS 连接库，未上线新功能 |
 | TASK-150 | 消息与会话分开、飞书渠道状态与恢复入口 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-150.md) | 定位空渠道切换会话和飞书未登记，候选页已分开。正式进程忙碌，飞书真实恢复和 iOS 原生待核对 |
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-149.md) | 承接 TASK-141，为日常协作减少逐条确认，验证自动学习、隔离和回退 |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
