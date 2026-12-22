@@ -21,8 +21,12 @@ func SourceConfig(root string, find func(Tool) (string, error)) ([]byte, error) 
 		return nil, errors.New("项目目录名不能为空")
 	}
 	pins := map[string]string{}
-	primary := ""
+	workspace, _ := json.Marshal(name)
+	var presets strings.Builder
 	for _, tool := range Tools() {
+		// A later installation can be confirmed on this project without
+		// editing YAML. Only verified runtimes appear in the live roster.
+		fmt.Fprintf(&presets, "  - {name: local-%s, title: %s, node: local, workspace: %s, runtime: %s, verified_only: true}\n", tool.Runtime, tool.Title, workspace, tool.Runtime)
 		path, err := find(tool)
 		if err != nil {
 			continue
@@ -33,15 +37,8 @@ func SourceConfig(root string, find func(Tool) (string, error)) ([]byte, error) 
 			continue
 		}
 		pins[tool.Runtime] = key
-		if primary == "" {
-			primary = tool.Runtime
-		}
-	}
-	if primary == "" {
-		primary = "codex"
 	}
 	project, _ := json.Marshal(root)
-	workspace, _ := json.Marshal(name)
 	tools, _ := json.Marshal(pins)
 	return []byte(fmt.Sprintf(`# 源码工作台。local_tools 只记录首次发现的项目外命令指纹，启动时逐项验证。
 listen: 127.0.0.1:7788
@@ -56,7 +53,5 @@ node:
       local_tools: %s
   outside: {disabled: true, control: false}
 %sagents:
-  - {name: xiaoci, title: 小刺, node: local, workspace: %s, runtime: %s}
-assistant: {agent: xiaoci}
-`, workspace, project, tools, defaultLimit, workspace, primary)), nil
+%s`, workspace, project, tools, defaultLimit, presets.String())), nil
 }

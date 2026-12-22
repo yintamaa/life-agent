@@ -183,7 +183,7 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 	agents := []string{}
 	defaultAgent := ""
 	runtimes := map[string]string{}
-	for _, p := range s.Work.Presets {
+	for _, p := range s.Work.Agents(ctx) {
 		agents = append(agents, p.Name)
 		runtimes[p.Name] = p.Runtime
 		// Bind a conversation to a stable preset, independent of which

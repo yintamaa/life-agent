@@ -271,11 +271,14 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
           {onHandoff && <button className="btn btn-ghost" title="消息规则" aria-label="消息规则" onClick={() => setRulesOpen(true)}>
             <Workflow size={14} /><span className="btn-label">消息规则</span>
           </button>}
-          {onHandoff && (
-            <button className="btn btn-ghost btn-agent" onClick={() => onHandoff(conv)} disabled={!agentReady}
-              title={agentReady ? "带着这个会话的上下文，把事情交给 Agent" : "没有在线的 Agent 节点（config.yaml 里配置 node）"}>
+          {onHandoff && (agentReady ?
+            <button className="btn btn-ghost btn-agent" onClick={() => onHandoff(conv)}
+              title="带着这个会话的上下文，把事情交给 Agent">
               <Bot size={14} /> <span className="btn-label">交给 Agent</span>
-            </button>
+            </button> :
+            <a className="btn btn-ghost btn-agent" href="#/settings?setup=agent" aria-label="检查 AI 工具与项目" title="检查 AI 工具与项目">
+              <Bot size={14} /> <span className="btn-label">检查工具</span>
+            </a>
           )}
           {(conv.needs_attention || conv.tier) && (
             <button className="btn btn-ghost" onClick={() => onDone(conv, msgs.length ? msgs[msgs.length - 1].sent_at : conv.last_message_at)} title="从分拣列表移除">

@@ -41,6 +41,9 @@ func Verify(ctx context.Context, rt Runtime) (string, error) {
 	default:
 		return v, err
 	}
+	if ctx.Err() != nil {
+		return "", errors.New("工具检测超时或已取消，请重新检测")
+	}
 	if err != nil || !cliVersion[rt.Name()].MatchString(v) {
 		return "", errors.New("未能确认工具版本，请检查安装和命令路径后重新检测")
 	}

@@ -66,7 +66,7 @@ func (m *Manager) defaultLead(ctx context.Context) (string, error) {
 			return a.Name, nil
 		}
 	}
-	return "", errors.New("没有可用的 Agent 担任主 Agent（检查 agents 预设和节点是否在线）")
+	return "", errors.New("没有可用的 Agent 带队。请到「设置 → AI 工具与项目」检查执行电脑、工作区和工具。")
 }
 
 func (m *Manager) leadRounds(req CreateReq) int {

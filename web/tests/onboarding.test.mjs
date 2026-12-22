@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {inspectAgent, inspectChannels} from "../src/packages/onboarding/checks.ts";
+import {inspectAgent, inspectChannels, workspaceNotice} from "../src/packages/onboarding/checks.ts";
 
 test("only tools on an online device with its own workspace are usable", () => {
   const here = {online:true, info:{workspaces:[{name:"project"}], runtimes:[{name:"codex", error:"missing"}]}};
@@ -61,4 +61,15 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
   } finally {
     await server.close();
   }
+});
+
+test("没有电脑、离线、缺项目和工具未就绪时给出不同的下一步", () => {
+  assert.equal(workspaceNotice([]).label, "未连接电脑");
+  assert.equal(workspaceNotice([{online:false}]).label, "电脑离线");
+  assert.equal(workspaceNotice([{online:true,info:{workspaces:[]}}]).label, "未添加项目");
+  const info = {workspaces:[{name:"repo"}],runtimes:[{name:"codex",error:"needs login"}]};
+  assert.match(workspaceNotice([{online:true,info}]).hint,/管理工具/);
+  info.runtimes.push({name:"claude-code"});
+  assert.equal(inspectAgent([{online:true,info}]).tools.join(","),"claude-code");
+  assert.doesNotMatch(workspaceNotice([{online:true,info}]).hint,/重新连接/);
 });

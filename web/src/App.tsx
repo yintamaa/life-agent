@@ -201,13 +201,17 @@ export default function App() {
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
     load(); loadNodes(); loadSources(); loadWork();
+    window.addEventListener("lifeagent:tools", loadNodes);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
     const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (a lost event or reconnect).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
-    return () => { latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o); };
+    return () => {
+      window.removeEventListener("lifeagent:tools", loadNodes);
+      latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o);
+    };
   }, [loadWork, refreshOutside, preferences.refreshSeconds]);
 
   useEffect(() => {
@@ -336,7 +340,7 @@ export default function App() {
     <PairingURL.Provider value={pairing}>
     <div className={`app${deskPreview ? " desk-v2" : ""}${peek ? " has-panel" : ""}`}
       onClick={event => {
-        // Inline setup links (e.g. “怎么连接 AI？”) need the same return path as the sidebar.
+        // Inline setup links need the same return path as the sidebar.
         if (route === "settings" || event.defaultPrevented || event.button ||
             event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="#/settings?"]');

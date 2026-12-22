@@ -144,8 +144,11 @@ export const api = {
 
   // ---- agent orchestration ----
   nodes: () => req<NodeStatus[]>("/api/nodes"),
-  changeTool: (change: import("./packages/runtime-picker/choices").ToolChange) =>
-    postJSON<import("./types").NodeInfo>("/api/nodes/tools", change, admin),
+  changeTool: async (change: import("./packages/runtime-picker/choices").ToolChange | {node: string; action: "refresh"}) => {
+    const info = await postJSON<import("./types").NodeInfo>("/api/nodes/tools", change, admin);
+    window.dispatchEvent(new CustomEvent("lifeagent:tools", { detail: info }));
+    return info;
+  },
   agents: () => req<AgentPreset[]>("/api/agents"),
   tasks: (status: string, origin: Origin | "approvals") =>
     req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`),

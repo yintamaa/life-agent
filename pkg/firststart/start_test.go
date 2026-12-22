@@ -2,6 +2,7 @@ package firststart
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -74,5 +75,24 @@ func TestNativeMainTools(t *testing.T) {
 		if err != nil || !strings.Contains(string(data), "assistant: {agent: xiaoci}") || strings.Count(string(data), "\nlisten:") != 1 || !strings.Contains(string(data), tc.tool+": {enabled: true") {
 			t.Fatal(err, string(data))
 		}
+	}
+}
+
+func TestSourceConfigNoToolsOrUnsafePaths(t *testing.T) {
+	missing := func(Tool) (string, error) { return "", os.ErrNotExist }
+	for _, root := range []string{"/", ".", "../repo", "/repo/..", "/unsafe\xff"} {
+		if _, err := SourceConfig(root, missing); err == nil {
+			t.Fatal(root)
+		}
+	}
+	called := 0
+	data, err := SourceConfig("/repo\nlisten: bad #", func(tool Tool) (string, error) {
+		called++
+		return missing(tool)
+	})
+	if err != nil || called != len(Tools()) || bytes.Count(data, []byte("\nlisten:")) != 1 ||
+		!bytes.Contains(data, []byte("local_tools: {}")) || !bytes.Contains(data, []byte("worktree: true")) ||
+		!bytes.Contains(data, []byte("disabled: true, control: false")) {
+		t.Fatalf("unsafe source configuration %s: %v", data, err)
 	}
 }

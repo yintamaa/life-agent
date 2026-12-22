@@ -41,6 +41,28 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 	return "", exec.ErrNotFound
 }
 
+// OutsideExecutable checks the command and its symlink target against a
+// canonical checkout. Also account for aliases of the command's parent.
+func OutsideExecutable(root, path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", errors.New("请使用工具的绝对路径")
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", errors.New("工具目录已变化，请重新检测")
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil || !filepath.IsAbs(real) {
+		return "", errors.New("工具路径已变化，请重新检测")
+	}
+	for _, candidate := range []string{path, filepath.Join(parent, filepath.Base(path)), real} {
+		if rel, err := filepath.Rel(root, candidate); err == nil && filepath.IsLocal(rel) {
+			return "", errors.New("不能从项目目录启用工具")
+		}
+	}
+	return real, nil
+}
+
 type Grant struct {
 	Node, Workspace, Root, Runtime, Executable string
 	Worktree                                   bool
@@ -56,18 +78,9 @@ func (grant Grant) Key() (string, error) {
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return "", errors.New("工作区目录不可用")
 	}
-	if !filepath.IsAbs(grant.Executable) {
-		return "", errors.New("请使用工具的绝对路径")
-	}
-	if rel, err := filepath.Rel(root, grant.Executable); err == nil && filepath.IsLocal(rel) {
-		return "", errors.New("不能从项目目录启用工具")
-	}
-	real, err := filepath.EvalSymlinks(grant.Executable)
-	if err != nil || !filepath.IsAbs(real) {
-		return "", errors.New("工具路径已变化，请重新检测")
-	}
-	if rel, err := filepath.Rel(root, real); err == nil && filepath.IsLocal(rel) {
-		return "", errors.New("不能从项目目录启用工具")
+	real, err := OutsideExecutable(root, grant.Executable)
+	if err != nil {
+		return "", err
 	}
 	info, err := os.Stat(real)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
@@ -113,12 +126,12 @@ func (grant Grant) Set(dir, expected string, enable bool) error {
 	}
 	// A pinned tool is on by default. Store its opt-out in the same
 	// project-specific directory as explicit opt-ins for later installations.
-	marker := key
+	marker, writeMarker := key, enable
 	if grant.LocalKey == key {
 		marker += ".disabled"
-		enable = !enable
+		writeMarker = !enable
 	}
-	if !enable {
+	if !writeMarker {
 		err := os.Remove(filepath.Join(dir, marker))
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -126,7 +139,7 @@ func (grant Grant) Set(dir, expected string, enable bool) error {
 		return err
 	}
 	file, err := os.OpenFile(filepath.Join(dir, marker), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if errors.Is(err, os.ErrExist) && grant.Allowed(dir) == (grant.LocalKey != key) {
+	if errors.Is(err, os.ErrExist) && grant.Allowed(dir) == enable {
 		return nil
 	}
 	if err != nil {

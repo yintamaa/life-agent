@@ -13,8 +13,8 @@
 
 ## 首次接入组件
 
-- Go 标准库包 `pkg/firststart` 提供 `firststart.Select("codex")` 和 `firststart.Config("codex", root, executable)`。宿主 `lifeagent init` 检查可信 Git 根目录、命令路径、配置解析和排他创建。使用 `make start AGENT=codex`，既有配置改用 `make run`。
-- React 和 lucide-react 组件从 `web/src/packages/onboarding` 导入。首页渲染 `<StartHere links={links}/>`，设置页渲染 `<Setup probes={probes} links={links} selected="agent"/>`。宿主传入导航目标、step 路由和 toolName 显示名称、可选手机访问地址及节点、渠道、设备状态的异步读取函数。可单独使用 checks.ts 中的 inspectAgent 和 inspectChannels。就绪只表明同一在线节点有项目和可用工具，不推断登录或手机在线。
+- 源码用 `make start` 或 `make run`。宿主 `lifeagent init -source` 检查可信 Git 根目录，调用 `firststart.SourceConfig(root, find)` 后验证配置并排他创建。节点通过 `agent.Verify(ctx, runtime)` 逐项初检。指定单个工具用 `make start AGENT=codex`，走 `firststart.Config("codex", root, executable)`。构建后用 `node web/scripts/ux-firststart.mjs` 验证临时仓库、未登录拦截、修复与草稿恢复。
+- React 和 lucide-react 组件从 `web/src/packages/onboarding` 导入。首页渲染 `<StartHere links={links}/>`，设置页渲染 `<Setup probes={probes} links={links} selected="agent"/>`。宿主传入导航目标、step 路由和 toolName 显示名称、可选手机访问地址及节点、渠道、设备状态的异步读取函数。可选的 recheckAgents 回调让有管理权限的客户端触发本机初检。可单独使用 checks.ts 中的 inspectAgent、workspaceNotice 和 inspectChannels。就绪只表明同一在线节点有项目和通过初检的工具，不推断模型已回复或手机在线。
 
 ## 再跑一轮
 
@@ -56,4 +56,4 @@ pkg/goal 的 Goal.Integrate(id, winner, receipt) 只接受当前目标和已复�
 
 - 纯 Go 包 `pkg/agent` 仅用标准库，执行时依赖本机已登录的命令行工具。以 `rt := &agent.T3{Provider:"codex"}` 或 `rt := &agent.Trae{}` 创建执行器，调用 `rt.Detect(ctx)` 和 `rt.Run(ctx, spec, emit)`。宿主传入受信工作目录、模型、指令和超时，保存 EvSession 的 SessionID 供同会话追问，用 EvResult 作为最终回复。未收到原生会话编号时不要自动重试。
 - `firststart.ProfileWithModel("t3", root, executable, model)` 配置独立项目。TRAE 用 `firststart.Profile("traecli", root, executable)`。宿主校验项目和命令，禁止覆盖旧配置。T3 和 TRAE 独立项目创建对应小刺预设。若已有与旧版完全匹配的独立项目配置，保留原文件，在同一数据目录生成带预设的配置。自定义配置继续受覆盖保护。命令行可用 `./bin/lifeagent -agent t3 -t3-model "模型ID" -project "项目根目录"` 或 `./bin/lifeagent -agent traecli -project "项目根目录"`。需要已有默认配置、可用的独立项目端口和至少一次 Git 提交。
-- 本机默认 Hub、Chrome、Node 22 和 playwright-core 就绪后，显式运行 `node web/scripts/verify-native.mjs --live t3 节点名 工作区名`，或将 t3 换成 traecli。必要时用 PLAYWRIGHT_CORE 指定模块路径。每次创建一个真实任务、发送两条短消息并消耗模型额度。只在已授权的项目运行。检查手机宽度下的工具选择、创建后跳转、同一原生线程、回复可见且匹配、页面没有 5xx。无账号时不通过，不使用样本补齐。
+- 本机默认 Hub、Chrome、Node 22 和 playwright-core 就绪后，显式运行 `node --experimental-strip-types web/scripts/verify-native.mjs --live codex local life-agent`。按实际项目和节点修改最后两项，可将 codex 换成 claude-code、agy、t3 或 traecli。必要时用 PLAYWRIGHT_CORE 指定模块路径。每次创建一个真实任务、发送两条短消息并消耗模型额度。只在已授权的项目运行。检查手机宽度下的工具选择、创建后跳转、同一原生线程、回复可见且匹配、页面没有 5xx。无账号时不通过，不使用样本补齐。

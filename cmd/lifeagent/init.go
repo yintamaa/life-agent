@@ -41,7 +41,10 @@ func prepareLocal(toolName, project, model string, source bool) error {
 	}
 	const target = "config.yaml"
 	if _, err := os.Lstat(target); err == nil {
-		if toolName != "" || project != "" {
+		if toolName == "" && project != "" {
+			return errors.New("已有 config.yaml，未更改工作区。请用 make start 启动已配置的项目")
+		}
+		if toolName != "" {
 			tool, err := firststart.Select(toolName)
 			if err != nil {
 				return err
@@ -60,8 +63,22 @@ func prepareLocal(toolName, project, model string, source bool) error {
 		if e != nil {
 			return e
 		}
+		sourceDir, e := os.Getwd()
+		if e != nil {
+			return e
+		}
+		sourceDir, e = filepath.EvalSymlinks(sourceDir)
+		if e != nil {
+			return e
+		}
 		data, err = firststart.SourceConfig(root, func(tool firststart.Tool) (string, error) {
-			return tool.Find("", agent.PublicTraeCandidate)
+			path, err := tool.Find("", agent.PublicTraeCandidate)
+			if err == nil && sourceDir != root {
+				// PROJECT may target a different checkout. The launcher
+				// checkout must not supply its own commands either.
+				_, err = firststart.OutsideExecutable(sourceDir, path)
+			}
+			return path, err
 		})
 	} else if toolName == "" {
 		if project != "" {
@@ -82,7 +99,7 @@ func prepareLocal(toolName, project, model string, source bool) error {
 		return err
 	}
 	if source && toolName == "" {
-		fmt.Println("已连接当前 Git 项目。仅在本机工作区启用通过检查的工具，可在「设置 → AI 工具与项目」停用。")
+		fmt.Println("已添加 Git 工作区。启动后仅在此项目启用通过检查的本机工具，可在「设置 → AI 工具与项目」停用。")
 	}
 	fmt.Println("已创建 config.yaml。启动后打开 http://127.0.0.1:7788/?ui=2#/today")
 	return nil

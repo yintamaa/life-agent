@@ -174,12 +174,17 @@
 }
 .agents-page { --library-pad: clamp(24px, 5vw, 72px); }
 .agents-page .page-head, .agents-page .agent-library { padding-inline: max(var(--library-pad), (100% - 900px) / 2); }
-.agents-page .page-head { padding-top: 32px; }
+.agents-page .page-head { padding-top: 32px; container-type: inline-size; }
 .agents-page .page-head h1 { font-size: 26px; letter-spacing: -.6px; }
 .agents-page .tabs { gap: 18px; margin-top: 18px; }
 .agents-page .tab { height: 44px; padding: 0 4px; gap: 8px; font-size: 14px; color: var(--text-2); }
 .agents-page .tab.is-active, .agents-page .tab:hover { color: var(--accent); }
 .agents-page .tab.is-active::after { bottom: 0; left: 2px; right: 2px; background: currentColor; }
+@container (max-width: 520px) {
+  .app .agents-page .page-head .tabs { flex-wrap: wrap; gap: 4px; }
+  .app .agents-page .page-head .tab { padding-inline: 7px; }
+  .agents-page .tab svg { display: none; }
+}
 .agents-page .library-hint { margin: 2px 0 22px; }
 .agents-page .library-item { max-width: 900px; padding: 22px 24px; gap: 14px; border-radius: 15px; box-shadow: 0 2px 4px #231b1305; }
 .agents-page .library-heading { gap: 10px; }

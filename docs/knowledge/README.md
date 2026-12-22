@@ -35,7 +35,7 @@
 | [../android.md](../android.md) | Android App：采集规则、各品牌设置、已知限制、接口与签名 | 改 `android/`、`internal/connector/device`、设备推送，或排查手机收不到数据 / 提醒时 |
 | [../product-life.md](../product-life.md) | 产品定位、模块、数据源目录与优先级 | 规划功能、接入新数据源前 |
 | [agent-coverage.md](agent-coverage.md) | Agent 全功能接入表、证据和已知缺口 | 新增或更换运行时、开发 Agent 功能、产品复核与验收时 |
-| [agent-discovery.md](agent-discovery.md) | 默认发现、按项目启用、TRAE 同名冲突与 Orca 清单对照 | 排查工具缺项、授权恢复或选择下一批编程 Agent 时 |
+| [agent-discovery.md](agent-discovery.md) | 源码首次启动、工具初检、按项目启停、TRAE 同名冲突与 Orca 清单对照 | 排查工具缺项、授权恢复或选择下一批编程 Agent 时 |
 | [native-harness.md](native-harness.md) | 原会话输入、Persona 实现与取舍建议 | 评估原生执行、消息来源、追加、排队或兼容路径时 |
 | [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、原会话直连、分支与历史恢复（3.7）、agy 原生 ACP（3.8）、常驻 Agent、团队与原生工作流（3.9）、消息规则和确认回复（3.10）、远程重连恢复（3.11） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
 | [../extensions.md](../extensions.md) | 插件管理、飞书消息与任务工具的边界、会话发送授权与防重、进程协议、账号授权和原版插件验证 | 接入插件、变更宿主或核对支持范围时 |

@@ -219,7 +219,7 @@ func (m *Manager) AssistantAgent(ctx context.Context) (string, error) {
 			return a.Name, nil
 		}
 	}
-	return "", errors.New("没有可用的 Agent 能运行小刺（检查 agents 预设、节点是否在线、节点上的 lifeagent 是否是新版）")
+	return "", errors.New("没有可用的 Agent 能运行小刺。请到「设置 → AI 工具与项目」检查执行电脑、工作区和工具。")
 }
 
 // AssistantReady reports whether 小刺 can run now, and why not.

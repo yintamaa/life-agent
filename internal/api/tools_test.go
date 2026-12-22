@@ -93,6 +93,9 @@ esac
 					t.Fatal("phone without grant can manage tools")
 				}
 			}
+			call("/api/nodes/tools", `{"node":"local","action":"refresh"}`, false, 403, nil)
+			call("/api/nodes/tools", `{"node":"local","action":"refresh"}`, true, 200, nil)
+			call("/api/nodes/tools", `{"node":"local","action":"enable"}`, true, 409, nil)
 			call("/api/nodes/tools", `{"node":"local","runtime":"t3","workspace":"repo","action":"enable","path":"elsewhere"}`, true, 400, nil)
 			for _, tool := range nodes[0].Info.Tools {
 				body := `{"node":"local","workspace":"repo","runtime":"` + tool.Name + `","action":"enable","key":"` + tool.Keys["repo"] + `"}`

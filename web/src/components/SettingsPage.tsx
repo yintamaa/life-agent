@@ -25,6 +25,11 @@ const setupProbes = {
       throw error;
     }
   },
+  recheckAgents: async (current: Awaited<ReturnType<typeof api.nodes>>) => {
+    for (const device of current) {
+      if (device.online && device.local) await api.changeTool({ node: device.name, action: "refresh" });
+    }
+  },
   channels: () => api.sources(),
   phone: () => req<{ingest: boolean; stream: boolean}>("/api/device/info"),
 };

@@ -49,7 +49,10 @@ func TestManageFeishuExtension(t *testing.T) {
 		}
 	}
 	srv.Work = work.New(db)
-	srv.Work.Presets = []work.Preset{{Name: "other", Runtime: "claude-code"}, {Name: "local", Runtime: "codex"}}
+	srv.Work.Presets = []work.Preset{
+		{Name: "unverified", Runtime: "codex", VerifiedOnly: true},
+		{Name: "other", Runtime: "claude-code"}, {Name: "local", Runtime: "codex"},
+	}
 	h := srv.Handler()
 	base := "http://127.0.0.1:7789/api/"
 	path := base + "connections/" + ext.ID() + "/"
@@ -103,6 +106,7 @@ func TestManageFeishuExtension(t *testing.T) {
 		t.Fatal(body)
 	}
 	call("POST", cmd, `{"agent":"unknown"}`, 400)
+	call("POST", cmd, `{"agent":"unverified"}`, 400)
 	call("POST", cmd, `{"agent":"local"}`, 200)
 	if body := call("GET", cmd, "", 200); !strings.Contains(body, `"agent":"local"`) || !strings.Contains(body, `"runtime":"codex"`) {
 		t.Fatal("command missing")

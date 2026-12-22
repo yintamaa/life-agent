@@ -5,6 +5,7 @@ import "./style.css";
 
 interface Probes<Computer extends Device = Device> {
   agents: () => Promise<Computer[]>;
+  recheckAgents?: (current: Computer[]) => Promise<void>;
   channels: () => Promise<{state: string}[]>;
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
 }
@@ -41,7 +42,7 @@ function useProbe<T>(run: () => Promise<T>, revision: number, enabled = true) {
   return { ...state, replace: (value: T) => set({value}) };
 }
 
-export function useConnectionStatus(probes: Probes, enabled: boolean) {
+export function useConnectionStatus(probes: Pick<Probes, "agents" | "channels">, enabled: boolean) {
   const nodes = useProbe(probes.agents, 0, enabled);
   const messages = useProbe(probes.channels, 0, enabled);
   return {
@@ -62,6 +63,21 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
   const agent = nodes.value && inspectAgent(nodes.value);
   const channels = messages.value && inspectChannels(messages.value);
   const [copied, setCopied] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState("");
+  async function recheck() {
+    if (checking) return;
+    setChecking(true);
+    setCheckError("");
+    try {
+      if (selected === "agent" && nodes.value) await probes.recheckAgents?.(nodes.value);
+      refresh(n => n + 1);
+    } catch (error) {
+      setCheckError(error instanceof Error ? error.message : "检测失败，请重试");
+    } finally {
+      setChecking(false);
+    }
+  }
   const tools = agent?.tools.map(links.toolName).join("、");
   const choices = [
     ["agent", Bot, "AI 工具与项目", tools ? "已检测到 · " + tools : "用电脑上的 AI 读项目、写代码"],
@@ -85,19 +101,20 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
       <a className="setup-row" href={links.personal}><ListChecks size={20}/><span>记一条待办<small>不用连接任何工具</small></span><ArrowRight size={16}/></a>
     </> : <>
       <header>{embedded ? <h2>{current[2]}</h2> : <a href={links.settings}><ArrowLeft size={16}/>返回设置</a>}
-        {selected !== "history" && <button type="button" onClick={() => refresh(n => n+1)}><RefreshCw size={15}/>重新检查</button>}</header>
+        {selected !== "history" && <button type="button" disabled={checking} onClick={recheck}><RefreshCw size={15}/>{checking ? "正在检查…" : "重新检查"}</button>}</header>
+      {selected === "agent" && checkError && <p role="alert">{checkError}</p>}
       {!embedded && <h2>{current[2]}</h2>}
       {selected === "agent" && (nodes.error ? <p role="alert">没能检查电脑连接。请确认工作台仍在运行，再点「重新检查」。</p>
         : !agent ? <p role="status">正在检查可用的工具…</p>
         : agent.state === "ready" ? <>
           <p className="setup-success" role="status"><CheckCircle2 size={18}/>已检测到 {tools}</p>
-          <p>选择工具，再输入你想让 AI 做的事。检测到程序不代表账号已登录。</p>
+          <p>已通过初步检查。选择工具后，发送第一条消息确认模型可以回复。</p>
           <div className="setup-tools">{agent.tools.map(tool =>
             <a key={tool} href={links.agent+"?tool="+encodeURIComponent(tool)}>{links.toolName(tool)} <ArrowRight size={15}/></a>
           )}</div>
           <blockquote>这个项目怎么启动？请先读说明，别改文件。</blockquote>
           <a className="setup-primary" href={links.agent}>去新建会话 <ArrowRight size={17}/></a>
-          <p>第一次使用时，如果提示登录，请到运行工具的电脑上登录。</p>
+          {agent.tools.includes("t3") && <p>T3 Code 仅检查了命令和会话参数。请在电脑上启动 T3 服务并确认模型可用。</p>}
         </> : <>
           {paired ? <>
             <p role="status">{agent.state === "offline" ? "运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。" :
@@ -116,7 +133,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
               <p>此方法适用于未改过默认配置的工作台。</p>
             </details>
           </> : <>
-            <p role="status">{{offline:"电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。",runtime:"项目已找到，但电脑上没有可用的 AI 工具。请确认已安装并启用了至少一个工具。"}[agent.state]}</p>
+            <p role="status">{{offline:"电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。",runtime:"工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。"}[agent.state]}</p>
             {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">查看电脑设置步骤 ↗</a>}
           </>}
           {!paired && links.pair && <a href={links.pair} target="_blank" rel="noopener noreferrer">用另一台电脑运行 AI →</a>}

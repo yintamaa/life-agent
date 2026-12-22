@@ -87,3 +87,67 @@ func TestProjectGrantIdentity(t *testing.T) {
 		t.Fatal("trusted a replacement", err)
 	}
 }
+
+func TestLocalToolBoundToFirstCheckout(t *testing.T) {
+	root, bin := t.TempDir(), t.TempDir()
+	path := filepath.Join(bin, "codex")
+	if err := os.WriteFile(path, []byte("version one"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	g := Grant{Node: "local", Workspace: "repo", Root: root, Worktree: true, Runtime: "codex", Executable: path}
+	key, err := g.Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.LocalKey = key
+	dir := filepath.Join(t.TempDir(), "access")
+	if !g.Allowed(dir) {
+		t.Fatal("fresh checkout lost its binding")
+	}
+	for _, enable := range []bool{false, false, true, true} {
+		if err := g.Set(dir, key, enable); err != nil || g.Allowed(dir) != enable {
+			t.Fatalf("enable=%v: %v", enable, err)
+		}
+	}
+	for _, change := range []func(*Grant){
+		func(v *Grant) { v.Node = "remote" }, func(v *Grant) { v.Workspace = "other" },
+		func(v *Grant) { v.Root = t.TempDir() }, func(v *Grant) { v.Worktree = false },
+		func(v *Grant) { v.Runtime = "agy" },
+	} {
+		next := g
+		change(&next)
+		if next.Allowed(dir) {
+			t.Fatal("pin not bound to this exact workspace and tool")
+		}
+	}
+	projectTool := filepath.Join(root, "project-tool")
+	if err := os.WriteFile(projectTool, []byte("project executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{{path, filepath.Join(root, "from-project")}, {projectTool, filepath.Join(bin, "into-project")}} {
+		if err := os.Symlink(pair[0], pair[1]); err != nil {
+			t.Fatal(err)
+		}
+		next := g
+		next.Executable = pair[1]
+		if _, err := next.Key(); err == nil {
+			t.Fatal("accepted tool from checkout")
+		}
+	}
+	alias := filepath.Join(bin, "alias-of-project")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	nextGrant := g
+	nextGrant.Executable = filepath.Join(alias, "from-project")
+	if _, err := nextGrant.Key(); err == nil {
+		t.Fatal("trusted a project symlink through an alias")
+	}
+	if err := os.WriteFile(path, []byte("replacement command"), 0700); err != nil || g.Allowed(dir) {
+		t.Fatal("replacement inherited access", err)
+	}
+	next, err := g.Key()
+	if err != nil || g.Set(dir, next, true) != nil || !g.Allowed(dir) {
+		t.Fatal("manual confirmation after update failed", err)
+	}
+}

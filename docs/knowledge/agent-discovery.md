@@ -1,16 +1,30 @@
 # 运行工具发现与 Orca 对照
 
-2026-12-21 · [TASK-127](../../tasks/context/TASK-127.md) · [逐项验收](agent-coverage.md)
+2026-12-22 · [TASK-140](../../tasks/context/TASK-140.md) · [TASK-127](../../tasks/context/TASK-127.md) · [逐项验收](agent-coverage.md)
 
-## 为什么只看到三个工具
+## 源码首次启动
 
-原来节点只注册 `enabled: true` 的运行时。新建会话还会隐藏版本检测失败的项。小刺和今天按当前节点、工作区与主回合能力筛选。已有配置不会在升级时被重写。于是即便安装了 T3，只配置 Codex、Claude Code、Antigravity CLI 的节点仍只显示三项。
+从新 clone 执行 `make start` 或 `make run` 时，`lifeagent init -source` 会创建配置，Hub 在同一个进程启动本机 Node。在已提交的 Git 根目录上自动建立一个启用 worktree 的工作区，名称用实际目录名。首次可用 `PROJECT` 另选 Git 根目录。仅监听回环，默认关闭外部会话扫描、控制与消息来源。已有配置原样保留。解压测试包没有可信 Git 项目，使用空白初始化和单独选项目的流程。
 
-现在「新会话 → 运行工具」「交给 Agent → 自定义」「小刺」「今天」与「设置 → AI 工具与项目」共用节点状态。内置节点按下表处理配置。工作区必须已经存在，初次发现只查找命令文件，不为候选项启动进程。
+命令发现与可执行状态分开。配置只保存首次发现的项目外命令的目标指纹 `local_tools`。仓库内命令、指向项目的链接、其他项目、切换后的远程 Hub 和变化的命令身份都不能继承本机默认授权。可按项目停用，再启用时重新验证。后装或更新工具需在设置确认。此范围限制工作台的派发目标，实际执行权限由工具本身决定。
+
+## 哪些工具可以选择
+
+节点在启动及管理者要求复查时并行验证有授权的命令，每项至多约 10 秒。先核对版本格式，再按下表检查，不运行模型，不登记 T3 项目。节点只上报版本与可操作的错误，不上报命令原文或账号信息。结果缓存到重新检测、启停工具或节点重启。通过初检仍需用首轮和续聊确认真实模型可用。
+
+| 工具 | 版本以外的检查 |
+| --- | --- |
+| Codex | `codex login status` 成功 |
+| Claude Code | `claude auth status --json` 成功且 `loggedIn` 为真 |
+| Antigravity CLI | 同一配置目录中 `agy login --status` 成功且 `agy models` 有可识别的模型，见[命令参考](https://antigravity.google/docs/cli/reference/) |
+| T3 Code | `t3 thread start --help` 有 `--wait` 和 `--json`。仅确认命令能力，无法据此确认服务在线或模型登录。[T3 CLI](https://github.com/pingdotgg/t3code/blob/main/docs/user/cli.md) 的 `status` 只描述服务配置 |
+| TRAE CLI | 公网独立命令，排除已知同名程序或编辑器启动器，`traecli login status` 成功 |
+
+「新会话 → 运行工具」「交给 Agent → 自定义」「小刺」「今天」按同一节点与工作区过滤可选项。自动生成的预设使用 `verified_only`，仅在可用时进入候选名单。已有会话保留原运行时。「设置 → AI 工具与项目」与「管理运行工具」保留未安装、未启用、检测失败等原因。登录后点「重新检查」，回到原会话继续，草稿不会自动提交。
 
 | `node` 下的工具配置 | 状态与操作 |
 | --- | --- |
-| 省略、`{}` 或只设路径和模型 | 查找命令。可在本机同源工作台或已有管理授权的配对手机逐项目确认。设置里可撤销 |
+| 省略、`{}` 或只设路径和模型 | 除已匹配的首次授权外，只查找命令，不执行未确认的工具。可在本机同源工作台或已有管理授权的配对手机逐项目确认。设置里可撤销 |
 | `enabled: false` | 保留禁用，包括早期模板中写死的关闭项。需在电脑配置里去掉该字段并重启，才能改用逐项目确认 |
 | `enabled: true` | 沿用原来节点范围的配置。检测错误可见，修复安装后重新检测。停用需改原配置 |
 | 独立节点或切换到另一 Hub | 由执行电脑配置启用项。远程 Hub 不能使用原来本机的项目授权，旧节点仅展示已有上报项 |
@@ -42,7 +56,7 @@ T3 使用命令 `t3`。执行首轮才登记项目，沿用 T3 服务的权限�
 
 ## 复用与验证
 
-- Go 入口为 `firststart.Tools()`、`tool.Find(path, agent.PublicTraeCandidate)` 和 `firststart.Grant`。各包只依赖标准库。宿主传入 CLI 判定函数、真实工作区与受控数据目录。`Grant.Key()` 绑定节点、项目名称及路径、工作树模式、命令路径、解析路径和文件元数据。文件更新后需重新确认。指纹用于核对目标，管理权限由 Hub 单独校验。
-- Hub 在 `GET /api/nodes` 和 `GET /api/assistant` 上报状态。`POST /api/nodes/tools` 只接收节点、工作区、固定运行时、动作和确认指纹。`enable`、`disable`、`refresh` 都不会派发消息或注册项目。授权记录位于节点数据目录的 `runtime-access/`，不改 YAML。排队任务取得执行名额后重新检查。
+- Go 标准库包用 `firststart.SourceConfig(root, find)` 生成项目配置。宿主确认 Git 根目录、排除启动目录内的命令并独占写入，节点用 `agent.Verify(ctx, runtime)` 检查已授权工具。发现与授权复用 `firststart.Tools()`、`tool.Find(path, agent.PublicTraeCandidate)` 和 `firststart.Grant`。宿主传入 CLI 判定函数、真实工作区与受控数据目录。`Grant.Key()` 绑定节点、项目名称及路径、工作树模式、命令路径、解析路径和文件元数据。文件更新后需重新确认。指纹用于核对目标，管理权限由 Hub 单独校验。
+- Hub 在 `GET /api/nodes` 和 `GET /api/assistant` 上报状态。`POST /api/nodes/tools` 按项目接收节点、工作区、固定运行时、动作和确认指纹。整台本机节点复查只传 `{"node":"local","action":"refresh"}`。`enable`、`disable`、`refresh` 都不会派发消息或注册项目。授权变更位于节点数据目录的 `runtime-access/`，已绑定工具用 `.disabled` 记录本项目停用，其他工具用显式确认文件，不改 YAML。排队任务取得执行名额后重新检查。
 - Web 用 `runtimeRows(target, allowed)` 合并状态，`<RuntimePicker>` 接收菜单、对话框、工具名、说明及更新回调。依赖 React、lucide-react 和局部样式，[宿主](../../web/src/components/RuntimeTools.tsx) 负责 API 和展示文案。移动端走同一组件和配对通道。
-- 单包与宿主回归见 `pkg/firststart/discovery_test.go`、`pkg/agent/trae_public_test.go`、`internal/node/tools_test.go`、`internal/api/tools_test.go` 和 `web/tests/runtimePicker.test.mjs`。真实服务、设备、登录和回复的验收范围以任务记录为准。
+- 单包与宿主回归见 `cmd/lifeagent/init_test.go`、`pkg/agent/verify_test.go`、`web/scripts/ux-firststart.mjs`、`pkg/firststart/discovery_test.go`、`pkg/agent/trae_public_test.go`、`internal/node/tools_test.go`、`internal/api/tools_test.go` 和 `web/tests/runtimePicker.test.mjs`。真实服务、设备、登录和回复的验收范围以任务记录为准。

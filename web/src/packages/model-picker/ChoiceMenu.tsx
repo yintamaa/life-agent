@@ -18,6 +18,7 @@ type Props = {
   disabled?: boolean;
   searchLabel?: string;
   custom?: () => void;
+  action?: { label: string; run: () => void };
   link?: { label: string; href: string };
   buttonRef?: RefObject<HTMLButtonElement>;
 };
@@ -68,7 +69,7 @@ export function ChoiceMenu(props: Props) {
   </>;
 }
 
-function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link }: Props & {
+function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action }: Props & {
   id: string; anchor: HTMLButtonElement; dismiss: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -169,6 +170,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
         {row.value === value && <Check size={16} strokeWidth={2.4} aria-hidden/>}
       </button>)}
     </div>
+    {action && <button type="button" className="model-custom" onClick={() => { dismiss(); action.run(); }}>{action.label}</button>}
     {link && <a className="model-custom" href={link.href} onClick={dismiss}>{link.label}</a>}
     {custom && <button type="button" className="model-custom" onClick={() => { dismiss(); custom(); }}>
       自定义模型 ID{value === "@custom" && <Check size={16} aria-hidden/>}

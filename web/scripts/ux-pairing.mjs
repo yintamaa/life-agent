@@ -125,7 +125,10 @@ try {
   await page.goto(origin + "/?ui=2#/new");
   const draft = page.getByLabel("第一条消息");
   await draft.fill("未发送的第一条消息");
-  await page.locator(".new-session > header button").focus();
+  const header = page.locator(".new-session > header");
+  await header.getByRole("button", { name: "返回", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  assert(await header.getByRole("button", { name: "清空草稿" }).evaluate(button => document.activeElement === button));
   await page.keyboard.press("Tab");
   assert(await link.evaluate(a => document.activeElement === a));
   const opened = context.waitForEvent("page");
@@ -187,7 +190,11 @@ try {
   assert.equal(new URL(page.url()).hash, "#/new");
   assert.equal(await draft.inputValue(), "未发送的第一条消息");
   assert(await link.evaluate(a => document.activeElement === a));
-  await page.getByRole("link", { name: "怎么连接 AI？" }).click();
+  await page.getByText("电脑已连接，请先添加工作区。", { exact: false }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "重新连接" }).count(), 0);
+  await page.getByRole("button", { name: "刷新列表" }).click();
+  assert.equal(await draft.inputValue(), "未发送的第一条消息");
+  await page.getByRole("link", { name: "AI 工具与项目", exact: true }).click();
   await page.getByRole("button", { name: "返回新会话" }).click();
   await draft.waitFor();
   assert.equal(await draft.inputValue(), "未发送的第一条消息");

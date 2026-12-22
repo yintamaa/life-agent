@@ -124,8 +124,9 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
           newKey={newOpKey} onRun={id => { location.hash = "/agents?tab=runs&run=" + encodeURIComponent(id); }}/>)}
         {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>Meego 需求交付</h2><a className="btn btn-ghost" href="#/dev?delivery=new">从需求开始</a></div><p>写方案、独立评审、开发、测试与受保护的 MR 合入。方案和合入版本由你确认。</p></article>}
         {kind !== "runs" && !data.presets.length && <div className="library-empty">
-          <Hedgehog mood="idle" size={64} /><strong>{kind === "workflow" ? "自建 Agent 工作流需要预设，电脑端可直接使用模拟流程包" : "先配置 Agent 预设"}</strong>
-          <span>在 config.yaml 的 agents 中指定节点、工作区和运行时，重启 hub 后即可创建。</span>
+          <Hedgehog mood="idle" size={64} /><strong>{kind === "workflow" ? "自建 Agent 工作流需要预设，电脑端可直接使用模拟流程包" : "暂时没有可用的 Agent"}</strong>
+          <span>检查项目和工具的登录状态。源码首次启动后，通过检查的工具会自动出现在这里。</span>
+          <a className="btn btn-primary" href="#/settings?setup=agent">检查 AI 工具与项目</a>
         </div>}
         {kind !== "runs" && !!data.presets.length && kind !== "workflow" && !templates.length && <div className="library-empty">
           <Hedgehog mood="idle" size={64} />

@@ -228,3 +228,35 @@ func TestQueuedToolRevocation(t *testing.T) {
 		t.Fatal("queued execution ran after revocation")
 	}
 }
+
+func TestConfiguredToolRequiresVerification(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(path, []byte(`#!/bin/sh
+case "$*" in
+  --version) echo 'codex-cli 0.179.0';;
+  "login status") test "$SIGNED_IN" = yes;;
+  *) exit 1;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Name: "local", DataDir: t.TempDir(), Codex: RuntimeConfig{Enabled: true, Path: path},
+		Workspaces: []Workspace{{Name: "repo", Path: t.TempDir()}}}
+	n, err := New(cfg, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	t.Setenv("SIGNED_IN", "no")
+	if n.runtimeFor(ctx, "codex", "repo") != nil || n.Info(ctx).Runtimes[0].Error == "" {
+		t.Fatal("explicit configuration bypassed verification")
+	}
+	for _, login := range []string{"yes", "no"} {
+		t.Setenv("SIGNED_IN", login)
+		info, err := n.ChangeTool(ctx, "", "", "refresh", "")
+		ready := login == "yes"
+		if err != nil || info.Runtimes[0].Available("repo") != ready || (n.runtimeFor(ctx, "codex", "repo") != nil) != ready {
+			t.Fatalf("login=%s, runtime not rechecked: %+v %v", login, info.Runtimes, err)
+		}
+	}
+}

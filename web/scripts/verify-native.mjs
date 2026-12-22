@@ -1,13 +1,14 @@
 // Opt-in only. Creates one real task and consumes two model turns on a trusted project.
+import { RUNTIME_LABEL } from "../src/lib/task.ts";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 
 const [, , flag, tool, node, workspace] = process.argv;
-if (flag !== "--live" || !["t3", "traecli"].includes(tool) || !node || !workspace)
-  throw Error("用法 node web/scripts/verify-native.mjs --live t3|traecli 节点名 工作区名");
+if (flag !== "--live" || !Object.hasOwn(RUNTIME_LABEL, tool) || !node || !workspace)
+  throw Error("用法 node --experimental-strip-types web/scripts/verify-native.mjs --live 运行时标识 节点名 工作区名");
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
-const title = tool === "t3" ? "T3 Code" : "TRAE CLI";
+const title = RUNTIME_LABEL[tool];
 const root = "http://127.0.0.1:7788";
 const browser = await chromium.launch({ channel: "chrome" });
 try {

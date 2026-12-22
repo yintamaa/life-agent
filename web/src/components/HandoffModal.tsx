@@ -6,6 +6,7 @@ import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/con
 import "./new-session.css";
 import { ArrowLeft, ArrowUp, FolderOpen, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { RuntimeTools, toolTarget } from "./RuntimeTools";
+import { workspaceNotice } from "../packages/onboarding/checks";
 import { inProject } from "../packages/runtime-picker/choices";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
@@ -15,7 +16,7 @@ import { api, ApiError, newOpKey } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
-import type { Conversation, NodeStatus, RuntimeName, Task, Template } from "../types";
+import type { Conversation, NodeInfo, NodeStatus, RuntimeName, Task, Template } from "../types";
 
 type Attempt = { intent: string; key: string };
 // Tab memory only. Do not mix message, personal or changed team contexts.
@@ -101,7 +102,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   function loadNodes() {
     setLoadErr("");
     setNodes(null);
-    const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "未启用 Agent 协同（config.yaml 里配置 node）" : (e as Error).message);
+    const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? "工作台尚未启用 Agent，请在执行电脑检查本机节点。" : (e as Error).message);
     api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
   }
   useEffect(() => {
@@ -110,6 +111,16 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       api.templates().then((items) => setSaved(personalID ? items.filter(item => item.kind === "team") : template ? [template, ...items.filter((item) => item.kind === "team")] : items)).catch(() => {});
     }
   }, [template, personalID, newSession]);
+
+  useEffect(() => {
+    // The draft stays mounted during a visit to the tool settings.
+    const updated = (event: Event) => {
+      const info = (event as CustomEvent<NodeInfo>).detail;
+      setNodes(current => current?.map(item => item.name === info.name ? { ...item, info } : item) ?? null);
+    };
+    window.addEventListener("lifeagent:tools", updated);
+    return () => window.removeEventListener("lifeagent:tools", updated);
+  }, []);
 
   // Only a successful list may supply a default. Keep an explicit fallback on retry.
   useEffect(() => {
@@ -124,7 +135,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     const preferred = requestedTool
       ? options.find(o => o.node.info?.runtimes.some(r => !r.error && r.name === requestedTool && inProject(r, o.ws.name))) ??
         options.find(o => o.node.info?.tools?.some(tool => tool.name === requestedTool) || o.node.info?.runtimes.some(r => r.name === requestedTool))
-      : options[0];
+      : options.find(o => o.node.info?.runtimes.some(r => !r.error && inProject(r, o.ws.name))) ?? options[0];
     if (!preferred) return;
     setTarget(preferred.key);
     setPath(preferred.ws.path);
@@ -227,6 +238,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   };
 
   const noNode = nodes !== null && options.length === 0;
+  const notice = workspaceNotice(chosen ? [chosen.node] : nodes ?? []);
+  const selectedError = chosen?.node.info?.runtimes.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? "交给 Agent" : "新建任务";
   const showNode = chosen && (chosen.node.name !== "local" || options.some(o => o.node !== chosen.node));
   const recipient = selected?.name || (custom ? [showNode ? chosen.node.name : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
@@ -235,7 +248,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const targetFields = <>
     <ChoiceMenu label="节点 / 工作区" buttonRef={workspaceSelect} value={missingTarget ? "" : target} icon={<FolderOpen size={15} aria-hidden/>}
       summary={missingTarget ? "重选工作区" : chosen ? (options.some(item => item.node !== chosen.node) ? `${chosen.ws.name} / ${chosen.node.name}` : chosen.ws.name)
-        : noNode ? "没有在线节点" : "选择工作区"}
+        : loadErr ? "读取失败" : noNode ? notice.label : "选择工作区"}
       disabled={busy || !options.length}
       searchLabel={options.length > 7 ? "搜索节点或工作区" : undefined}
       choices={options.map(option => ({ value: option.key, label: option.ws.name, detail: option.node.name }))}
@@ -243,10 +256,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       onChange={next => { setModel(""); setSetting(undefined); setTarget(next); setPath(options.find(o => o.key === next)?.ws.path ?? ""); }}/>
     <RuntimeTools key={target} target={chosen ? toolTarget(chosen.node, chosen.ws.name) : {node:"", workspace:""}}
       value={runtime} disabled={busy || !!missingTarget} onSelect={next => { setModel(""); setRuntime(next as RuntimeName); }}
-      onUpdate={info => {
-        setNodes(current => current?.map(item => item.name === info.name ? {...item, info} : item) ?? null);
-        retry();
-      }}/>
+      onUpdate={retry}/>
   </>;
   const modelFields = <>
     {custom && !selected && !nativeNotice && ready &&
@@ -273,11 +283,15 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <p>发送第一条消息后创建会话</p>
       </div>}
       <div className="first-message">
-        {nodes && !ready && !verifying && <div role="status">{loadErr || (missingTarget ? "原工作区离线或位置已更改。请重连或重新选择工作区。" : noNode ? "没有在线工作区" : "当前工具不可用，请在运行工具中查看原因或启用。")}
-          <button className="btn btn-quiet" onClick={loadNodes}>重新连接</button>
-          <a className="btn btn-quiet" href="#/settings?setup=agent">怎么连接 AI？</a></div>}
+        {nodes && !ready && !verifying && <div role="status" className="workspace-notice">
+          {loadErr || (missingTarget ? "原工作区离线或位置已更改。请刷新列表或重新选择工作区。"
+            : selectedError || notice.hint)}
+          {(loadErr || missingTarget || noNode) &&
+            <button type="button" className="btn btn-quiet" onClick={loadNodes}>{loadErr ? "重试" : "刷新列表"}</button>}
+          <a className="btn btn-quiet" href="#/settings?setup=agent">AI 工具与项目</a>
+        </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
-        {requestedTool && nodes && !chosen && !missingTarget && <p role="alert">这个工具暂不可用。请在输入框下方选择其他工作区和工具。</p>}
+        {requestedTool && nodes && !noNode && !chosen && !missingTarget && <p role="alert">这个工具暂不可用。请在输入框下方选择其他工作区和工具。</p>}
         {nativeNotice && <p role="status">{nativeNotice}</p>}
         <textarea ref={goal} autoFocus aria-label="第一条消息" placeholder="输入消息…" readOnly={busy}
           rows={2} value={instruction} onChange={e => first.edit(e.target.value, fields)}
@@ -426,7 +440,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           </span>}
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
-            title={!ready ? (custom ? (chosen ? "暂无可用工具" : "没有在线节点") : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
+            title={!ready ? (custom ? (loadErr || selectedError || notice.hint) : preset?.reason ?? "选择一个 Agent") : flow ? "Ctrl / ⌘ + Enter" : "Enter 提交，Shift+Enter 换行"}>
             {busy ? "创建中…" : flow ? "运行工作流" : selected?.kind === "team" ? "生成计划" : selected ? "派活" : team ? (autoStart ? "生成计划并执行" : "生成计划待确认") : conv ? "交给 Agent" : "创建"}
           </button>
         </div>

@@ -1,5 +1,12 @@
-GO      ?= go
 export GOTOOLCHAIN ?= go1.27.2
+# Toolchains installed via golang.org/dl also work without a global go shim.
+ifeq ($(shell command -v go),)
+ifneq ($(wildcard $(HOME)/sdk/$(GOTOOLCHAIN)/bin/go),)
+GO ?= $(HOME)/sdk/$(GOTOOLCHAIN)/bin/go
+export PATH := $(HOME)/sdk/$(GOTOOLCHAIN)/bin:$(PATH)
+endif
+endif
+GO ?= go
 
 .PHONY: bundle start build web test test-packages run dev clean android android-test ios-test ios-source
 
@@ -35,6 +42,7 @@ bundle: build       ## zip for this OS and architecture
 run: start            ## same local startup, reusing ./config.yaml when present
 
 dev:                  ## backend only; run `cd web && pnpm dev` in another shell
+	$(GO) run ./cmd/lifeagent init -source
 	$(GO) run ./cmd/lifeagent -config config.yaml -debug
 
 android:              ## Android App → android/app/build/outputs/apk/release/app-release.apk (needs JDK 17 + Android SDK, see docs/android.md)

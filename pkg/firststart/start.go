@@ -10,17 +10,17 @@ import (
 	"strings"
 )
 
-type Tool struct{ Command, Key, Runtime string }
+type Tool struct{ Command, Key, Runtime, Title string }
 
 const defaultLimit = "  max_concurrent: 20\n"
 
 func Tools() []Tool {
 	return []Tool{
-		{"codex", "codex", "codex"},
-		{"claude", "claude_code", "claude-code"},
-		{"agy", "agy", "agy"},
-		{"t3", "t3", "t3"},
-		{"traecli", "traecli", "traecli"},
+		{"codex", "codex", "codex", "Codex"},
+		{"claude", "claude_code", "claude-code", "Claude Code"},
+		{"agy", "agy", "agy", "Antigravity CLI"},
+		{"t3", "t3", "t3", "T3 Code"},
+		{"traecli", "traecli", "traecli", "TRAE CLI"},
 	}
 }
 

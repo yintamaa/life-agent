@@ -77,7 +77,7 @@ func (m *Manager) ConfigureDelivery(root, codex string, info node.Info, profiles
 	// Without an explicit publishing policy support a local-only Go rehearsal.
 	if len(profiles) == 0 {
 		for _, a := range m.Presets {
-			if a.Node != info.Name || a.Runtime != "codex" {
+			if a.Node != info.Name || a.Runtime != "codex" || a.VerifiedOnly && !hasRuntime(info, a.Runtime, a.Workspace) {
 				continue
 			}
 			for _, w := range info.Workspaces {

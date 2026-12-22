@@ -157,7 +157,7 @@ func (s *Server) saveDev(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		found := false
-		for _, p := range s.Work.Presets {
+		for _, p := range s.Work.Agents(r.Context()) {
 			if p.Name == in.Agent && (p.Runtime == "claude-code" || p.Runtime == "codex") {
 				found = true
 			}

@@ -189,7 +189,8 @@ func (n *Node) ChangeTool(ctx context.Context, workspace, name, action, key stri
 	project, ok := n.workspace(workspace)
 	tools := firststart.Tools()
 	index := slices.IndexFunc(tools, func(tool firststart.Tool) bool { return tool.Runtime == name })
-	if (!ok && !(action == "refresh" && workspace == "")) || index < 0 {
+	refreshNode := action == "refresh" && workspace == "" && name == "" && key == ""
+	if !refreshNode && ((!ok && !(action == "refresh" && workspace == "")) || index < 0) {
 		return Info{}, errors.New("工具或工作区不存在，请刷新后重试")
 	}
 	cfg := n.runtimeConfig(name)

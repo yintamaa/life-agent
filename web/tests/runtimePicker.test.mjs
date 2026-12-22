@@ -50,11 +50,20 @@ test("没有可用工具时仍能进入工具选择器，设置展示失败原�
   const props = {Menu:ChoiceMenu,Dialog:ActionDialog,target:{...target,runtimes:[]},value:"t3",
     change:assert.fail,onSelect:assert.fail,nameOf:name=>name,guidance:()=>null};
   const picker = renderToStaticMarkup(createElement(RuntimePicker,props));
-  assert.match(picker,/运行工具，t3 · 不可用/);
+  assert.match(picker,/运行工具，管理运行工具/);
   assert.doesNotMatch(picker,/disabled/);
   const settings = renderToStaticMarkup(createElement(RuntimePicker,{...props,manage:true}));
   for (const text of ["可启用","命令不匹配","配置已关闭","未找到命令"]) assert.match(settings,new RegExp(text));
   assert.doesNotMatch(settings,/first|second/);
+  let menu;
+  const populated = {...target, runtimes:[...target.runtimes,{name:"agy",error:"needs login"}]};
+  renderToStaticMarkup(createElement(RuntimePicker,{...props,target:populated,value:"codex",Menu:props => {menu=props;return null;}}));
+  assert.deepEqual(menu.choices.map(row=>row.value),["codex"]);
+  assert.equal(menu.action.label,"管理运行工具");
+  const detail = renderToStaticMarkup(createElement(RuntimePicker,{...props,target:populated,manage:true}));
+  assert.match(detail,/检测失败/);
+  assert.match(detail,/未找到命令/);
+  assert.doesNotMatch(detail,/first|second/);
 });
 
 for (const ios of [false,true]) {

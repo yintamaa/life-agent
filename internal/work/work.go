@@ -42,6 +42,7 @@ const DefaultRuntime = "codex"
 type Preset struct {
 	GoalModels goal.Policy `yaml:"goal_models" json:"-"`
 
+	VerifiedOnly  bool   `yaml:"verified_only" json:"-"`  // hide automatically generated presets until their CLI check passes
 	SingleReview  bool   `yaml:"single_review" json:"-"`  // limit automatic fixed teams to one review round
 	ImplementLead bool   `yaml:"implement_lead" json:"-"` // opt in to implementing explicitly assigned work in isolated automatic teams
 	Name          string `yaml:"name" json:"name"`        // slug, e.g. "client-dev"
@@ -230,7 +231,9 @@ func (m *Manager) Agents(ctx context.Context) []AgentStatus {
 		} else {
 			a.Available = true
 		}
-		out = append(out, a)
+		if !p.VerifiedOnly || a.Available {
+			out = append(out, a)
+		}
 	}
 	// The assistant, team lead and Web task forms all take the first
 	// eligible preset. Preserve config order within each priority.

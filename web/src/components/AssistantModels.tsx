@@ -80,7 +80,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
       onSelect={target => store.set({ session, target, typing: false })}/>}
     {available === false ? <>
       <details><summary>小刺暂不可用</summary>{state?.agent_reason || "没有可用的 Agent"}</details>
-      <a href="#/settings?setup=agent">检查连接</a>
+      <a href="#/settings?setup=agent">检查 AI 工具与项目</a>
     </> : catalog && native ? <>
       {catalog.warning ? <small className="runtime-hint" role="status">{catalog.warning} <button type="button" onClick={() => refresh(v => v + 1)}>重新检测</button></small> :
         <small className="runtime-hint">{catalog.default && catalog.default + " · "}{runtime === "t3" ? "沿用 T3 的权限和线程设置，停止等待后任务可能仍在运行。" : "沿用执行电脑上 TRAE CLI 的权限设置。"}</small>}

@@ -6,6 +6,7 @@ import "./picker.css";
 export type RuntimePickerProps = {
   Menu: ComponentType<{
     label: string; icon: ReactNode; value: string; title?: string; disabled?: boolean; summary?: string;
+    action?: { label: string; run: () => void };
     choices: Array<{value: string; label: string; detail?: string}>; onChange: (name: string) => void;
   }>;
   Dialog: ComponentType<{
@@ -31,6 +32,7 @@ export function RuntimePicker({ Menu, Dialog, target, allowed, value, label = "�
   const [pending, setPending] = useState(false);
   const changing = useRef(false);
   const rows = runtimeRows(target, allowed);
+  const ready = rows.filter(item => item.available);
   const row = rows.find(item => item.name === opened);
   const selected = rows.find(item => item.name === value);
   const { node, workspace, local } = target;
@@ -54,20 +56,35 @@ export function RuntimePicker({ Menu, Dialog, target, allowed, value, label = "�
       setPending(false);
     }
   }
+  const list = <div className="runtime-list" aria-label={label}>
+    {rows.map(item => <button type="button" key={item.name} disabled={pending} onClick={() => inspect(item.name)}>
+      {nameOf(item.name)}<span>{item.detail}</span>
+    </button>)}
+  </div>;
+  const manageLabel = "管理运行工具";
   return <>
-    {manage ? <div className="runtime-list" aria-label={label}>
-      {rows.map(item => <button type="button" key={item.name} onClick={() => inspect(item.name)}>
-        {nameOf(item.name)}<span>{item.detail}</span>
-      </button>)}
-    </div> : <Menu label={label} icon={<SquareTerminal size={15} aria-hidden/>}
-      title={title} disabled={disabled || !rows.length} value={selected?.available ? selected.name : ""}
-      summary={selected?.available ? undefined : value && rows.length ? `${nameOf(value)} · 不可用` : rows.length ? "选择工具" : "暂无可用工具"}
-      choices={rows.map(item => ({ value: item.name, label: nameOf(item.name), detail: item.available ? undefined : item.detail }))}
-      onChange={name => rows.find(item => item.name === name)?.available ? onSelect?.(name) : inspect(name)}/>}
+    {manage ? list : !ready.length && rows.length ?
+      <button type="button" className="model-trigger" disabled={disabled} aria-haspopup="dialog"
+        aria-label={label + "，" + manageLabel} onClick={() => inspect("@manage")}>
+        <SquareTerminal size={15} aria-hidden/><span className="model-value">管理工具</span>
+      </button> :
+      <Menu label={label} icon={<SquareTerminal size={15} aria-hidden/>}
+        title={title} disabled={disabled || !ready.length} value={selected?.available ? selected.name : ""}
+        summary={selected?.available ? undefined : !ready.length ? "暂无可用工具" : "选择工具"}
+        choices={ready.map(item => ({ value: item.name, label: nameOf(item.name) }))}
+        action={{ label: manageLabel, run: () => inspect("@manage") }}
+        onChange={name => onSelect?.(name)}/>}
+    {opened === "@manage" && <Dialog className="runtime-access" title={manageLabel} busy={false} onDismiss={() => open("")}>
+      <h3>{manageLabel}</h3>
+      <p>{node} / {workspace || "尚未添加项目"}</p>
+      {list}
+      <footer><button type="button" className="btn btn-quiet" onClick={() => open("")}>关闭</button></footer>
+    </Dialog>}
     {row && <Dialog className="runtime-access" title={nameOf(row.name)} busy={pending} onDismiss={() => open("")}>
       <h3>{nameOf(row.name)} · {row.detail}</h3>
       <p>{node} / {workspace || "尚未添加项目"}{row.version && " · " + row.version}</p>
       {row.error && <p role="alert">{row.error}</p>}
+      {row.available && row.name === "t3" && <p>已检查命令版本和会话参数。请确认 T3 服务已启动且模型可用。</p>}
       {row.state === "disabled" ? <p>电脑配置已明确关闭此工具。请在执行电脑检查配置，修改后重启工作台。</p> :
         row.state === "unsupported" ? <p>请检查节点版本和当前项目的工具设置。</p> :
         row.available && !row.granted ? <p>此工具由电脑配置管理，对该节点的工作区生效。</p> :
