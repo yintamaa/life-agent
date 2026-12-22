@@ -5,6 +5,49 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
+// Measure the actual line of text, not just its full-width containing block.
+async function checkIntro(page, title) {
+  await page.getByRole("heading", { name: title, exact: true }).waitFor();
+  const centers = await page.locator(".new-session").evaluate(root =>
+    [".first-message", ".desk-intro .hh", ".desk-intro h1", ".desk-intro p"].map(selector => {
+      const element = root.querySelector(selector);
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const box = element.matches("h1,p") ? range.getBoundingClientRect() : element.getBoundingClientRect();
+      return box.width ? box.left + box.width / 2 : NaN;
+    }));
+  assert(Math.max(...centers) - Math.min(...centers) < 1, title + " 未居中 " + centers);
+}
+
+async function checkHome(page, width) {
+  await page.locator(".ask-approval").first().waitFor();
+  const errors = await page.locator(".home").evaluate(root => {
+    const box = selector => root.querySelector(selector).getBoundingClientRect();
+    const hero = box(".desk-landscape");
+    const issues = [];
+    const outer = root.getBoundingClientRect();
+    if (outer.width > 620 && Math.abs(hero.left - outer.left - (outer.right - hero.right)) >= 1) issues.push("首页居中");
+    for (const selector of [".priority-home", ".desk-switch", ".home-scroll > .home-col", ".home-ask"]) {
+      const { left, right } = box(selector);
+      if (Math.abs(left - hero.left) >= 1 || Math.abs(right - hero.right) >= 1) issues.push(selector);
+    }
+    if (Math.abs(box(".desk-bar").left - hero.left) >= 1 ||
+        Math.abs(box(".desk-tools").right - hero.right) >= 1) issues.push("顶栏");
+    for (const selector of [".priority-home h3", ".ask-head", ".ask-code"]) {
+      if (Math.abs(box(selector).left - box(".desk-meta").left) >= 1) issues.push(selector);
+    }
+    const middle = selector => {
+      const { top, height } = box(selector);
+      return top + height / 2;
+    };
+    for (const selector of [".ask-head .ask-kind", ".ask-head .ask-time"]) {
+      if (Math.abs(middle(selector) - middle(".ask-head .ask-icon")) >= 1) issues.push(selector);
+    }
+    return issues;
+  });
+  assert.deepEqual(errors, [], width + " 首页边界不齐 " + errors);
+}
+
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({ channel: "chrome" });
 const server = await createServer({
@@ -15,7 +58,7 @@ const server = await createServer({
 try {
   await server.listen();
   const origin = new URL(server.resolvedUrls.local[0]).origin;
-  for (const width of [1366, 1024, 390, 360, 320]) {
+  for (const width of [1366, 1024, 761, 760, 390, 360, 320]) {
     const page = await browser.newPage({
       viewport: { width, height: 844 }, colorScheme: width === 390 ? "dark" : "light",
       serviceWorkers: "block", hasTouch: width <= 760, isMobile: width <= 760,
@@ -84,6 +127,7 @@ try {
     }
     await page.goto(origin + "/#/today");
     await page.locator(".desk-top").waitFor();
+    await checkHome(page, width);
     const draft = page.getByLabel("让小刺去办");
     await draft.fill("对照草稿");
     await page.locator(".desk-trigger").click();
@@ -110,6 +154,7 @@ try {
     const first = page.getByLabel("第一条消息");
     await first.waitFor();
     assert(await first.evaluate(e => document.activeElement === e));
+    await checkIntro(page, "想从哪里开始？");
     await first.fill("未发送");
     if (width <= 760) {
       const original = page.viewportSize();
@@ -125,6 +170,15 @@ try {
       }
       await page.setViewportSize(original);
     }
+    await page.locator(".new-session header button[aria-label=返回]").click();
+    await draft.waitFor();
+    assert.equal(await draft.inputValue(), "对照草稿");
+    await page.getByRole("button", {name:"继续草稿", exact:true}).click();
+    await checkIntro(page, "继续写草稿");
+    assert.equal(await first.inputValue(), "未发送");
+    await page.getByRole("button", {name:"清空草稿", exact:true}).click();
+    await page.getByRole("button", {name:"取消", exact:true}).click();
+    assert.equal(await first.inputValue(), "未发送");
     await page.locator(".new-session header button[aria-label=返回]").click();
     await draft.waitFor();
     assert.equal(await draft.inputValue(), "对照草稿");

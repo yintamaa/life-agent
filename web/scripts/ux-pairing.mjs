@@ -84,6 +84,13 @@ try {
           settings: ".settings-page", new: ".new-session" };
         await page.locator(route.includes("example") ? ".task-head" : screen[route.split("?")[0]]).waitFor();
         await checkLink([width, ui, route].join(" "));
+        if (route === "today") {
+          const start = await page.locator(".setup-start").boundingBox();
+          const hero = await page.locator(".desk-landscape").boundingBox();
+          const pair = await link.boundingBox();
+          assert(Math.abs(start.x - hero.x) < 1 && Math.abs(start.width - hero.width) < 1, width + " 首次接入卡片错位");
+          assert(Math.abs(pair.x + pair.width - hero.x - hero.width) < 1, width + " 配对入口错位");
+        }
       }
     }
   }
@@ -126,6 +133,12 @@ try {
   const draft = page.getByLabel("第一条消息");
   await draft.fill("未发送的第一条消息");
   const header = page.locator(".new-session > header");
+  await header.locator(".desk-pair").waitFor();
+  assert(await header.evaluate(row => {
+    const clear = row.querySelector(".clear-draft").getBoundingClientRect();
+    const pair = row.querySelector(".desk-pair").getBoundingClientRect();
+    return Math.abs(pair.left - clear.right - parseFloat(getComputedStyle(row).columnGap)) < 1;
+  }), "清空草稿与配对应在同一操作组");
   await header.getByRole("button", { name: "返回", exact: true }).focus();
   await page.keyboard.press("Tab");
   assert(await header.getByRole("button", { name: "清空草稿" }).evaluate(button => document.activeElement === button));
