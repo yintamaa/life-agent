@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-154 | 长任务离开会话后继续同步 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-154.md) | 本机已热更新。真实 Hub 隐藏和切页期间均收到增量，返回时拦住新请求仍有记录。待手机原生及真机复验 |
 | TASK-153 | 手机底栏连续切换与会话图标 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-153.md) | 本机 Hub 已更新，会话和用量可直接切换，搜索与会话图标分开。待设备复验 |
 | TASK-152 | 合并后清理本地任务分支 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-152.md) | 清理 384 个已合入分支，另将 52 份历史差异合为一份可还原记录，未批量启用未采纳方案 |
 | TASK-151 | 首页选择工作台、连接其他 Hub 与附近发现的现状和设计 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-151.md) | [结论](../docs/knowledge/hub-selection.md)及[离线演示](../docs/ux/hub-picker.html)。核对三 Hub、Android 模拟器和 iOS 连接库，未上线新功能 |

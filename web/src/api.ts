@@ -155,12 +155,12 @@ export const api = {
     return info;
   },
   agents: () => req<AgentPreset[]>("/api/agents"),
-  tasks: (status: string, origin: Origin | "approvals") =>
-    req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`),
-  task: (id: string) => req<Task>(`/api/tasks/${enc(id)}`),
+  tasks: (status: string, origin: Origin | "approvals", signal?: AbortSignal) =>
+    req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`, { signal }),
+  task: (id: string, signal?: AbortSignal) => req<Task>(`/api/tasks/${enc(id)}`, { signal }),
   /** Incremental: only events with seq > after. */
-  taskEvents: (id: string, after: number, limit?: number) =>
-    req<TaskEvent[]>(`/api/tasks/${enc(id)}/events?after=${after}${limit ? "&limit=" + limit : ""}`),
+  taskEvents: (id: string, after: number, limit?: number, signal?: AbortSignal) =>
+    req<TaskEvent[]>(`/api/tasks/${enc(id)}/events?after=${after}${limit ? "&limit=" + limit : ""}`, { signal }),
   /** opKey: keep the same key across automatic retries of one submit. */
   createTask: (body: CreateTaskReq, opKey: string) =>
     postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }),
@@ -169,7 +169,7 @@ export const api = {
     post(`/api/tasks/${enc(id)}/action`, action),
   taskCancel: (id: string) => post(`/api/tasks/${enc(id)}/cancel`),
   taskClose: (id: string) => post(`/api/tasks/${enc(id)}/close`),
-  children: (id: string) => req<Task[]>(`/api/tasks/${enc(id)}/children`),
+  children: (id: string, signal?: AbortSignal) => req<Task[]>(`/api/tasks/${enc(id)}/children`, { signal }),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string, plan = "") => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`),
   teamSummarize: (id: string) => post(`/api/tasks/${enc(id)}/team/summarize`),
@@ -178,22 +178,22 @@ export const api = {
   outsideNative: (node: string, id: string, lease: string, skills = false, signal?: AbortSignal) =>
     req<NativeView>(`/api/outside/${enc(node)}/${enc(id)}/native${skills ? "?skills=1" : ""}`, { headers: { "X-Outside-Lease": lease }, signal }),
   outsideControl: (node: string, id: string, cmd: object, opKey: string, signal?: AbortSignal) =>
-    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey, ...admin }, signal).then(notify),
+    post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey, ...admin }, signal).then(() => notify("outside")),
   /** Sessions the user runs themselves on each node. */
-  outside: () => req<OutsideSession[]>("/api/outside"),
+  outside: (signal?: AbortSignal) => req<OutsideSession[]>("/api/outside", { signal }),
   /** Incremental like taskEvents; read live from the node. 404 once the session ended. */
-  outsideEvents: (node: string, id: string, after: number) =>
-    req<TaskEvent[]>(`/api/outside/${enc(node)}/${enc(id)}/events?after=${after}`),
+  outsideEvents: (node: string, id: string, after: number, signal?: AbortSignal) =>
+    req<TaskEvent[]>(`/api/outside/${enc(node)}/${enc(id)}/events?after=${after}`, { signal }),
   // ---- 小刺 (main session) ----
-  assistant: () => req<AssistantState>("/api/assistant"),
+  assistant: (signal?: AbortSignal) => req<AssistantState>("/api/assistant", { signal }),
   /** Talk to 小刺; queued while it is busy. */
   ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number}) => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }),
   controlGoal: (id: string, command: "pause" | "resume" | "end") => post(`/api/assistant/goals/${enc(id)}/${command}`, {}),
   handoff: () => postJSON<Task>("/api/assistant/handoff", {}),
   noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>
     post(`/api/assistant/notes/${enc(id)}`, { action, text }),
-  approvals: (pendingOnly: boolean, taskId?: string) =>
-    req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`),
+  approvals: (pendingOnly: boolean, taskId?: string, signal?: AbortSignal) =>
+    req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`, { signal }),
   /**
    * First decision across devices wins. Resolves with the effective approval;
    * `conflict` is "already" when another device decided first, "expired" when
@@ -227,22 +227,22 @@ export const pushApi = {
  * browser sends Last-Event-ID and the hub immediately reports anything missed.
  */
 let es: EventSource | null = null;
-const listeners = new Set<() => void>();
+type ChangeListener = (source?: string) => void;
+const listeners = new Map<ChangeListener, (() => boolean) | undefined>();
 let retry: ReturnType<typeof setTimeout> | undefined;
-const notify = () => listeners.forEach((listener) => listener());
+const notify = (source?: string) => listeners.forEach((background, listener) => {
+  if (!document.hidden || background?.()) listener(source);
+});
 
 function connectEvents(recovering = false, delay = 3000) {
   const stream = new EventSource("/api/events");
   es = stream;
   stream.addEventListener("changed", event => {
     if (es !== stream) return;
-    notify();
-    // Model catalog probes are expensive. Only invalidate on a relevant save.
-    if (event?.data) {
-      let source: unknown;
-      try { source = JSON.parse(event.data)?.source; } catch { return; }
-      if (source === "reasoning") window.dispatchEvent(new Event("lifeagent:reasoning"));
-    }
+    let source: unknown;
+    try { source = JSON.parse(event.data)?.source; } catch { /* refresh all on a legacy event */ }
+    notify(typeof source === "string" ? source : undefined);
+    if (source === "reasoning") window.dispatchEvent(new Event("lifeagent:reasoning"));
   });
   stream.addEventListener("open", () => {
     if (es !== stream) return;
@@ -256,6 +256,7 @@ function connectEvents(recovering = false, delay = 3000) {
   });
   stream.addEventListener("error", () => {
     if (es !== stream || retry !== undefined) return;
+    recovering = true;
     // Leave native reconnects alone. Some clients only enter CLOSED after
     // their error handler returns, so check the state after a short delay.
     retry = setTimeout(() => {
@@ -274,30 +275,47 @@ function closeEvents() {
   es = null;
 }
 
-// A hidden tab must not monopolize an HTTP/1 connection. On return,
-// refresh even if changes happened while the old stream was closed.
+// Keep one stream for background transcripts. Hidden tabs with no live
+// readers still release their HTTP/1 slot. A frozen page may miss any event.
 function syncVisibility() {
-  if (document.hidden) closeEvents();
-  else if (!es && listeners.size) {
-    connectEvents();
-    notify();
+  if (document.hidden && !Array.from(listeners.values()).some(active => active?.())) {
+    closeEvents();
+    return;
   }
+  if (!es && listeners.size) connectEvents();
+  notify();
 }
 
-export function subscribe(onChange: () => void): () => void {
+function restorePage(event: PageTransitionEvent) {
+  if (event.persisted) syncVisibility();
+}
+
+export function subscribe(onChange: ChangeListener, background?: () => boolean): () => void {
   if (nativeEvents()) {
-    const listener = () => onChange();
+    const listener = () => { if (!document.hidden || background?.()) onChange(); };
     window.addEventListener("lifeagent:changed", listener);
-    return () => window.removeEventListener("lifeagent:changed", listener);
+    document.addEventListener("visibilitychange", listener);
+    return () => {
+      window.removeEventListener("lifeagent:changed", listener);
+      document.removeEventListener("visibilitychange", listener);
+    };
   }
   if (typeof EventSource === "undefined") return () => {};
-  listeners.add(onChange);
-  if (listeners.size === 1) document.addEventListener("visibilitychange", syncVisibility);
-  if (!es && !document.hidden) connectEvents();
+  listeners.set(onChange, background);
+  if (listeners.size === 1) {
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("online", syncVisibility);
+    window.addEventListener("pagehide", closeEvents);
+    window.addEventListener("pageshow", restorePage);
+  }
+  if (!es && (!document.hidden || background?.())) connectEvents();
   return () => {
     listeners.delete(onChange);
     if (listeners.size === 0) {
       document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("online", syncVisibility);
+      window.removeEventListener("pagehide", closeEvents);
+      window.removeEventListener("pageshow", restorePage);
       closeEvents();
     }
   };

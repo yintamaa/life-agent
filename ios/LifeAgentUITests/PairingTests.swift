@@ -191,6 +191,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertFalse(notice.exists)
         row.tap()
+        XCTAssertTrue(control("已收到第二页进度").waitForExistence(timeout: 15), web.debugDescription)
         let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "思考等级，高")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertTrue(web.textViews["继续会话"].waitForExistence(timeout: 8), web.debugDescription)
@@ -207,6 +208,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
         row.tap()
+        XCTAssertTrue(control("已收到第二页进度").waitForExistence(timeout: 15), web.debugDescription)
         XCTAssertTrue(selected.waitForExistence(timeout: 10))
         XCTAssertEqual(followUp.value as? String, "reply137")
         web.buttons["关闭"].firstMatch.tap()

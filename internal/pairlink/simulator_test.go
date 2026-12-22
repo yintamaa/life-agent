@@ -64,6 +64,14 @@ func TestPhoneSimulator(t *testing.T) {
 		ID: "simulator", Title: "模拟器会话", Node: "simulator", Workspace: "sample", Runtime: "codex",
 		Status: store.TaskFailed, Error: "示例任务已停止", Effort: "high",
 	}))
+	// Fill one page with non-rendered session events. The text on the next
+	// page must survive a dropped response and reopening the same preview.
+	for range 500 {
+		_, err = db.AppendTaskEvent(ctx, "simulator", "session", struct{}{}, time.Now())
+		must(t, err)
+	}
+	_, err = db.AppendTaskEvent(ctx, "simulator", "text", map[string]string{"text": "已收到第二页进度"}, time.Now())
+	must(t, err)
 	// Capture and undo use the real store against the disposable database.
 	change, ok := memory.Capture("以后周报写两段", memory.NewWorkspace("simulator", "sample", "/sample"), false)
 	if !ok {
@@ -96,7 +104,7 @@ func TestPhoneSimulator(t *testing.T) {
 	// A cold Xcode runner can spend more than 15 minutes installing its
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
-	var quotaReads, undos, restores atomic.Uint32
+	var quotaReads, undos, restores, retries, initialReads atomic.Uint32
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
 		// dispatch to verify the native POST bridge and explicit retry.
@@ -123,6 +131,20 @@ func TestPhoneSimulator(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/tasks/simulator/events":
+			after := r.URL.Query().Get("after")
+			if after == "500" && retries.Add(1) == 1 {
+				http.Error(w, "temporary failure", http.StatusServiceUnavailable)
+				app.Notify("tasks")
+				return
+			}
+			// Once the first page has been read it is unavailable again.
+			// Reopening the preview must not depend on replay from zero.
+			if after == "0" && initialReads.Add(1) > 1 {
+				http.Error(w, "first page offline", http.StatusServiceUnavailable)
+				return
+			}
+			phone(false, w, r)
 		case "/api/usage/quota":
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")

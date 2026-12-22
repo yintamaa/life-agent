@@ -7,14 +7,15 @@ import { supports } from "../lib/outsideControl";
 import type { SessionOrigin } from "../packages/origin";
 import { api, ApiError } from "../api";
 import { useTaskDraft } from "../lib/useTaskDraft";
-import { activityLine, AGENT_STATE, branchDraftKey, elapsed, type AgentState } from "../lib/agents";
+import { outsideKey, activityLine, AGENT_STATE, branchDraftKey, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
-import type { NativeView, OutsideSession, TaskEvent } from "../types";
+import type { NativeView, OutsideSession } from "../types";
 import { outsideItem } from "./AgentRow";
 import { OutsideControl } from "./OutsideControl";
 import { StatusMark } from "./StatusMark";
 import { EventView, Steps, ToolRow, toItems, toRows } from "./TaskDetail";
+import { useTranscript, refreshTranscript } from "../lib/sessionSync";
 
 /** "终端" / " VS Code ": Latin names get spaces inside Chinese text. */
 const spaced = (w: string) => (/^[\x00-\x7f]+$/.test(w) ? ` ${w} ` : w);
@@ -40,7 +41,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /**
  * Live view of a session started elsewhere. A takeover forks its history.
  */
-export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, version, onOpen }: {
+export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, onOpen }: {
   onOpen: (id: string) => void;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -50,30 +51,18 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   session?: OutsideSession & SessionOrigin;
   /** the listing has loaded at least once (so a missing session has ended) */
   listed: boolean;
-  version: number;
 }) {
-  const [events, setEvents] = useState<TaskEvent[]>([]);
-  const [err, setErr] = useState("");
-  const [gone, setGone] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const lastSeq = useRef(0);
-  // One read at a time: a poll tick while a slow read is out waits for it instead of discarding it.
-  const inflight = useRef<string | null>(null);
-  const key = `${node}:${id}`;
-  const current = useRef(key);
+  const key = outsideKey({ node, id });
+  const stopped = session?.state === "stopped";
+  const { events, loaded, error } = useTranscript(key, session && (session.state === "working" || session.state === "needs"), stopped);
+  const gone = error instanceof ApiError && error.status === 404;
+  const err = error && !gone ? String((error as Error).message ?? error) : "";
   const scroller = useRef<HTMLDivElement>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const stick = useRef(true);
   // Keep the header after the session ends.
   const [last, setLast] = useState<OutsideSession | undefined>(session);
   useEffect(() => { if (session) setLast(session); }, [session]);
-
-  useEffect(() => {
-    current.current = key;
-    lastSeq.current = 0;
-    setEvents([]); setErr(""); setGone(false); setLoaded(false); setLast(session);
-    stick.current = true;
-  }, [key]);
 
   // Keep explicit disconnect and retry budget across gaps in the scanner.
   const opened = useRef({ manual: false, attempts: 0, channel: "" });
@@ -89,42 +78,24 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     let turn: string | undefined;
     const read = async () => {
       let delay = 1800;
-      if (!document.hidden) {
-        try {
-          const next = await api.outsideNative(node, id, lease, false, controller.signal);
-          if (controller.signal.aborted) return;
-          if (turn !== next.turn) void refreshOutside();
-          turn = next.turn;
-          setNative(next);
-          if (working || turn) delay = 250;
-        } catch { if (!controller.signal.aborted) { void refreshOutside(); delay = 3000; } }
-      }
+      try {
+        const next = await api.outsideNative(node, id, lease, false, controller.signal);
+        if (controller.signal.aborted) return;
+        if (turn !== next.turn) void refreshOutside();
+        turn = next.turn;
+        setNative(next);
+        if (!document.hidden && (working || turn)) delay = 250;
+      } catch { if (!controller.signal.aborted) { void refreshOutside(); delay = 3000; } }
       if (!controller.signal.aborted) timer = setTimeout(read, delay);
     };
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [node, id, lease, working, refreshOutside]);
 
-  const stopped = session?.state === "stopped";
-  const revision = stopped && !err && !gone ? session.updated_at : version;
+  const revision = stopped ? session.updated_at : native?.revision;
   useEffect(() => {
-    const k = key;
-    if (inflight.current === k) return;
-    inflight.current = k;
-    api.outsideEvents(node, id, lastSeq.current).then((evs) => {
-      if (current.current !== k) return;
-      setLoaded(true); setErr(""); setGone(false);
-      const fresh = evs.filter((e) => e.seq > lastSeq.current);
-      if (!fresh.length) return;
-      lastSeq.current = fresh[fresh.length - 1].seq;
-      setEvents((prev) => [...prev, ...fresh]);
-    }).catch((e) => {
-      if (current.current !== k) return;
-      setLoaded(true);
-      if (e instanceof ApiError && e.status === 404) setGone(true);
-      else setErr(String((e as Error).message ?? e));
-    }).finally(() => { if (inflight.current === k) inflight.current = null; });
-  }, [key, node, id, revision, native?.revision]);
+    if (revision) void refreshTranscript(key);
+  }, [key, revision]);
 
   useEffect(() => {
     const el = scroller.current;

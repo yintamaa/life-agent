@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { subscribe } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import type { SessionOrigin } from "../packages/origin";
-import type { OutsideSession } from "../types";
+import type { OutsideSession, Task } from "../types";
 import { OutsideDetail } from "./OutsideDetail";
 import { TaskDetail } from "./TaskDetail";
 import { PanelResize } from "./PanelResize";
@@ -13,7 +13,8 @@ import { UsageShortcut } from "./UsageShortcut";
 import { DialogueContext } from "./DialogueContext";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+export function AgentPanel({ summary, full, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside }: {
+  summary?: Task;
   full: boolean;
   focusSeq?: number;
   displayTitle?: string;
@@ -30,13 +31,15 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
   const ext = parseOutsideKey(taskId);
   const [version, setVersion] = useState(0);
   useEffect(() => {
+    if (ext || focusSeq) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); });
-    // Mock data and missed SSE ticks: a slow poll keeps the panel moving. An
-    // outside session's transcript changes without any hub event, so poll it faster.
-    const poll = setInterval(() => setVersion((v) => v + 1), ext ? 2000 : 5000);
+    const unsub = subscribe(() => {
+      if (!timer) timer = setTimeout(() => { timer = undefined; setVersion(v => v + 1); }, 250);
+    });
+    // Keep controls and approvals current if a change notification is lost.
+    const poll = setInterval(() => setVersion(v => v + 1), 3000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
-  }, [!!ext]);
+  }, [!!ext, focusSeq]);
   useEffect(() => {
     if (full) return;
     const onKey = (e: KeyboardEvent) => {
@@ -73,10 +76,10 @@ export function AgentPanel({ full, displayTitle, refreshOutside, taskId, focusSe
           <DialogueContext key={taskId + ":" + focusSeq} id={taskId} seq={focusSeq} onOpen={onOpenFull}
             title={displayTitle || outside?.find(row => row.node === ext?.node && row.id === ext?.id)?.title}/>
         ) : ext ? (
-          <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} version={version} listed={outside != null}
+          <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} listed={outside != null}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (
-          <TaskDetail key={taskId} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
+          <TaskDetail key={taskId} summary={summary} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
         )}
       </div>
     </>

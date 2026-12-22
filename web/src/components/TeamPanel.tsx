@@ -2,6 +2,7 @@ import { tr } from "@life-agent/language/locale";
 import { ChevronRight, CircleAlert, Play, ShieldAlert, Sigma, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { useStatusRead } from "../lib/sessionSync";
 import { STATUS, TEAM_PHASE } from "../lib/task";
 import type { Task } from "../types";
 
@@ -20,11 +21,13 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
   const [kids, setKids] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => {
-    let live = true;
-    api.children(task.id).then((k) => live && setKids(k)).catch(() => {});
-    return () => { live = false; };
-  }, [task.id, version]);
+  const load = useStatusRead(async signal => {
+    try {
+      const children = await api.children(task.id, signal);
+      if (!signal.aborted) setKids(children);
+    } catch { /* Keep the last successful list until the next update. */ }
+  });
+  useEffect(() => { void load(); }, [load, task.id, version]);
   useEffect(() => { setErr(""); }, [task.id]);
 
   const act = async (fn: () => Promise<unknown>) => {

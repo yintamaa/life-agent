@@ -1,4 +1,5 @@
 export const chat = {
+  "进度更新中断，正在自动重试。": "Progress updates interrupted. Retrying automatically.",
   // AssistantPage
   "还没开始，跟小刺说说今天要办什么": "Tell Moki what you’d like to do today",
   "在想事情，你还有 {0} 条消息排着": "Thinking… Messages queued · {0}",

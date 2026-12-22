@@ -11,9 +11,9 @@ import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { appendMemoryEvents, MemoryContext, memoryReplies } from "../packages/memory";
+import { MemoryContext, memoryReplies } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
@@ -27,6 +27,7 @@ import { AssistantProgress } from "./AssistantProgress";
 import { AssistantTeam } from "./AssistantTeam";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
+import { useStatusRead, useTranscript, refreshTranscript } from "../lib/sessionSync";
 
 /** Which column of the wall a note belongs in. */
 function column(n: Note): "needs" | "review" | "running" | "closed" {
@@ -349,11 +350,12 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   peek: string | null;
 }) {
   const [state, setState] = useState<AssistantState | null>(null);
-  const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
   const fresh = !!state?.can_start_topic && view !== "current";
   const blank = !state?.main || fresh;
+  const topic = blank ? "" : state.main?.id ?? "";
+  const { events, error: syncError } = useTranscript(topic, state?.busy);
   const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
   const previousDraft = useHasDraft("assistant-" + state?.main?.id);
   const nextDraft = useHasDraft("assistant-new");
@@ -373,49 +375,32 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
   const mainRef = useRef<string>("");
-  const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const request = useRef(0);
-  const load = useCallback(async () => {
-    const seq = ++request.current;
+  const load = useStatusRead(async signal => {
     try {
-      const s = await api.assistant();
-      if (seq !== request.current) return;
+      const s = await api.assistant(signal);
+      if (signal.aborted) return;
       if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
       else if (s.main && !mainRef.current && drafts.read("assistant-" + s.main.id).text && !drafts.read("assistant-new").text) {
         setView(view => view ?? "current");
       }
       setState(s); setDisabled("");
-      const id = s.main?.id ?? "";
-      if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
-      if (!id) return;
-      if (s.can_start_topic && view !== "current") return;
-      await api.taskEvents(id, seqRef.current).then((evs) => {
-        if (seq !== request.current || !evs.length || mainRef.current !== id) return;
-        seqRef.current = Math.max(seqRef.current, evs[evs.length - 1].seq);
-        // Overlapping loads (StrictMode, SSE + poll) can return the same events: keep each seq once.
-        setEvents((cur) => {
-          const last = cur.length ? cur[cur.length - 1].seq : 0;
-          return appendMemoryEvents(cur, evs.filter((e) => e.seq > last));
-        });
-      });
+      mainRef.current = s.main?.id ?? "";
     } catch (e) {
-      if (seq === request.current) setDisabled((e as Error).message);
+      if (!signal.aborted) setDisabled((e as Error).message);
     }
-  }, [view]);
+  });
 
-  const refresh = useRef(load);
-  refresh.current = load;
   useEffect(() => {
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => {
-      if (!timer) timer = setTimeout(() => { timer = undefined; refresh.current(); }, 150);
+      if (!timer) timer = setTimeout(() => { timer = undefined; load(); }, 150);
     });
-    const poll = setInterval(() => refresh.current(), 15_000);
-    return () => { request.current++; clearTimeout(timer); unsub(); clearInterval(poll); };
+    const poll = setInterval(() => load(), 15_000);
+    return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 
   const follow = useRef(true);
@@ -427,15 +412,16 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const questions = state?.main?.team?.questions ?? {};
   useEffect(() => {
     if (!state?.busy || state.ticket || state.runtime === "agy" || state.main?.pending_approvals) return;
-    const timer = setTimeout(() => refresh.current(), 2000);
+    const timer = setTimeout(() => load(), 2000);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [state, load]);
   useEffect(() => {
     if (!accepted) return;
     setView("current");
     submission.dismiss();
+    if (topic) void refreshTranscript(topic);
     void load();
-  }, [accepted, load]);
+  }, [accepted, load, topic]);
   const staleReply = !!state && !!replyTo && !questions[replyTo];
   const openCount = state?.notes.filter(n => n.state !== "closed").length ?? 0;
   const goalIssue = openCount ? tr("请先处理未完成的任务") : "";
@@ -520,6 +506,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             const el = e.currentTarget;
             follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
           }}>
+            {!!syncError && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
             {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />

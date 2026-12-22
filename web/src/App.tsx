@@ -34,6 +34,7 @@ import { isLead, RUNTIME_LABEL } from "./lib/task";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
+import { useSessionSync, useStatusRead } from "./lib/sessionSync";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
@@ -175,31 +176,29 @@ export default function App() {
   // An older periodic request must not overwrite a newly confirmed connection.
   const outsideSeq = useRef(0);
   const [outsideFailed, setOutsideFailed] = useState(false);
-  const refreshOutside = useCallback(async () => {
+  const refreshOutside = useCallback(async (signal?: AbortSignal) => {
     const seq = ++outsideSeq.current;
     try {
-      const list = await api.outside();
+      const list = await api.outside(signal);
       if (seq === outsideSeq.current) { setOutside(list); setOutsideFailed(false); }
     } catch { if (seq === outsideSeq.current) setOutsideFailed(true); }
   }, []);
-  const taskSeq = useRef(0);
-  const loadWork = useCallback(async () => {
-    const seq = ++taskSeq.current;
-    const outside = refreshOutside();
+  const loadWork = useStatusRead(async signal => {
+    const outside = refreshOutside(signal);
     try {
-      const [manual, automatic] = await Promise.all([api.tasks("active", "manual"), api.tasks("active", "automatic")]);
-      if (taskSeq.current !== seq) return;
+      const [manual, automatic] = await Promise.all([api.tasks("active", "manual", signal), api.tasks("active", "automatic", signal)]);
+      if (signal.aborted) return;
       // The two recent feeds are capped. An older approval must remain actionable.
       const tasks = new Map([...manual, ...automatic].map(t => [t.id, t]));
       if (manual.length >= 100 || automatic.length >= 100) {
-        for (const item of await api.tasks("active", "approvals")) tasks.set(item.id, item);
+        for (const item of await api.tasks("active", "approvals", signal)) tasks.set(item.id, item);
       }
-      if (taskSeq.current === seq) setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
+      if (!signal.aborted) setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
     } catch (e) {
-      if (taskSeq.current === seq) setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
+      if (!signal.aborted) setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
     }
     await outside;
-  }, [refreshOutside]);
+  });
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
@@ -226,7 +225,9 @@ export default function App() {
     window.addEventListener("lifeagent:tools", loadNodes);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => { load(); loadWork(); }, 600); });
+    const unsub = subscribe(() => {
+      if (!timer) timer = setTimeout(() => { timer = undefined; load(); loadWork(); }, 600);
+    });
     const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
     // Outside sessions change state without a page being told (a lost event or reconnect).
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
@@ -322,6 +323,7 @@ export default function App() {
     t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length;
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
+  useSessionSync(ts, outside);
   const windows = useMemo(() => classifyWindows(ts, outside ?? []), [ts, outside]);
   const sessions = useSessions(ts, windows, agentTitles, nodes, { value: preferences, onChange: setPreferences });
   const mood = readMood({
@@ -418,7 +420,7 @@ export default function App() {
       </main>}
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[session, peek].map(id => id && (
-        <AgentPanel key={id} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
+        <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === session} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
           focusSeq={id === session && Number.isSafeInteger(matchedEvent) && matchedEvent > 0 ? matchedEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles}
           outside={taskFeed.state === "loading" || !outside ? null : windows} />

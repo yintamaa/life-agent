@@ -7,7 +7,7 @@ import { useSessionDraft } from "../lib/useSessionDraft";
 import { sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { appendMemoryEvents, MemoryContext, memoryReplies } from "../packages/memory";
+import { MemoryContext, memoryReplies } from "../packages/memory";
 import { TurnUsage } from "../packages/usage";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
@@ -25,6 +25,7 @@ import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, taskStopKind } from "../lib/task";
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
+import { useStatusRead, useTranscript, refreshTranscript } from "../lib/sessionSync";
 
 /** Preserve literal user text and fences unless it contains a table or schedule. */
 export function RichText({ text }: { text: string }) {
@@ -206,8 +207,8 @@ export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; appro
       {p.reason && <div className="tl-approval-reason">{p.reason}</div>}
       {shown === "pending" && (
         <div className="tl-approval-actions">
-          <button className="btn btn-allow" disabled={busy} onClick={() => decide(true)}><Check size={14} /> {tr("允许")}</button>
-          <button className="btn btn-ghost" disabled={busy} onClick={() => decide(false)}><X size={14} /> {tr("拒绝")}</button>
+          <button className="btn btn-allow" disabled={busy || !a} onClick={() => decide(true)}><Check size={14} /> {tr("允许")}</button>
+          <button className="btn btn-ghost" disabled={busy || !a} onClick={() => decide(false)}><X size={14} /> {tr("拒绝")}</button>
         </div>
       )}
       {note && <div className="tl-approval-note">{note}</div>}
@@ -335,12 +336,15 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   );
 }
 
-export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+  summary?: Task;
   displayTitle?: string;
   taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
-  const [task, setTask] = useState<Task | null>(null);
-  const [events, setEvents] = useState<TaskEvent[]>([]);
+  const [detail, setTask] = useState<Task>();
+  // A list row can paint cached history immediately, but it has no controls.
+  const task = detail ?? summary;
+  const { events, loaded, error: syncError } = useTranscript(taskId, task && isLive(task.status));
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [err, setErr] = useState("");
   const [input, setInput] = useSessionDraft("task:" + taskId);
@@ -350,7 +354,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const savedEffort = task?.team?.selection?.effort ?? task?.effort ?? "";
   const effort = pendingEffort ? pendingEffort.slice(1) : savedEffort;
   const submission = useSubmission("task:" + taskId);
-  const { busy } = submission;
+  const busy = submission.busy || !detail;
   const confirmClose = useConfirmation();
   const [deferred, defer] = useState<Delivery>();
   const pending = task?.controls?.pending;
@@ -358,47 +362,27 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
   const [revision, refresh] = useState(0);
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
-  const lastSeq = useRef(0);
-  const current = useRef(taskId);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
-  // Reset on task switch.
-  useEffect(() => {
-    current.current = taskId;
-    lastSeq.current = 0;
-    defer(undefined); setTask(null); setEvents([]); setApprovals([]); setErr(""); setActionErr("");
-    stick.current = true;
-  }, [taskId]);
-
-  // Load task + incremental events (seq > lastSeq) on open and on every SSE tick.
-  useEffect(() => {
-    let live = true;
-    const id = taskId;
-    api.task(id).then((t) => live && current.current === id && setTask(t)).catch((e) => live && setErr(String(e.message ?? e)));
-    api.taskEvents(id, lastSeq.current).then((evs) => {
-      if (!live || current.current !== id || evs.length === 0) return;
-      const fresh = evs.filter((e) => e.seq > lastSeq.current);
-      if (!fresh.length) return;
-      lastSeq.current = fresh[fresh.length - 1].seq;
-      setEvents((prev) => appendMemoryEvents(prev, fresh));
-    }).catch(() => {});
-    api.approvals(false, id).then((a) => live && current.current === id && setApprovals(a)).catch(() => {});
-    return () => { live = false; };
-  }, [taskId, version, revision]);
-
-  useEffect(() => {
-    if (!task || (!isLive(task.status) && (!pending || pending.error))) return;
-    const timer = setInterval(() => {
-      if (!document.hidden) refresh(value => value + 1);
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [task?.status, taskId, pending?.id, pending?.error]);
+  // AgentPanel keys this component by taskId. Background reads outlive the
+  // panel, while controls and approvals are always fetched for this mount.
+  const load = useStatusRead(async signal => {
+    await Promise.all([
+      api.task(taskId, signal).then(t => {
+        if (!signal.aborted) { setTask(t); setErr(""); }
+      }).catch(e => { if (!signal.aborted) setErr(String(e.message ?? e)); }),
+      api.approvals(false, taskId, signal).then(a => {
+        if (!signal.aborted) setApprovals(a);
+      }).catch(() => {}),
+    ]);
+  });
+  useEffect(() => { void load(); }, [load, version, revision]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events]);
+  }, [events, !!task]);
 
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const handled = useMemo(() => memoryReplies(events), [events]);
@@ -410,11 +394,14 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
     return submission.run(async () => {
       try { await fn(); }
       catch (reason) { throw send ? sendFailure(reason) : reason; }
-    }, onChanged).finally(() => refresh(value => value + 1));
+    }, onChanged).finally(() => {
+      void refreshTranscript(taskId);
+      refresh(value => value + 1);
+    });
   };
   const submit = (steer = false) => {
     const t = input.trim();
-    if (!t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
+    if (!detail || !t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
     if (task.status === "running" || task.status === "queued") {
       if (task.controls?.queue) {
         if (!steer && pending) {
@@ -426,7 +413,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
             { mode: "queue", text: t, turn_at: task.turn_at, effort: adjustable && pendingEffort ? effort : undefined });
           setInput("");
           if (!steer) setPendingEffort("");
-          if (current.current === taskId) stick.current = true;
+          stick.current = true;
         }, true);
         return;
       }
@@ -440,7 +427,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
     void act(async () => {
       await api.taskInput(task.id, t, adjustable && pendingEffort ? effort : undefined);
       setInput(""); setPendingEffort("");
-      if (current.current === task.id) stick.current = true;
+      stick.current = true;
     }, true);
   };
 
@@ -510,7 +497,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
           <ArrowUpLeft size={12} /> {tr("团队任务的第 {0} 轮子任务 · 返回主 Agent", task.team?.round ?? 1)}
         </button>
       )}
-      {isLead(task) && <TeamPanel task={task} version={version} onOpen={onOpen} onChanged={onChanged} agentTitles={agentTitles} />}
+      {detail && isLead(task) && <TeamPanel task={task} version={version} onOpen={onOpen} onChanged={onChanged} agentTitles={agentTitles} />}
       {task.workdir && (
         <button className="task-workdir" title={tr("复制工作目录路径")} onClick={() => {
           navigator.clipboard?.writeText(task.workdir).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }).catch(() => {});
@@ -521,7 +508,9 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
 
       <div className="thread-body task-body" ref={scroller}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {rows.length === 0 && !task.error && <div className="thread-empty">{live ? tr("等待 Agent 输出…") : tr("暂无会话记录")}</div>}
+        {(!!syncError || !!err) && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
+        {!syncError && !loaded && <div className="thread-empty">{tr("加载中…")}</div>}
+        {!syncError && loaded && rows.length === 0 && !task.error && <div className="thread-empty">{live ? tr("等待 Agent 输出…") : tr("暂无会话记录")}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && isLive(task.status)} />
         ) : (
@@ -534,7 +523,7 @@ export function TaskDetail({ displayTitle, taskId, version, onChanged, onOpen, o
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (
           <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>
         )}
-        {reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
+        {detail && reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}
