@@ -163,6 +163,11 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   const cursor = useStableCursor(matches);
   const current = cursor.index;
   const target = matches[current];
+  function locate() {
+    input.current?.focus({ preventScroll: true });
+    scrollRequested.current = true;
+    setLimit((Math.floor(current / 30) + 1) * 30);
+  }
   function reset() {
     cursor.reset(); setLimit(30);
     if (list.current) list.current.scrollTop = 0;
@@ -171,6 +176,7 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
   useLayoutEffect(() => {
     if (!scrollRequested.current) return;
     scrollRequested.current = false;
+    if (current < 0 || current >= limit) return;
     list.current?.children[current]?.scrollIntoView({ block: "nearest" });
   });
   return <>
@@ -196,7 +202,9 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             if (!matches.length) return;
-            const next = current < 0 || current >= limit ? 0
+            // Reveal a displaced selection before navigating its new neighbours.
+            if (current >= limit) return locate();
+            const next = current < 0 ? 0
               : Math.max(0, Math.min(current + (e.key === "ArrowDown" ? 1 : -1), matches.length - 1));
             if (next >= limit) setLimit(limit + 30);
             if (next === current) {
@@ -221,8 +229,12 @@ export function SessionPicker({ initial, ...props }: ListProps & { initial: Sess
         {current < limit && <span>回车打开</span>}
         <strong title={target.title}>{target.title}</strong>
         <span>{current + 1} / {matches.length}</span>
-        {current >= limit && <button type="button" className="btn" key={target.id}
-          aria-label={"打开 " + target.title} onClick={() => props.open(target.id)}>打开</button>}
+        {current >= limit && <>
+          <button type="button" className="btn" key={"locate:" + target.id}
+            aria-label={"定位 " + target.title} onClick={locate}>定位</button>
+          <button type="button" className="btn" key={"open:" + target.id}
+            aria-label={"打开 " + target.title} onClick={() => props.open(target.id)}>打开</button>
+        </>}
       </>}
       <span role="status">{!target && (cursor.lost
         ? matches.length ? "原会话已移出结果，请按 ↓ 或点选会话" : "原会话已移出结果，请调整搜索条件"
