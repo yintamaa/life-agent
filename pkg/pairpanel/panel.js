@@ -218,7 +218,12 @@ export function mountPairPanel(root, routes) {
       }))
     }
     const warning = checks.find(c => c.Note)?.Note
-    const hint = hub ? ui('这里显示电脑自测结果。要确认离开 Wi-Fi 后能否使用，请用手机流量在「手机设置 → 连接状态」点「立即检测」。', 'These checks run on your computer. To test remote access, switch to mobile data and tap Check now under Phone settings → Connection status.')
+    // An existing phone may still know only the LAN address. It must learn
+    // the second route over a working connection before leaving Wi-Fi.
+    const needsPhoneCheck = hub && v.Auto && v.Peers?.some(p => p.Mobile && p.Path !== 'tailscale' && !p.Verified?.includes('tailscale')) &&
+      ['lan', 'tailscale'].every(kind => checks.some(c => c.Kind === kind && c.State === 'online'))
+    const hint = needsPhoneCheck ? ui('电脑两条线路自测通过。手机连上 Tailscale 后，先在同一 Wi-Fi 下打开「更多 → 手机设置 → 连接状态」，点「立即检测」。等 Tailscale 显示「可用」再关 Wi-Fi 复测。', 'Both connections work on this computer. Connect your phone to Tailscale and stay on the same Wi-Fi. Under More → Phone settings → Connection status, tap Check now. Once Tailscale is available, turn off Wi-Fi and check again.')
+      : hub ? ui('这里显示电脑自测结果。要确认离开 Wi-Fi 后能否使用，请用手机流量在「手机设置 → 连接状态」点「立即检测」。', 'These checks run on your computer. To test remote access, switch to mobile data and tap Check now under Phone settings → Connection status.')
       : local ? ui('正在使用本机 Hub，无需网络。切换到其他已配对的 Hub 后会自动检测三条线路。', 'The local Hub needs no network. When you switch to another paired Hub, all three routes are checked automatically.')
       : v.Active === 'legacy' ? ui('当前使用原配置地址。通过配对码添加 Hub 后可自动切换线路。', 'Using the original configured address. Add a Hub with a pairing code for automatic route selection.')
       : !checks.length ? ui('连接已配对的 Hub 后，会自动检测三条线路。', 'All three routes are checked automatically after you connect to a paired Hub.')
@@ -226,7 +231,7 @@ export function mountPairPanel(root, routes) {
     el('pathHint').textContent = checks.some(c => c.State === 'revoked') ? ui('授权已失效，请重新配对。', 'Authorization expired. Pair again.')
       : statusLabel(warning) || (checks.some(c => c.State === 'offline') ? ui('请检查两端网络、Tailscale 登录和中继连接。后台会自动重试。', 'Check both networks, Tailscale sign-in and the relay. Retries run in the background.') : hint)
     if (hub && !v.Auto && !v.Network?.Code && tailAddress(v) && v.Peers?.length && checks.some(c => c.Kind === 'tailscale' && c.State === 'idle')) {
-      el('pathHint').textContent = ui('Tailscale 已连接，小刺还没启用这条线路。点「启用两种直连」，让手机在同一 Wi-Fi 下先刷新一次，无需重新配对。', 'Tailscale is connected but not enabled in Moki. Enable both connections and refresh your phone on Wi-Fi first. No need to pair again.')
+      el('pathHint').textContent = ui('电脑已连上 Tailscale，小刺还没启用这条线路。点「启用两种直连」，再让手机在同一 Wi-Fi 下点「立即检测」。无需重新配对。', 'Tailscale is connected but not enabled in Moki. Enable both connections, then tap Check now on your phone on the same Wi-Fi. No need to pair again.')
     }
     const canChoose = hub && v.Network?.Interfaces?.length && v.Peers?.length && !v.Network.Code
     el('enablePaths').hidden = !canChoose || v.Auto

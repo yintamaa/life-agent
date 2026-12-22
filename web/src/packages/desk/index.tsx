@@ -107,7 +107,7 @@ export function HubConnections({ read }: { read: (signal: AbortSignal) => Promis
       : latency === undefined ? <p role="status">{tr("正在读取…")}</p>
       : <>
         <strong>{tr("浏览器已连接 ·")} {latency} ms</strong>
-        <p>{tr("浏览器沿用当前网址。以下是 Hub 的接入自测。要确认跨网连接，请用手机流量在 App 的「手机设置 → 连接状态」点「立即检测」。")}</p>
+        <p>{tr("浏览器沿用当前网址。以下是 Hub 自测结果。手机先在当前 Wi-Fi 下打开「手机设置 → 连接状态」，点「立即检测」。等 Tailscale 或公网中继可用后，再切到手机流量复测。")}</p>
         {checks?.length ? <HubPathList checks={checks}/> : <p>{tr("Hub 暂未提供连接状态，请在电脑上检查工作台版本。")}</p>}
       </>}
     <button className="btn btn-ghost" type="button" disabled={checking} onClick={() => setRefresh(n => n + 1)}>
