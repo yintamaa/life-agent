@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-152 | 合并后清理本地任务分支 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-152.md) | 清理 12 个已合入本地分支，保留会话目录，合并后清理规则已写入 AGENTS.md |
+| TASK-152 | 合并后清理本地任务分支 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-152.md) | 本机再清理 384 个已合入本地分支，保留会话目录，合并后清理规则已写入 AGENTS.md |
 | TASK-150 | 消息与会话分开、飞书渠道状态与恢复入口 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-150.md) | 消息与会话已分开，飞书未登记。本机已装 b00bd4b，运行 0f88ee1。待空闲切换、原归档核对、飞书真实恢复和 iOS 原生验证 |
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-149.md) | 远端主线已含记忆优化。本机升级、回退和忙时保护演练通过。正式切换结果见本机回执，待原生 iOS、真机及其余运行时验证 |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-148.md) | 本机已装 5165a2b，运行 0f88ee1。隔离启动和 Android 模拟器已查 Codex 与 agy。待空闲切换、真机及其余工具核对 |
@@ -28,7 +28,7 @@
 | TASK-132 | 本机工作台积压改动合并上线与后续及时更新 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-132.md) | c44f49cf 已在线，节点、网页、用量和 10 条会话关联复核通过。按要求立即升级，已修复一条中断任务状态。真机和续聊待验 |
 | TASK-131 | 会话去重与单一停止入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-131.md) | 6b5b674 已装，正式 Hub 忙碌仍运行 0f88ee1。三种工具的隔离实测可停止并续聊，待空闲切换、原窗口与真机复验 |
 | TASK-130 | 共享 Codex 提示和会话中断入口排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-130.md) | 核对 3 条平台任务和原窗口索引，三端离线复现提示与停止入口，未改产品 |
-| TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-129.md) | 项目下拉排除直显项，已安排空闲自动重启，待上线核对与三端实测 |
+| TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-129.md) | 项目下拉排除直显项，173c90d 已自动重启并核对资源，待三端点选 |
 | TASK-128 | 小刺 Moki 品牌更名 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-128.md) | 英文名确定为 Moki，待正式环境和设备升级验证 |
 | TASK-127 | 默认发现运行工具与 Orca 支持清单对照 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-127.md) | 候选包已测 T3 项目启停与公网 TRAE 同名拦截，Orca 对照完成，待正式 Hub、CLI 回复和真机验收 |
 | TASK-126 | 会话查找、紧凑显示、子代理折叠与 Orca 对照 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-126.md) | 列表显示按钮、正文检索和子代理折叠已打包，三端模拟及本机记录只读复验通过，待正式切换和真机验收 |
