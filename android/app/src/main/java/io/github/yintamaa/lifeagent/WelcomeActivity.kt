@@ -65,7 +65,11 @@ class WelcomeActivity : Activity() {
                 setImageResource(if (dark) R.drawable.sunset_night else R.drawable.sunset)
                 scaleType = ImageView.ScaleType.CENTER_CROP
             }, MATCH_PARENT, minOf(resources.displayMetrics.widthPixels * 5 / 8,
-                dp(if (resources.configuration.screenHeightDp < 600) 130 else 280)))
+                dp(when (resources.configuration.screenHeightDp) {
+                    in 0..549 -> 96
+                    in 550..599 -> 130
+                    else -> 280
+                })))
         }
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -146,6 +150,7 @@ class WelcomeActivity : Activity() {
             }
         }
         action("输入 Hub 配对码") { manual = true; render() }
+        action(updateLabel, plain = true) { checkUpdates(dark) }
         if (previous.configured) {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
             action(cancel, plain = true) { finish() }

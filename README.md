@@ -12,7 +12,7 @@
 
 [![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
 
-Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
+Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [检查更新](docs/android.md#检查更新) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
 
 **连上电脑**　在电脑工作台右上角点「设备配对 → 生成配对码」，用 App 扫码或输入 12 位码，再回电脑确认。新版也支持使用 9 位匹配码和中继地址。[查看局域网、Tailscale 和公网中继状态](docs/pairing.md#查看状态和换网)。
 

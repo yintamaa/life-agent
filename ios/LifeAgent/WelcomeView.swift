@@ -73,6 +73,7 @@ struct WelcomeView: View {
                             feedback
                             action("扫码连接", primary: true) { error = ""; scanning = true }
                             action("输入 Hub 配对码") { error = ""; manual = true }
+                            UpdateButton().buttonStyle(.plain).foregroundStyle(ink)
                             if let cancel { action("保留当前连接", plain: true, perform: cancel) }
                         }
                     }
@@ -167,5 +168,79 @@ struct WelcomeView: View {
                 }
             }
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Keep the welcome screen independent of the workbench and its credentials.
+struct UpdateButton: View {
+    @State private var showing = false
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "未知"
+    private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+
+    var body: some View {
+        Button { showing = true } label: {
+            Text("检查更新 · " + version)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+            .accessibilityLabel("检查更新")
+            .accessibilityValue(version)
+            .sheet(isPresented: $showing) {
+                SourceUpdateView(version: version, build: build)
+            }
+    }
+}
+
+private struct SourceUpdateView: View {
+    let version: String
+    let build: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var message = ""
+    @State private var failed = false
+    @State private var check = 0
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { bounds in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        Text("小刺 Moki · " + version + " (" + build + ")").font(.title3.bold())
+                        if message.isEmpty {
+                            ProgressView("正在检查 iOS 源码版本…")
+                        } else {
+                            Text(message)
+                        }
+                        if failed {
+                            Button("重试") { check += 1 }.buttonStyle(.borderedProminent)
+                        }
+                        Text("请在 Mac 上获取新版源码，使用原签名和应用标识，从 Xcode 重新安装到这台设备。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.center).padding(24)
+                    .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                }
+            }
+            .navigationTitle("检查更新").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
+            .task(id: check) {
+                failed = false
+                message = ""
+                do {
+                    let current = try SourceVersion(version, build: build)
+                    let project = URL(string: "https://raw.githubusercontent.com/yintamaa/life-agent/main/ios/LifeAgent.xcodeproj/project.pbxproj")!
+                    let latest = try await SourceVersion.latest(project: project)
+                    try Task.checkCancellation()
+                    if latest == current {
+                        message = "当前版本号与主线源码一致。"
+                    } else {
+                        let label = latest.version + " (" + String(latest.build) + ")"
+                        message = latest > current ? "发现新版源码 " + label : "主线源码版本为 " + label + "，当前版本更高。"
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    message = "无法获取源码版本。请检查网络后重试。"
+                    failed = true
+                }
+            }
+        }
     }
 }
