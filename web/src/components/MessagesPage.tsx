@@ -1,15 +1,15 @@
 import { PairingLink } from "../packages/desk";
 import { phoneSettings } from "../packages/phone";
-import { ActivityInbox, type ActivityProps } from "../packages/inbox/activity";
-import { awaitingFirstMessage, ReceiverHelp, type Receiver } from "../packages/inbox/receiver";
+import { awaitingFirstMessage, ReceiverHelp, ReceiverSummary, type Receiver } from "../packages/inbox/receiver";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { InboxTriage } from "./InboxTriage";
 import { InboxFilters, parseView } from "../packages/inbox";
+import { hasLocalChats } from "../packages/inbox/channels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, req, subscribe } from "../api";
 import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
-import { ChannelGuide, FeishuLogin } from "./ChannelGuide";
+import { ChannelGuide, FeishuLogin, FeishuRecovery } from "./ChannelGuide";
 import { ConversationList } from "./ConversationList";
 import { PlatformMark, STATE_LABEL } from "../platform";
 import { SourceStrip } from "./SourceStrip";
@@ -18,10 +18,10 @@ import { useFeishuDisplay } from "./FeishuContent";
 import type { Conversation, Counts, Source, View } from "../types";
 
 const EMPTY: Record<View, string> = {
-  needs: "没有其他需要看的会话",
+  needs: "没有其他需要看的消息",
   fyi: "暂无只需知悉的消息",
   noise: "暂时没有噪音消息",
-  all: "还没有同步到会话",
+  all: "还没有同步到消息",
   unread: "全部已读",
   mention: "没有人 @ 你",
   p2p: "没有私聊",
@@ -33,8 +33,7 @@ const params = new URLSearchParams(location.search);
 const initialView = parseView(params.get("v"));
 const initialConv = params.get("c");
 
-export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
-  activity: ActivityProps;
+export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentReady = false, onHandoff }: {
   openChannels?: boolean;
   onCounts: (c: Counts) => void;
   /** From search (id only) or from the home page (the conversation itself). */
@@ -44,14 +43,9 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   agentReady?: boolean;
   onHandoff?: (c: Conversation, instruction?: string) => void;
 }) {
-  const [mode, setMode] = useState<"auto" | "work" | "external">(() => {
-    if (openChannels || initialConv || params.has("v") || jumpTo) return "external";
-    const previous = history.state?.inboxMode;
-    return previous === "work" || previous === "external" ? previous : "auto";
-  });
   const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<string[]>([]);
-  const [historyOnly, setHistoryOnly] = useState(false);
+  const [loginFor, setLoginFor] = useState<string>();
   const [starting, setStarting] = useState(false);
   const listSeq = useRef(0);
   const jumpSeq = useRef(0);
@@ -83,9 +77,16 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       if (id !== sourceSeq.current) return;
       setSources(items);
       setSourceState("ready");
+      // Only a fresh snapshot can invalidate a login selected in the dialog.
+      // Its plugin poll may have finished before the older source list.
+      setLoginFor(prev => items.some(s => s.id === prev && s.can_login && s.state !== "disabled") ? prev : undefined);
       setFilters(prev => prev.some(key => !items.some(s => s.id === key))
         ? prev.filter(key => items.some(s => s.id === key)) : prev);
-    }).catch(() => { if (id === sourceSeq.current) setSourceState("error"); });
+    }).catch(() => {
+      if (id !== sourceSeq.current) return;
+      setLoginFor(undefined);
+      setSourceState("error");
+    });
   }, []);
   const loadCounts = useCallback(async () => {
     const id = ++inboxSeq.current;
@@ -125,16 +126,17 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   }, [loadList]);
 
   const filter = (ids: string[]) => {
-    setMode("external");
     jumpSeq.current++;
     listSeq.current++;
     setFilters(ids);
-    setHistoryOnly(false);
+    setLoginFor(undefined);
     setSelected((c) => c && ids.length && !ids.includes(c.source) ? null : c);
   };
-  const showLogin = (id: string) => {
+  const showSource = (id: string, action: "login" | "history") => {
     filter([id]);
-    setView("all");
+    if (action === "login") setLoginFor(id);
+    const totals = sources.find(s => s.id === id)?.counts;
+    setView(action === "history" && totals?.alert && !totals.all ? "alert" : "all");
     setSelected(null);
     void loadSources();
   };
@@ -150,9 +152,12 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
     }
   };
   const single = filters.length === 1 ? sources.find((s) => s.id === filters[0]) : undefined;
-  const loginSource = !selected && !historyOnly && single?.platform === "feishu" && single.can_login ? single : undefined;
-  const connectionNotice = !selected && single?.id.startsWith("extension:") && single.platform === "feishu"
-    && !single.counts?.all && !loginSource && single.state !== "ok" ? single : undefined;
+  const loginSource = !selected && single?.platform === "feishu" && single.state !== "disabled"
+    && single.can_login && loginFor === single.id ? single : undefined;
+  // Surface an inactive sole channel without selecting it or starting a login.
+  const channel = single ?? (sources.length === 1 && !filters.length ? sources[0] : undefined);
+  const connectionNotice = !selected && !convs.length && !listError && !loading && channel?.id.startsWith("extension:")
+    && channel.platform === "feishu" && !hasLocalChats(channel) && !loginSource && channel.state !== "ok" ? channel : undefined;
   useEffect(() => {
     const refresh = () => { loadSources(); loadCounts(); };
     refresh();
@@ -223,9 +228,8 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   }, []);
   const open = (c: Conversation, manual = false) => {
     jumpSeq.current++;
-    setMode("external");
+    setLoginFor(undefined);
     if (manual && matchMedia("(max-width: 760px), (pointer: coarse)").matches && !history.state?.inboxDetail) {
-      history.replaceState({ ...history.state, inboxMode: "external" }, "");
       history.pushState({ ...history.state, inboxDetail: c.id }, "");
     }
     setReceipt(manual && receipts && c.source === "extension:larkx:larkx"
@@ -260,27 +264,17 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
   const waiting = !selected && !convs.length && view === "all" && awaitingFirstMessage(sources, filters);
   const empty = (noSources || waiting) && !listError && !loading && sourceState === "ready";
   const checking = noSources && !listError && (loading || sourceState === "loading");
-  const work = mode === "work" || (mode === "auto" && (empty || (noSources && (sourceState === "error" || listError))));
-  useEffect(() => {
-    if (mode === "auto" && !loading && sourceState !== "loading") setMode(work ? "work" : "external");
-  }, [mode, loading, work, sourceState]);
   const [receiver, setReceiver] = useState<Receiver | null>();
   const [check, recheck] = useState(0);
   useEffect(() => {
-    if (work || !empty) return;
+    if (!empty) return;
     let live = true;
     setReceiver(undefined);
     req<Receiver>("/api/device/info").then(info => {
       if (live) setReceiver(typeof info.ingest === "boolean" ? info : null);
     }).catch(() => { if (live) setReceiver(null); });
     return () => { live = false; };
-  }, [empty, work, check]);
-  const switchMode = (target: "work" | "external") => {
-    jumpSeq.current++;
-    if (history.state?.inboxDetail) history.back();
-    else history.replaceState({ ...history.state, inboxMode: target }, "");
-    setSelected(null); setMode(target);
-  };
+  }, [empty, check]);
   const retry = () => {
     recheck(n => n + 1);
     setSourceState("loading");
@@ -293,27 +287,20 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
         <div className="page-title-row">
           <h1>消息</h1>
           <div className="page-title-actions">
-            {!work && sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
-            <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showLogin={showLogin} />
-            {!work && sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
+            {sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
+            <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showSource={showSource} />
+            {sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
           </div>
           <PairingLink/>
         </div>
-        <div className="inbox-tabs" role="group" aria-label="消息分类">
-          <button type="button" aria-pressed={work} onClick={() => switchMode("work")}>工作台</button>
-          <button type="button" aria-pressed={!work} onClick={() => switchMode("external")}>外部消息{counts?.unread ? " · " + counts.unread : ""}</button>
-        </div>
-        {!work && (sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
+        {(sources.length > 1 || filters.length > 0) && <div className="inbox-sources" role="group" aria-label="渠道筛选，可多选">
           <button aria-pressed={!filters.length} onClick={() => filter([])}>全部渠道</button>
           {sources.map((s) => {
             const active = filters.includes(s.id);
             const unread = s.counts?.unread ?? 0;
             return <button key={s.id} aria-pressed={active}
               title={`${s.name} · ${s.can_login ? "待登录" : STATE_LABEL[s.state]} · ${s.can_send ? "已开启发送，实际投递未验证" : "只读"} · ${unread} 个未读会话`}
-              onClick={() => {
-                if (!active && s.platform === "feishu" && s.can_login) showLogin(s.id);
-                else filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id]);
-              }}>
+              onClick={() => filter(active ? filters.filter((id) => id !== s.id) : [...filters, s.id])}>
               <PlatformMark platform={s.platform} />{s.name}
               {(s.can_login || s.can_start) && <span className="source-signin">{s.can_start ? "已停用" : "待登录"}</span>}
               {unread > 0 && <b aria-label={`${unread} 个未读会话`}>{unread}</b>}
@@ -321,7 +308,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
             </button>;
           })}
         </div>}
-        {!work && sources.length > 0 && !loginSource && !connectionNotice && <InboxFilters
+        {sources.length > 0 && !loginSource && !connectionNotice && <InboxFilters
           value={view} counts={counts} sources={sources} selected={filters}
           onChange={next => { jumpSeq.current++; setView(next); }} />}
       </header>
@@ -330,27 +317,36 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
       </div>}
       {notice && <div className="notice page-notice" role="status">{notice}</div>}
 
-      {work ? <ActivityInbox {...activity} /> : checking ? (
+      {checking ? (
         <div className="thread-placeholder" role="status">正在检查消息来源…</div>
       ) : empty ? (
-        <section className="thread-placeholder inbox-empty" role="status">
+        <section className="thread-placeholder inbox-empty" aria-label="消息渠道">
           <Hedgehog mood="idle" size={60} />
-          <strong>{waiting ? "等待手机首次上传" : "尚未连接外部消息来源"}</strong>
-          {!waiting && <span>在「渠道管理」查看电脑上配置的账号。连接成功后，外部会话会出现在这里。</span>}
-          <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
-            phone={phoneSettings()}
-            settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>
-          <button className="btn btn-primary" onClick={() => switchMode("work")}>查看工作台消息</button>
+          <strong role="status">{waiting ? "等待手机首次上传" : "尚未连接消息渠道"}</strong>
+          {!waiting && <>
+            <span>这里接收各渠道的聊天、邮件和通知。</span>
+            <FeishuRecovery/>
+          </>}
+          <details className="phone-receiver-help" open={waiting}>
+            <ReceiverSummary info={receiver}/>
+            <ReceiverHelp info={receiver} platform={isAndroidApp() ? "android" : isIOSApp() ? "ios" : "web"}
+              phone={phoneSettings()}
+              settings="#/settings?section=receiver" retry={() => recheck(n => n + 1)}/>
+          </details>
           <button className="btn btn-ghost" onClick={retry}>重新检查</button>
         </section>
-      ) : noSources && sourceState === "error" && !listError ? null : loginSource ? (
+      ) : noSources && listError ? (
+        <div className="thread-placeholder" role="alert">消息列表加载失败
+          <button className="btn btn-ghost" onClick={retry}>重新加载</button>
+        </div>
+      ) : noSources && sourceState === "error" ? null : loginSource ? (
         <FeishuLogin key={loginSource.id} source={loginSource} refresh={() => refreshAll.current()}
-          showHistory={loginSource.counts?.all ? () => setHistoryOnly(true) : undefined} />
+          showHistory={hasLocalChats(loginSource) ? () => showSource(loginSource.id, "history") : undefined} />
       ) : connectionNotice ? (
         <div className="thread-placeholder" role="status">
           <PlatformMark platform="feishu" size={32} />
           <strong>{connectionNotice.name}</strong>
-          <span>{connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「渠道管理」，查看已配置的飞书账号。")
+          <span>{connectionNotice.can_login ? "飞书待登录。请点上方「飞书扫码登录」。" : connectionNotice.state === "disabled" ? (connectionNotice.can_start ? "飞书已停用，无法扫码或接收新消息。启用后可重新连接。" : "此来源已停用。请在运行服务的电脑上打开「渠道管理」，查看已配置的飞书账号。")
             : connectionNotice.state === "error" ? connectionNotice.error || "飞书连接异常，请检查渠道管理"
             : connectionNotice.state === "syncing" ? "正在同步飞书消息…" : "正在连接飞书…"}</span>
           {connectionNotice.can_start && <button className="btn btn-primary" disabled={starting}
@@ -371,7 +367,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
             {(more || listError) && <button className="btn btn-ghost inbox-more" disabled={loading} onClick={() => {
               if (!listError) pages.current++;
               setLoading(true); loadList();
-            }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的会话"}</button>}
+            }}>{loading ? "加载中…" : listError ? "重新加载" : "更早的聊天"}</button>}
           </div>
           <div className="pane-thread">
             {selected ? (
@@ -385,7 +381,7 @@ export function MessagesPage({ activity, openChannels, onCounts, jumpTo, onJumpe
             ) : (
               <div className="thread-placeholder">
                 <Hedgehog mood="idle" size={64} />
-                <span>选一个会话，小刺陪你看</span>
+                <span>选择一条聊天查看消息</span>
               </div>
             )}
           </div>

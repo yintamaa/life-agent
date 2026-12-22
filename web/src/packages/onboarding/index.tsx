@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Bot, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
-import { inspectAgent, inspectChannels, type Device } from "./checks";
+import { channelSummary, inspectAgent, inspectChannels, type Device } from "./checks";
 import "./style.css";
 
 interface Probes<Computer extends Device = Device> {
   agents: () => Promise<Computer[]>;
   recheckAgents?: (current: Computer[]) => Promise<void>;
-  channels: () => Promise<{state: string}[]>;
+  channels: () => Promise<{state: string; can_login?: boolean}[]>;
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
 }
 interface Links {
@@ -141,7 +141,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
         </>)}
       {selected === "agent" && nodes.value && renderTools?.(nodes.value, nodes.replace)}
       {selected === "channels" && <>
-        <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channels.failed ? "有 " + channels.failed + " 个连接异常，请在渠道列表中查看原因。" : channels.connected ? "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。" : channels.total ? "正在等待连接或首次上报，稍后点「重新检查」。" : "尚未连接消息来源，暂无可新增的渠道。"}</p>
+        <p role="status">{messages.error ? "暂时无法检查连接，请稍后重试。" : !channels ? "正在检查消息连接…" : channelSummary(channels)}</p>
         <a className="setup-primary" href={links.channels}>渠道管理 <ArrowRight size={16}/></a>
       </>}
       {selected === "history" && <>

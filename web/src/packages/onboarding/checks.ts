@@ -13,10 +13,21 @@ export function inspectAgent(nodes: readonly Device[]) {
   return { state: tools.length ? "ready" : "runtime", tools } as const;
 }
 
-export function inspectChannels(sources: readonly { state: string }[]) {
+export function inspectChannels(sources: readonly { state: string; can_login?: boolean }[]) {
   const active = sources.filter(s => s.state !== "disabled");
-  return { connected: active.filter(s => s.state === "ok").length,
-    failed: active.filter(s => s.state === "error").length, total: active.length };
+  return { connected: active.filter(s => s.state === "ok" && !s.can_login).length,
+    failed: active.filter(s => s.state === "error" && !s.can_login).length,
+    login: active.filter(s => s.can_login).length,
+    inactive: sources.length - active.length, total: active.length };
+}
+
+export function channelSummary(channels: ReturnType<typeof inspectChannels>) {
+  if (channels.failed) return channels.failed + " 个渠道异常，请在「渠道管理」查看原因。";
+  if (channels.login) return channels.login + " 个渠道待登录，请在「渠道管理」确认。";
+  if (channels.connected) return "已连接 " + channels.connected + " 个渠道。打开消息页就能查看收到的消息。";
+  if (channels.total) return "正在等待连接或首次上报，稍后点「重新检查」。";
+  if (channels.inactive) return "当前没有启用的渠道。已停用的连接和本地历史可在「渠道管理」查看。";
+  return "当前工作台尚未配置消息渠道。以前用过飞书？在「渠道管理」查看恢复步骤。";
 }
 
 // A list refresh cannot create a missing workspace or reconnect an offline computer.

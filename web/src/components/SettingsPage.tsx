@@ -30,7 +30,8 @@ const setupProbes = {
       if (device.online && device.local) await api.changeTool({ node: device.name, action: "refresh" });
     }
   },
-  channels: () => api.sources(),
+  // The Hub includes disconnected local archives only with per-source counts.
+  channels: () => api.sources(true),
   phone: () => req<{ingest: boolean; stream: boolean}>("/api/device/info"),
 };
 const repo = "https://github.com/yintamaa/life-agent";
@@ -56,7 +57,7 @@ const groups = [
     hint:"保存后，选择「跟随默认」的新消息会使用这里的等级。已发送和排队中的消息保持原样。模型不支持时跟随工具默认。T3、TRAE CLI 和原窗口使用各自的设置。",
     summary:"按 AI 工具设置默认等级", keywords:"模型 推理强度 深度 thinking reasoning effort Codex Claude agy",
     optionLabel: (level: string) => level ? effortName(level) + " (" + level + ")" : "跟随工具默认" },
-  { id:"device", title:"手机消息接收", icon:<Smartphone/>, hint:"此设置只影响 Android 短信和通知。查看工作台消息、接收审批提醒无需开启。" + restart,
+  { id:"device", title:"手机消息接收", icon:<Smartphone/>, hint:"此设置只影响 Android 短信和通知。查看会话动态、接收审批提醒无需开启。" + restart,
     summary:"接收安卓手机上传的短信和通知", keywords:"Android 设备上报 采集 接入" },
   { id:"triage", title:"消息规则", icon:<Inbox/>, hint:"只影响新收到的消息，已有分类保持不变。",
     summary:"重要联系人、静音会话和未读提醒", keywords:"分拣 通知 @我 正则" },
@@ -135,7 +136,8 @@ export function SettingsPage({ pages, value, onChange, params, settings, open }:
         ? "已检测到 " + agent.tools.length + " 个工具" : agent.state === "offline" ? "运行工具的电脑已离线" : "连接电脑上的 AI 工具" },
     { title:"消息渠道", icon:<MessageSquare/>, href:setupLinks.step("channels"), keywords:"飞书 微信 同步 登录",
       hint:channelError ? "未能检查，点此重试" : !channels ? "正在检查…" : channels.failed ? channels.failed + " 个连接异常" :
-        channels.connected ? "已连接 " + channels.connected + " 个渠道" : "查看连接和同步状态" },
+        channels.login ? channels.login + " 个渠道待登录" : channels.connected ? "已连接 " + channels.connected + " 个渠道" :
+        channels.total ? "查看连接和同步状态" : channels.inactive ? "未启用，查看渠道和历史" : "未配置，查看飞书恢复步骤" },
   );
   const rules: SettingLink[] = [];
   const fields = editor.snapshot?.fields || [];

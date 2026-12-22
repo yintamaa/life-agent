@@ -970,8 +970,8 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .messages-page .inbox-empty > * { flex-shrink: 0; }
 .messages-page .inbox-empty > :first-child { margin-top: auto; }
 .messages-page .inbox-empty > :last-child { margin-bottom: auto; }
-.messages-page .inbox-empty strong { font-size: 18px; color: var(--text); }
-.messages-page .inbox-empty span { max-width: 24em; color: var(--text-2); line-height: 1.7; }
+.messages-page .inbox-empty > strong { font-size: 18px; color: var(--text); }
+.messages-page .inbox-empty > span { max-width: 26rem; color: var(--text-2); line-height: 1.7; margin-bottom: 6px; }
 .messages-page .inbox-empty .btn { margin-top: 6px; min-height: 42px; }
 @media (max-width: 480px) {
   .messages-page .status-pill .status-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
