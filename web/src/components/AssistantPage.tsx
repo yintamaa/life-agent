@@ -1,12 +1,12 @@
 import { ViewTabs } from "../packages/controls";
 import { TopicHistory, type Line, type Topic } from "../packages/topics";
 import { sendOnEnter } from "../packages/composer";
-import { useSessionDraft } from "../lib/useSessionDraft";
+import { clearSessionDraft, readSessionDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute } from "./Knowledge";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, CornerDownLeft, Ellipsis, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isMock, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -310,6 +310,16 @@ function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: stri
 
 const submission = assistantSubmissions.chat;
 
+type StrandedDraft = { key: string; text: string };
+let rememberedStranded: StrandedDraft | null = null;
+let lastKnownMainId = "";
+
+function topicSummary(raw?: string, max = 42) {
+  const line = (raw ?? "").replace(/\r/g, "").split("\n").map(s => s.replace(/^#+\s*/, "").trim()).find(Boolean) ?? "";
+  if (!line) return "";
+  return line.length > max ? line.slice(0, max - 1) + "…" : line;
+}
+
 async function readTopic(id: string) {
   const lines: Line[] = [];
   let after = 0;
@@ -317,12 +327,20 @@ async function readTopic(id: string) {
     const batch = await api.taskEvents(id, after);
     for (const e of batch) {
       if (!["user", "result", "error"].includes(e.type)) continue;
-      const text = e.payload.text || "";
-      lines.push({ author: e.type === "user" ? "我" : e.type === "error" ? "错误" : "小刺",
-        text: e.type === "result" ? stripActions(text) : text });
+      const raw = e.payload.text || "";
+      const text = e.type === "result" ? stripActions(raw) : raw.trim();
+      if (!text) continue;
+      lines.push({
+        author: e.type === "user" ? "我" : e.type === "error" ? "错误" : "小刺",
+        kind: e.type === "user" ? "user" : e.type === "error" ? "error" : "assistant",
+        text,
+        at: e.at ? new Date(e.at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : undefined,
+      });
     }
     if (batch.length < 500) return lines;
-    after = batch[batch.length - 1].seq;
+    const next = batch[batch.length - 1].seq;
+    if (next <= after) return lines;
+    after = next;
   }
 }
 
@@ -337,10 +355,24 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [disabled, setDisabled] = useState("");
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
-  const fresh = !!state?.can_start_topic && view !== "current";
-  const blank = !state?.main || fresh;
-  const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    if (resume) setView("current");
+  }, [resume]);
+
+  const hasTopics = state?.can_start_topic !== undefined;
+  // Decouple editing view from live eligibility so background updates never yank an active new-topic draft.
+  const editingNew = !state?.main || (hasTopics && (view === "new" || (view === null && !!state?.can_start_topic)));
+  const newTopicBlocked = !!state?.main && view === "new" && state.can_start_topic === false;
+  const fresh = !!state?.main && editingNew && !!state?.can_start_topic;
+  const blank = !state?.main || editingNew;
+  const currentDraftKey = state?.main ? "assistant-" + state.main.id : "";
+  const draftKey = blank ? "assistant-new" : currentDraftKey;
   const [text, setText] = useSessionDraft(draftKey);
+  const [newDraft] = useSessionDraft("assistant-new");
+  const [currentDraft] = useSessionDraft(currentDraftKey);
+  const [stranded, setStranded] = useState<StrandedDraft | null>(() => rememberedStranded);
   const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal");
   const goalMode = modeDraft as GoalMode | "";
   const [limitDraft, saveLimit] = useSessionDraft(draftKey + "-limit");
@@ -352,13 +384,16 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply");
   const newGoal = !openGoal && !replyTo && !isMock() ? goalMode : "";
-  const models = useAssistantModels(state, sending, "chat", fresh);
+  const models = useAssistantModels(state, sending, "chat", editingNew);
   const [err, setErr] = useState("");
+  const [handoffing, setHandoffing] = useState(false);
+  const handoffLock = useRef(false);
   const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
   const mainRef = useRef<string>("");
   const seqRef = useRef(0);
   const draft = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDetailsElement>(null);
 
   const request = useRef(0);
   const load = useCallback(async () => {
@@ -366,12 +401,28 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     try {
       const s = await api.assistant();
       if (seq !== request.current) return;
-      if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
-      setState(s); setDisabled("");
+      const prevMain = mainRef.current || lastKnownMainId;
       const id = s.main?.id ?? "";
+      if (prevMain && id && prevMain !== id) {
+        const oldDraft = readSessionDraft("assistant-" + prevMain);
+        if (oldDraft.trim()) {
+          rememberedStranded = { key: "assistant-" + prevMain, text: oldDraft };
+          setStranded(rememberedStranded);
+        }
+      }
+      if (id) lastKnownMainId = id;
+      let effective = viewRef.current;
+      if (s.main && effective === null) {
+        effective = s.can_start_topic ? "new" : "current";
+        setView(effective);
+      } else if (s.main && s.can_start_topic === undefined && effective === "new") {
+        effective = "current";
+        setView("current");
+      }
+      setState(s); setDisabled("");
       if (id !== mainRef.current) { mainRef.current = id; seqRef.current = 0; setEvents([]); }
       if (!id) return;
-      if (s.can_start_topic && view !== "current") return;
+      if (s.can_start_topic !== undefined && effective === "new") return;
       await api.taskEvents(id, seqRef.current).then((evs) => {
         if (seq !== request.current || !evs.length || mainRef.current !== id) return;
         seqRef.current = Math.max(seqRef.current, evs[evs.length - 1].seq);
@@ -397,6 +448,26 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   }, [load]);
 
   useEffect(() => {
+    const closeMore = (e: MouseEvent) => {
+      if (moreRef.current?.open && e.target instanceof Node && !moreRef.current.contains(e.target)) {
+        moreRef.current.open = false;
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && moreRef.current?.open) {
+        moreRef.current.open = false;
+        moreRef.current.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("mousedown", closeMore);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", closeMore);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [events.length, state?.busy, blank]);
@@ -413,14 +484,25 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     submission.dismiss();
     void load();
   }, [accepted, load]);
+  useEffect(() => {
+    if (!sendError) return;
+    void refresh.current();
+  }, [sendError]);
   const staleReply = !!state && !!replyTo && !questions[replyTo];
   const openCount = state?.notes.filter(n => n.state !== "closed").length ?? 0;
   const goalIssue = openCount ? "请先处理未完成的任务" : "";
   const reviewIssue = state?.review_issue || "";
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
+  const canStartReason = state?.can_start_topic === false
+    ? (state.busy ? "小刺正在回复，本轮结束后可开新话题"
+      : openGoal ? "持续目标进行中，结束后可开新话题"
+      : state.approvals?.length ? "有操作等你批准，处理完后可开新话题"
+      : Object.keys(questions).length ? "有待答问题，回复后可开新话题"
+      : "当前对话还有工作待处理，稍后可开新话题")
+    : "";
   const send = (mode?: "steer" | "background") => {
     const t = text.trim();
-    if (!t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused") return;
+    if (!t || sending || blocked || staleReply || models.incomplete || goal?.state === "paused" || newTopicBlocked) return;
     setErr("");
     void submission.run(
       () => models.send(t, mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined),
@@ -428,8 +510,19 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     );
   };
   const handoff = () => {
-    if (!confirm("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。")) return;
-    api.handoff().then(() => load()).catch((e) => setErr((e as Error).message));
+    if (handoffLock.current || sending || state?.busy || openGoal) return;
+    const prompt = text.trim()
+      ? "交接并继续当前对话？小刺会归档原对话，携带最后回复和未完成任务立即开启新会话。输入框中的未发送草稿会保留供找回。"
+      : "交接并继续当前对话？小刺会归档原对话，携带最后回复和未完成任务立即开启新会话，并立即汇报进度。";
+    if (!confirm(prompt)) return;
+    handoffLock.current = true;
+    setHandoffing(true);
+    setErr("");
+    if (moreRef.current) moreRef.current.open = false;
+    api.handoff()
+      .then(() => load())
+      .catch((e) => setErr((e as Error).message))
+      .finally(() => { handoffLock.current = false; setHandoffing(false); });
   };
   const changed = () => { load(); onCountsChanged?.(); };
 
@@ -437,10 +530,26 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
   const ready = models.available ?? false;
+  const lastTitle = topicSummary(state?.main?.instruction);
+  const sendLabel = newGoal ? "启动目标" : state?.busy ? "排到下一轮" : fresh ? "发送并开始新话题" : "发送到当前对话";
   function showCurrent() {
     setView("current");
     setTab("chat");
     requestAnimationFrame(() => draft.current?.focus());
+  }
+  function restoreStranded() {
+    if (!stranded) return;
+    setText(text.trim() ? `${text}\n\n${stranded.text}` : stranded.text);
+    clearSessionDraft(stranded.key);
+    rememberedStranded = null;
+    setStranded(null);
+    requestAnimationFrame(() => draft.current?.focus());
+  }
+  function discardStranded() {
+    if (!stranded) return;
+    clearSessionDraft(stranded.key);
+    rememberedStranded = null;
+    setStranded(null);
   }
 
   return (
@@ -454,13 +563,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             <div className="assistant-line">{disabled || m.line}</div>
           </div>
           <span className="page-title-actions">
-            <Contribute />
-            {tab === "chat" && !blank && state?.main && (
-              <button className={`btn ${state.suggest_handoff ? "btn-ghost is-hint" : "btn-quiet"}`} onClick={handoff} disabled={sending || state.busy || openGoal}
-                aria-label="交接对话" title="保留上次回复和未完成任务，转到新会话继续">
-                <RefreshCw size={13} /> <span className="btn-label">{state.suggest_handoff ? "建议交接" : "交接对话"}</span>
-              </button>
-            )}
+            <Contribute quiet />
           </span>
         </div>
         <ViewTabs<"chat" | "wall" | "team"> className="tabs assistant-tabs" label="小刺" value={tab} onChange={setTab}
@@ -477,21 +580,60 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
       <div className="assistant-body">
         <section className="assistant-chat" id="assistant-chat" role="tabpanel" aria-labelledby="assistant-chat-tab" hidden={tab !== "chat"}>
           {state?.main && <div className="topic-toolbar">
-            <strong>{blank ? "新话题" : "当前对话"}</strong>
-            {!blank && state.can_start_topic && <button disabled={sending} onClick={() => {
-              setView("new"); draft.current?.focus();
-            }}><Plus size={16}/>新话题</button>}
-            {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
-              list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}/>}
+            <div className="topic-head">
+              <strong className={`topic-mode${blank ? " is-new" : ""}`}>{blank ? "新话题" : "当前对话"}</strong>
+              {!blank && lastTitle && <span className="topic-title" title={lastTitle}>{lastTitle}</span>}
+            </div>
+            <div className="topic-actions">
+              {!blank && hasTopics && <button type="button" className="topic-btn" disabled={sending || !state.can_start_topic}
+                aria-describedby={canStartReason ? "new-topic-reason" : undefined}
+                title={canStartReason || "开启全新上下文，旧对话自动归档"} onClick={() => {
+                  setView("new");
+                  requestAnimationFrame(() => draft.current?.focus());
+                }}>
+                <Plus size={15} aria-hidden /><span>新话题</span>
+                {newDraft.trim() && <span className="topic-draft-tag">草稿</span>}
+              </button>}
+              {hasTopics && <TopicHistory current={state.main.id} viewingCurrent={!blank} resume={showCurrent}
+                list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}/>}
+              {!blank && (state.suggest_handoff ? (
+                <button type="button" className="topic-btn is-hint" onClick={handoff} disabled={sending || handoffing || state.busy || openGoal}
+                  title="保留最后回复和未完成任务，归档旧对话并立即开启新会话">
+                  <RefreshCw size={14} aria-hidden /><span>{handoffing ? "交接中…" : "建议交接并继续"}</span>
+                </button>
+              ) : (
+                <details className="topic-more" ref={moreRef}>
+                  <summary aria-label="更多对话操作" title="更多对话操作"><Ellipsis size={16} aria-hidden /></summary>
+                  <div className="topic-more-menu">
+                    <p>携带最后回复和未完成任务，归档原对话并立即开启新会话。</p>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={handoff} disabled={sending || handoffing || state.busy || openGoal}>
+                      <RefreshCw size={13} aria-hidden />{handoffing ? "交接中…" : "交接并继续"}
+                    </button>
+                  </div>
+                </details>
+              ))}
+            </div>
+            {!blank && canStartReason && <div className="topic-hint" id="new-topic-reason">{canStartReason}</div>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <GoalPanel key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} error={setErr} peek={onPeek}/>}
           <div className="assistant-scroll" ref={scroller}>
             {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} busy={state.busy} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />
-                <h2>有什么交给我？</h2>
-                <p>{notes.some(n => n.state !== "closed") ? "我会继续跟进未完成的任务。" : "可以直接问我，也可以让我安排和跟进任务。"}</p>
-                {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>继续上次对话 <ChevronRight size={14}/></button>}
+                <h2>{state.main ? "开始新话题" : "有什么交给我？"}</h2>
+                <p>{state.main
+                  ? `发送后开启全新上下文，旧对话自动归档到「历史对话」；长期记忆${notes.some(n => n.state !== "closed") ? "与未完成的任务会继续跟进" : "会保留"}。`
+                  : "可以直接问我，也可以让我安排和跟进任务。"}</p>
+                {state.main && <button type="button" className="topic-resume" disabled={sending} onClick={showCurrent}>
+                  <span className="topic-resume-top">
+                    <span>继续上次对话</span>
+                    {currentDraft.trim() && <span className="topic-draft-tag">有未发送草稿</span>}
+                    <ChevronRight size={15} aria-hidden />
+                  </span>
+                  <span className="topic-resume-sub">
+                    {lastTitle || "查看上次对话记录"}{state.main.updated_at ? ` · 更新于 ${relTime(state.main.updated_at)}` : ""}
+                  </span>
+                </button>}
               </div>
             )}
           </div>
@@ -507,21 +649,37 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               </button>
             </div>)}
           </div>}
+          {newTopicBlocked && <div className="topic-notice is-warn" role="status">
+            <span>{canStartReason || "当前对话有新动态，暂时不能开启新话题"}。你的新话题草稿已保留，未自动发送。</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={showCurrent}>查看当前对话</button>
+          </div>}
+          {!newTopicBlocked && fresh && currentDraft.trim() && <div className="topic-notice" role="status">
+            <span>上次对话还有未发送草稿；发送新话题后旧对话将归档，原草稿仍可找回。</span>
+            <button type="button" className="btn btn-quiet btn-sm" onClick={showCurrent}>切回查看</button>
+          </div>}
+          {stranded && <div className="topic-notice" role="status">
+            <span>上一个对话有未发送草稿（已保留，未自动发送）：「{topicSummary(stranded.text, 36)}」</span>
+            <div className="topic-notice-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={restoreStranded}>填入输入框</button>
+              <button type="button" className="btn btn-quiet btn-sm" onClick={discardStranded}>丢弃</button>
+            </div>
+          </div>}
           {!isMock() && <div className="goal-tools goal-row">
-            {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
+            {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy || newTopicBlocked}/>}
             {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>}
           <div className={`composer assistant-composer${!ready ? " is-disabled" : ""}`}>
             <textarea ref={draft} rows={1} value={text} readOnly={sending} title="Enter 发送，Shift+Enter 换行" disabled={!ready && !isMock()}
-              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : fresh ? "开始新话题…" : "跟小刺说要办什么…"}
+              placeholder={!ready && !isMock() ? `小刺还不能工作：${state?.agent_reason || "没有可用的 Agent"}` : newTopicBlocked ? "当前对话有工作待处理，草稿已保留（请先查看当前对话）" : replyTo ? "回答选中的问题，其他工作继续执行" : state?.busy ? "回车排到下一轮，独立任务可交给后台" : fresh ? "开始新话题…" : "继续当前对话，跟小刺说要办什么…"}
               onChange={e => { if (!sending) { submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={e => sendOnEnter(e, send)} />
             {err && <span className="composer-err">{err}</span>}
-            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!sending && (!text.trim() || !!blocked || staleReply || models.incomplete || goal?.state === "paused")} aria-label="发送" title={newGoal ? "启动目标" : state?.busy ? "排到下一轮" : "发送"}>
+            <button className="btn btn-primary" onClick={() => send()} aria-disabled={sending} disabled={!sending && (!text.trim() || !!blocked || staleReply || models.incomplete || goal?.state === "paused" || newTopicBlocked)} aria-label={sendLabel} title={sendLabel}>
               {state?.busy ? <CornerDownLeft size={14} /> : <ArrowUp size={18} />}
             </button>
             {sending && <span className="assistant-models" role="status">正在发送给小刺…</span>}
             {sendError && <span className="assistant-models" role="alert">发送未确认，草稿已保留。请先核对对话再重试。{sendError}</span>}
+            {goal?.state === "paused" && !blank && <span className="assistant-models" role="status">目标已暂停，请先继续或退出目标后再发送。</span>}
             {models.picker}
             {!blank && state?.main && !models.switching && !isMock() && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {state.ticket && <button type="button" aria-disabled={sending} disabled={!text.trim()} onClick={() => send("steer")}
@@ -538,26 +696,34 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         </section>
         <section className="assistant-wall" id="assistant-team" role="tabpanel" aria-labelledby="assistant-team-tab" hidden={tab !== "team"}>
           <div className="role-board">
-            <div className="wall-title">协作成员 <span>{state?.roles?.length ?? 0}</span>
-              <a href="#/agents?tab=resident">管理成员</a>
+            <div className="wall-title">后台分工角色 <span>{state?.roles?.length ?? 0}</span>
+              <a href="#/agents?tab=resident">配置角色</a>
             </div>
-            <p>执行成员负责完成任务，复核成员独立检查结果。展开成员可查看职责。</p>
-            {reviewIssue && <p className="notice">{reviewIssue}。团队复核和双方案比选暂不可用。</p>}
-            {goalIssue && <p>{goalIssue}，再起草协作任务。</p>}
-            {state?.roles?.map((role) => {
-              const assigned = notes.filter((note) => note.role_id === role.id && note.state !== "closed");
-              return <div className="role-seat" key={role.id}>
-                <details><summary>{role.name} · {role.kind === "reviewer" ? "只读复核" : "执行"}
-                  <span>{!role.available ? "不可用" : assigned.length ? `${assigned.length} 项` : "待命"}</span>
-                </summary><p>{role.agent} · {role.brief}</p></details>
-                {assigned.map((note) => <button key={note.id} disabled={!note.task_id} onClick={() => onPeek(note.task_id)}>
-                  {AGENT_STATE[noteAgentState(note)].label} · {note.agent_title.startsWith(role.name + " · ") && `${note.agent_title.slice(role.name.length + 3)} · `}{note.title}
-                  {note.review_of && ` → ${notes.find((item) => item.id === note.review_of)?.title ?? note.review_of}`}
-                </button>)}
-              </div>;
-            })}
-            {!!state?.roles?.length && !openGoal && <button type="button" className="btn btn-ghost btn-sm" disabled={!!reviewIssue || !!goalIssue || !!text || !!replyTo || sending || state.busy}
-              onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草协作任务</button>}
+            <p>这些角色由小刺在后台按职责派活与复核，不在这里单独私聊；有需求直接在「对话」里告诉小刺。</p>
+            {disabled ? <p className="notice" role="alert">未能读取后台分工角色：{disabled}</p>
+              : !state ? <p>正在读取后台分工角色…</p>
+              : !state.roles?.length ? <p>还没有配置后台分工角色。可前往「配置角色」添加，或直接回到「对话」让小刺单人处理。</p>
+              : <>
+                {reviewIssue && <p className="notice">{reviewIssue}。团队复核和双方案比选暂不可用。</p>}
+                {goalIssue && <p>{goalIssue}，再起草协作任务。</p>}
+                {state.roles.map((role) => {
+                  const assigned = notes.filter((note) => note.role_id === role.id && note.state !== "closed");
+                  return <div className="role-seat" key={role.id}>
+                    <details><summary>{role.name} · {role.kind === "reviewer" ? "只读复核" : "执行"}
+                      <span>{!role.available ? "暂不可用" : assigned.length ? `负责 ${assigned.length} 项` : "可由小刺派活"}</span>
+                    </summary><p>{role.agent} · {role.brief}</p></details>
+                    {assigned.map((note) => <button key={note.id} disabled={!note.task_id} onClick={() => onPeek(note.task_id)}>
+                      查看过程 · {AGENT_STATE[noteAgentState(note)].label} · {note.agent_title.startsWith(role.name + " · ") && `${note.agent_title.slice(role.name.length + 3)} · `}{note.title}
+                      {note.review_of && ` → ${notes.find((item) => item.id === note.review_of)?.title ?? note.review_of}`}
+                    </button>)}
+                  </div>;
+                })}
+                {!openGoal && <>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={!!reviewIssue || !!goalIssue || !!text.trim() || !!replyTo || sending || state.busy}
+                    onClick={() => { chooseGoal("team"); setText("请按团队职责分工，独立任务并行，交付后安排独立复核。目标是"); setTab("chat"); requestAnimationFrame(() => draft.current?.focus()); }}>起草协作任务</button>
+                  {!reviewIssue && !goalIssue && !!text.trim() && <p className="role-hint">当前对话输入框已有未发送草稿，请先清空或发送后再套用协作模板。</p>}
+                </>}
+              </>}
           </div>
         </section>
       </div>

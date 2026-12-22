@@ -37,11 +37,11 @@ function modelDraft() {
     },
   };
 }
-const selections = { today: modelDraft(), chat: modelDraft() };
+const selections = { today: modelDraft(), chatCurrent: modelDraft(), chatNew: modelDraft() };
 
-export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections, fresh = false) {
+export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: "today" | "chat", fresh = false) {
   const active = state?.main?.runtime || state?.runtime;
-  const store = selections[source];
+  const store = source === "today" ? selections.today : fresh ? selections.chatNew : selections.chatCurrent;
   const stored = useSyncExternalStore(store.subscribe, store.snapshot);
   const session = JSON.stringify([state?.main?.id, active]);
   const selected = stored?.session === session ? stored : undefined;

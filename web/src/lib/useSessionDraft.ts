@@ -8,9 +8,20 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
+export function readSessionDraft(key: string) {
+  return key ? drafts.get(key) ?? "" : "";
+}
+
+export function clearSessionDraft(key: string) {
+  if (!key || !drafts.has(key)) return;
+  drafts.delete(key);
+  listeners.forEach(notify => notify());
+}
+
 export function useSessionDraft(key: string) {
-  const value = useSyncExternalStore(subscribe, () => drafts.get(key) ?? "");
+  const value = useSyncExternalStore(subscribe, () => readSessionDraft(key));
   const setValue = (text: string) => {
+    if (!key) return;
     // A send that finishes after navigation must not erase a newer draft.
     if (!text && drafts.get(key) !== value) return;
     if (text) drafts.set(key, text);
