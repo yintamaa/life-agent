@@ -32,7 +32,8 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [session-finding.md](session-finding.md) | 后台进度同步、项目标签、正文搜索和子代理折叠 | 长任务回来进度滞后、按项目找最近会话、侧栏只显示八条、只记得一句话、手动列表混入子任务、找不回原窗口或比较 Orca 时 |
 | [session-workspace.md](session-workspace.md) | 新建会话的工作区候选、节点授权与竞品源码比较 | 设计项目切换、同一工作台添加目录、手机选电脑和首发失败恢复时 |
 | [inbox-triage.md](inbox-triage.md) | 每日提醒、聊天自动转待办、三档分拣与飞书 AI 授权 | 核对今日重点、误判恢复、截止日期、筛选和模型范围 |
-| [meego-delivery.md](meego-delivery.md) | Meego 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
+| [public-dependencies.md](public-dependencies.md) | 构建与各能力的公开工具、下载入口及验证 | 安装、升级或检查新依赖时 |
+| [meego-delivery.md](meego-delivery.md) | 飞书项目 CLI 与 GitHub 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
 | [memory-dev.md](memory-dev.md) | 自动记忆、项目范围、纠错和撤销、资料同步、复盘与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [memory-comparison.md](memory-comparison.md) | 小刺记忆实测与 Multica、Persona 源码对照 | 判断换话题、切项目、改口或派给其他 Agent 后，哪些记忆会生效时 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
@@ -49,7 +50,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [native-harness.md](native-harness.md) | 原会话输入、Persona 实现与取舍建议 | 评估原生执行、消息来源、追加、排队或兼容路径时 |
 | [../design-agents.md](../design-agents.md) | 多 Agent 协同：hub / node 架构、协议、团队模式、小刺主会话（3.6）、原会话直连、分支与历史恢复（3.7）、agy 原生 ACP（3.8）、常驻 Agent、团队与原生工作流（3.9）、消息规则和确认回复（3.10）、远程重连恢复（3.11） | 改 node、任务、审批相关代码，或排查外部会话不显示前 |
 | [../extensions.md](../extensions.md) | 插件管理、飞书消息与任务工具的边界、会话发送授权与防重、进程协议、账号授权和原版插件验证 | 接入插件、变更宿主或核对支持范围时 |
-| [工作流插件](../workflow-plugins.md) | 可视化编排副本、模拟流程、只读 Meego 接入、流程绑定与恢复边界 | 复用业务流程或更换平台时 |
+| [工作流插件](../workflow-plugins.md) | 可视化编排副本、模拟流程、只读飞书项目接入、流程绑定与恢复边界 | 复用业务流程或更换平台时 |
 | [../connectors.md](../connectors.md) | 各消息连接器的配置、机器人可见范围和多渠道筛选 | 接入或排查连接器时 |
 | [../feishu-personal.md](../feishu-personal.md) | 飞书个人会话指令、插件与账号网关的分工 | 评估本人回复、引用和防重时（个人服务仅模拟验证） |
 | [../competitive-analysis.md](../competitive-analysis.md) | 竞品调研、借鉴清单与跟踪机制 | 做产品取舍、引用竞品做法时 |

@@ -16,19 +16,31 @@
 
 ## 接入只读插件
 
-1. 自行提供符合下方协议的只读程序，审核后用 `shasum -a 256` 取得摘要。
+[飞书项目官方 CLI](https://github.com/larksuite/meegle-cli) 可直接提供 `issue.read@1`，无需自制可执行程序。它与代码发布独立，只读流程包不运行 Git、GitHub CLI 或 Codex。
+
+1. 按[安装与登录](knowledge/meego-delivery.md#安装与登录)准备 `meegle`。用下面的命令定位 npm 包内当前平台的原生程序并核对摘要。请使用输出的绝对路径及 SHA256，避免只固定 npm 启动脚本。升级后重新审核文件。
+
+   ```sh
+   wrapper=$(node -p 'require("fs").realpathSync(process.argv[1])' "$(command -v meegle)")
+   reader="$(dirname "$wrapper")/meegle-$(node -p 'process.platform + "-" + process.arch')"
+   "$reader" version
+   printf '%s\n' "$reader"
+   shasum -a 256 "$reader"
+   ```
 2. 复制[正式清单](workflow-meego.json)，将 `project` 改成允许访问的项目键。在配置中启用 [workflow_packs 和 workflow_grants](../config.example.yaml)，同步修改项目、清单路径、插件绝对路径和摘要。清单路径相对配置文件解析。授权按 `空间/环境/流程@版本`、动作、提供者、连接、项目和执行者逐项匹配。清单中不放密钥或可执行路径。
 3. 重启 Hub，在「查询需求标题」填写数字编号。选择「预览步骤」不会启动外部进程，选择「确认运行」才会读取。清单解析失败、重复绑定会阻止启动。单个绑定缺授权或版本不符时该项显示不可用，其余流程仍可用。
 4. 更新流程时发布新版本，调整绑定时递增 `revision`。启动会冻结计划和输入。若恢复执行时授权或实现不再匹配，恢复旧配置与旧二进制后重试，或核对新版并重新启动。启动请求丢失响应时保持原输入和预览，直接重试可复用请求标识。
 
-**适配器协议**见 [Invocation](../pkg/workflow/pack.go)。每次执行启动一次已授权的本地程序，无命令行参数，工作目录为程序所在目录，只传入 `HOME` 和 `PATH`。stdin 为一个 JSON 对象，stdout 只写契约规定的字符串字段，失败以非零码退出。以下两行依次为请求与响应示意。
+内置 `meegle.cli@1` 仅支持 `local-reader`、指定的单个项目和 `issue.read@1`。直接调用已授权的官方二进制，先检查登录，再查询工作项并核验标识。只传回编号、标题和数据摘要，不转发诊断及其他字段。旧 `meego.cli@1` 仍按原授权走自定义程序。迁移时同时更新清单、授权和 `revision`，重新预览，不会自动切换旧任务。
+
+**自定义适配器协议**见 [Invocation](../pkg/workflow/pack.go)。每次执行启动一次已授权的本地程序，无命令行参数，工作目录为程序所在目录，只传入 `HOME` 和 `PATH`。stdin 为一个 JSON 对象，stdout 只写契约规定的字符串字段，失败以非零码退出。以下两行依次为请求与响应示意。
 
 ```jsonl
-{"operation":"op-42","action":"issue.read@1","provider":"meego.cli@1","connection":"local-reader","project":"example","args":{"id":"42"}}
+{"operation":"op-42","action":"issue.read@1","provider":"example.reader@1","connection":"local-reader","project":"example","args":{"id":"42"}}
 {"id":"42","title":"优化搜索结果分页","revision":"source-digest"}
 ```
 
-`operation` 标识当前步骤尝试，绑定了角色时另传 `actor`。Meego 适配器用需求原始记录的 SHA256 作为 `revision`。宿主最多并发运行 4 个读取进程，单次超时 45 秒，stdout 上限 64 KiB，非空字段最多 8192 字节，格式化步骤结果最多 12000 字节。插件能访问运行用户的本机资源，只能安装受信任的实现。文件摘要不会覆盖外部 CLI 及其登录态。
+`operation` 标识当前步骤尝试，绑定了角色时另传 `actor`。内置飞书项目读取以返回数据的 SHA256 作为 `revision`。宿主最多并发运行 4 个读取进程，单次超时 45 秒，自定义程序 stdout 上限 64 KiB，官方 CLI 单次响应上限 1 MiB，非空字段最多 8192 字节，格式化步骤结果最多 12000 字节。插件能访问运行用户的本机资源，只能安装受信任的实现。文件摘要不会覆盖外部 CLI 及其登录态。
 
 如需草稿，参考内置评审模板，为 `agent.draft@1` 声明 `native.agent@1`，将 `reviewer` 映射到支持只读的 Agent 预设。另加一条同绑定的授权，填写动作、提供者和对应 `actor`，不填可执行路径。只将允许模型处理的字段映射到 `subject` 和 `context`，`instruction` 必须是固定文本。
 
@@ -43,7 +55,7 @@
 | 需求 | 改动位置 | 保持不变 |
 | --- | --- | --- |
 | 客服把工单摘要改成主管复核后才能发出 | 客服流程增加复核步骤，团队策略指定有资格的复核人 | 工单读取插件和研发流程 |
-| 两个研发组分别从 Meego 和 Jira 读取需求 | 两份环境绑定分别选择提供 `issue.read@1` 的适配器 | 同一份需求评审模板和评审界面 |
+| 两个研发组分别从飞书项目和 Jira 读取需求 | 两份环境绑定分别选择提供 `issue.read@1` 的适配器 | 同一份需求评审模板和评审界面 |
 | 同一平台上有两个项目、两套账号 | 每个空间单独授权账号和允许的项目 | 插件实现、模板版本 |
 | 研发需要“确认并合入指定版本” | 先保留专用交付执行器和核验页，提炼出可验证的合入契约后再接入 | 不能简化成执行一段提示词或普通确认 |
 
@@ -51,7 +63,7 @@
 
 - [运行器](../internal/work/workflow.go)已有运行快照、启动去重、确认和任务预留，[并行步骤](../internal/work/parallel.go)会保留已完成分支，[回复](../internal/work/workflow_reply.go)单独处理未知发送结果。沿用这些保证。TASK-074 正在提取 [workflow 包](../pkg/workflow/engine.go)，复用其 `Prepare`、`Action`、`Join` 推进状态。新增动作在宿主派发边界调用，结构化输出单独保存，不把平台 SDK 或插件进程放进规则包。
 - [模板校验](../internal/work/automation.go)和[编辑器](../web/src/components/TemplateEditor.tsx)把 Agent、团队、并行设为互斥选项。前两者是执行者，并行是步骤关系。现有 `team_id` 表示 Agent 编组，业务空间另设 `space_id`。
-- [工作流页](../web/src/components/AgentsPage.tsx)单独展示 Meego，调度和确认也有专用路径。保留[交付](knowledge/meego-delivery.md)现有的合入保护。用新只读流程验证抽象，避免先迁移风险最高的路径。
+- [工作流页](../web/src/components/AgentsPage.tsx)单独展示飞书项目，调度和确认也有专用路径。保留[交付](knowledge/meego-delivery.md)现有的合入保护。用新只读流程验证抽象，避免先迁移风险最高的路径。
 - [连接器加载器](../internal/extension/connector.go)要求 `status` 和 `archive`，适合消息源。不要让工单插件假装能同步聊天记录。可复用[进程协议](../internal/extension/wire.go)和版本检查，独立注册工作流能力。现有工具声明和手动发送授权都不等于自动执行授权，详见[插件边界](extensions.md)。
 
 ## 三个独立变化的部分
@@ -97,7 +109,7 @@
 
 1. **只读验证**。用同一份需求评审模板切换两个模拟平台，再用客服草稿验证同一适配器能供不同流程使用。先实现可独立测试的解析器和预览，旧 JSON、历史运行和旧审批照常可用。
 2. **接入真实只读能力**。复用现有插件发现和进程通信，额外协商工作流能力。把单个动作步骤接入现有运行器，首期禁止在并行分支中执行外部写入。已有插件缺新能力仍可提供原功能。新旧插件分别做契约测试。
-3. **开放有限写入**。先验证来源会话、审批、防重、回查和撤权，再逐项放开。消息来源不可伪造。定时任务无来源会话时不允许隐式回复。保留专用 Meego 执行路径，直到新旧版本的权限和恢复测试等价。
+3. **开放有限写入**。先验证来源会话、审批、防重、回查和撤权，再逐项放开。消息来源不可伪造。定时任务无来源会话时不允许隐式回复。保留专用飞书项目执行路径，直到新旧版本的权限和恢复测试等价。
 4. **跨团队托管前**。若多人共用一个服务，必须覆盖模板、运行历史、搜索、事件、附件、日志、审批和连接的服务端空间隔离。跨空间同 ID、猜到运行 ID、撤权后恢复、重复回调均应拒绝越权。发布新版本只影响新运行，回滚恢复旧绑定，进行中的运行不自动漂移。
 
 暂缓通用画布、任意前端插件和另一个调度服务。只有在实际项目无法用现有步骤语义表达时再引入新的执行机制。

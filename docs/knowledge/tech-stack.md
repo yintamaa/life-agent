@@ -1,6 +1,10 @@
 # 技术选型与轻量约束
 
+[公开依赖与安装入口](public-dependencies.md)列出构建源和选装工具。默认构建不依赖个人技能仓库、专用注册表或公司网络。
+
 ## 能力包的移植与验收
+
+**飞书项目与代码托管**见 [TASK-167](../../tasks/context/TASK-167.md)。[pkg/meegle](../../pkg/meegle) 与 [pkg/githubpr](../../pkg/githubpr) 只用 Go 标准库，可分别运行单包测试。前者用 `meegle.Resolve(ctx, exe, project, slug, input)` 核对链接，`meegle.Read(ctx, exe, project, id, false)` 查询后调用 `item.Fields()` 给只读流程使用。交付入口显式请求描述。后者构造 `githubpr.Request`，由宿主传入执行 `gh api --hostname github.com` 的函数，按阶段调用 Create、Check、Merge、MergedCommit。宿主控制授权、项目、源分支独占、命令执行、审批、去重、持久化及 Git 回读。上游命令和恢复路径见[交付说明](meego-delivery.md)。
 
 **项目目录与首发目标**使用 [pkg/workspace](../../pkg/workspace)。调用 `p, err := workspace.Inspect(ctx, absolutePath, worktree)` 后展示返回的真实路径和模式。用户确认后再调用 `p.Check(ctx)`。只依赖 Go 标准库，独立副本需要 Git。可选的 `(*workspace.Location).Matches(path, worktree)` 仅核对目标，实际执行位置始终从节点读取。宿主负责权限、路径选择、持久化、工具确认和热更新兼容，见[工作区接入](session-workspace.md)。
 

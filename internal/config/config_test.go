@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +155,50 @@ func TestOutsideStartupDefaults(t *testing.T) {
 			_, raw, err = firststart.ProfileWithModel(tool.Command, "/repo", "/bin/tool", model)
 			load(t, raw, err)
 		})
+	}
+}
+
+func TestPublicIntegrationExamples(t *testing.T) {
+	const name = "../../config.example.yaml"
+	defaults, err := Load(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(defaults.Deliveries) != 0 || len(defaults.WorkflowPacks) != 0 || len(defaults.WorkflowGrants) != 0 {
+		t.Fatal("external actions enabled by default")
+	}
+	raw, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := false
+	lines := strings.Split(string(raw), "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "# deliveries:") || strings.HasPrefix(line, "# workflow_packs:") {
+			active = true
+		}
+		if line == "" {
+			active = false
+		}
+		if active {
+			lines[i] = strings.TrimPrefix(line, "# ")
+		}
+	}
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	if err = os.WriteFile(file, []byte(strings.Join(lines, "\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Deliveries) != 1 || cfg.Deliveries[0].Adapter != "meegle" || cfg.Deliveries[0].Repo != "" || cfg.Deliveries[0].Agent != cfg.Agents[0].Name {
+		t.Fatal("example must be local and match the Codex preset")
+	}
+	if len(cfg.WorkflowPacks) != 1 || len(cfg.WorkflowGrants) != 1 || cfg.WorkflowGrants[0].Provider != "meegle.cli@1" {
+		t.Fatal("missing public CLI grant example")
+	}
+	if _, e := os.Stat(filepath.Join("../..", cfg.WorkflowPacks[0])); e != nil {
+		t.Fatal(e)
 	}
 }

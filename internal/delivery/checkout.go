@@ -1,4 +1,4 @@
-// Package delivery runs the trusted, non-model parts of a Meego workflow.
+// Package delivery runs the trusted, non-model parts of a Meegle workflow.
 package delivery
 
 import (
@@ -75,7 +75,7 @@ func (c Checkout) remote(ctx context.Context) (string, error) {
 
 var sha = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
 
-// Clone from the configured source, never from a URL supplied by Meego.
+// Clone from the configured source, never from a URL supplied by Meegle.
 // The model gets neither a push remote nor the operator's uncommitted files.
 func (c Checkout) Prepare(ctx context.Context) error {
 	if _, err := os.Lstat(c.Dir); os.IsNotExist(err) {
@@ -159,7 +159,7 @@ func (c Checkout) Commit(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if staged != "" {
-		if _, err = git(ctx, c.Dir, "commit", "-m", "feat: Meego "+d.Project+"/"+d.Item); err != nil {
+		if _, err = git(ctx, c.Dir, "commit", "-m", "feat: Meegle "+d.Project+"/"+d.Item); err != nil {
 			return "", err
 		}
 	}

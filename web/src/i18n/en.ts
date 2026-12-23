@@ -67,7 +67,7 @@ export const english = {
   "与小刺聊天时单独输入 #{0} 来引用该项目知识。": "Type #{0} on its own in a chat with Moki to use this project’s knowledge.",
   "删除「{0}」？此操作无法撤销。": "Delete “{0}”? This can’t be undone.",
   "将该事件原文交给「{0}」？工作流按已有权限执行，可能写入文件。": "Send the original event to “{0}”? This workflow uses existing permissions and may write files.",
-  "确认将 {0} !{1} 的提交 {2} 合入 {3}？": "Merge commit {2} from {0} !{1} into {3}?",
+  "确认将 {0} #{1} 的提交 {2} 合入 {3}？": "Merge commit {2} from {0} #{1} into {3}?",
   "还没有{0}": "No {0} yet",
   "创建第一个{0}": "Create your first {0}",
   "{0} 个预设，{1} 个在线": "{0} presets, {1} online",

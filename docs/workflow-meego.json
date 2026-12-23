@@ -7,7 +7,7 @@
       "outputs": {"id": "string", "title": "string", "revision": "string"}
     }
   },
-  "providers": {"meego.cli@1": ["issue.read@1"]},
+  "providers": {"meegle.cli@1": ["issue.read@1"]},
   "flows": {
     "issue.title@1": {
       "name": "查询需求标题",
@@ -20,10 +20,10 @@
   },
   "bindings": [
     {
-      "space_id": "engineering", "environment": "test", "revision": 1,
+      "space_id": "engineering", "environment": "test", "revision": 2,
       "flow": "issue.title@1", "compose": true,
       "actions": {
-        "issue.read@1": {"provider": "meego.cli@1", "connection": "local-reader", "project": "example"}
+        "issue.read@1": {"provider": "meegle.cli@1", "connection": "local-reader", "project": "example"}
       }
     }
   ]

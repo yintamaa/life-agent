@@ -6,10 +6,12 @@ life-agent 直接读取 Persona 的 `persona-extension.json`。已有插件只�
 
 ## 先检查插件
 
+[扩展源码已迁入 Persona 主仓](https://github.com/nwverse/persona/tree/main/extensions)，原 [persona-extensions](https://github.com/nwverse/persona-extensions) 用于分发。复验可先执行 `git clone https://github.com/nwverse/persona.git ../persona`，已有检出直接指定相应路径。源码目录不等于可运行的发行包，启动前先按[上游说明](https://github.com/nwverse/persona/tree/main/extensions/larkx)核对版本、下载项及许可。
+
 在项目根目录运行下列命令。只有 `inspect` 可以在不启动插件的情况下查看清单。
 
 ```sh
-bin/lifeagent extension inspect ../persona-extensions/extensions/larkx
+bin/lifeagent extension inspect ../persona/extensions/larkx
 ```
 
 - `declared_points` 与 `connector.capabilities` 来自清单。`supported_connector_capabilities` 是宿主与所选连接器支持的交集。多个连接器时，在目录之前加 `-connector ID`。
@@ -151,12 +153,12 @@ life-agent 继续用现有连接器处理扫码、同步、历史、话题回复
 
 ```sh
 go test ./internal/extension
-scripts/test-persona-extensions.sh ../persona-extensions
+scripts/test-persona-extensions.sh ../persona
 ```
 
 第二条命令需要可信的上游仓库、兼容的 Go 工具链和 Python 3。在临时目录构建原版 `feishu-sidebar`，验证生成链接，再使用原版 `larkx` 的 fixture 后端与模拟凭据，验证事件、归档、重复同步和 PNG。还会在独立目录运行原版插件的收发协议和本地回声后端，验证私聊、群聊、只读会话、重复提交、未知回执和重启恢复。该后端禁用网络，测试不登录真实账号、不给真实会话发送消息。验证版本为 `persona-extensions@acf0ea37`。
 
-使用已构建的二进制运行 `python3 scripts/test-larkx-messages.py bin/lifeagent ../persona-extensions/extensions/larkx --preview 7790`，可打开本机 7790 端口的消息页试用离线收发。附加 `--qr` 参数可模拟扫码确认。非预览模式下还会测试强制终止、断网恢复、登录过期、重新扫码以及退出后的重启。演示二维码不能用于真实登录。只输入测试数据。测试数据放在临时目录，正常退出后清除。
+使用已构建的二进制运行 `python3 scripts/test-larkx-messages.py bin/lifeagent ../persona/extensions/larkx --preview 7790`，可打开本机 7790 端口的消息页试用离线收发。附加 `--qr` 参数可模拟扫码确认。非预览模式下还会测试强制终止、断网恢复、登录过期、重新扫码以及退出后的重启。演示二维码不能用于真实登录。只输入测试数据。测试数据放在临时目录，正常退出后清除。
 
 宿主代码在 `internal/extension/`。Persona 的生产宿主位于其 Go `internal` 目录，SDK 的传输实现未导出。这里沿用 [SDK 的 RPC 实现](https://github.com/nwverse/persona/blob/d8de80f70715088b81db0fc5806f0978044073bb/sdk/go/ext/rpc.go) 和所需的 wire 字段，保留 MIT 许可。升级时对照源码头中的版本更新并复跑上述验证。新增能力先核对上游扩展点和授权约定，再映射到现有应用接口。
 

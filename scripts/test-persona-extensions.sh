@@ -2,7 +2,16 @@
 # Only run against a trusted checkout. This builds and executes upstream code.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-repo="$(cd "${1:-../persona-extensions}" && pwd)"
+# Prefer the public monorepo. Never execute a different checkout when a path is supplied.
+checkout=${1:-../persona}
+if [[ $# -eq 0 && ! -f "$checkout/extensions/larkx/persona-extension.json" ]]; then
+  checkout=../persona-extensions
+fi
+if [[ ! -f "$checkout/extensions/larkx/persona-extension.json" ]]; then
+  echo '请先检出 https://github.com/nwverse/persona，并指定已审核的检出目录' >&2
+  exit 1
+fi
+repo="$(cd "$checkout" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 pkg="$work/feishu-sidebar"

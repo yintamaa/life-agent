@@ -57,7 +57,7 @@ type Props = {
 
 const names: Record<string, string> = { "issue.read@1": "读取需求", "agent.draft@1": "生成草稿" };
 export const actionName = (step: PackStep) => names[step.action] ? tr(names[step.action]) : step.action;
-const platforms: Record<string, string> = { "mock.meego@1.0": "Meego", "mock.jira@1.0": "Jira", "meego.cli@1": "Meego" };
+const platforms: Record<string, string> = { "mock.meego@1.0": "Meegle", "mock.jira@1.0": "Jira", "meego.cli@1": "Meegle", "meegle.cli@1": "Meegle" };
 
 function optionLabel(option: PackOption) {
   const [space, environment, flow] = (option.example_only ? option.id.slice(5) : option.id).split("/");

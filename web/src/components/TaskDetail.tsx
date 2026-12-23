@@ -530,7 +530,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
 
       {isLive(task.status) && <RunningBar task={task} />}
       {delivery ? <div className="composer turn-footer">
-        <span>{tr("交付步骤只供查阅。需要修改时请在 Meego 交付页退回。")}</span>
+        <span>{tr("交付步骤只供查阅。需要修改时请在飞书项目交付页退回。")}</span>
         {feedback}
         {stopAction && <TurnStop {...stopAction} describedBy={composerError ? feedbackId : undefined}/>}
       </div> : <div className="composer task-composer">

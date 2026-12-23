@@ -243,7 +243,7 @@ func (m *Manager) WorkflowAction(ctx context.Context, id, action string, revisio
 		return r, err
 	}
 	if r.Delivery != nil {
-		return r, errors.New("请从研发自动化的 Meego 交付页操作")
+		return r, errors.New("请从研发自动化的飞书项目交付页操作")
 	}
 	effect, err := r.Action(action, revision, reservedTaskID)
 	if err != nil {

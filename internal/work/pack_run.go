@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/meegle"
 	"github.com/yintamaa/life-agent/pkg/workflow"
 )
 
@@ -156,6 +157,13 @@ func invokePack(ctx context.Context, grant PackGrant, run store.WorkflowRun) (ma
 	args, err := run.Pack.Arguments(run.Steps[:run.Current])
 	if err != nil {
 		return nil, err
+	}
+	if step.Provider == meegle.Provider {
+		item, err := meegle.Read(ctx, grant.Executable, step.Project, args["id"], false)
+		if err != nil {
+			return nil, err
+		}
+		return item.Fields(), nil
 	}
 	data, err := json.Marshal(workflow.Invocation{Operation: run.Steps[run.Current].TaskID, Target: step.Target, Action: step.Action, Actor: step.Actor, Args: args})
 	if err != nil {

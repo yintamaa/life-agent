@@ -18,6 +18,8 @@ import (
 	"github.com/yintamaa/life-agent/internal/delivery"
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/githubpr"
+	"github.com/yintamaa/life-agent/pkg/meegle"
 )
 
 // Stage positions are persisted under store.DeliveryTemplate.
@@ -39,9 +41,11 @@ const (
 	receipt
 )
 
-var stages = []string{"读取 Meego 和代码基线", "编写技术方案", "核对实现与风险", "独立验收评审", "确认技术方案", "实现需求", "编写测试", "固定提交", "执行测试", "代码评审", "推送分支并关联 MR", "等待 CI 与仓库审批", "确认合入版本", "复核并自动合入", "核验合入结果"}
+var stages = []string{"读取飞书项目工作项和代码基线", "编写技术方案", "核对实现与风险", "独立验收评审", "确认技术方案", "实现需求", "编写测试", "固定提交", "执行测试", "代码评审", "推送分支并关联合并请求", "等待 CI 与仓库审批", "确认合入版本", "复核并自动合入", "核验合入结果"}
 
 type DeliveryProfile struct {
+	Meegle            bool     `yaml:"-" json:"meegle,omitempty"`
+	ProjectSlug       string   `yaml:"project_slug" json:"project_slug,omitempty"`
 	Adapter           string   `yaml:"adapter" json:"-"`
 	Agent             string   `yaml:"agent" json:"agent"`
 	Project           string   `yaml:"project" json:"project,omitempty"`
@@ -79,8 +83,19 @@ func (m *Manager) ConfigureDelivery(root, codex string, info node.Info, profiles
 		if p.Adapter == "" {
 			continue
 		}
-		if !filepath.IsAbs(p.Adapter) {
-			return errors.New("交付适配器必须使用绝对路径")
+		p.Meegle = delivery.Adapter(p.Adapter) == delivery.Meegle
+		if p.Meegle {
+			if !meegle.ValidProject(p.Project) {
+				return errors.New("请在 deliveries.project 指定飞书项目空间标识")
+			}
+			if p.ProjectSlug != "" && !meegle.ValidProject(p.ProjectSlug) {
+				return errors.New("请核对飞书项目链接中的空间短名 project_slug")
+			}
+			if p.Repo != "" && (p.Host != "github.com" || !githubpr.ValidRepo(p.Repo)) {
+				return errors.New("内置发布仅支持 github.com 的 owner/repo，请检查 origin_host 和 repo")
+			}
+		} else if !filepath.IsAbs(p.Adapter) {
+			return errors.New("交付适配器请填写 meegle 或已审核程序的绝对路径")
 		}
 		a, ok := m.preset(p.Agent)
 		for _, w := range info.Workspaces {
@@ -124,12 +139,19 @@ func (m *Manager) StartDelivery(ctx context.Context, agent, input string) (store
 	if !ok {
 		return r, errors.New("未配置此交付 Agent")
 	}
-	project, item, err := delivery.ParseItem(input)
+	var project, item string
+	var err error
+	if p.Meegle {
+		project = p.Project
+		item, err = meegle.Resolve(ctx, "meegle", project, p.ProjectSlug, input)
+	} else {
+		project, item, err = delivery.ParseItem(input)
+	}
 	if err != nil {
 		return r, err
 	}
 	if p.Project != "" && project != p.Project {
-		return r, errors.New("Meego 项目与交付仓库不匹配")
+		return r, errors.New("飞书项目空间与交付仓库不匹配")
 	}
 	m.automationMu.Lock()
 	defer m.automationMu.Unlock()
@@ -142,7 +164,7 @@ func (m *Manager) StartDelivery(ctx context.Context, agent, input string) (store
 	}
 	id := rand.Text()
 	d := &store.Delivery{Profile: agent, Policy: p.policy, Project: project, Item: item, Branch: "life-agent/meego-" + item + "-" + id, Repo: p.Repo, Target: p.Target}
-	r = store.WorkflowRun{ID: id, TemplateID: store.DeliveryTemplate, Name: "Meego · " + project + "/" + item, State: store.RunRunning, CreatedAt: time.Now(), Delivery: d}
+	r = store.WorkflowRun{ID: id, TemplateID: store.DeliveryTemplate, Name: "飞书项目 · " + project + "/" + item, State: store.RunRunning, CreatedAt: time.Now(), Delivery: d}
 	for i, name := range stages {
 		if i == publish && p.Repo == "" {
 			break
@@ -233,7 +255,7 @@ func (m *Manager) DeliveryAction(ctx context.Context, id string, q DeliveryDecis
 		nextStage(&r)
 	case waiting && r.Current == confirmMerge && q.Action == "merge" && q.MR == d.MR && q.MR > 0 && q.Head != "" && q.Head == d.Tested && d.Head == q.Head:
 		d.Approved, d.ApprovedUntil = q.Head, time.Now().Add(10*time.Minute).Unix()
-		r.Steps[confirmMerge].Output = fmt.Sprintf("本人确认 !%d @ %s", d.MR, d.Approved)
+		r.Steps[confirmMerge].Output = fmt.Sprintf("本人确认 #%d @ %s", d.MR, d.Approved)
 		record(&r, r.Steps[confirmMerge].Output)
 		nextStage(&r)
 	case q.Action == "revise" && (waiting || failed) && feedback != "" && r.Current > intake && r.Current < merge && d.Pending == "":
@@ -244,7 +266,7 @@ func (m *Manager) DeliveryAction(ctx context.Context, id string, q DeliveryDecis
 		rework(&r, to, feedback)
 	case failed && r.Current == publish && q.Action == "bind" && q.MR > 0 && d.Pending == "create":
 		d.MR, d.Pending = q.MR, ""
-		record(&r, fmt.Sprintf("手工关联待核验 MR !%d", q.MR))
+		record(&r, fmt.Sprintf("手工关联待核验合并请求 #%d", q.MR))
 		nextStage(&r)
 	case failed && q.Action == "retry" && d.Pending != "create":
 		if r.Current == merge {
@@ -352,7 +374,10 @@ func (m *Manager) runDeliveryStep(ctx context.Context, r *store.WorkflowRun) err
 		s.Output, err = c.Test(ctx)
 	case publish:
 		if d.Pending == "create" {
-			return errors.New("建 MR 结果未知，请按分支核实后关联 MR 编号，禁止重复创建")
+			return errors.New("创建合并请求的结果未知，请按分支核实后关联合并请求编号，禁止重复创建")
+		}
+		if err = adapter.BeforePush(ctx); err != nil {
+			return err
 		}
 		if err = c.Push(ctx); err != nil {
 			return err
@@ -363,11 +388,11 @@ func (m *Manager) runDeliveryStep(ctx context.Context, r *store.WorkflowRun) err
 				return err
 			}
 			if err = adapter.CreateMR(ctx, d); err != nil {
-				return fmt.Errorf("请核实分支上的 MR 后关联：%w", err)
+				return fmt.Errorf("请核实分支上的合并请求后关联：%w", err)
 			}
 			d.Pending = ""
 		}
-		s.Output = fmt.Sprintf("MR !%d · %s → %s", d.MR, d.Branch, d.Target)
+		s.Output = fmt.Sprintf("合并请求 #%d · %s → %s", d.MR, d.Branch, d.Target)
 	case checks:
 		var ready bool
 		ready, s.Output, err = adapter.Check(ctx, d)

@@ -32,6 +32,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check public delivery tools without business credentials
+        run: |
+          npm install --prefix "$RUNNER_TEMP/meegle" --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund @lark-project/meegle@1.0.30
+          TEST_MEEGLE_BIN="$RUNNER_TEMP/meegle/node_modules/.bin/meegle" go test ./pkg/meegle ./pkg/githubpr
+          go test ./internal/work ./internal/config ./internal/api ./internal/delivery -run 'TestPublicIntegrationExamples|TestMeegoDelivery|TestMeeglePack|TestDeliveryLocalOnly|TestForgeReadiness|TestParseItem'
       - name: Check agent entry points
         run: go test ./internal/work ./internal/api ./internal/node ./pkg/agent ./cmd/lifeagent ./pkg/hubupdate -run 'TestAgentEntryParity|TestUpgradeProtectsSubmissions|TestQuota|TestReadQuota|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit|TestHotUpgrade|TestSwapKeepsNodeAndSocket|TestLocalLinkUpgrade|TestLocalInputAtHandover|TestHubOnlyStepsBlockPlannedSwap|TestPackExampleCancelDuringRead'
 

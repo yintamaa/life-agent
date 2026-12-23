@@ -57,7 +57,7 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
   const repoField = useRef<HTMLSelectElement>(null);
   const request = useRef(0);
   const applied = useRef(0);
-  const [tab, select] = useState(location.hash.includes("delivery=") ? "Meego 交付" : "事件");
+  const [tab, select] = useState(location.hash.includes("delivery=") ? "飞书项目交付" : "事件");
   const [error, fail] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [busy, lock] = useState(false);
@@ -109,9 +109,9 @@ export function DeveloperPage({ onPeek }: { onPeek: (id: string) => void }) {
   return <div className="page studio">
     <header className="page-head">
       <div className="page-title-row"><h1>{tr("研发自动化")}</h1><button className="btn btn-primary" onClick={() => edit(blank)}><Plus size={15}/>{tr("接入仓库")}</button><DeskActions/></div>
-      <div className="tabs">{["事件", "Meego 交付", "归档", "订阅"].map(t => <button key={t} className={"tab" + (t === tab ? " is-active" : "")} onClick={() => select(t)}>{tr(t)}</button>)}</div>
+      <div className="tabs">{["事件", "飞书项目交付", "归档", "订阅"].map(t => <button key={t} className={"tab" + (t === tab ? " is-active" : "")} onClick={() => select(t)}>{tr(t)}</button>)}</div>
     </header>
-    {tab === "Meego 交付" ? <Deliveries peek={onPeek} /> : <div className="studio-scroll"><div className="studio-grid">
+    {tab === "飞书项目交付" ? <Deliveries peek={onPeek} /> : <div className="studio-scroll"><div className="studio-grid">
       <section>
         {refreshError && <p role="alert">{tr("刷新研发数据失败 ·")} {refreshError}</p>}
         {error && <p role="alert">{error}</p>}

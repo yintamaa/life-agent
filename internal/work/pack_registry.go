@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yintamaa/life-agent/pkg/meegle"
 	"github.com/yintamaa/life-agent/pkg/workflow"
 )
 
@@ -78,6 +79,9 @@ func (m *Manager) packGrant(planID string, step workflow.BoundAction, grants []P
 		}
 		if step.Contract.Effect != "read" || step.Project == "" || step.Connection == "" {
 			return grant, "", errors.New("外部插件仅支持已授权项目的读取")
+		}
+		if step.Provider == meegle.Provider && (step.Action != "issue.read@1" || step.Connection != "local-reader" || step.Actor != "" || !meegle.ValidProject(step.Project)) {
+			return grant, "", errors.New("飞书项目只允许本机只读查询需求标题，请核对项目键和授权")
 		}
 		if step.Action == "issue.read@1" && (!maps.Equal(step.Contract.Inputs, map[string]string{"id": "string"}) || !maps.Equal(step.Contract.Outputs, map[string]string{"id": "string", "title": "string", "revision": "string"})) {
 			return grant, "", errors.New("需求读取契约需要 id 输入和 id、title、revision 输出")

@@ -2,15 +2,15 @@
 listen: 127.0.0.1:7788      # 只监听本机；跨设备访问建议走 Tailscale
 data_dir: data              # SQLite 数据库位置
 
-# 可选的只读流程包，配置步骤见 docs/workflow-plugins.md。内置模拟流程无需配置。
+# 飞书项目只读流程包见 docs/workflow-plugins.md，固定官方 meegle 平台二进制的路径和摘要。内置模拟流程无需配置。
 # workflow_packs: [docs/workflow-meego.json]
 # workflow_grants:
 #   - binding: engineering/test/issue.title@1
 #     action: issue.read@1
-#     provider: meego.cli@1
+#     provider: meegle.cli@1
 #     connection: local-reader
 #     project: example
-#     executable: /absolute/path/workflow-meego
+#     executable: /absolute/path/to/meegle-linux-x64
 #     sha256: "替换为已审核二进制的 SHA256"
 
 # 只启动显式启用且已审核的本地 Persona 扩展，详见 docs/extensions.md
@@ -174,16 +174,12 @@ agents:                       # Agent 预设：手机上派活只需选一个名
   #   workspace: client
   #   runtime: codex
 
-# 单仓库 Meego 交付。需自行提供已审核的适配器。
-# 请先阅读 docs/knowledge/meego-delivery.md，确认源分支独占与平台审批保护。
+# 飞书项目交付默认关闭。安装 @lark-project/meegle 后由本人登录，指定本机 Codex 预设。
+# 以下配置仅在本机隔离副本中验证。启用 GitHub 发布另见 docs/knowledge/meego-delivery.md。
 # deliveries:
-#   - agent: client-dev
-#     adapter: /absolute/path/delivery-adapter
+#   - agent: xiaoci
+#     adapter: meegle
 #     project: demo
-#     origin_host: code.example.invalid
-#     repo: org/demo
-#     target: main
-#     exclusive_source: true
 #     test: [go, test, ./...]
 
 team:                         # 团队模式：主 Agent 拆解任务，分派给上面的多个预设（可以在不同机器上）并行执行，再汇总

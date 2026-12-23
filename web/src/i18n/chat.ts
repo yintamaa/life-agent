@@ -324,7 +324,7 @@ export const chat = {
   "复制工作目录路径": "Copy working directory",
   "等待 Agent 输出…": "Waiting for agent output…",
   "暂无会话记录": "No messages yet",
-  "交付步骤只供查阅。需要修改时请在 Meego 交付页退回。": "Delivery steps are read-only. Request changes on the Meego delivery page.",
+  "交付步骤只供查阅。需要修改时请在飞书项目交付页退回。": "Delivery steps are read-only. Request changes on the Meegle delivery page.",
   "已排到下一轮，可离开此页": "Queued for next turn. You can leave this page.",
   "取回草稿": "Restore draft",
   "撤回编辑": "Edit queued message",

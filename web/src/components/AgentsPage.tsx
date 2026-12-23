@@ -123,7 +123,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         <p className="library-hint">{tr(tab.hint)}</p>
         {kind === "workflow" && (pairedPhone() ? <p>{tr("请在电脑工作台的「工作流」中管理业务流程包。手机可查看运行记录。")}</p> : <PackLauncher storage={packStorage} list={api.packs} preview={api.previewPack} start={api.startPack}
           newKey={newOpKey} onRun={id => { location.hash = "/agents?tab=runs&run=" + encodeURIComponent(id); }}/>)}
-        {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>{tr("Meego 需求交付")}</h2><a className="btn btn-ghost" href="#/dev?delivery=new">{tr("从需求开始")}</a></div><p>{tr("写方案、独立评审、开发、测试与受保护的 MR 合入。方案和合入版本由你确认。")}</p></article>}
+        {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>{tr("飞书项目交付")}</h2><a className="btn btn-ghost" href="#/dev?delivery=new">{tr("从需求开始")}</a></div><p>{tr("写方案、独立评审、开发、测试与受保护的分支合入。方案和合入版本由你确认。")}</p></article>}
         {kind !== "runs" && !data.presets.length && <div className="library-empty">
           <Hedgehog mood="idle" size={64} /><strong>{kind === "workflow" ? tr("自建 Agent 工作流需要预设，电脑端可直接使用模拟流程包") : tr("暂时没有可用的 Agent")}</strong>
           <span>{tr("检查项目和工具的登录状态。源码首次启动后，通过检查的工具会自动出现在这里。")}</span>
@@ -277,7 +277,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
     {["sent", "sending", "uncertain"].includes(r.state) && <div className="run-source"><strong>{tr("回复正文")}</strong><blockquote>{r.reply}</blockquote></div>}
     {r.error && <p className="composer-err">{r.error}</p>}
     {r.pack && pairedPhone() ? <p>{tr("流程包的确认、取消和重试请在电脑工作台操作。")}</p> :
-      r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>{tr("查看 Meego 交付与确认")}</a> : <div className="library-actions">
+      r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>{tr("查看飞书项目交付与确认")}</a> : <div className="library-actions">
       {r.state === "uncertain" && <button className="btn btn-ghost" disabled={busy} onClick={() => act("discard")}>{tr("已核实，归档")}</button>}
       {["running", "waiting", "failed"].includes(r.state) && <CancelRun key={r.id + r.revision} busy={busy} cancel={() => act("cancel")} />}
       {r.state === "waiting" && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>{r.pack ? tr("确认{0}", actionName(r.pack.plan.steps[r.current])) : tr("确认第 {0} 步", r.current + 1)}</button>}

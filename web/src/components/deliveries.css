@@ -11,3 +11,5 @@
 .delivery-run li > div > details { margin: 4px 0; }
 .delivery-run .studio-body { background: var(--surface-2); padding: 12px; border-radius: var(--radius); }
 .delivery-run textarea { width: 100%; resize: vertical; font-size: 14px; }
+.delivery-setup pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 12px; border-radius: var(--radius); }
+.delivery-setup a { font-size: 13px; color: var(--accent); }

@@ -730,7 +730,7 @@ func (m *Manager) Continue(ctx context.Context, taskID, text string) error {
 // level clears the override without changing the preset or other sessions.
 func (m *Manager) ContinueWithEffort(ctx context.Context, taskID, text string, effort *string) error {
 	if strings.HasPrefix(taskID, "delivery-") {
-		return errors.New("交付步骤已冻结，请在 Meego 交付页退回修改")
+		return errors.New("交付步骤已冻结，请在飞书项目交付页退回修改")
 	}
 	// Workflow outputs are frozen, but the user can still revise a pending
 	// team plan. Take teamMu before any input lock, as the assistant may

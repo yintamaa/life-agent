@@ -44,6 +44,8 @@ Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/moki-xi
 
 **已有本机测试包**　解压到可写目录，Mac 双击 `Start.command`，Linux 在终端运行 `./start.sh`。看到 listening 后打开 [今天](http://127.0.0.1:7788/#/today)。如需直接接入 Codex，在第一次启动前先在解压目录执行 `./bin/lifeagent init -agent codex -project "/可信项目根目录"`。测试包由开发者在目标系统用 `make bundle` 构建，未经公证，未公开发布。
 
+[公开依赖与安装入口](docs/knowledge/public-dependencies.md) · [飞书项目与 GitHub 交付](docs/knowledge/meego-delivery.md)
+
 **从源码启动**　在电脑上安装 Go 1.26+、Node.js 22、pnpm、Git 和 Make。在已克隆的仓库根目录运行
 
 ```sh

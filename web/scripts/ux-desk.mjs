@@ -246,7 +246,7 @@ try {
     await page.getByLabel("搜索全库").waitFor();
     await visit("dev");
     await page.getByRole("heading", { name: "修复连接" }).waitFor();
-    await page.locator(".tabs").getByText("Meego 交付").click();
+    await page.locator(".tabs").getByText("飞书项目交付").click();
     await page.locator(".studio-scroll").waitFor();
     await visit("personal");
     await page.getByRole("button", { name: /已完成/ }).click();

@@ -16,12 +16,14 @@ launch = "Start.command" if sys.platform == "darwin" else "start.sh"
 with zipfile.ZipFile(archive, metadata_encoding="utf-8") as bundle:
     files = [i.filename for i in bundle.infolist() if not i.is_dir()]
     assert sorted(files) == sorted(name + "/" + f for f in (
-        launch, *(["连接项目.command"] if sys.platform == "darwin" else []), "config.example.yaml", "bin/lifeagent", "README.txt"
+        launch, *(["连接项目.command"] if sys.platform == "darwin" else []), "config.example.yaml", "docs/workflow-meego.json", "bin/lifeagent", "README.txt"
     ))
 with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)
     root = Path(temp) / name
     env = {"HOME": temp, "LIFEAGENT_NO_OPEN": "1", "PATH": "/usr/bin:/bin"}
+    sample = json.loads((root / "docs/workflow-meego.json").read_text())
+    assert sample["providers"] == {"meegle.cli@1": ["issue.read@1"]}
     exe = root / "bin/lifeagent"
     cfg = root / "config.yaml"
     subprocess.run([exe, "init"], cwd=root, env=env, check=True)
