@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/node"
@@ -363,6 +364,30 @@ func TestDiscoverMultipleHubs(t *testing.T) {
 	if len(hubs[0].view().Requests) != 0 || len(hubs[1].view().Requests) != 1 || len(hubs[1].view().Peers) != 0 {
 		t.Fatal("request must reach the selected Hub only and still require approval")
 	}
+}
+
+func TestDiscoveryOutlivesDirectCode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &Hub{state: &state{data: book{Auto: true}}}
+		lan, stopLAN := context.WithCancel(t.Context())
+		defer stopLAN()
+		tail, stopTail := context.WithCancel(t.Context())
+		defer stopTail()
+		h.lan.beacon = &publication{id: pairing.NewBeacon(), cancel: stopLAN}
+		h.lan.tailBeacon = &publication{id: pairing.NewBeacon(), cancel: stopTail}
+		h.lan.shareTail = true
+		h.lan.code = "H230173NQK8N"
+		marker, code := h.lan.beacon, h.lan.code
+		h.expireInvite(code)
+		time.Sleep(3*time.Minute + time.Second)
+		synctest.Wait()
+		if h.validInvite(code) || h.lan.code != "" || h.lan.tailBeacon != nil || tail.Err() == nil {
+			t.Fatal("expired invitation or temporary VPN announcement still active")
+		}
+		if !h.lan.standby || h.lan.beacon != marker || lan.Err() != nil || h.hasLANPeer() {
+			t.Fatal("expiry must retain the LAN locator without granting access")
+		}
+	})
 }
 
 func TestDiscoveryResumesAfterNetworkLossDuringInvite(t *testing.T) {

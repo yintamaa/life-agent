@@ -6,9 +6,11 @@
 
 Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新器](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)要求同一版本的清单与安装包来自同一仓库，校验软件包、证书、摘要和版本。[下载站](../../site/downloads/__init__.py)按发布来源核对附件。旧版若无法检查更新，按 [Android 覆盖升级](../android.md#检查更新) 或 [iOS 源码安装](../ios.md#检查更新)保留原配对。
 
-最近整理：2026-12-23
+最近整理：2026-12-24
 
-[Android 默认发布](../../AGENTS.md#实现任务的完成标准)（[TASK-146](../../tasks/context/TASK-146.md)，2026-12-23 核对）。手机检查更新读取 GitHub Releases。合并主线后由交付负责人按[发布步骤](../android.md#发布-android-安装包)推送版本标签，触发 [Android APK](../../.github/workflows/android-release.yml)，成功后 [Downloads](../../.github/workflows/downloads.yml) 刷新官网。排查版本滞后时依次核对正式附件、更新接口和下载页。
+[局域网发现](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-24 核对）。先更新每台电脑的 Hub，再用 Android 0.6.5 或 iOS 0.4.3 及以上版本。启用局域网直连的 Hub 默认可见，无需生成配对码。手机点「连接」选目标后才输入 12 位码。列表为空先看电脑「设备配对」的局域网标记和本地网络权限。协议入口见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
+
+[Android 默认发布](../../AGENTS.md#实现任务的完成标准)（[TASK-146](../../tasks/context/TASK-146.md)，2026-12-24 核对）。手机检查更新读取 GitHub Releases。合并主线后由交付负责人按[发布步骤](../android.md#发布-android-安装包)推送版本标签，触发 [Android APK](../../.github/workflows/android-release.yml)，成功后 [Downloads](../../.github/workflows/downloads.yml) 刷新官网。排查版本滞后时依次核对正式附件、更新接口和下载页。
 
 [TASK-068](../../tasks/context/TASK-068.md) 记录了 2026-12-17 本机主目录沿用旧预览数据和兼容链接、飞书同步正常的状态。[TASK-150](../../tasks/context/TASK-150.md) 复查时，当前工作台已无飞书连接配置。排查时以实际进程、配置与数据目录为准。保留仍在使用的路径和链接，参照[找回飞书](../extensions.md#找回飞书)核对原插件、系统用户和归档。
 
