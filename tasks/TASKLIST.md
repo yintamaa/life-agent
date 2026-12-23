@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 清理公开入口与执行路径 |
+| TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 本机 Hub 已更新，旧预览拒绝，待 Android 和 iOS 实机复验 |
 | TASK-166 | 新建会话选择工作区，在当前工作台添加项目 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-166.md) | 选择、添加与旧节点待重启恢复已接入，三个工具实测原目录与工作树，待正式切换与两端设备验收 |
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
 | TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-164.md) | 13 种启动配置通过，本机已恢复配置、热换 Hub。旧节点仍只读，待空闲完整重启、iOS 整机和真机验证 |
