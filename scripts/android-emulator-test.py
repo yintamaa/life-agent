@@ -201,8 +201,13 @@ find("android.widget.EditText", tap=True, clickable=True)
 shell("input", "text", "draft131")
 find("draft131")
 shell("input", "keyevent", "KEYCODE_BACK")
+editor_before_stop = find("draft131", bounds=True)
 stop_bounds = find("停止本轮", tap=True, clickable=True, bounds=True)
-find("模拟停止失败，请重试", match="contains")
+try:
+    find("模拟停止失败，请重试", match="contains")
+except RuntimeError:
+    print("Draft bounds before and after stop:", editor_before_stop, find("draft131", bounds=True, timeout=8), flush=True)
+    raise
 find("draft131")
 find("停止本轮", tap=True, clickable=True)
 find("已取消", match="contains")

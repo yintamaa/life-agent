@@ -80,7 +80,7 @@ function setup(platform) {
     async postMessage(raw) {
       const request = JSON.parse(raw);
       if (!request.id) return;
-      if (request.path.endsWith("/cancel") && request.body !== "{}") throw Error("Unexpected stop payload");
+      if (request.path.endsWith("/cancel") && request.body != null) throw Error("Unexpected stop payload");
       const response = await window.fetch(request.path, request);
       this.onmessage({ data: JSON.stringify({ id: request.id, status: response.status, body: await response.text() }) });
     }
@@ -171,6 +171,7 @@ try {
     await input.press("Escape");
     await page.evaluate(() => window.releaseStop());
     await page.getByText("轮次已变化，请刷新", { exact: true }).waitFor();
+    await page.getByRole("alert", { name: "轮次已变化，请刷新", exact: true }).waitFor();
     assert.deepEqual(await posts(), [["/api/tasks/sample/cancel", null, null]]);
     assert.equal(await input.inputValue(), "这段话不要发出");
     await page.evaluate(() => { window.holdStop = window.rejectStop = false; });

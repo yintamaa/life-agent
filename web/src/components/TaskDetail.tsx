@@ -453,6 +453,10 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
+  const composerError = actionErr || submission.error;
+  const feedback = composerError && <div role="alert" aria-label={composerError} className="composer-err">
+    {composerError}
+  </div>;
   const stop = () => {
     if (busy || !live) return;
     // A local wait must never send the draft when cancellation settles.
@@ -526,7 +530,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
       {isLive(task.status) && <RunningBar task={task} />}
       {delivery ? <div className="composer turn-footer">
         <span>{tr("交付步骤只供查阅。需要修改时请在 Meego 交付页退回。")}</span>
-        {submission.error && <span role="alert" className="composer-err">{submission.error}</span>}
+        {feedback}
         {stopAction && <TurnStop {...stopAction}/>}
       </div> : <div className="composer task-composer">
         {pending && <div className="delivery-wait" role="status">
@@ -556,7 +560,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
             queue: canQueue ? () => submit() : undefined,
             stop: deferred ? () => defer(undefined) : live ? stop : undefined,
           })} />}
-        {(actionErr || submission.error) && <span role="alert" className="composer-err">{actionErr || submission.error}</span>}
+        {feedback}
         {!missingThread && <div className="composer-toolbar">
           {deferred ? <div role="status" className="delivery-wait">{tr("此任务仅支持留在页面等待，离开将取消待发")}<button onClick={() => defer(undefined)}>{tr("取消发送")}</button></div> :
             <>{enabled && <EffortPicker settingsHref={reasoningSettings} catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
