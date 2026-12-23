@@ -74,6 +74,9 @@ export interface NodeInfo {
 }
 
 export interface NodeStatus {
+  workspace_access?: import("./packages/workspace-picker/choices").Access;
+  workspace_restart?: boolean;
+  pending_workspaces?: import("./packages/workspace-picker/choices").Project[];
   name: string;
   local?: boolean;
   online: boolean;
@@ -247,6 +250,7 @@ export interface CreateTaskReq {
   agent?: string;
   node?: string;
   workspace?: string;
+  workspace_target?: {path: string; worktree: boolean};
   runtime?: RuntimeName;
   model?: string;
   /** agent team: `agent` (optional) is the lead that splits the work across presets */

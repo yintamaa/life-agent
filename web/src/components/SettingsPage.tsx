@@ -238,8 +238,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
               downloads={setupLinks.downloads} ios={setupLinks.ios}/>)}
         {(guide || heldGuide) && <div hidden={pairingDetail}>
           <Setup embedded paired={mobile} selected={heldGuide || setup} probes={setupProbes}
-            renderTools={(nodes, replace) => <ProjectTools nodes={nodes} update={info =>
-              replace(nodes.map(node => node.name === info.name ? {...node, info} : node))}/>}
+            renderTools={(nodes, replace) => <ProjectTools nodes={nodes} replace={replace}/>}
             links={{ ...setupLinks, pair:pairing, phone:pairing }}/>
         </div>}
         {paths && !guide && <HubConnections read={readConnections}/>}

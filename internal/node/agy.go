@@ -156,7 +156,7 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			o.Control = controlFor(agyChannel)
 			stopped = append(stopped, o)
 		} else {
-			o.ResumeOriginal = s.agyWorkspaces[o.Cwd]
+			o.ResumeOriginal = s.agyWorkspaces != nil && s.agyWorkspaces(o.Cwd)
 			stopped = append(stopped, o)
 		}
 		files[o.ID] = outsideFile{runtime: "agy", path: p, stopped: !active}

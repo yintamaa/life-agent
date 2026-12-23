@@ -2,6 +2,10 @@
 
 ## 能力包的移植与验收
 
+**项目目录与首发目标**使用 [pkg/workspace](../../pkg/workspace)。调用 `p, err := workspace.Inspect(ctx, absolutePath, worktree)` 后展示返回的真实路径和模式。用户确认后再调用 `p.Check(ctx)`。只依赖 Go 标准库，独立副本需要 Git。可选的 `(*workspace.Location).Matches(path, worktree)` 仅核对目标，实际执行位置始终从节点读取。宿主负责权限、路径选择、持久化、工具确认和热更新兼容，见[工作区接入](session-workspace.md)。
+
+**工作区选择**由 [workspace-picker](../../web/src/packages/workspace-picker) 提供。调用 `workspaceChoices(nodes)` 枚举可选项，`onlyWorkspace(nodes)` 仅在初次读取成功且目标唯一时预选。React 组件 `WorkspacePicker` 和 `AddWorkspace` 使用局部 CSS、lucide-react 与语言包。宿主注入菜单、确认框和选择、检查、添加目录的操作，处理刷新、草稿和发送。用 `make test-packages`、前端 `tests/capabilities.test.mjs` 和 `tests/workspaces.test.mjs` 独立验证。
+
 **Hub 进程交接**由 [pkg/hubupdate](../../pkg/hubupdate) 提供，仅需 Go 标准库，适用于 macOS 和 Linux。宿主主程序遇到 `hubupdate.WorkerArg` 时调用 `hubupdate.RunWorker(runWorker)`，正常启动调用 `hubupdate.Supervise(ctx, tcp, hubupdate.Options{DataDir: dir, Config: cfg, Executable: exe, NodeEnabled: true})`。本机管理端调用 `hubupdate.Command(ctx, dir, "status")` 或传入 `upgrade`、`rollback`。包负责监听句柄、私有控制通道、程序快照、就绪握手、单实例和失败回退。宿主提供配置检查和子进程环境，分别实现 Check、Node、Hub，接入 `Worker.HTTP`、`Worker.Link`，设置页面标识 `Entry`、交接前检查 `BeforeUpgrade`，对账完成后调用 `Ready()`。跨版本须兼容已有存储和节点协议。见 [宿主入口](../../cmd/lifeagent/workers.go) 和 [交接约束](../design-agents.md#运行中热更新-hub)。独立验证用 `make test-packages`，集成验证用 `go test ./cmd/lifeagent -run TestHotUpgrade`。
 
 **界面语言**由 [@life-agent/language](../../web/src/packages/language/index.tsx) 提供。React 18 及以上和 lucide-react 沿用宿主依赖。宿主启动前调用 `initLanguage({ "今天": "Today" })`，根组件订阅 `useLanguage()` 并设置文档语言和标题，标题栏放 `<LanguageButton/>`，全局放一次 `<LanguageNotice/>`。文案通过 `tr("今天")` 或 `tr("剩余 {0}", value)` 在渲染时取值。无 React 的入口为 `@life-agent/language/locale`。宿主注入 [英文文案](../../web/src/i18n/en.ts)，传入的消息、设备名等值不作翻译。无脚本框架的 `pkg/pairpanel` 用显式标记维护自己的界面文字。两者共享同源本地存储键 `life-agent.language.v1`，取值 `zh-CN` 或 `en`。无需外部翻译服务。在 `web/` 运行 `node --experimental-strip-types --test tests/language.test.mjs tests/capabilities.test.mjs` 检查本地存储、文案参数和独立打包。

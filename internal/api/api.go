@@ -34,6 +34,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/connector/device"
 	"github.com/yintamaa/life-agent/internal/extension"
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/push"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
@@ -44,6 +45,8 @@ import (
 
 // Server wires HTTP handlers to the store and connectors.
 type Server struct {
+	WorkspaceRegistry *node.WorkspaceRegistry // only for the local legacy executor during a Hub-only upgrade
+
 	Draining         <-chan struct{} // close long-lived streams without cancelling ordinary HTTP requests
 	ConnectionChecks func() []pairing.Check
 	writes           sync.RWMutex

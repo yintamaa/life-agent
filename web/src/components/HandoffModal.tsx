@@ -5,7 +5,7 @@ import { Hedgehog } from "../hedgehog/Hedgehog";
 import { sendOnEnter } from "../packages/composer";
 import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
-import { ArrowLeft, ArrowUp, Eraser, FolderOpen, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Eraser, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { RuntimeTools, toolTarget } from "./RuntimeTools";
 import { workspaceNotice } from "../packages/onboarding/checks";
 import { inProject } from "../packages/runtime-picker/choices";
@@ -14,7 +14,8 @@ import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker"
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
 import { useRetryOnReconnect } from "../lib/sessionSync";
-import { api, ApiError, newOpKey } from "../api";
+import { WorkspacePicker, workspaceChoices, onlyWorkspace, matchesSelection, workspaceKey, type Project } from "../packages/workspace-picker";
+import { api, ApiError, newOpKey, folderActions } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -54,6 +55,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const workspaceSelect = useRef<HTMLButtonElement>(null);
   const presetList = useRef<HTMLDivElement>(null);
   const [loadErr, setLoadErr] = useState("");
+  const [loading, setLoading] = useState(true);
+  const reads = useRef(0);
+  const initialChoice = useRef(true);
   const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
     ? JSON.stringify([template.id, template.agent, template.members]) : "";
   const draft = teamDrafts.get(draftKey);
@@ -70,7 +74,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [model, setModel] = useState(restored.model || "");
   const [target, setTarget] = useState(restored.target || ""); // "node\u0000workspace"
   const [path, setPath] = useState(restored.path || "");
-  const [runtime, setRuntime] = useState<RuntimeName>((restored.runtime || "codex") as RuntimeName);
+  const [worktree, setWorktree] = useState(restored.worktree || "");
+  const [runtime, setRuntime] = useState<RuntimeName>((restored.runtime || requestedTool || "codex") as RuntimeName);
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
   const [dispatch, setDispatch] = useState<DispatchChoice | undefined>(draft?.dispatch);
@@ -104,10 +109,19 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   }
 
   function loadNodes() {
+    const read = ++reads.current;
     setLoadErr("");
-    setNodes(null);
-    const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。") : (e as Error).message);
-    api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
+    setLoading(true);
+    api.nodes().then(value => {
+      if (read !== reads.current) return;
+      setNodes(value);
+      setLoading(false);
+    }).catch(e => {
+      if (read !== reads.current) return;
+      setNodes(current => current ?? []);
+      setLoading(false);
+      setLoadErr(e instanceof ApiError && e.status === 503 ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。") : (e as Error).message);
+    });
   }
   useRetryOnReconnect(!!loadErr, loadNodes);
   useEffect(() => {
@@ -120,12 +134,21 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   useEffect(() => {
     // The draft stays mounted during a visit to the tool settings.
     const updated = (event: Event) => {
-      const info = (event as CustomEvent<NodeInfo>).detail;
-      setNodes(current => current?.map(item => item.name === info.name ? { ...item, info } : item) ?? null);
+      const detail = (event as CustomEvent<NodeInfo | NodeStatus>).detail;
+      if (!nodes?.some(item => item.name === detail.name)) { loadNodes(); return; }
+      ++reads.current;
+      setLoading(false);
+      setLoadErr("");
+      setNodes(current => current?.map(item => item.name !== detail.name ? item :
+        "online" in detail ? detail : { ...item, info: detail }) ?? null);
     };
     window.addEventListener("lifeagent:tools", updated);
-    return () => window.removeEventListener("lifeagent:tools", updated);
-  }, []);
+    window.addEventListener("lifeagent:workspaces", updated);
+    return () => {
+      window.removeEventListener("lifeagent:tools", updated);
+      window.removeEventListener("lifeagent:workspaces", updated);
+    };
+  }, [nodes]);
 
   // Only a successful list may supply a default. Keep an explicit fallback on retry.
   useEffect(() => {
@@ -133,24 +156,28 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     setChoice(presets.find((p) => p.available)?.name ?? CUSTOM);
   }, [presets, choice]);
 
-  const options = useMemo(() => (nodes ?? []).filter((n) => n.online && n.info).flatMap((n) =>
-    (n.info!.workspaces ?? []).map((w) => ({ key: `${n.name}\u0000${w.name}`, node: n, ws: w }))), [nodes]);
+  const options = useMemo(() => workspaceChoices(nodes ?? []), [nodes]);
+  function selectWorkspace(node: string, ws: Project) {
+    setTarget(workspaceKey(node, ws.name));
+    setPath(ws.path);
+    setWorktree(String(!!ws.worktree));
+    setModel("");
+    setSetting(undefined);
+  }
   useEffect(() => {
-    if (target || !options.length) return;
-    const preferred = requestedTool
-      ? options.find(o => o.node.info?.runtimes.some(r => !r.error && r.name === requestedTool && inProject(r, o.ws.name))) ??
-        options.find(o => o.node.info?.tools?.some(tool => tool.name === requestedTool) || o.node.info?.runtimes.some(r => r.name === requestedTool))
-      : options.find(o => o.node.info?.runtimes.some(r => !r.error && inProject(r, o.ws.name))) ?? options[0];
+    if (!nodes || loading || loadErr || target || !initialChoice.current) return;
+    initialChoice.current = false;
+    const preferred = onlyWorkspace(nodes);
     if (!preferred) return;
-    setTarget(preferred.key);
-    setPath(preferred.ws.path);
+    selectWorkspace(preferred.node.name, preferred.ws);
     const available = preferred.node.info?.runtimes.filter(r => !r.error && inProject(r, preferred.ws.name)) ?? [];
     const initial = available.find(item => item.name === "codex") ?? available[0];
     setRuntime((requestedTool || initial?.name || "codex") as RuntimeName);
-  }, [options, target, requestedTool]);
-  const chosen = options.find((o) => o.key === target);
-  const missingTarget = newSession && !!target && (!chosen || (!!path && path !== chosen.ws.path));
-  const runnable = !missingTarget && !!chosen?.node.info?.runtimes.some(item => item.name === runtime && !item.error && inProject(item, chosen.ws.name));
+  }, [nodes, loading, loadErr, target, requestedTool]);
+  const chosen = options.find(o => o.key === target);
+  const missingTarget = !!target && !matchesSelection(chosen, path, worktree);
+  const runnable = !missingTarget && !chosen?.pending && !loadErr && !loading &&
+    !!chosen?.node.info?.runtimes.some(item => item.name === runtime && !item.error && inProject(item, chosen.ws.name));
 
   // A team lead must be a preset (the hub briefs it with the other presets).
   useEffect(() => {
@@ -171,13 +198,13 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [setting, setSetting] = useState<{ scope: string; level: string } | undefined>(() =>
     restored.effort ? { scope, level: restored.effort } : undefined);
   const effort = setting?.scope === scope ? setting.level : "";
-  const fields = { target, path, runtime, model, effort };
+  const fields = { target, path, ...(worktree && {worktree}), runtime, model, effort };
   // Keep an explicit selection with its text, including changes made after typing.
   useLayoutEffect(() => {
     if (newSession && instruction && !busy && Object.entries(fields).some(([k, v]) => restored[k] !== v)) {
       first.edit(instruction, fields);
     }
-  }, [newSession, instruction, busy, target, path, runtime, model, effort]);
+  }, [newSession, instruction, busy, target, path, worktree, runtime, model, effort]);
   const { catalog, enabled, retry } = useSessionCatalog(
     selected ? undefined : custom ? runnable ? chosen?.node.name : undefined : preset?.node,
     custom ? chosen?.ws.name : preset?.workspace, effRuntime);
@@ -202,6 +229,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const submit = async () => {
     if (!ready || (!flow && !instruction.trim()) || busy || submitting.current) return;
     const destination = custom && chosen ? { node: chosen.node.name, workspace: chosen.ws.name,
+      workspace_target: { path: chosen.ws.path, worktree: !!chosen.ws.worktree },
       runtime, ...(model ? { model } : {}) } : undefined;
     if (newSession) {
       if (!destination) return;
@@ -244,6 +272,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
 
   const noNode = nodes !== null && options.length === 0;
   const notice = workspaceNotice(chosen ? [chosen.node] : nodes ?? []);
+  const needsWorkspace = !noNode && !target && nodes && !loadErr;
   const selectedError = chosen?.node.info?.runtimes.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
   const showNode = chosen && (chosen.node.name !== "local" || options.some(o => o.node !== chosen.node));
@@ -251,17 +280,12 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   const targetFields = <>
-    <ChoiceMenu label={tr("节点 / 工作区")} buttonRef={workspaceSelect} value={missingTarget ? "" : target} icon={<FolderOpen size={15} aria-hidden/>}
-      summary={missingTarget ? tr("重选工作区") : chosen ? (options.some(item => item.node !== chosen.node) ? `${chosen.ws.name} / ${chosen.node.name}` : chosen.ws.name)
-        : loadErr ? tr("读取失败") : noNode ? tr(notice.label) : tr("选择工作区")}
-      disabled={busy || !options.length}
-      searchLabel={options.length > 7 ? tr("搜索节点或工作区") : undefined}
-      choices={options.map(option => ({ value: option.key, label: option.ws.name, detail: option.node.name }))}
-      accessibleName={missingTarget ? tr("重新选择节点 / 工作区") : chosen ? tr("节点 / 工作区，{0} / {1}", chosen.node.name, chosen.ws.name) : undefined}
-      onChange={next => { setModel(""); setSetting(undefined); setTarget(next); setPath(options.find(o => o.key === next)?.ws.path ?? ""); }}/>
-    <RuntimeTools key={target} target={chosen ? toolTarget(chosen.node, chosen.ws.name) : {node:"", workspace:""}}
-      value={runtime} disabled={busy || !!missingTarget} onSelect={next => { setModel(""); setRuntime(next as RuntimeName); }}
-      onUpdate={retry}/>
+    <WorkspacePicker Menu={ChoiceMenu} Dialog={ActionDialog} nodes={nodes ?? []} options={options} selected={chosen} missing={missingTarget} error={loadErr}
+      unconfirmed={!!newSession && !!first.retryKey} loading={loading} busy={busy} buttonRef={workspaceSelect}
+      actions={folderActions} onSelect={selectWorkspace} onRefresh={loadNodes}/>
+    {chosen && !chosen.pending && !missingTarget && <RuntimeTools key={target} target={toolTarget(chosen.node, chosen.ws.name)}
+      value={runtime} disabled={busy || loading || !!loadErr} onSelect={next => { setModel(""); setRuntime(next as RuntimeName); }}
+      onUpdate={retry}/>}
   </>;
   const modelFields = <>
     {custom && !selected && !nativeNotice && ready &&
@@ -288,16 +312,17 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <p>{tr("发送第一条消息后创建会话")}</p>
       </div>
       <div className="first-message">
-        {nodes && !ready && !verifying && <div role="status" className="workspace-notice">
+        {nodes && !loading && !ready && !verifying && !needsWorkspace && <div role="status" className="workspace-notice">
           {loadErr || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
-            : selectedError || tr(notice.hint))}
-          {(loadErr || missingTarget || noNode) &&
+            : chosen?.pending ? tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")
+            : selectedError || (chosen && !chosen.node.info?.runtimes.some(r => !r.error && inProject(r, chosen.ws.name))
+              ? tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}
+          {(loadErr || missingTarget || chosen?.pending || noNode) &&
             <button type="button" className="btn btn-quiet" onClick={loadNodes}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
           <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>
         </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
-        {requestedTool && nodes && !noNode && !chosen && !missingTarget && <p role="alert">{tr("这个工具暂不可用。请在输入框下方选择其他工作区和工具。")}</p>}
-        {nativeNotice && <p role="status">{nativeNotice}</p>}
+        {nativeNotice && chosen && <p role="status">{nativeNotice}</p>}
         <textarea ref={goal} autoFocus aria-label={tr("第一条消息")} placeholder={tr("输入消息…")} readOnly={busy}
           rows={2} value={instruction} onChange={e => first.edit(e.target.value, fields)}
           onKeyDown={e => sendOnEnter(e, submit)} title={tr("Enter 发送，Shift+Enter 换行")} />
@@ -432,6 +457,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               : tr("沿用执行电脑上工具的权限设置，可能访问项目外的文件。需要你确认的操作会显示审批卡片。"))}
             {conv ? flow ? " " + tr("最近 30 条消息会发给第一步的模型，后续步骤会收到上一步结果。") : " " + tr("会话内容会作为上下文发给模型。") : ""}
           </p>
+          {custom && !selected && chosen?.pending && <p role="status">{tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")}</p>}
           {loadErr && <div role="status" className="composer-err handoff-err">{loadErr}</div>}
           {err && <div role="alert" className="composer-err handoff-err">{err}</div>}
         </div>

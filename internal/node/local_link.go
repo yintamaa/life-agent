@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 // Local privilege comes exclusively from the supervisor's private socket.
@@ -21,6 +22,10 @@ func NewLocalClient(n *Node, dir string, dial func(context.Context) (net.Conn, e
 		return nil, err
 	}
 	c.local = true
+	if err := n.loadWorkspaces(); err != nil {
+		c.Close()
+		return nil, err
+	}
 	c.Tunnel = dial
 	return c, nil
 }
@@ -35,6 +40,7 @@ type LocalTurn struct {
 }
 
 type LocalRequest struct {
+	Project                         *workspace.Project `json:",omitempty"`
 	TaskID, Ticket, Text            string
 	Workspace, Runtime, Action, Key string
 	Model, Effort, Dir              string
@@ -55,6 +61,11 @@ func (c *Client) handleLocal(ctx context.Context, f Frame) (any, error) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		return nil, c.node.Steer(ctx, q.TaskID, q.Ticket, q.Text)
+	case "local_workspace":
+		if q.Project == nil {
+			return nil, errors.New("请先选择工作区")
+		}
+		return c.node.AddWorkspace(ctx, *q.Project)
 	case "local_tool":
 		info, err := c.node.ChangeTool(ctx, q.Workspace, q.Runtime, q.Action, q.Key)
 		if err == nil {

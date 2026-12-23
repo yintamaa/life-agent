@@ -183,7 +183,7 @@ func (n *Node) discoverOutside(ctx context.Context, updates chan<- []OutsideSess
 	defer t.Stop()
 	for ctx.Err() == nil {
 		list := n.outside.scan(ctx)
-		setSessionProjects(list, n.cfg.Workspaces...)
+		setSessionProjects(list, n.workspaces()...)
 		select {
 		case <-ctx.Done():
 			return
@@ -216,7 +216,7 @@ type procInfo struct {
 type outsideScanner struct {
 	startACP                    func(context.Context, OutsideSession) (*joinedSession, error)
 	claudeDir, codexDir, agyDir string
-	agyWorkspaces               map[string]bool
+	agyWorkspaces               func(string) bool
 	agyACP                      map[string]string
 	control                     bool
 	wake                        chan struct{}

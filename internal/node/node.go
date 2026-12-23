@@ -32,6 +32,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/approval"
 	"github.com/yintamaa/life-agent/pkg/scheduler"
 	"github.com/yintamaa/life-agent/pkg/sessionproject"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 // EvState is a node-level event carrying the session state in Text.
@@ -92,6 +93,7 @@ func (cfg *RuntimeConfig) UnmarshalYAML(unmarshal func(any) error) error {
 
 // Workspace is a directory agents may work in.
 type Workspace struct {
+	added bool // confirmed in this Hub, not configured for other Hubs
 	// LocalTools pins CLI identities for this checkout on its own hub only.
 	LocalTools map[string]string `yaml:"local_tools,omitempty" json:"-"`
 	Name       string            `yaml:"name"`
@@ -101,6 +103,8 @@ type Workspace struct {
 
 // Info is what the node advertises to the hub.
 type Info struct {
+	LocalWorkspaces bool `json:"local_workspaces,omitempty"`
+
 	Name          string          `json:"name"`
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
 	Tools         []ToolInfo      `json:"tools,omitempty"`
@@ -140,6 +144,8 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
+	WorkspaceTarget *workspace.Location `json:"workspace_target,omitempty"`
+
 	Interactive bool         `json:"-"`
 	Chat        *agent.Chat  `json:"chat,omitempty"`
 	Preview     func(string) `json:"-"`
@@ -204,6 +210,8 @@ type Node struct {
 	info       *Info
 	toolMu     sync.Mutex
 	scoped     map[string]scopedRuntime
+
+	localWorkspaces atomic.Pointer[[]Workspace]
 }
 
 type session struct {
@@ -266,7 +274,9 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		}
 	}
 	if cfg.Agy.Enabled {
-		n.outside.agyWorkspaces = map[string]bool{}
+		n.outside.agyWorkspaces = func(path string) bool {
+			return slices.ContainsFunc(n.workspaces(), func(w Workspace) bool { return !w.Worktree && w.Path == path })
+		}
 		n.runtimes["agy"] = n.adapter("agy", expandHome(cfg.Agy.Path))
 	}
 	n.outside.control = cfg.Outside.Control
@@ -280,8 +290,10 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 			return nil, fmt.Errorf("workspace #%d needs name and path", i+1)
 		}
 		cfg.Workspaces[i].Path = expandHome(ws.Path)
-		if cfg.Agy.Enabled && !ws.Worktree {
-			n.outside.agyWorkspaces[cfg.Workspaces[i].Path] = true
+	}
+	if client, ok := hub.(*Client); ok && client.local {
+		if err := n.loadWorkspaces(); err != nil {
+			return nil, err
 		}
 	}
 	n.hookCmd = shellQuote(selfExe) + " hook"
@@ -303,8 +315,11 @@ func (n *Node) Name() string { return n.cfg.Name }
 
 // SetHub sets the hub link (used by the remote client, which is created after the node).
 func (n *Node) SetHub(h Hub) {
+	n.toolMu.Lock()
+	defer n.toolMu.Unlock()
 	n.infoMu.Lock()
 	defer n.infoMu.Unlock()
+	n.localWorkspaces.Store(nil)
 	n.hub, n.info, n.scoped = h, nil, nil
 }
 
@@ -342,8 +357,9 @@ func (n *Node) Info(ctx context.Context) Info {
 	for _, name := range names {
 		info.Runtimes = append(info.Runtimes, RuntimeInfo{Name: name, MainTurns: name == "t3" || name == "traecli"})
 	}
+	info.LocalWorkspaces = n.localWorkspaces.Load() != nil
 	var projects sessionproject.Resolver
-	for _, ws := range n.cfg.Workspaces {
+	for _, ws := range n.workspaces() {
 		info.Workspaces = append(info.Workspaces, WorkspaceInfo{
 			Name: ws.Name, Path: ws.Path, Worktree: ws.Worktree, ProjectRoot: projects.Root(ws.Path),
 		})
@@ -373,7 +389,7 @@ func (n *Node) Serve(ctx context.Context) error {
 }
 
 func (n *Node) workspace(name string) (Workspace, bool) {
-	for _, ws := range n.cfg.Workspaces {
+	for _, ws := range n.workspaces() {
 		if ws.Name == name {
 			return ws, true
 		}
@@ -419,6 +435,12 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	ws, ok := n.workspace(req.Workspace)
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
+	}
+	if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
+		return errors.New("工作区位置或执行方式已变化，请重新选择工作区")
+	}
+	if err := ws.checkAdded(ctx); err != nil {
+		return err
 	}
 	nativeCLI := req.Runtime == "t3" || req.Runtime == "traecli"
 	if req.Runtime == "codex" && req.Effort != "" && !n.SupportsCodexEffort(req.Model, req.Effort) {
@@ -477,7 +499,7 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		})
 	}
 	if req.DeliveryDir != "" {
-		ws.Path, ws.Worktree = req.DeliveryDir, false
+		ws.Path, ws.Worktree, ws.added = req.DeliveryDir, false, false
 	}
 	// An isolated chat has no environment or tools. Avoid creating a Git
 	// branch for a greeting. Only the real Codex adapter supports lazy checkout.
@@ -613,6 +635,10 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		if !started {
 			if ticket.Wait(runCtx) != nil {
 				finish(agent.Event{Type: EvState, Text: StateCancelled})
+				return
+			}
+			if err := ws.checkAdded(runCtx); err != nil {
+				finish(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: err.Error()})
 				return
 			}
 			if n.runtimeFor(runCtx, req.Runtime, req.Workspace) == nil {

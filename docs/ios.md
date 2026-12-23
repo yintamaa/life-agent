@@ -14,6 +14,8 @@
 
 [主线检查](../.github/workflows/task-delivery.yml) 默认用 Apple Silicon。若托管执行机未分配，可单独重试 iOS 作业。第二次尝试用 Intel 的 macOS 15，第三次回到 Apple Silicon。两者运行同一份构建、单测和模拟器验收。排查架构相关问题时应在原架构复验，记录运行环境。参见 [GitHub 托管执行机](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
 
+在「会话 → 新建会话」点输入框下的「工作区」，核对电脑、目录和执行方式，再选工具。关闭选择面板保留草稿。只有一个项目时，在电脑工作台[添加工作区](guide.md#新建会话选择工作区)，生效后回来点「刷新列表」，无需重新配对。
+
 ## 检查更新
 
 0.4.2 构建 13 开始按仓库编号查询主线源码版本。旧版若无法检查，请从本项目的主线源码按下方步骤覆盖构建，保留开发团队、应用标识和原配对。

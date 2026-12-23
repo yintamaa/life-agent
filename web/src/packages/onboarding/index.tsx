@@ -120,7 +120,9 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
           {paired ? <>
             <p role="status">{agent.state === "offline" ? tr("运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。") :
               tr("已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。")}</p>
-            <p>{tr("如果电脑另开了项目工作台，请在新窗口生成配对码，再从手机的「手机设置 → 重新配对」接入。")}</p>
+            <p>{tr("在电脑上添加工作区后，点「重新检查」即可，无需重新配对。")}</p>
+          </> : agent.state === "workspace" && nodes.value?.some(n => n.online && n.workspace_access) ? <>
+            <p>{tr("先在这里添加可信的项目文件夹，再选择要启用的工具。")}</p>
           </> : agent.state === "empty" || agent.state === "workspace" ? <>
             <p>{tr("先在电脑上选一个项目，AI 才知道要处理哪些文件。")}</p>
             <h3>{tr("用新版 Mac 测试包？")}</h3>

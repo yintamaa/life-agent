@@ -340,6 +340,9 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 		}
 		defer tr.CloseIdleConnections()
 		localName = status.Info.Name
+		if !status.Info.LocalWorkspaces {
+			srv.WorkspaceRegistry = node.NewWorkspaceRegistry(localName, cfg.Node.DataDir)
+		}
 		if err := srv.Work.ConfigureDelivery(cfg.DataDir, cfg.Node.Codex.Path, status.Info, cfg.Deliveries); err != nil {
 			return err
 		}

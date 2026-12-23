@@ -281,7 +281,8 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 		case "/api/nodes":
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `[{"name":"simulator","online":true,"info":{"name":"simulator","runtimes":[{"name":"codex","version":"sample"}],"workspaces":[{"name":"sample","path":"/sample"}]}}]`)
+			fmt.Fprint(w, `[{"name":"simulator","online":true,"info":{"name":"simulator","runtimes":[{"name":"codex","version":"sample"}],
+				"workspaces":[{"name":"sample","path":"/sample","worktree":false},{"name":"notes","path":"/notes","worktree":true}]}}]`)
 		case "/api/session/models":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"runtime":"codex","can_effort":true,"workspace_effort":"high","default":"example","models":[

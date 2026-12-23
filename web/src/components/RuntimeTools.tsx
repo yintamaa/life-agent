@@ -1,5 +1,7 @@
 import { tr } from "@life-agent/language/locale";
-import { api } from "../api";
+import { api, folderActions } from "../api";
+import { useState } from "react";
+import { AddWorkspace } from "../packages/workspace-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { ActionDialog } from "../packages/controls";
 import { ChoiceMenu } from "../packages/model-picker";
@@ -24,8 +26,23 @@ export function toolTarget(status: NodeStatus, workspace: string) {
   return { node: status.name, workspace, local: status.local, runtimes: status.info?.runtimes, tools: status.info?.tools };
 }
 
-export function ProjectTools({ nodes, update }: {nodes: NodeStatus[]; update: (info: NodeInfo) => void}) {
-  return <>{nodes.filter(node => node.online && node.info && (node.info.tools || node.info.runtimes?.length)).map(node =>
+export function ProjectTools({ nodes, replace }: {nodes: NodeStatus[]; replace: (next: NodeStatus[]) => void}) {
+  const [open, show] = useState(false);
+  const update = (info: NodeInfo) => replace(nodes.map(node => node.name === info.name ? {...node, info} : node));
+  const computer = nodes.find(node => node.online && node.workspace_access);
+  return <>
+    {computer && (computer.workspace_access === "restart" ?
+      <p>{tr("执行器版本较旧。请在任务结束后更新并完整重启电脑工作台。")}</p> :
+      <button type="button" className="btn btn-ghost" onClick={() => show(true)}>{tr("添加工作区")}</button>)}
+    {computer?.pending_workspaces?.map(ws =>
+      <p key={ws.name}>{ws.name} · {tr("待重启")} · {ws.path}</p>)}
+    {open && computer && <AddWorkspace Dialog={ActionDialog} computer={computer} actions={{ ...folderActions,
+      add: async (node, project, afterRestart) => {
+        const result = await folderActions.add(node, project, afterRestart);
+        replace(nodes.map(n => n.name === result.name ? result : n));
+      } }}
+      onClose={() => show(false)} onAdded={() => show(false)}/>}
+    {nodes.filter(node => node.online && node.info && (node.info.tools || node.info.runtimes?.length)).map(node =>
     (node.info!.workspaces?.length ? node.info!.workspaces : [{ name: "" }]).map(workspace =>
       <section key={JSON.stringify([node.name, workspace.name])}>
         <h3>{node.name}{workspace.name && ` / ${workspace.name}`}</h3>

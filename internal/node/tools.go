@@ -90,7 +90,7 @@ func (n *Node) discover(ctx context.Context, info *Info) {
 				entry.Keys = make(map[string]string)
 				scoped := scopedRuntime{runner: n.adapter(name, path), path: path, keys: make(map[string]string)}
 				available := RuntimeInfo{Name: name, MainTurns: name == "t3" || name == "traecli"}
-				for _, workspace := range n.cfg.Workspaces {
+				for _, workspace := range n.workspaces() {
 					grant := n.grant(workspace, name, path)
 					key, err := grant.Key()
 					if err != nil {

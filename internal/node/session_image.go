@@ -35,7 +35,7 @@ func (n *Node) SessionImage(ctx context.Context, req SessionImageRequest) ([]byt
 		}
 		// Discovery of a transcript alone does not grant file access.
 		allowed := false
-		for _, ws := range n.cfg.Workspaces {
+		for _, ws := range n.workspaces() {
 			if !ws.Worktree && ws.Path == file.cwd {
 				allowed = true
 				break

@@ -1,17 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/yintamaa/life-agent/internal/config"
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/firststart"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 func initLocal(args []string) {
@@ -149,34 +149,15 @@ func projectRoot(project string) (string, error) {
 	if project == "" {
 		project = "."
 	}
-	root, e := exec.Command("git", "-C", project, "rev-parse", "--show-toplevel").Output()
-	if e != nil {
-		return "", errors.New("PROJECT 需要是已提交过的 Git 项目根目录")
+	path, err := filepath.Abs(project)
+	if err != nil {
+		return "", err
 	}
-	clean, e := filepath.Abs(project)
-	if e != nil {
-		return "", e
+	checked, err := workspace.Inspect(context.Background(), path, true)
+	if err != nil {
+		return "", fmt.Errorf("PROJECT 需要是已提交过的可信 Git 项目根目录：%w", err)
 	}
-	clean, e = filepath.EvalSymlinks(clean)
-	if e != nil {
-		return "", e
-	}
-	home, e := os.UserHomeDir()
-	if e != nil {
-		return "", e
-	}
-	home, e = filepath.EvalSymlinks(home)
-	if e != nil {
-		return "", e
-	}
-	if filepath.Dir(clean) == clean || clean == home || clean != strings.TrimSuffix(string(root), "\n") {
-		return "", errors.New("请明确选择可信 Git 项目的根目录，不可选择主目录或项目子目录")
-	}
-	if e = exec.Command("git", "-C", clean, "rev-parse", "--verify", "HEAD^{commit}").Run(); e != nil {
-		return "", errors.New("请选择已有提交的可信 Git 项目根目录后重试")
-	}
-
-	return clean, nil
+	return checked.Path, nil
 }
 
 func profilePath(agent, project string) (string, error) {

@@ -19,6 +19,7 @@ import (
 
 func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/nodes", s.nodes)
+	mux.HandleFunc("POST /api/nodes/workspaces", workbenchManagement(s.changeWorkspace))
 	mux.HandleFunc("POST /api/nodes/tools", workbenchManagement(s.changeTool))
 	mux.HandleFunc("GET /api/usage/quota", s.usageQuota)
 	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +135,10 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 	out := s.Work.Nodes(r.Context())
 	for index := range out {
 		out[index].Local = out[index].Local && canManageTools(r)
+		out[index].WorkspaceAccess = s.workspaceAccess(r, &out[index])
+		if info := out[index].Info; info != nil {
+			info.LocalWorkspaces = false // private protocol capability, never a browser grant
+		}
 	}
 	if out == nil {
 		out = []work.NodeStatus{}
@@ -162,6 +167,7 @@ func (s *Server) changeTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Notify("nodes")
+	info.LocalWorkspaces = false
 	writeJSON(w, info)
 }
 

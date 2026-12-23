@@ -22,6 +22,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/reasoning"
 	"github.com/yintamaa/life-agent/pkg/roles"
 	"github.com/yintamaa/life-agent/pkg/workflow"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 // NodeLink is how the hub drives one node (in-process or remote).
@@ -178,11 +179,27 @@ func (m *Manager) link(name string) (NodeLink, error) {
 
 // NodeStatus is one node for the UI.
 type NodeStatus struct {
+	WorkspaceAccess   string              `json:"workspace_access,omitempty"`
+	WorkspaceRestart  bool                `json:"workspace_restart,omitempty"`
+	PendingWorkspaces []workspace.Project `json:"pending_workspaces,omitempty"`
+
 	Name     string     `json:"name"`
 	Online   bool       `json:"online"`
 	LastSeen time.Time  `json:"last_seen"`
 	Info     *node.Info `json:"info,omitempty"`
 	Local    bool       `json:"local,omitempty"`
+}
+
+func (m *Manager) AddWorkspace(ctx context.Context, name string, project workspace.Project) (node.Info, error) {
+	link, err := m.link(name)
+	if err != nil {
+		return node.Info{}, err
+	}
+	local, ok := localNode(link)
+	if !ok || !link.Info(ctx).LocalWorkspaces {
+		return node.Info{}, errors.New("请在执行电脑上更新并完整重启工作台，再添加工作区")
+	}
+	return local.AddWorkspace(ctx, project)
 }
 
 func (m *Manager) ChangeTool(ctx context.Context, name, workspace, runtime, action, key string) (node.Info, error) {
@@ -287,6 +304,8 @@ func (m *Manager) notice(n Notice) {
 
 // CreateReq creates a task.
 type CreateReq struct {
+	WorkspaceTarget *workspace.Location `json:"workspace_target,omitempty"`
+
 	Automatic       bool   `json:"automatic,omitempty"`
 	PersonalID      string `json:"personal_id,omitempty"`
 	ResumeOriginal  bool   `json:"resume_original,omitempty"`
@@ -484,6 +503,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	for _, ws := range info.Workspaces {
 		if ws.Name == req.Workspace {
+			if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
+				return store.Task{}, errors.New("工作区位置或执行方式已变化，请刷新列表并重新选择工作区")
+			}
 			req.isolated = ws.Worktree
 			break
 		}
@@ -548,6 +570,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		return t, err
 	}
 	turn := taskTurn(t, prompt, readOnly)
+	turn.WorkspaceTarget = req.WorkspaceTarget
 	event := map[string]any{"text": req.Instruction}
 	if turn.Effort != "" {
 		event["effort"] = turn.Effort

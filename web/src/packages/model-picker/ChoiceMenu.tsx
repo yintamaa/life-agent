@@ -3,10 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import "./picker.css";
 
-export type Choice = { value: string; label: string; detail?: string; disabled?: boolean };
+export type Choice = { value: string; label: string; detail?: string; description?: string; disabled?: boolean };
 
 type Props = {
   label: string;
+  className?: string;
+  emptyLabel?: string;
+  footer?: (close: () => void) => ReactNode;
   value: string;
   choices: Choice[];
   icon: ReactNode;
@@ -28,7 +31,7 @@ export function filterChoices(choices: Choice[], query: string) {
   const words = query.trim().toLowerCase().split(/\s+/);
   if (!words[0]) return choices;
   return choices.filter(choice => {
-    const text = (choice.value ? [choice.label, choice.detail, choice.value].join(" ") : choice.label).toLowerCase();
+    const text = (choice.value ? [choice.label, choice.detail, choice.description, choice.value].join(" ") : choice.label).toLowerCase();
     return words.every(word => text.includes(word));
   });
 }
@@ -54,7 +57,7 @@ export function ChoiceMenu(props: Props) {
     };
   }, [id, open]);
   return <>
-    <button type="button" className="model-trigger" ref={trigger} aria-label={name} title={title || name}
+    <button type="button" className={["model-trigger", props.className].filter(Boolean).join(" ")} ref={trigger} aria-label={name} title={title || name}
       disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => setOpen(true)} onKeyDown={event => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -70,16 +73,18 @@ export function ChoiceMenu(props: Props) {
   </>;
 }
 
-function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action }: Props & {
+function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action, footer, emptyLabel, className }: Props & {
   id: string; anchor: HTMLButtonElement; dismiss: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const rows = filterChoices(choices, query);
+  const activeQuery = searchLabel ? query : "";
+  const rows = filterChoices(choices, activeQuery);
   const selected = rows.findIndex(row => row.value === value && !row.disabled);
-  const start = selected < 0 || query.trim() ? rows.findIndex(row => !row.disabled) : selected;
+  const start = selected < 0 || activeQuery.trim() ? rows.findIndex(row => !row.disabled) : selected;
   const options = () => [...ref.current!.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled')];
+  useEffect(() => { if (!searchLabel) setQuery(""); }, [searchLabel]);
 
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -91,10 +96,13 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       const sheet = matchMedia("(max-width: 600px)").matches;
       const above = top - offset - 16;
       const below = height + offset - bottom - 16;
-      const up = below < (search.current ? 480 : dialog.scrollHeight + 2) && above > below;
-      dialog.style.maxHeight = `${sheet ? height * .82 : Math.max(0, up ? above : below)}px`;
+      // A refresh can add both search and results to a one-item menu. If
+      // its old max-height already clips the list, ResizeObserver won't fire.
+      const up = (footer || below < (search.current ? 480 : dialog.scrollHeight + 2)) && above > below;
+      const compact = footer && !sheet && Math.max(above, below) < 275;
+      dialog.style.maxHeight = `${compact ? height - 16 : sheet ? height * .82 : Math.max(0, up ? above : below)}px`;
       dialog.style.left = `${sheet ? 0 : Math.max(8, Math.min(left, innerWidth - dialog.offsetWidth - 8))}px`;
-      dialog.style.top = `${sheet ? offset + height - dialog.offsetHeight : up ? top - dialog.offsetHeight - 6 : bottom + 6}px`;
+      dialog.style.top = `${compact ? offset + 8 : sheet ? offset + height - dialog.offsetHeight : up ? top - dialog.offsetHeight - 6 : bottom + 6}px`;
     }
     dialog.showModal();
     position();
@@ -148,7 +156,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       event.key === "ArrowDown" ? (index + 1) % items.length : index <= 0 ? items.length - 1 : index - 1;
     items[next]?.focus();
   }
-  return <dialog ref={ref} id={id} className={"model-menu" + (custom ? " model-catalog" : "")} aria-label={label}
+  return <dialog ref={ref} id={id} className={["model-menu", custom && "model-catalog", className].filter(Boolean).join(" ")} aria-label={label}
     data-searchable={!!searchLabel}
     onKeyDown={navigate} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
     onClick={event => {
@@ -162,15 +170,16 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       <input ref={search} type="search" aria-label={searchLabel} placeholder={searchLabel} value={query}
         autoComplete="off" onChange={event => { setQuery(event.target.value); ref.current!.querySelector('[role="listbox"]')!.scrollTop = 0; }}/>
     </div>}
-    {!rows.length && <div role="status">{tr("没有匹配项，试试其他关键词")}</div>}
+    {!rows.length && <div role="status">{(!choices.length && emptyLabel) || tr("没有匹配项，试试其他关键词")}</div>}
     <div role="listbox" aria-label={label}>
       {rows.map((row, index) => <button type="button" role="option" key={row.value} tabIndex={index === start ? 0 : -1}
         aria-label={row.detail ? `${row.label} / ${row.detail}` : row.label}
-        aria-selected={row.value === value} disabled={row.disabled} onClick={() => choose(row)}>
-        <span>{row.label}{row.detail && <small>{row.detail}</small>}</span>
+        aria-description={row.description} aria-selected={row.value === value} disabled={row.disabled} onClick={() => choose(row)}>
+        <span>{row.label}{row.detail && <small>{row.detail}</small>}{row.description && <small>{row.description}</small>}</span>
         {row.value === value && <Check size={16} strokeWidth={2.4} aria-hidden/>}
       </button>)}
     </div>
+    {footer?.(dismiss)}
     {action && <button type="button" className="model-custom" onClick={() => { dismiss(); action.run(); }}>{action.label}</button>}
     {link && <a className="model-custom" href={link.href} onClick={dismiss}>{link.label}</a>}
     {custom && <button type="button" className="model-custom" onClick={() => { dismiss(); custom(); }}>

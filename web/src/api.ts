@@ -52,6 +52,20 @@ export interface Connection extends Source {
 export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expires_at?: number; url?: string; user_code?: string; interval?: number; done?: boolean };
 export type Commands = { agent: string; prefix: string; default_agent: string; runtime: string };
 const admin = { "X-Lifeagent-Admin": "1" };
+const workspaceURL = "/api/nodes/workspaces";
+export const folderActions: import("./packages/workspace-picker").FolderActions<NodeStatus> = {
+  pick: node => postJSON(workspaceURL, {node, action: "pick"}, admin),
+  inspect: (node, path, worktree) => postJSON(workspaceURL, {node, action: "inspect", path, worktree}, admin),
+  add: async (node, project, after_restart) => {
+    const status = await postJSON<NodeStatus>(workspaceURL, {node, action: "add", ...project, after_restart}, admin);
+    const returned = [...status.info?.workspaces ?? [], ...status.pending_workspaces ?? []];
+    if (status.name !== node || !returned.some(ws => ws.name === project.name && ws.path === project.path && ws.worktree === project.worktree)) {
+      throw Error(tr("操作未确认，请刷新列表后重试。"));
+    }
+    window.dispatchEvent(new CustomEvent("lifeagent:workspaces", { detail: status }));
+    return status;
+  },
+};
 const searchDialogue = async ({ query, before, node }: DialogueRequest, signal: AbortSignal) => {
   try {
     const path = node ? `/api/outside/${enc(node)}/search` : "/api/tasks/search";

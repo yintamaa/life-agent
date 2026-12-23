@@ -10,11 +10,13 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 // Only the in-process test adapter and the supervisor's dedicated connection
 // have these capabilities. A remote node cannot become local in its hello.
 type localAccess interface {
+	AddWorkspace(context.Context, workspace.Project) (node.Info, error)
 	InputTicket(string) string
 	Steer(context.Context, string, string, string) error
 	ChangeTool(context.Context, string, string, string, string) (node.Info, error)
@@ -60,10 +62,18 @@ func (l *remoteLink) Steer(ctx context.Context, id, ticket, text string) error {
 }
 
 func (l *remoteLink) ChangeTool(ctx context.Context, workspace, runtime, action, key string) (node.Info, error) {
+	return l.changeInfo(ctx, "local_tool", node.LocalRequest{Workspace: workspace, Runtime: runtime, Action: action, Key: key})
+}
+
+func (l *remoteLink) AddWorkspace(ctx context.Context, p workspace.Project) (node.Info, error) {
+	return l.changeInfo(ctx, "local_workspace", node.LocalRequest{Project: &p})
+}
+
+func (l *remoteLink) changeInfo(ctx context.Context, method string, params node.LocalRequest) (node.Info, error) {
 	l.changeMu.Lock()
 	defer l.changeMu.Unlock()
 	var info node.Info
-	err := l.localCall(ctx, "local_tool", node.LocalRequest{Workspace: workspace, Runtime: runtime, Action: action, Key: key}, &info)
+	err := l.localCall(ctx, method, params, &info)
 	if err == nil {
 		l.mu.Lock()
 		l.info = info
