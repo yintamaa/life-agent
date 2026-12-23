@@ -8,6 +8,10 @@
   display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px;
   flex:none; padding-inline:6px; color:inherit; font-weight:600; text-decoration:underline; text-underline-offset:3px;
 }
+/* Reserve the larger translated label so the phone settings link stays put. */
+.desk-recovery > button { display:inline-grid; }
+.desk-recovery > button > span { grid-area:1/1; }
+.desk-recovery > button > [aria-hidden=true] { visibility:hidden; }
 .desk-recovery button:disabled { text-decoration:none; }
 .desk-recovery :focus-visible { outline-offset:-3px; }
 .desk-landscape {

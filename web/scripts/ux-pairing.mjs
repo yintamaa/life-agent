@@ -345,7 +345,20 @@ try {
   await checkLanguage(context, origin);
   for (const type of ["android", "ios", "forwarded"]) {
     const other = await context.newPage();
-    if (type !== "forwarded") await other.addInitScript(ios => { window.LifeAgentPair = { ios }; }, type === "ios");
+    // WKWebView reads counts over its native port. An empty port would
+    // simulate an outage and push the settings header below a retry banner.
+    if (type !== "forwarded") await other.addInitScript(ios => {
+      window.LifeAgentPair = {
+        ios,
+        async postMessage(raw) {
+          const {id, path, method} = JSON.parse(raw);
+          if (!id) return;
+          if (method !== "GET" || !path.startsWith("/api/")) throw Error("Unexpected native write");
+          const response = await fetch(path);
+          this.onmessage({data:JSON.stringify({id, status:response.status, body:await response.text()})});
+        },
+      };
+    }, type === "ios");
     else await other.route("**/api/device/info", route => route.fulfill({ json: { pairing: false } }));
     await other.goto(origin + "/#/settings?setup=phone");
     await other.locator(".setup-check").first().waitFor();
@@ -353,6 +366,7 @@ try {
     await other.setViewportSize({ width: 320, height: 700 });
     await other.getByRole("button", { name: "Switch to English" }).click();
     await checkLanguagePosition(other, type);
+    assert.equal(await other.locator(".desk-recovery").count(), 0);
     assert.equal(await other.locator(".desk-pair").count(), 0);
     await other.getByRole("button", { name: "切换到中文" }).click();
     const reads = panelReads;

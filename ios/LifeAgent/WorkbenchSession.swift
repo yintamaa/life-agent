@@ -39,6 +39,9 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     private var lastNotice = ""
     private var active = true
     @Published var error: PhoneError?
+    // While a failed document is being replaced, leave its native
+    // recovery controls where the user last saw them.
+    @Published private(set) var retryIssue: PhoneError?
     @Published var openSettings = false
     @Published var openApprovals = false
     @Published var confirmReload = false
@@ -85,6 +88,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         loading = true
         menuReady = false
         workspaceOffline = false
+        retryIssue = error
         error = nil
         if sameOrigin(web.url) { web.reload() }
         else { web.load(URLRequest(url: url)) }
@@ -354,7 +358,12 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         }
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if sameOrigin(webView.url) { retryIssue = nil }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        retryIssue = nil
         loading = false
         changed()
         // didFinish also fires when the JS bundle fails. Recover explicitly

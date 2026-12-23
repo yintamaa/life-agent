@@ -57,6 +57,7 @@ private struct WorkbenchScreen: View {
     }
 
     var body: some View {
+        let displayedIssue = session.error ?? session.retryIssue
         VStack(spacing: 0) {
             // Keep the notification's close button anchored while the
             // loading row disappears or a connection check completes.
@@ -71,7 +72,7 @@ private struct WorkbenchScreen: View {
                 }.padding(.horizontal, 12).background(.thinMaterial)
             }
             // Native recovery must be available even before WebKit gets HTML.
-            if session.error == nil && (session.loading && !session.menuReady || disconnected) {
+            if displayedIssue == nil && (session.loading && !session.menuReady || disconnected) {
                 let status = Text(disconnected ? "正在重连…" : "正在连接…").font(.subheadline)
                 ViewThatFits(in: .horizontal) {
                     HStack {
@@ -84,7 +85,7 @@ private struct WorkbenchScreen: View {
                         recoveryActions
                     }
                 }.padding(.horizontal, 12)
-            } else if !session.menuReady && !session.loading && session.error == nil {
+            } else if !session.menuReady && !session.loading && displayedIssue == nil {
                 // Old Hubs have no device section in More.
                 HStack {
                     Button("待我审批") { session.openApprovals = true }
@@ -97,20 +98,25 @@ private struct WorkbenchScreen: View {
 
             ZStack {
                 WorkbenchWebView(session: session)
-                    .opacity(session.error == nil ? 1 : 0)
-                    .allowsHitTesting(session.error == nil)
-                    .accessibilityHidden(session.error != nil)
-                if let issue = session.error {
-                    VStack(spacing: 16) {
-                        Image(systemName: "wifi.exclamationmark").font(.largeTitle)
-                        Text(issue.localizedDescription).multilineTextAlignment(.center)
-                        Button("查看连接状态") { session.openSettings = true }
-                        if issue != .authorization && issue != .identity {
-                            Button("重试") { session.load() }.buttonStyle(.borderedProminent)
+                    .opacity(displayedIssue == nil ? 1 : 0)
+                    .allowsHitTesting(displayedIssue == nil)
+                    .accessibilityHidden(displayedIssue != nil)
+                if let issue = displayedIssue {
+                    GeometryReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 16) {
+                                Image(systemName: "wifi.exclamationmark").font(.largeTitle)
+                                Text(issue.localizedDescription).multilineTextAlignment(.center)
+                                Button("查看连接状态") { session.openSettings = true }
+                                if issue != .authorization && issue != .identity {
+                                    Button(session.error == nil ? "正在重试…" : "重试") { session.load() }
+                                        .buttonStyle(.borderedProminent).disabled(session.error == nil)
+                                }
+                                Button(issue == .network ? "切换 Hub" : "重新配对", action: replace).buttonStyle(.bordered)
+                                UpdateButton()
+                            }.padding(24).frame(maxWidth: .infinity, minHeight: proxy.size.height)
                         }
-                        Button(issue == .network ? "切换 Hub" : "重新配对", action: replace).buttonStyle(.bordered)
-                        UpdateButton()
-                    }.padding(24)
+                    }
                 } else if session.loading {
                     ProgressView("正在打开工作台…")
                 }

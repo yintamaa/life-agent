@@ -14,6 +14,12 @@ function setup(platform) {
       return new Response(null, {status: 403});
     }
     if (url === "/api/counts" && state.mode === "stalled") {
+      // An iOS request crosses a JSON bridge. The browser keeps the abort
+      // signal and must ignore the native response when it finally arrives.
+      if (platform === "ios") {
+        await new Promise(resolve => { state.finishCounts = resolve; });
+        return base(path, init);
+      }
       return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
     }
     if (url === "/api/outside" && state.mode === "waiting") {
@@ -101,6 +107,18 @@ try {
         return fits;
       });
       assert.ok(readable, "at twice the text size, status and actions must still fit");
+      const settings = notice.locator("a");
+      const position = await settings.boundingBox();
+      await mode("stalled");
+      await click(notice.getByRole("button",{name:"重试"}));
+      await notice.getByRole("button",{name:"检测中…",disabled:true}).waitFor();
+      assert.deepEqual(await settings.boundingBox(), position, "retry must not move phone settings");
+      await mode("offline", true);
+      await notice.getByRole("button",{name:"重试"}).waitFor();
+      if (platform === "ios") {
+        await page.evaluate(() => window.connectionTest.finishCounts());
+        await disconnected();
+      }
     }
     await mode("waiting", native);
     if (!native) await click(notice.getByRole("button",{name:"重试"}));

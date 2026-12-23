@@ -14,7 +14,10 @@ export function ConnectionNotice({ message, settings, checking, retry }: {
   return <div className="desk-recovery">
     <WifiOff size={16} aria-hidden/>
     <span role="status">{message}</span>
-    <button type="button" disabled={checking} onClick={retry}>{checking ? tr("检测中…") : tr("重试")}</button>
+    <button type="button" disabled={checking} onClick={retry}>
+      <span aria-hidden={checking}>{tr("重试")}</span>
+      <span aria-hidden={!checking}>{tr("检测中…")}</span>
+    </button>
     {settings && <a href={settings}>{tr("手机设置")}</a>}
   </div>;
 }

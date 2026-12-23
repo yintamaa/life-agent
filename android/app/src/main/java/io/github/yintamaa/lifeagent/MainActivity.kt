@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var defaultAgent: String
     private lateinit var errorView: ScrollView
     private lateinit var errorContent: LinearLayout
+    private var retryButton: Button? = null
     private var issue: ConnectionIssue? = null
     private var loadedHub: Hub? = null
     private var foreground = false
@@ -142,13 +143,21 @@ class MainActivity : Activity() {
                 updateConnectionActions()
             }
 
+            // A load request does not erase Chromium's previous frame. Keep
+            // the local actions in place until the old document is gone.
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                if (issue != null || loadedHub != prefs.hub || !sameOrigin(Uri.parse(url.orEmpty()))) return
+                view.visibility = View.VISIBLE
+                errorView.visibility = View.GONE
+                retryButton = null
+                updateConnectionActions()
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
-                if (!menuReady && issue == null && sameOrigin(Uri.parse(url.orEmpty()))) {
-                    legacyActions.visibility = View.VISIBLE
-                }
+                if (!sameOrigin(Uri.parse(url.orEmpty()))) return
                 opening = false
                 updateConnectionActions()
-                if (resetHistory && sameOrigin(Uri.parse(url.orEmpty()))) {
+                if (resetHistory) {
                     view.clearHistory()
                     resetHistory = false
                 }
@@ -266,7 +275,9 @@ class MainActivity : Activity() {
     private fun load(route: String) {
         if (!prefs.configured) return
         val hub = prefs.hub
+        val retry = loadedHub == hub && errorView.visibility == View.VISIBLE && retryButton != null
         if (loadedHub != hub) {
+            if (loadedHub != null) web.visibility = View.INVISIBLE
             web.stopLoading()
             fileRequest?.onReceiveValue(null)
             fileRequest = null
@@ -309,9 +320,16 @@ class MainActivity : Activity() {
         workspaceOffline = false
         menuReady = false
         legacyActions.visibility = View.GONE
+        if (retry) {
+            retryButton?.apply {
+                isEnabled = false
+                text = "正在重试…"
+            }
+        } else {
+            retryButton = null
+            errorView.visibility = View.GONE
+        }
         updateConnectionActions()
-        errorView.visibility = View.GONE
-        web.visibility = View.VISIBLE
         val hash = route.trimStart('/').takeIf { it.startsWith("#/") }.orEmpty()
         web.loadUrl(origin() + "/" + hash)
     }
@@ -354,15 +372,14 @@ class MainActivity : Activity() {
         }
         val waiting = opening && !menuReady
         val disconnected = workspaceOffline || (report != null && report.at > 0 && report.active == null)
-        val show = issue == null && (waiting || disconnected)
+        val covered = issue != null || errorView.visibility == View.VISIBLE
+        val show = !covered && (waiting || disconnected)
         if (show) {
             val label = if (disconnected) "正在重连…" else "正在连接…"
             if (connectionLabel.text != label) connectionLabel.text = label
         }
         connectionActions.visibility = if (show) View.VISIBLE else View.GONE
-        if (issue == null && !menuReady && !opening) {
-            legacyActions.visibility = if (show) View.GONE else View.VISIBLE
-        }
+        legacyActions.visibility = if (!covered && !show && !menuReady && !opening) View.VISIBLE else View.GONE
     }
 
     private fun switchHub() {
@@ -378,6 +395,15 @@ class MainActivity : Activity() {
             failedAt = System.currentTimeMillis()
             if (foreground) web.postDelayed(recover, 2000)
         }
+        if (problem.retry && errorView.visibility == View.VISIBLE && retryButton != null) {
+            // Repeated failures must not reset scroll position or focus.
+            retryButton?.apply {
+                isEnabled = true
+                text = "重试"
+            }
+            return
+        }
+        retryButton = null
         val night = dark
         connectionActions.visibility = View.GONE
         legacyActions.visibility = View.GONE
@@ -404,8 +430,8 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setPadding(pad / 2, pad, pad / 2, pad)
             })
-            fun action(label: String, primary: Boolean, run: () -> Unit) {
-                addView(Button(context).apply {
+            fun action(label: String, primary: Boolean, run: () -> Unit): Button {
+                val button = Button(context).apply {
                     text = label
                     isAllCaps = false
                     setTextColor(if (primary) paper else ink)
@@ -413,9 +439,11 @@ class MainActivity : Activity() {
                         Color.parseColor(if (night) "#40343B" else "#F5E5D3"))
                     minHeight = pad * 3
                     setOnClickListener { run() }
-                }, LinearLayout.LayoutParams(-1, -2))
+                }
+                addView(button, LinearLayout.LayoutParams(-1, -2))
+                return button
             }
-            if (problem.retry) action("重试", true) {
+            if (problem.retry) retryButton = action("重试", true) {
                 HubService.start(this@MainActivity, HubService.ACTION_CHECK)
                 load(currentRoute())
             }
@@ -464,7 +492,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity back handling; fine for this single-WebView app")
     override fun onBackPressed() {
-        if (issue == null && !resetHistory && web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (errorView.visibility != View.VISIBLE && !resetHistory && web.canGoBack()) web.goBack()
+        else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -305,6 +305,17 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(englishDraft.value as? String, "draft137")
         app.terminate()
         app.launch()
+        let retry = app.buttons["重试"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 15), app.debugDescription)
+        let switchFrame = switchHub.frame
+        retry.tap()
+        XCTAssertTrue(app.buttons["正在重试…"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(switchHub.frame, switchFrame)
+        XCTAssertTrue(app.buttons["查看连接状态"].isHittable)
+        switchHub.tap()
+        XCTAssertTrue(keepHub.waitForExistence(timeout: 10), app.debugDescription)
+        if !keepHub.isHittable { app.swipeUp() }
+        keepHub.tap()
         XCTAssertTrue(app.webViews.buttons["Messages"].waitForExistence(timeout: 30))
         let englishResume = web.buttons["Resume draft"].firstMatch
         XCTAssertTrue(englishResume.waitForExistence(timeout: 15))

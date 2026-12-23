@@ -136,7 +136,8 @@ func TestPhoneSimulator(t *testing.T) {
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
-	var progressed, imageFailed, slowRestart atomic.Bool
+	var progressed, imageFailed atomic.Bool
+	var restarts atomic.Uint32
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
 		// dispatch to verify the native POST bridge and explicit retry.
@@ -164,13 +165,24 @@ func TestPhoneSimulator(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/":
-			// Hold the first document after the memory test, when both
-			// phones cold-start with an existing pairing and unsent draft.
-			// The native switch must work before the bundle can mount.
-			if undos.Load() > 0 && slowRestart.CompareAndSwap(false, true) {
-				select {
-				case <-time.After(15 * time.Second):
-				case <-r.Context().Done():
+			// Both clients relaunch twice with an unsent draft. First
+			// delay the document. Then fail once and delay its retry so
+			// the switch can also be exercised on the native error page.
+			if undos.Load() > 0 {
+				attempt := restarts.Add(1)
+				delay := 15 * time.Second
+				if attempt == 2 {
+					delay = 2 * time.Second
+				}
+				if attempt <= 3 {
+					select {
+					case <-time.After(delay):
+					case <-r.Context().Done():
+						return
+					}
+				}
+				if attempt == 2 {
+					http.Error(w, "test document unavailable", http.StatusServiceUnavailable)
 					return
 				}
 			}
