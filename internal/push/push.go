@@ -58,7 +58,7 @@ type Service struct {
 // New loads (or creates) VAPID keys under dataDir/vapid.json.
 func New(st *store.Store, dataDir, subject string) (*Service, error) {
 	if subject == "" {
-		subject = "https://github.com/yintamaa/life-agent"
+		subject = "https://github.com/yintamaa/moki-xiaoci"
 	}
 	path := filepath.Join(dataDir, "vapid.json")
 	var k keys

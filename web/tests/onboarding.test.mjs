@@ -44,7 +44,7 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.match(paths,/局域网.*可用 · 8 ms.*Tailscale.*不可达.*公网中继.*未配置/);
     assert.doesNotMatch(paths,/使用中|允许配对/);
     const {Setup,StartHere} = await server.ssrLoadModule("/src/packages/onboarding/index.tsx");
-    const links = {step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
+    const links = {downloads:"https://yintamaa.github.io/moki-xiaoci/",step:id=>"#/"+id,toolName:id=>id,settings:"#/settings",guide:"guide"};
     const screen = (selected, phone = "#/settings?section=pairing") =>
       renderToStaticMarkup(createElement(Setup,{selected,links:{...links,phone,pair:phone},probes:{}}));
     const phoneHome = renderToStaticMarkup(createElement(StartHere,{links:{agent:"#/agent",phone:"",personal:"#/personal"}}));
@@ -60,6 +60,8 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.match(screen("phone"), /手机安装指南/);
     assert.match(screen("phone"), /未配对时在 App 欢迎页点「检查更新」.*更多 → 手机设置/);
     assert.match(screen("phone"), /Android 0\.4\.2.*在小刺中下载.*系统确认安装/);
+    assert.match(screen("phone"), /href="https:\/\/yintamaa\.github\.io\/moki-xiaoci\/".*下载 Android App/);
+    assert.match(screen("phone"), /0\.6\.3.*无法检查更新.*覆盖安装.*不要先卸载/);
     assert.match(screen("phone"), /iOS 0\.2\.2.*源码版本.*Xcode/);
     assert.doesNotMatch(screen("phone"), /life-agent:\/\/phone|\.apk"/);
     const first = screen("phone").split("<details")[0];

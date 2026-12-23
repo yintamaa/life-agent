@@ -154,8 +154,8 @@ func management(c controller, workbench bool) http.HandlerFunc {
 		routes.NodeAPI = "/api/this-node"
 		routes.Desk = "/#/today"
 		routes.Settings = "/#/settings"
-		routes.Download = "https://yintamaa.github.io/life-agent/"
-		routes.IOSGuide = "https://github.com/yintamaa/life-agent/blob/main/docs/ios.md"
+		routes.Download = "https://yintamaa.github.io/moki-xiaoci/"
+		routes.IOSGuide = "https://github.com/yintamaa/moki-xiaoci/blob/main/docs/ios.md"
 	}
 	panel := pairpanel.Page(routes)
 	return func(w http.ResponseWriter, r *http.Request) {

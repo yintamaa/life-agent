@@ -301,7 +301,7 @@ export const settings = {
   "选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。": "Choose the tool you signed in to and the project folder it can access. Use a Git project with at least one commit.",
   "浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。": "A new workspace will open in your browser. Select New session there. Existing messages and to-dos stay here.",
   "找不到「连接项目.command」？": "Can’t find 连接项目.command?",
-  "旧包需要更新。使用最新版源码时，在 life-agent 目录打开终端，把下面的路径换成你的项目路径后运行。": "Update older builds. With the latest source, open a terminal in the life-agent folder, replace the path with your project path, then run this command.",
+  "旧包需要更新。使用最新版源码时，在小刺源码根目录打开终端，把下面的路径换成你的项目路径后运行。": "Update older builds. With the latest source, open a terminal in the Moki source root, replace the path with your project path, then run this command.",
   "复制命令": "Copy command",
   "此方法适用于未改过默认配置的工作台。": "This works for workspaces with unchanged default settings.",
   "电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。": "Computer offline. Check that the workspace is running and verify which Hub the node is connected to.",

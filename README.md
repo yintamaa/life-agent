@@ -1,25 +1,27 @@
 <div align="center">
 
-# 小刺 Moki
+# Moki · 小刺
 
-**有事，交给小刺。**
+**一个人，一支 AI 团队。**
 
 小刺是你的自托管 AI 工作平台。把消息整理成待办，把任务交给电脑上的 Agent，在手机上看进度、处理审批。
 
-原名 Life Agent。仓库、安装包和命令沿用原名，已有设备无需因改名重新配对。
+仓库已从 `life-agent` 更名为 `moki-xiaoci`。命令仍是 `lifeagent`，已有设备无需重新配对。
 
-[下载 App](https://yintamaa.github.io/life-agent/) · [快速开始](#快速开始) · [消息验证范围](docs/guide.md#渠道) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
+[下载 App](https://yintamaa.github.io/moki-xiaoci/) · [快速开始](#快速开始) · [消息验证范围](docs/guide.md#渠道) · [配置 Agent](docs/guide.md#agent-协同) · [手机访问](docs/guide.md#多端访问)
 
-[![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/life-agent/releases/latest/download/life-agent.apk)
+[![下载 Android 版 APK](docs/assets/android-download.svg)](https://github.com/yintamaa/moki-xiaoci/releases/latest/download/life-agent.apk)
 
-Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/life-agent/) · [检查更新](docs/android.md#检查更新) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
+Android 8.0+ · [扫码下载与历史版本](https://yintamaa.github.io/moki-xiaoci/) · [检查更新](docs/android.md#检查更新) · [连接工作台](docs/android.md#3-安装和首次设置) · [iOS 原生工程](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
+
+**旧版更新**　Android 0.6.3 及更早版本如果查不到更新，请从上方下载 `life-agent.apk`，打开后选择「更新」。不要先卸载。iPhone 请按 [iOS 指南](docs/ios.md#检查更新)用原签名覆盖安装。
 
 **连上电脑**　在电脑右上角打开「设备配对」。同一 Wi-Fi 下点「允许附近设备发现」，手机在[可加入的 Hub](docs/pairing.md#发现可加入的-hub)中选相同标记，或直接扫码、输入 12 位码。已配对的手机要在外面用，先让两端连上 Tailscale，电脑点「启用两种直连」，手机在原 Wi-Fi 下点「立即检测」。也可选「跨网连接」，中继可用后扫码或粘贴邀请。两端使用相同默认中继时也能只输 9 位。回电脑确认后即可使用。[查看局域网、Tailscale 和公网中继状态](docs/pairing.md#查看状态和换网)。
 
 <details>
 <summary>在电脑上看？展开下载二维码</summary>
 
-<a href="https://yintamaa.github.io/life-agent/"><img src="docs/assets/android-download-qr.png" width="185" alt="用手机系统相机扫码打开下载页"></a>
+<a href="https://yintamaa.github.io/moki-xiaoci/"><img src="docs/assets/android-download-qr.png" width="185" alt="用手机系统相机扫码打开下载页"></a>
 
 <sub>用手机系统相机扫码打开下载页。安装后，请在 App 里扫电脑工作台生成的配对码。</sub>
 </details>

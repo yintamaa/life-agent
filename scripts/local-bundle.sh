@@ -41,7 +41,7 @@ cat > "$dir/README.txt" <<TXT
 也可点「生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码。
 新版客户端自动尝试局域网、Tailscale 和已配置的公网中继。跨网也能输入 9 位匹配码和中继地址。
 电脑「设备配对」和 App「手机设置」可分别查看连接状态。
-Android 安装包见设备配对页。iPhone 需从 Xcode 安装，步骤见 https://github.com/yintamaa/life-agent/blob/main/docs/ios.md
+Android 安装包见设备配对页。iPhone 需从 Xcode 安装，步骤见 https://github.com/yintamaa/moki-xiaoci/blob/main/docs/ios.md
 普通会话可在输入区选择思考等级。电脑点「查找会话 → 会话动态」，手机点「会话 → 会话动态」查看回复、审批和失败提醒，无需授权手机采集。
 「消息」显示已接入的聊天、邮件和通知。以前使用过飞书，可以在「消息 → 渠道管理」核对状态和恢复方法。
 本机 Node 默认接入本机 Hub。在「设备配对 → 切换 Hub」可以连接另一台电脑的 Hub。

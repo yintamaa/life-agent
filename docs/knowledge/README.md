@@ -1,10 +1,10 @@
 # 知识库索引
 
-项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)为「小刺 Moki」（英文为「Moki」），与「小刺」助理会话区分。`life-agent`、`lifeagent` 和 `LifeAgent` 仍用于仓库、命令、工程、应用标识、存储和协议，避免破坏升级与配对。见 [TASK-128](../../tasks/context/TASK-128.md)。
+项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)为「小刺 Moki」（英文为「Moki」），与「小刺」助理会话区分。公开仓库名为 `moki-xiaoci`（原名 `life-agent`）。[命名比较](../../tasks/context/TASK-156.md#github-命名建议)与[迁移记录](../../tasks/context/TASK-165.md)分开留存。
 
-[同名项目核对](../../tasks/context/TASK-156.md#github-命名建议)后建议沿用「小刺 Moki」双语名。未来仓库名可考虑 `xiaoci-moki`，本次仍用 `life-agent`。
+仅迁移仓库和下载入口。原 Go 模块、`lifeagent` 命令、`LifeAgent` 工程、应用标识、签名、存储路径、工作区名和配对协议保留。已克隆的目录无需改名。不要复用旧仓库名，否则旧 Git 地址的重定向会失效。[GitHub 改名规则](https://docs.github.com/zh/repositories/creating-and-managing-repositories/renaming-a-repository)不保证 Pages 项目站点跳转，发布时应回读下载页并解码下载二维码。
 
-仓库改名需单独迁移。Android 0.5.0 和 0.6.0 的 [更新入口](../../android/app/src/main/java/io/github/yintamaa/lifeagent/UpdateActivity.kt)将仓库地址传给 [AppUpdates](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)，逐字比较两个附件下载地址。[下载站](../../site/downloads/__init__.py)也核对地址。[GitHub 改名规则](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)不包含 Pages 项目站点的跳转。改名前先准备兼容旧地址的过渡版和独立下载入口，验证旧安装包、二维码、iOS 版本检查与发布流程，不因更换展示名称改变软件包身份。
+Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新器](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)要求同一版本的清单与安装包来自同一仓库，校验软件包、证书、摘要和版本。[下载站](../../site/downloads/__init__.py)按发布来源核对附件。旧版若无法检查更新，按 [Android 覆盖升级](../android.md#检查更新) 或 [iOS 源码安装](../ios.md#检查更新)保留原配对。
 
 最近整理：2026-12-23
 

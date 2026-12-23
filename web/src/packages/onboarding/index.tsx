@@ -129,7 +129,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
               <li>{tr("选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。")}</li></ol>
             <p>{tr("浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。")}</p>
             <details><summary>{tr("找不到「连接项目.command」？")}</summary>
-              <p>{tr("旧包需要更新。使用最新版源码时，在 life-agent 目录打开终端，把下面的路径换成你的项目路径后运行。")}</p>
+              <p>{tr("旧包需要更新。使用最新版源码时，在小刺源码根目录打开终端，把下面的路径换成你的项目路径后运行。")}</p>
               <code>{command}</code><button onClick={() => copy(command)}>{tr("复制命令")}</button>
               <p>{tr("此方法适用于未改过默认配置的工作台。")}</p>
             </details>
@@ -168,7 +168,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
           : <p>{tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>}
         <details><summary>{tr("已安装，如何更新？")}</summary>
           <p>{tr("未配对时在 App 欢迎页点「检查更新」，已配对时从「更多 → 手机设置」进入。")}</p>
-          <p>{tr("Android 0.4.2 起可在小刺中下载，最后由系统确认安装。旧版没有入口时，可从上方下载页获取新版正式包。")}</p>
+          <p>{tr("Android 0.4.2 起可在小刺中下载，最后由系统确认安装。0.6.3 及更早版本若无法检查更新，请从上方下载页获取新版，直接覆盖安装，不要先卸载。")}</p>
           <p>{tr("iOS 0.2.2 起可检查源码版本，更新仍需在 Mac 上用原签名和应用标识从 Xcode 安装。")}</p>
         </details>
         <details><summary>{tr("手机浏览器和通知")}</summary>

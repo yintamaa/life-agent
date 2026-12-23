@@ -362,3 +362,21 @@ func TestPairingPageDisallowsEmbedding(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyWorkbenchOffersMobileDownloads(t *testing.T) {
+	for _, workbench := range []bool{true, false} {
+		w := httptest.NewRecorder()
+		management(nil, workbench)(w, httptest.NewRequest(http.MethodGet, "/pairing", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /pairing: %d", w.Code)
+		}
+		for _, url := range []string{
+			"https://yintamaa.github.io/moki-xiaoci/",
+			"https://github.com/yintamaa/moki-xiaoci/blob/main/docs/ios.md",
+		} {
+			if strings.Contains(w.Body.String(), url) != workbench {
+				t.Errorf("workbench=%v, expected presence of %s to match", workbench, url)
+			}
+		}
+	}
+}

@@ -37,8 +37,8 @@ const setupProbes = {
   channels: () => api.sources(true),
   phone: () => req<{ingest: boolean; stream: boolean}>("/api/device/info"),
 };
-const repo = "https://github.com/yintamaa/life-agent";
-const setupLinks = { ios: repo + "/blob/main/docs/ios.md", downloads: "https://yintamaa.github.io/life-agent/", agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
+const repo = "https://github.com/yintamaa/moki-xiaoci";
+const setupLinks = { ios: repo + "/blob/main/docs/ios.md", downloads: "https://yintamaa.github.io/moki-xiaoci/", agent: "#/new", channels: "#/messages?channels=1", personal: "#/personal",
   guide: repo + "/blob/main/docs/guide.md", settings: "#/settings",
   step: (id: string) => "#/settings?setup=" + id,
   toolName: (id: string) => RUNTIME_LABEL[id] ?? id,
@@ -257,6 +257,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
           {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>{tr("手机设置")}</a>}
           <p>{tr("在「手机设置」中查看连接状态、管理提醒或重新配对。")}{isIOSApp() ? tr("iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。") : tr("可按需选择上传的通知和短信。")}</p>
           <p>{tr("点「手机设置 → 检查更新」。")}{isIOSApp() ? tr("iOS 0.2.2 起可检查源码版本，通过 Xcode 更新。") : tr("Android 0.4.2 起可在小刺内下载安装包。")}</p>
+          <p>{tr("旧版无法检查更新？")}{isIOSApp()
+            ? <a href={setupLinks.ios + "#检查更新"} rel="noreferrer">{tr("查看 iOS 更新步骤")}</a>
+            : <><a href={setupLinks.downloads} rel="noreferrer">{tr("下载新版覆盖安装")}</a>{tr("，不要先卸载。")}</>}</p>
           {paired && (failed ? <p role="alert">{tr("暂时无法检查管理权限，正在重试。")}</p> :
             manager === undefined ? <p role="status">{tr("正在检查权限…")}</p> : manager ? <p>{tr("这台手机可以管理工作台。请在设置里选择要修改的规则。")}</p> :
             <p>{tr("要在手机上修改工作台规则，请在电脑右上角打开「设备配对」，找到这台手机，点「允许管理」。")}</p>)}

@@ -10,8 +10,8 @@ from urllib.request import Request, urlopen
 from downloads import catalogue
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "yintamaa/life-agent"
-RELEASE_SOURCES = {REPO, "yintamaa/moki-xiaoci"}
+REPO = "yintamaa/moki-xiaoci"
+RELEASE_SOURCES = {REPO, "yintamaa/life-agent"}
 
 
 def fetch(url, limit):
