@@ -12,7 +12,8 @@
 .session-choices { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-height: 40px; }
 .first-tools .session-choices { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); }
 /* Keep the four pickers beside Send. Only supplementary fields need their own row. */
-.first-tools :is(small, .effort-hint:not(.is-loading), .custom-model) {
+.first-tools .session-choices > :is(small, .effort-hint:not(.is-loading)),
+.first-tools .custom-model {
   grid-column: 1 / -1; order: 1; min-width: 0; overflow-wrap: anywhere;
 }
 .first-tools .effort-hint.is-loading { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

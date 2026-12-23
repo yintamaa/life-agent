@@ -109,11 +109,11 @@ final class PairingTests: XCTestCase {
             XCTAssertTrue(notes.waitForExistence(timeout: 10))
             XCTAssertTrue(following.waitForExistence(timeout: 20))
         }
-        func checkNewSessionRow(_ project: XCUIElement) {
+        func checkNewSessionRow(_ project: XCUIElement, _ modelPicker: XCUIElement, _ effort: XCUIElement) {
             let send = web.buttons["发送"].firstMatch
             XCTAssertTrue(send.waitForExistence(timeout: 10))
             var end: CGFloat = 0
-            for picker in [project, control("运行工具，Codex"), model, following] {
+            for picker in [project, control("运行工具，Codex"), modelPicker, effort] {
                 XCTAssertTrue(picker.isHittable)
                 XCTAssertGreaterThanOrEqual(picker.frame.minX, end - 1, picker.label)
                 XCTAssertEqual(picker.frame.midY, send.frame.midY, accuracy: 1, picker.label)
@@ -122,7 +122,7 @@ final class PairingTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(send.frame.minX, end - 1)
         }
         chooseNotes()
-        checkNewSessionRow(notes)
+        checkNewSessionRow(notes, model, following)
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         exact("筛选会话").tap()
@@ -269,7 +269,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(sampleWorkspace.waitForExistence(timeout: 10))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
         XCTAssertTrue(following.waitForExistence(timeout: 10))
-        checkNewSessionRow(sampleWorkspace)
+        checkNewSessionRow(sampleWorkspace, model, following)
         model.tap()
         let search = control("搜索模型名称或 ID")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
@@ -359,6 +359,7 @@ final class PairingTests: XCTestCase {
         resume.tap()
         XCTAssertTrue(changed.waitForExistence(timeout: 15))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
+        checkNewSessionRow(sampleWorkspace, control("模型，示例快速模型"), changed)
         web.buttons["清空草稿"].tap()
         web.buttons["取消"].firstMatch.tap()
         XCTAssertEqual(firstMessage.value as? String, "draft137")

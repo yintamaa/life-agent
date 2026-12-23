@@ -134,6 +134,12 @@ try {
     await item.waitFor();
     assert.equal(await menu.getByRole("option").count(),1);
     assert.match(await item.textContent(), /原目录.*\/books\/app/);
+    assert(await item.evaluate(option => {
+      const project = document.createRange();
+      project.selectNodeContents(option.querySelector("span").firstChild);
+      const name = project.getBoundingClientRect(), computer = option.querySelector("small").getBoundingClientRect();
+      return name.top < computer.bottom && computer.top < name.bottom;
+    }), platform + " project and computer share the first line of a workspace option");
     await page.waitForFunction(() => {
       const el = document.querySelector("dialog.workspace-picker");
       return el && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().bottom <= innerHeight+1 &&

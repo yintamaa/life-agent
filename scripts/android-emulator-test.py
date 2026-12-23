@@ -80,6 +80,14 @@ def check_new_session_row(project):
     print("New session row", project, centers, flush=True)
 
 
+def switch_workspace_with_draft(draft):
+    find(draft)
+    find("节点 / 工作区，simulator / notes", tap=True, match="contains")
+    find("sample / simulator", tap=True, match="contains")
+    find(draft)
+    check_new_session_row("sample")
+
+
 if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu").strip() != "1":
     raise RuntimeError("Requires the disposable Android emulator in CI")
 if "life-mobile-ci" not in adb("emu", "avd", "name"):
@@ -138,10 +146,10 @@ def verify_paired_release():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
     find("运行概览")
-    find("新建会话", tap=True)
+    new_session_in_notes()
     find("android.widget.EditText", tap=True, clickable=True)
     shell("input", "text", "upgrade162")
-    find("upgrade162")
+    switch_workspace_with_draft("upgrade162")
     find("返回", tap=True)
     find("继续草稿")
     if previous:
@@ -151,6 +159,7 @@ def verify_paired_release():
         find("运行概览")
         find("继续草稿", tap=True)
         find("upgrade162")
+        check_new_session_row("sample")
         find("返回", tap=True)
         find("运行概览")
     print("Signed APK kept the draft and pairing through delayed launch, HTTP 503 and retry")
@@ -325,11 +334,7 @@ find("返回新会话", tap=True)
 find("思考等级，工作台默认（高）", match="contains")
 find("android.widget.EditText", tap=True, clickable=True)
 shell("input", "text", "draft137")
-find("draft137")
-find("节点 / 工作区，simulator / notes", tap=True, match="contains")
-find("sample / simulator", tap=True, match="contains")
-find("draft137")
-check_new_session_row("sample")
+switch_workspace_with_draft("draft137")
 find("模型，跟随默认", tap=True, match="contains")
 find("关闭模型")
 find("android.widget.EditText", tap=True, clickable=True)
