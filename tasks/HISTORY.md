@@ -178,3 +178,59 @@
 | `0e9e4c3b5f28` | 2026-12-20 | 其他引用 | 补录 | [TASK-103](context/TASK-103.md) | 按 8 文件差异确认独立启动及 Mac 选择器中间快照 |
 | `d9c5c3f42a06` | 2026-12-21 | 其他引用 | 补录 | [TASK-111](context/TASK-111.md) | 根据七文件差异确认是配对页和安装包 iOS 引导的中间快照 |
 | `ac77c4fc5208` | 2026-12-21 | 主线 | 补录 | [TASK-111](context/TASK-111.md) | 根据十文件差异确认是配对指引、原窗口思考等级测试和 Android 模拟器路径的自动同步提交 |
+
+## 主线历史更新后的补录
+
+2026-12-24 在 [TASK-131](context/TASK-131.md) 交付检查中发现，主线历史更新后，以下 49 个提交无法沿用原索引。按完整提交序列的父子关系、作者时间、标题及变更路径核对，沿用对应任务归属。只列检查缺失的新编号，保留原盘点结果。此表不表示历史功能已经重新验收。
+
+| 提交 | 任务 |
+| --- | --- |
+| `8b270ce111ac` | [TASK-082](context/TASK-082.md) |
+| `63e4c4d5702d` | [TASK-083](context/TASK-083.md) |
+| `3f1ac5aae528` | [TASK-083](context/TASK-083.md) |
+| `27afd1f9971a` | [TASK-084](context/TASK-084.md) |
+| `49d62cd46b22` | [TASK-085](context/TASK-085.md) |
+| `9b5b3c1a03c0` | [TASK-085](context/TASK-085.md) |
+| `77b4c50b8962` | [TASK-085](context/TASK-085.md) |
+| `69f63c659d4f` | [TASK-085](context/TASK-085.md) |
+| `50eaf9ddbb4e` | [TASK-084](context/TASK-084.md) |
+| `6860dccb8d7e` | [TASK-084](context/TASK-084.md) |
+| `540e52cbf0be` | [TASK-085](context/TASK-085.md) |
+| `0552797f935c` | [TASK-084](context/TASK-084.md) |
+| `297ec818df2a` | [TASK-083](context/TASK-083.md) |
+| `b8218376d474` | [TASK-084](context/TASK-084.md) |
+| `53c0cbc540c9` | [TASK-084](context/TASK-084.md) |
+| `ce91368957d2` | [TASK-084](context/TASK-084.md) |
+| `7cca4f2215ee` | [TASK-084](context/TASK-084.md) |
+| `255ef3a87134` | [TASK-086](context/TASK-086.md) |
+| `559c4555c200` | [TASK-086](context/TASK-086.md) |
+| `3fa4c1b5d0ae` | [TASK-084](context/TASK-084.md) |
+| `0b8556aabea5` | [TASK-084](context/TASK-084.md) |
+| `4e3f3c9d441e` | [TASK-084](context/TASK-084.md) |
+| `7dd576d93af6` | [TASK-084](context/TASK-084.md) |
+| `b4b165db657f` | [TASK-084](context/TASK-084.md) |
+| `b0856bd04d58` | [TASK-084](context/TASK-084.md) |
+| `5e24b23c2a98` | [TASK-084](context/TASK-084.md) |
+| `df2a17253ccc` | [TASK-084](context/TASK-084.md) |
+| `dcb8c68324f4` | [TASK-084](context/TASK-084.md) |
+| `745180777aa5` | [TASK-084](context/TASK-084.md) |
+| `0868b5bfedcd` | [TASK-084](context/TASK-084.md) |
+| `74005eaaf25d` | [TASK-084](context/TASK-084.md) |
+| `3d818b02a76f` | [TASK-084](context/TASK-084.md) |
+| `d9b8c4b38be6` | [TASK-002](context/TASK-002.md) |
+| `2ba27fc92aa2` | [TASK-002](context/TASK-002.md) |
+| `fe4aa24bddb8` | [TASK-001](context/TASK-001.md) |
+| `5ed6d4f28326` | [TASK-002](context/TASK-002.md) |
+| `737759c5d42a` | [TASK-003](context/TASK-003.md) |
+| `169612051984` | [TASK-083](context/TASK-083.md) |
+| `513d8230a08d` | [TASK-068](context/TASK-068.md) |
+| `e7652de3cfef` | [TASK-067](context/TASK-067.md)、[TASK-068](context/TASK-068.md) |
+| `51ab6ce5eaa6` | [TASK-079](context/TASK-079.md) |
+| `24198d386765` | [TASK-079](context/TASK-079.md) |
+| `d5017d9bc95b` | [TASK-079](context/TASK-079.md) |
+| `a28d07eb8948` | [TASK-091](context/TASK-091.md) |
+| `5927c19c0942` | [TASK-091](context/TASK-091.md) |
+| `be18f9a33a12` | [TASK-091](context/TASK-091.md) |
+| `770b5a9b0f0d` | [TASK-103](context/TASK-103.md) |
+| `15c42fc5c6fb` | [TASK-103](context/TASK-103.md) |
+| `a709f66d6f30` | [TASK-111](context/TASK-111.md) |
