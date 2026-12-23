@@ -137,6 +137,22 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(live.waitForExistence(timeout: 10), web.debugDescription)
         live.tap()
         XCTAssertTrue(control("切页期间的新进度").waitForExistence(timeout: 10), web.debugDescription)
+        let liveDraft = web.textViews["继续会话"].firstMatch
+        liveDraft.tap()
+        liveDraft.typeText("draft131")
+        let stopTurn = web.buttons["停止本轮"].firstMatch
+        XCTAssertTrue(stopTurn.waitForExistence(timeout: 10))
+        stopTurn.tap()
+        XCTAssertTrue(control("模拟停止失败，请重试").waitForExistence(timeout: 10))
+        XCTAssertEqual(liveDraft.value as? String, "draft131")
+        let stopFrame = stopTurn.frame
+        stopTurn.tap()
+        let sendTurn = web.buttons["发送"].firstMatch
+        XCTAssertTrue(sendTurn.waitForExistence(timeout: 10))
+        XCTAssertFalse(stopTurn.exists)
+        XCTAssertEqual(sendTurn.frame.midX, stopFrame.midX, accuracy: 1)
+        XCTAssertEqual(sendTurn.frame.midY, stopFrame.midY, accuracy: 1)
+        XCTAssertEqual(liveDraft.value as? String, "draft131")
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
         web.buttons["关闭搜索"].firstMatch.tap()

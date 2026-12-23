@@ -1,10 +1,10 @@
 import { tr } from "@life-agent/language/locale";
 import { composerKeyDown, deliveryState, composerHints, queueKey, retryDelay, type Delivery } from "../packages/composer";
-import { TurnStop } from "../packages/composer/TurnStop";
+import { TurnButton, TurnStop, type StopAction } from "../packages/composer/TurnStop";
+import type { SessionOrigin } from "../packages/origin";
 import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
-import { ImagePlus, SendHorizontal, X } from "lucide-react";
+import { ImagePlus, X } from "lucide-react";
 import { outsideDraftKey } from "../lib/agents";
 import { drafts } from "../lib/useSessionDraft";
 import { supports } from "../lib/outsideControl";
@@ -42,15 +42,14 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision, stopHost, stale }: {
+export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision, stale }: {
   stale?: boolean;
   settingsRevision?: number;
   opened: { current: { manual: boolean; attempts: number; channel: string } };
   sequence: number;
   queued?: number;
-  session: OutsideSession;
+  session: OutsideSession & SessionOrigin;
   refreshOutside: () => Promise<void>;
-  stopHost: HTMLElement | null;
 }) {
   const c = o.control!;
   const box = forSession(outsideDraftKey(o));
@@ -178,7 +177,8 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const owner = peer && c.owner_input;
   const preciseStop = owner && !!c.turn_id;
   const active = o.state === "working" || o.state === "needs";
-  const hasDraft = !draft.pending && !draft.review && !reading && !!(input.trim() || images.length || skill);
+  const hasContent = !!(input.trim() || images.length || skill);
+  const hasDraft = !draft.pending && !draft.review && !reading && hasContent;
   const canSend = !!c.lease && !pending && !busy && hasDraft;
   const canSubmit = hasDraft && !intent && pending !== "detach" && (!busy || pending === "attach");
   const primary = owner ? "owner" : "send";
@@ -193,7 +193,15 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   const enterHint = unknown ? enterRetry ? tr("Enter 原号重试") : tr("请先处理下方回执") : tr("Enter 发送");
   const queueShortcut = active && queue && !unknown;
   const keyHint = queueShortcut ? composerHints(tr).liveKeys : enterHint + " " + tr("· Shift+Enter 换行");
-  const stop = stopHost && c.lease && active ? () => send(preciseStop ? "abort" : "interrupt") : undefined;
+  const stopAction: StopAction | undefined = !o.managedBy && c.lease && active ? {
+    kind: peer && !preciseStop ? "request" : "turn",
+    onStop: () => { cancel(); void send(preciseStop ? "abort" : "interrupt"); },
+    disabled: busy || !!pending,
+    shortcut: !intent && !waiting && !question,
+  } : undefined;
+  const sendLabel = draft.pending ? tr("发送中") : intent ? tr("等待连接") : !c.lease && !manual ? tr("连接并发送")
+    : owner ? tr("本人输入") : peer ? tr("转达") : active && !terminal ? tr("插话") : undefined;
+  const sendDisabled = !canSubmit || (manual && !c.lease) || !!unknown;
   function enqueue() {
     if (!hasDraft) return;
     if (intent) cancel();
@@ -294,9 +302,6 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     return () => clearTimeout(timer);
   }, [intent, target, input, canSend, manual, waiting, question]);
   return <div className="outside-controls" data-connection={stale ? "waiting" : c.lease ? "ready" : manual ? "off" : "waiting"}>
-    {stopHost && stop && createPortal(
-      <TurnStop kind={peer && !preciseStop ? "request" : "turn"} onStop={stop} disabled={busy || !!pending}
-        shortcut={!intent && !waiting && !question}/>, stopHost)}
     <div className="outside-actions">
       <span className="connection-label" role="status">{stale ? tr("原会话状态待更新")
         : pending === "detach" ? tr("正在断开…") : c.lease ? (acp ? tr("已恢复 agy 原会话 · ACP") : terminal ? tr("已连接 agy 原终端") : tr("原会话已连接")) : c.reconnect ? tr("连接中断，正在自动重连") : pending ? tr("连接中，可先输入") : tr("原会话未连接")}</span>
@@ -336,7 +341,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             onKeyDown={event => composerKeyDown(event, {
               submit,
               queue: active ? enqueue : undefined,
-              stop: intent ? () => cancel(tr("已取消发送")) : stop,
+              stop: intent ? () => cancel(tr("已取消发送")) : stopAction?.onStop,
             })} />
           {intent && <div className="delivery-wait" role="status">{tr("3 秒内恢复将发送 · 编辑即取消")}<button type="button" onClick={() => cancel(tr("已取消发送"))}>{tr("取消发送")}</button></div>}
           {c.lease && supports(c, "effort") && <OutsideEffort key={JSON.stringify([o.node, o.id, c.lease, c.turn_id, o.state])}
@@ -358,13 +363,17 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
               </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? tr("读取中…") : tr("技能")}</button>)}
             <span className="key-guide">{keyHint}</span>
             <div className="native-send">
-              {active && queue && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={enqueue}
+              {active && queue && hasContent && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={enqueue}
                 aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>}
-              {owner && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>{tr("转达")}</button>}
-              {!enterRetry && <button className="btn btn-primary btn-sm" disabled={!canSubmit || (manual && !c.lease) || !!unknown}><SendHorizontal size={16} />{draft.pending ? tr("发送中") : intent ? tr("等待连接") : !c.lease && !manual ? tr("连接并发送") : owner ? tr("本人输入") : peer ? tr("转达") : active && !terminal ? tr("插话") : tr("发送")}</button>}
+              {owner && hasContent && <button type="button" className="btn btn-quiet btn-sm" disabled={!canSend || !!unknown} onClick={() => send("send")}>{tr("转达")}</button>}
+              {stopAction && hasContent && !enterRetry && <button type="submit" className="btn btn-quiet btn-sm"
+                disabled={sendDisabled}>{sendLabel ?? tr("发送到原终端")}</button>}
+              {(stopAction || !enterRetry) && <TurnButton stop={stopAction} label={sendLabel}
+                showLabel={!stopAction && !!sendLabel} disabled={sendDisabled}/>}
             </div>
           </div>
         </form>}
+    {stopAction && (question || waiting) && <div className="turn-footer"><TurnStop {...stopAction}/></div>}
     {!question && (imageCancelled || imageError) && <div role="status" className={imageError ? "tl-error" : "composer-hint"}>
       {imageCancelled && tr("已取消待发。")}{imageError || tr("确认草稿后请重新发送。")}
     </div>}

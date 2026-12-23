@@ -111,13 +111,16 @@
   .app .tabbar-icon { width: 34px; }
   .app .tabbar-badge { left: 68%; top: -6px; box-shadow: 0 0 0 1.5px var(--sidebar); }
   .app :is(.home-ask, .assistant-composer, .task-detail, .native-composer) textarea { font-size: 16px; }
-  .app :is(.home-ask, .assistant-composer) .composer-send .btn-primary { min-width: 44px; min-height: 44px; }
   .app .session-tabs button, .app .session-actions { min-height: 44px; }
   :root[data-keyboard] .app { height: var(--keyboard-height, 100%); }
   :root[data-keyboard] .agent-panel { height: var(--keyboard-height, 100%); }
   :root[data-keyboard] .app .tabbar { display: none; }
   :root[data-keyboard] .app .new-session .desk-intro { display: none; }
   :root[data-keyboard] .app .new-session .first-message { margin: auto auto 0; }
+  :root[data-keyboard] .app :is(.home-ask, .assistant-composer) textarea { max-height: min(8em, var(--keyboard-height) * .18); }
+  :root[data-keyboard] .app .assistant-chat { overflow-y: auto; }
+  :root[data-keyboard] .app .assistant-chat .goal-tools { order: 1; }
+  :root[data-keyboard] .app .task-detail .task-body { padding-block: 4px; }
   .app .session-page .session-back { top: 5px; left: 2px; width: 44px; height: 44px; }
   .app .session-page .task-conversation { padding-inline: 48px 8px; }
   .app .task-conversation .thread-actions .btn { min-height: 44px; min-width: 44px; justify-content: center; }
@@ -142,8 +145,6 @@
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-title { display: contents; }
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-actions { margin-right: 146px; min-height: 44px; }
   .agent-panel:not(:has(.desk-pair)) .task-conversation .thread-meta { grid-row: 2; grid-column: 1/-1; }
-  .app .task-detail .composer-send .btn-primary { min-height: 44px; }
-  .app .task-detail .composer-send .btn-primary svg { display: none; }
   .app .task-detail .takeover small { display: none; }
   .app .assistant-head .page-title-actions .btn-primary {
     min-height: 44px; background: transparent; color: var(--text-2); border: none; box-shadow: none;
@@ -179,7 +180,7 @@
 .studio-dialog .btn-primary { min-height: 40px; padding-inline: 12px; }
 .studio-dialog .btn-quiet { min-height: 40px; padding-inline: 12px; }
 
-.app .native-composer .native-buttons button { min-height: 40px; }
+.app .native-composer :where(.native-buttons) button { min-height: 40px; }
 .app .studio-filter button { min-height: 40px; }
 .app .studio-filter select { min-height: 40px; }
 

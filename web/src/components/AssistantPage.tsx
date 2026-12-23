@@ -4,15 +4,16 @@ import { TurnUsage } from "../packages/usage";
 import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
 import { stripActions, TopicHistory, type Line, type Topic } from "../packages/topics";
-import { composerKeyDown, composerHints, queueKey, sendOnEnter } from "../packages/composer";
+import { composerKeyDown, composerHints, sendOnEnter } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
+import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
 import { MemoryContext, memoryReplies } from "../packages/memory";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, ArrowUp, Plus, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, Plus, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
@@ -427,7 +428,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
-  const { stop, button: stopButton, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
+  const { stopAction, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
   const ready = !!models.available;
   const canSend = ready && text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
@@ -531,15 +532,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
               onKeyDown={event => composerKeyDown(event, {
                 submit: () => live && !steer ? setErr(noSteer) : send(steer ? "steer" : undefined),
                 queue: live ? () => send() : undefined,
-                stop,
+                stop: stopAction?.onStop,
               })} />
             <div className="composer-send">
-              {stopButton}
-              {steer && <button type="button" className="btn btn-quiet turn-action" disabled={sending || !canSend} onClick={() => send()}
-                aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>}
-              <button className={`btn btn-primary${live ? " turn-action" : ""}`} onClick={() => send(steer ? "steer" : undefined)} aria-disabled={sending} disabled={!sending && !canSend} aria-label={steer ? tr("立即插话") : live ? tr("排到下一轮") : tr("发送")} title={newGoal ? tr("启动目标") : steer ? tr("立即插话（Enter）") : live ? tr("排到下一轮（{0}）", queueKey) : tr("发送")}>
-                {steer ? tr("插话") : live ? tr("排队") : <ArrowUp size={18} />}
-              </button>
+              {live && !!text.trim() && <TurnOptions disabled={sending || !canSend}
+                onQueue={() => send()} onSteer={steer ? () => send("steer") : undefined}/>}
+              {(!live || stopAction) && <TurnButton stop={stopAction} pending={sending} disabled={!sending && !canSend}
+                title={newGoal ? tr("启动目标") : undefined} onSend={() => send()}/>}
             </div>
             {err && <span className="composer-err" role="alert">{err}</span>}
             {sending && <span className="assistant-models" role="status">{tr("正在发送给小刺…")}</span>}

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { TurnStop } from "../packages/composer/TurnStop";
 import { api } from "../api";
 import { isLive, taskStopKind } from "../lib/task";
 import type { Task } from "../types";
@@ -20,6 +19,5 @@ export function useAssistantStop(task: Task | null | undefined, busy: boolean, r
       refresh();
     }
   };
-  const button = <TurnStop compact kind={taskStopKind(task)} onStop={stop} disabled={busy || stopping}/>;
-  return { stop, button, stopping };
+  return { stopAction: { kind: taskStopKind(task), onStop: stop, disabled: busy || stopping }, stopping };
 }

@@ -59,6 +59,8 @@
 .assistant-examples span { flex: 1; }
 .composer.assistant-composer { width: min(760px, 100% - 40px); margin: 0 auto 18px; }
 .assistant-composer textarea { min-width: 0; padding: 7px 0; line-height: 22px; }
+/* Let the actions wrap before a draft is squeezed into a few letters. */
+:is(.home-ask, .assistant-composer) textarea { flex-basis: 9em; }
 .chat { gap: 20px; }
 .chat-row.is-user .chat-bubble { color: white; background: var(--theme-ink, #604431); padding: 11px 16px; }
 .chat-queued { color: inherit; }
@@ -85,7 +87,7 @@
 .session-page .tl-text { line-height: 1.75; }
 .session-page .tl-user .bubble { background: var(--theme-ink, #604431); color: white; padding: 10px 15px; border-radius: 15px 15px 4px 15px; }
 .session-page .task-detail > :is(.composer, .outside-foot, .run-bar, .takeover),
-.session-page .outside-controls > :is(.outside-actions, .native-composer, .outside-question, .outside-foot, .tl-error, .composer-hint) {
+.session-page .outside-controls > :is(.outside-actions, .native-composer, .outside-question, .outside-foot, .turn-footer, .tl-error, .composer-hint) {
   margin-inline: var(--gutter);
 }
 .session-page .composer {
@@ -93,7 +95,6 @@
   box-shadow: 0 4px 15px #50331808, 0 1px 3px #50331806;
 }
 .session-page .composer textarea { min-width: 0; font-size: 15px; line-height: 1.55; }
-.session-page .native-composer .btn-primary { border-radius: 9px; height: 32px; }
 .session-page .outside-actions { color: var(--muted); }
 @container (max-width: 600px) {
   .session-page .task-detail { --gutter: 14px; }

@@ -12,6 +12,27 @@ async function server(t) {
   return v;
 }
 
+test("发送和停止共用一个主按钮，停止不提交表单，也不继承空草稿的禁用状态", async t => {
+  const v = await server(t);
+  const { TurnButton } = await v.ssrLoadModule("/src/packages/composer/TurnStop.tsx");
+  const render = props => renderToStaticMarkup(createElement(TurnButton, props));
+  assert.match(render({}), /type="submit".*aria-label="发送"/);
+  assert.match(render({ onSend() {} }), /type="button".*aria-label="发送"/);
+  for (const [kind, name] of Object.entries({turn:"停止本轮", queue:"取消排队", wait:"停止等待", request:"请求停止"})) {
+    const stop = { kind, onStop() {} };
+    const html = render({ stop, disabled: true });
+    assert.equal(html.match(/<button/g)?.length, 1);
+    assert.match(html, /type="button"/);
+    assert.ok(html.includes(`aria-label="${name}"`));
+    assert.doesNotMatch(html, /发送|disabled|type="submit"/);
+    assert.match(html, /aria-keyshortcuts="Escape"/);
+    if (kind !== "turn") assert.ok(html.includes(">" + name + "<"));
+    const waiting = render({ stop: { ...stop, disabled: true, shortcut: false } });
+    assert.match(waiting, /disabled=""/);
+    assert.doesNotMatch(waiting, /Escape|Esc/);
+  }
+});
+
 test("五个工具入口的草稿都能从普通入口找回，列表不暴露正文或本机目录", async t => {
   const v = await server(t);
   const { drafts } = await v.ssrLoadModule("/src/lib/useSessionDraft.ts");

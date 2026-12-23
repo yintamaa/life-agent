@@ -381,7 +381,7 @@ Hub 每 5 分钟后台查询已授权工具的账号周期。普通任务、小�
 
 ## 5. 实现要点与已知限制
 
-[停止本轮](../tasks/context/TASK-131.md)由当前执行方处理。工作台任务按任务 ID 提交 `POST /api/tasks/{id}/cancel`，独立原窗口通过已有连接提交 `interrupt` 或经校验的 Claude `abort`。前端共用一个停止按钮，失败后保留原目标和草稿，不向另一条通道补发。普通会话停止后待发保留给用户取回，小刺主会话和原窗口各自沿用原有队列规则。
+[停止本轮](../tasks/context/TASK-131.md)由当前执行方处理。工作台任务按任务 ID 提交 `POST /api/tasks/{id}/cancel`，独立原窗口通过已有连接提交 `interrupt` 或经校验的 Claude `abort`。执行时发送键原位变为停止，停止键不提交表单。有草稿时另显示本轮支持的插话、排队等操作。缺少输入框时，已授权的停止操作放在详情底部。失败后保留原目标和草稿，不向另一条通道补发。普通会话停止后待发保留给用户取回，小刺主会话和原窗口各自沿用原有队列规则。
 
 普通会话详情通过 `GET /api/tasks/{id}` 的 `controls` 判断可用操作。`POST /api/tasks/{id}/action` 的 `mode` 为 `steer`、`queue` 或 `withdraw`。插话提交当前票据，复用本机节点 `InputTicket` 和 `Steer`，不自动降级。普通 Codex 走 app-server，Claude Code 走 stream-json，默认沿用各自权限。小刺、团队、工作流、交付与只读任务保留各自入口。
 

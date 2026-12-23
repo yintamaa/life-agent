@@ -65,7 +65,6 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     try { await Promise.all([refreshOutside(), refreshTranscript(key)]); }
     finally { setRetrying(false); }
   }
-  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   // Keep the header after the session ends.
   const [last, setLast] = useState<OutsideSession | undefined>(session);
   useEffect(() => { if (session) setLast(session); }, [session]);
@@ -140,7 +139,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
             <span className="task-chip">{node}</span>
           </span>
         </div>
-        <div className="thread-actions" ref={setActions}>
+        <div className="thread-actions">
           {owner && <button type="button" className="btn btn-ghost" onClick={() => onOpen(owner)}>{tr("查看任务")}</button>}
         </div>
       </header>
@@ -173,7 +172,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           {o.turn_at && <span className="run-bar-time">{tr("已运行")} {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {showControls && <OutsideControl stopHost={owner ? null : actions} stale={hubUnavailable || failed}
+      {showControls && <OutsideControl stale={hubUnavailable || failed}
         settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
       {hubUnavailable ? null

@@ -40,7 +40,7 @@
 
 **任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、工具和原生会话 ID 匹配。`managedBy` 仅指向唯一执行中或等待审批的任务。宿主在原窗口保留处理审批的能力，遇到 `managedBy` 时提供任务链接，并让该任务负责停止。`all` 也会过滤有唯一执行方的重复记录。
 
-**停止本轮**从 `web/src/packages/composer/TurnStop` 导入 `TurnStop`，依赖 React、lucide-react 和包内样式。宿主根据目标选 `turn`、`request`、`wait` 或 `queue`，用 `<TurnStop kind="turn" onStop={stop} disabled={busy}/>` 渲染，可传 `compact` 显示带无障碍名称的方块。宿主负责权限、目标校验、请求和回执，把同一个回调交给 `composerKeyDown`。Esc 暂时另有用途或没有输入框时传 `shortcut={false}`。
+**发送与停止**从 `web/src/packages/composer/TurnStop` 导入 `TurnButton`、`TurnOptions` 和 `TurnStop`，依赖 React、lucide-react、语言包和包内样式。用 `<TurnButton onSend={send} disabled={!draft} stop={live ? { kind: "turn", onStop: stop, disabled: busy } : undefined}/>` 在原位切换。省略 `onSend` 时，发送使用所在表单，停止始终是独立按钮。运行中有草稿可在前面加 `<TurnOptions onQueue={queue} onSteer={steer}/>`。没有输入框时可用 `<TurnStop kind="turn" onStop={stop} shortcut={false}/>`。宿主负责权限、目标校验、请求和回执，按真实能力选 `turn`、`request`、`wait` 或 `queue`。把停止回调交给 `composerKeyDown`，Esc 暂时另有用途时设置 `shortcut: false`。
 
 自动提交任务时传 `automatic: true`。详情、父任务的子项和无来源参数的列表保留原始触发标记。团队继承发起来源，常驻会话按最近一次派活更新，普通续聊沿用原来源。`origin=manual|automatic|approvals` 返回面向会话列表的 `automatic`，由触发标记、非空父任务编号或 `sub`、`note` 角色共同判断。分类在限量前完成，审批查询跨来源。旧 Hub 若按原始标记分流，客户端合并两路再归类，超出旧限量的记录仍需升级 Hub。列表标记不用于调度或授权。见[会话查找](session-finding.md)。
 

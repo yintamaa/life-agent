@@ -1,10 +1,13 @@
-.btn.turn-stop { min-height: 40px; }
-.composer-stop {
-  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
-  background: var(--surface-2); color: var(--text);
+/* Keep the last target the same size when the turn starts or finishes. */
+.btn.btn-primary.turn-button {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 40px; height: 40px; min-height: 40px; border-radius: 50%; padding: 0;
+  background: var(--accent); color: var(--surface);
 }
-.composer-stop:hover { background: var(--accent-soft); }
-.composer-stop:disabled { opacity: .45; cursor: not-allowed; }
+.btn.btn-primary.turn-button.has-label {
+  width: auto; padding-inline: 12px; gap: 8px; border-radius: 12px; white-space: nowrap;
+}
+.turn-button svg { flex: none; }
 @media (max-width: 760px), (pointer: coarse) {
-  .btn.turn-stop, .composer-stop { min-width: 44px; height: 44px; }
+  .btn.btn-primary.turn-button { width: 44px; height: 44px; min-height: 44px; }
 }

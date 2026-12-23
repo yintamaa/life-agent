@@ -5,13 +5,14 @@ import { ActivityDrawer, Overview, DeskActions } from "../packages/desk";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
-import { composerKeyDown, composerHints, queueKey } from "../packages/composer";
+import { composerKeyDown, composerHints } from "../packages/composer";
+import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { useAssistantStop } from "./useAssistantStop";
 import { AppearancePicker } from "../packages/appearance";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import { dailySummary, prepareDraft, type Brief, type Item } from "../packages/priority";
-import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUp, ArrowUpRight, Plus, Sun, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
+import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUpRight, Plus, Sun, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
@@ -215,38 +216,36 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
     !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!assistant?.ticket;
-  const { stop, button: stopButton, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
-  const queueButton = useRef<HTMLButtonElement>(null);
+  const { stopAction, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
+  const askForm = useRef<HTMLFormElement>(null);
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
+  const canAsk = !!ask.trim() && !asking && !stopping && !models.incomplete;
+  const submitAsk = (mode?: "steer") => {
+    const form = askForm.current;
+    if (!form || !canAsk || pending) return;
+    void submission.run(() => models.send(ask.trim(), mode), () => {
+      setAsk("");
+      if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
+        submission.dismiss();
+        onNavigate("xiaoci?topic=current");
+      }
+    });
+  };
+  const submitCurrent = () => live && !steer ? setNote(noSteer) : submitAsk(steer ? "steer" : undefined);
   const composer = agentOff || onboarding ? null : (
-    <form className="home-ask" onSubmit={(e) => {
-      e.preventDefault();
-      const t = ask.trim();
-      if (!t || pending || asking || stopping || models.incomplete) return;
-      const form = e.currentTarget;
-      const queued = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "queue";
-      void submission.run(() => models.send(t, steer && !queued ? "steer" : undefined), () => {
-        setAsk("");
-        if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
-          submission.dismiss();
-          onNavigate("xiaoci?topic=current");
-        }
-      });
-    }}>
+    <form className="home-ask" ref={askForm} onSubmit={e => { e.preventDefault(); submitCurrent(); }}>
       <Sparkles size={19} className="ask-spark" aria-hidden />
       <textarea rows={1} title={steer ? liveKeys : live ? queueKeys : idleKeys}
         onKeyDown={event => composerKeyDown(event, {
-          submit: () => live && !steer ? setNote(noSteer) : event.currentTarget.form?.requestSubmit(),
-          queue: live ? () => event.currentTarget.form?.requestSubmit(queueButton.current ?? undefined) : undefined,
-          stop,
+          submit: submitCurrent,
+          queue: live ? () => submitAsk() : undefined,
+          stop: stopAction?.onStop,
         })} value={ask} readOnly={pending}
         onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder={steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : assistant?.can_start_topic ? tr("和小刺开始新话题…") : assistant?.main ? tr("继续小刺当前对话…") : tr("今天想让小刺做点什么？")} aria-label={tr("让小刺去办")} />
       <div className="composer-send">
-        {stopButton}
-        {steer && <button className="btn btn-quiet turn-action" ref={queueButton} type="submit" value="queue" disabled={pending || !ask.trim() || asking || stopping || models.incomplete} aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>}
-        <button className={`btn btn-primary${live ? " turn-action" : ""}`} aria-disabled={pending} disabled={!pending && (!ask.trim() || asking || stopping || models.incomplete)} aria-label={steer ? tr("立即插话") : live ? tr("排到下一轮") : tr("交给小刺")}>
-          {steer ? tr("插话") : live ? tr("排队") : <ArrowUp size={19} strokeWidth={2.2}/>}
-        </button>
+        {live && !!ask.trim() && <TurnOptions disabled={pending || !canAsk}
+          onQueue={() => submitAsk()} onSteer={steer ? submitCurrent : undefined}/>}
+        {(!live || stopAction) && <TurnButton stop={stopAction} pending={pending} disabled={!pending && !canAsk} label={tr("交给小刺")}/>}
       </div>
       {models.picker}
     </form>

@@ -1,6 +1,6 @@
 import { tr } from "@life-agent/language/locale";
-import { browserAction, composerKeyDown, composerHints, queueKey, deliveryState, type Delivery } from "../packages/composer";
-import { TurnStop } from "../packages/composer/TurnStop";
+import { browserAction, composerKeyDown, composerHints, deliveryState, type Delivery } from "../packages/composer";
+import { TurnButton, TurnOptions, TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { effortName, EffortPicker } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
@@ -10,7 +10,7 @@ import { Contribute, TurnMemory } from "./Knowledge";
 import { MemoryContext, memoryReplies } from "../packages/memory";
 import { TurnUsage } from "../packages/usage";
 import {
-  ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, CornerDownLeft, FileText, Reply, SendHorizontal, ShieldAlert,
+  ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, FileText, Reply, SendHorizontal, ShieldAlert,
   ShieldCheck, ShieldX, Terminal, Users, Wrench, X,
 } from "lucide-react";
 import { TeamPanel } from "./TeamPanel";
@@ -358,7 +358,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const confirmClose = useConfirmation();
   const [deferred, defer] = useState<Delivery>();
   const pending = task?.controls?.pending;
-  const ticket = task?.controls?.ticket;
+  const canQueue = task?.status === "running" || task?.status === "queued";
+  const ticket = canQueue ? task.controls?.ticket : undefined;
   const [revision, refresh] = useState(0);
   const [actionErr, setActionErr] = useState("");
   const [copied, setCopied] = useState(false);
@@ -397,7 +398,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const submit = (steer = false) => {
     const t = input.trim();
     if (!detail || !t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
-    if (task.status === "running" || task.status === "queued") {
+    if (canQueue) {
       if (task.controls?.queue) {
         if (!steer && pending) {
           setActionErr(tr("已有待发消息，请先撤回或等待发送。"));
@@ -449,12 +450,16 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
     !task.session_id && canContinue(task.status);
   const live = isLive(task.status);
-  const canQueue = task.status === "running" || task.status === "queued";
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
+  const delivery = task.id.startsWith("delivery-");
   const stop = () => {
-    if (!busy && live) void act(() => api.taskCancel(task.id));
+    if (busy || !live) return;
+    // A local wait must never send the draft when cancellation settles.
+    defer(undefined);
+    void act(() => api.taskCancel(task.id));
   };
+  const stopAction = live ? { kind: taskStopKind(task), onStop: stop, disabled: busy, shortcut: !deferred && !delivery } : undefined;
 
   return (
     <section className="task-detail" aria-label={task.title}>
@@ -471,8 +476,6 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           </span>
         </div>
         <div className="thread-actions">
-          {live && <TurnStop kind={taskStopKind(task)} onStop={stop} disabled={busy}
-            shortcut={!deferred && !task.id.startsWith("delivery-")}/>}
           {canContinue(task.status) && (
             <button className="btn btn-quiet task-close" aria-label={tr("关闭任务")} title={tr("关闭任务")} disabled={busy} onClick={confirmClose.show}><Ban size={16} /><span>{tr("关闭任务")}</span></button>
           )}
@@ -521,7 +524,11 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
       </div>
 
       {isLive(task.status) && <RunningBar task={task} />}
-      {task.id.startsWith("delivery-") ? <div className="composer">{tr("交付步骤只供查阅。需要修改时请在 Meego 交付页退回。")}</div> : <div className="composer task-composer">
+      {delivery ? <div className="composer turn-footer">
+        <span>{tr("交付步骤只供查阅。需要修改时请在 Meego 交付页退回。")}</span>
+        {submission.error && <span role="alert" className="composer-err">{submission.error}</span>}
+        {stopAction && <TurnStop {...stopAction}/>}
+      </div> : <div className="composer task-composer">
         {pending && <div className="delivery-wait" role="status">
           <span className="pending-text">{pending.error || tr("已排到下一轮，可离开此页")} · {pending.text}</span>
           <button disabled={busy} onClick={() => act(async () => {
@@ -554,13 +561,13 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           {deferred ? <div role="status" className="delivery-wait">{tr("此任务仅支持留在页面等待，离开将取消待发")}<button onClick={() => defer(undefined)}>{tr("取消发送")}</button></div> :
             <>{enabled && <EffortPicker settingsHref={reasoningSettings} catalog={catalog} model={task.team?.selection?.model || task.model} value={effort}
               disabled={busy} retry={retry} onChange={level => { submission.dismiss(); setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
-            <span className="key-guide">{keys}</span>
-            <div className="composer-send">
-              {ticket && <button className="btn btn-quiet" aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)} disabled={busy || !input.trim() || !!pending} onClick={() => submit()}>{tr("排队")}</button>}
-              <button className="btn btn-primary" disabled={!input.trim() || busy || task.status === "done" || task.status === "waiting_approval" || (!ticket && !!pending && live)} onClick={() => submit(!!ticket)}>
-                {ticket ? tr("插话") : canQueue ? tr("排队") : tr("发送")}{(!canQueue || ticket) && <CornerDownLeft size={15} />}
-              </button>
-            </div></>}
+            <span className="key-guide">{keys}</span></>}
+          <div className="composer-send">
+            {!deferred && canQueue && !!input.trim() && <TurnOptions disabled={busy} queueDisabled={!!pending}
+              onQueue={() => submit()} onSteer={ticket ? () => submit(true) : undefined}/>}
+            <TurnButton stop={stopAction} disabled={busy || !input.trim() || task.status === "done" || !!deferred}
+              onSend={() => submit()}/>
+          </div>
         </div>}
       </div>}
     </section>

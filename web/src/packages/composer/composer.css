@@ -18,15 +18,14 @@
 .delivery-wait { flex: 1; padding: 5px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 13px; }
 .delivery-wait button { min-height: 32px; color: var(--accent); font-weight: 600; }
 .delivery-wait .pending-text { flex: 1; min-width: 8em; max-height: 4.8em; overflow: auto; overflow-wrap: anywhere; }
-.task-composer .delivery-wait button, .task-composer .composer-toolbar .btn { min-height: 44px; }
+.task-composer .delivery-wait button { min-height: 44px; }
 .key-guide { font-size: 12px; color: var(--text-2); }
-.composer-send { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.composer-send .btn.turn-action { width: auto; border-radius: 12px; padding-inline: 12px; white-space: nowrap; }
+.composer-send { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.composer-send .btn.turn-action { width: auto; min-height: 40px; border-radius: 12px; padding-inline: 10px; white-space: nowrap; }
+.turn-footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.turn-footer > span:first-child { flex: 1 1 12em; }
+.turn-footer .composer-err { overflow-wrap: anywhere; }
 .assistant-composer .composer-err { flex-basis: 100%; }
-.task-detail .composer-toolbar .btn-primary, .task-detail .native-composer .btn-primary {
-  min-height: 38px; padding: 0 16px; border-radius: 12px; margin-left: auto;
-}
-.task-detail .composer-toolbar .btn-primary { flex-direction: row-reverse; }
 .task-detail .native-buttons, .task-detail .composer-toolbar { border-top: 1px solid var(--border); padding-top: 10px; }
 .task-detail .native-buttons .key-guide { margin-inline: 6px auto; }
 .task-detail .native-buttons .icon-btn { width: 36px; height: 36px; background: var(--surface-2); border-radius: 10px; }
@@ -44,10 +43,12 @@
   .task-detail :is(.task-composer, .native-composer) { padding: 12px; gap: 8px; }
   .task-detail :is(.task-composer, .native-composer) textarea { font-size: 16px; min-height: 44px; }
   .task-detail .native-send { gap: 4px; }
-  .task-detail .native-send .btn { padding-inline: 9px; }
+  .task-detail .native-send .btn-quiet { padding-inline: 9px; }
 }
 @media (max-width: 640px) {
   .assistant-dispatch .key-guide { display: none; }
+}
+@media (max-width: 760px), (pointer: coarse) {
   .composer-send .btn.turn-action, .task-detail .native-send .btn { min-width: 44px; min-height: 44px; }
   .composer-send .btn.turn-action { padding-inline: 8px; }
 }

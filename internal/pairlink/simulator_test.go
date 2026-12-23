@@ -132,15 +132,36 @@ func TestPhoneSimulator(t *testing.T) {
 	// A cold Xcode runner can spend more than 15 minutes installing its
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
-	var quotaReads, undos, restores, retries, initialReads atomic.Uint32
+	var quotaReads, undos, restores, retries, initialReads, stops atomic.Uint32
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
 	var progressed, imageFailed, interruptedStream atomic.Bool
 	var restarts atomic.Uint32
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
-		// Allow only undo and restoration in this temporary database. Fail before the first
-		// dispatch to verify the native POST bridge and explicit retry.
+		// Only the disposable live fixture can stop. There is no executor.
+		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/live/cancel" {
+			switch stops.Add(1) {
+			case 1:
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"error":"模拟停止失败，请重试"}`)
+			case 2:
+				status := store.TaskCanceled
+				if err := db.UpdateTask(ctx, "live", store.TaskPatch{Status: &status}); err != nil {
+					t.Error(err)
+					http.Error(w, "update failed", http.StatusInternalServerError)
+					return
+				}
+				app.Notify("tasks")
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				t.Error("duplicate stop")
+				http.Error(w, "duplicate stop", http.StatusConflict)
+			}
+			return
+		}
+		// Fail the first undo and restoration before dispatch to verify explicit retry.
 		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/knowledge/undo" {
 			if undos.Add(1) == 1 {
 				w.Header().Set("Content-Type", "application/json")
