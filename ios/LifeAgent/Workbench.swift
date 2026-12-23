@@ -54,6 +54,18 @@ private struct WorkbenchScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Keep the notification's close button anchored while the
+            // loading row disappears or a connection check completes.
+            if let banner = session.banner {
+                HStack {
+                    Text(banner).lineLimit(2).font(.subheadline)
+                    Spacer()
+                    Button { session.banner = nil } label: {
+                        Text("关闭").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("workbench-notice-close")
+                }.padding(.horizontal, 12).background(.thinMaterial)
+            }
             // Native recovery must be available even before WebKit gets HTML.
             if session.error == nil && (session.loading && !session.menuReady || disconnected) {
                 HStack {
@@ -72,13 +84,6 @@ private struct WorkbenchScreen: View {
                 }.padding(.horizontal, 16).frame(minHeight: 44)
             }
 
-            if let banner = session.banner {
-                HStack {
-                    Text(banner).lineLimit(2).font(.subheadline)
-                    Spacer()
-                    Button("关闭") { session.banner = nil }
-                }.padding(12).background(.thinMaterial)
-            }
             ZStack {
                 WorkbenchWebView(session: session)
                     .opacity(session.error == nil ? 1 : 0)

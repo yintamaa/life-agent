@@ -71,7 +71,10 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(web.waitForExistence(timeout: 40), app.debugDescription)
         let notice = app.staticTexts["模拟器收到了新消息"]
         XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
-        app.buttons["关闭"].firstMatch.tap()
+        let closeNotice = app.buttons["workbench-notice-close"]
+        XCTAssertTrue(closeNotice.waitForExistence(timeout: 5), app.debugDescription)
+        closeNotice.tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 10), app.debugDescription)
         let overview = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "运行概览")).firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 20), web.debugDescription)
         overview.tap()
@@ -282,6 +285,7 @@ final class PairingTests: XCTestCase {
         app.launch()
         let switchHub = app.buttons["切换 Hub"]
         XCTAssertTrue(switchHub.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["手机设置"].isHittable, app.debugDescription)
         switchHub.tap()
         let keepHub = app.buttons["保留当前连接"]
         XCTAssertTrue(keepHub.waitForExistence(timeout: 10), app.debugDescription)
