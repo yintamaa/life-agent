@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-162.md) | Android 断线换机、Web 原窗口状态和双端选路检查通过，待正式升级与手机跨网验证 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
 | TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 本机 Hub 已切换，原配对保留，Android 0.6.1 正式升级通过，待真机跨网 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 已在主内容区打开，正式服务 DOM 与三端 CI 通过，保留 Chrome 实屏核对项 |

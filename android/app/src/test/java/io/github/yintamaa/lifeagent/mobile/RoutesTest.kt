@@ -123,6 +123,27 @@ class RoutesTest {
         assertTrue(fallback.guidance().contains("正在使用公网中继"))
     }
 
+    @Test fun tailscalePreferenceOnlyReordersVerifiedRoutes() {
+        fun report(tail: Reach, lan: Reach = Reach.ONLINE) = LinkReport(listOf(
+            PathCheck(Link.LAN, lan), PathCheck(Link.TAILSCALE, tail), PathCheck(Link.RELAY, Reach.MISSING)
+        ), 1, preferTailscale = true)
+        val both = report(Reach.ONLINE)
+        assertTrue(both.hasTailscale)
+        assertEquals(Link.TAILSCALE, both.requireActive())
+        assertTrue(both.describe().contains("Tailscale   使用中"))
+        assertTrue(both.guidance().contains("已通过 Tailscale"))
+        assertEquals(Link.LAN, both.copy(preferTailscale = false).active)
+        assertTrue(report(Reach.OFFLINE).guidance().contains("已改用局域网"))
+        assertEquals(Link.LAN, report(Reach.IDENTITY).active)
+        assertTrue(report(Reach.IDENTITY).guidance().contains("身份不符"))
+        assertNull(report(Reach.IDENTITY, Reach.OFFLINE).active)
+        assertNull(report(Reach.ONLINE, Reach.REVOKED).active)
+        assertNull(both.authorizationLost().active)
+        assertFalse(report(Reach.MISSING).hasTailscale)
+        assertTrue(report(Reach.MISSING, Reach.OFFLINE).guidance().contains("还没有 Tailscale 地址"))
+        assertTrue(report(Reach.OFFLINE, Reach.OFFLINE).guidance().contains("同一 Tailscale 网络"))
+    }
+
     @Test fun roamingKeepsTheOutboxGenerationUntilTheHubIdentityChanges() {
         val old = Hub(paths.lan, "token", 7, pin)
         assertEquals(7, old.generationFor(paths.tailscale, pin))

@@ -280,6 +280,13 @@ final class PairingTests: XCTestCase {
         app.buttons["立即检测"].tap()
         app.terminate()
         app.launch()
+        let switchHub = app.buttons["切换 Hub"]
+        XCTAssertTrue(switchHub.waitForExistence(timeout: 15), app.debugDescription)
+        switchHub.tap()
+        let keepHub = app.buttons["保留当前连接"]
+        XCTAssertTrue(keepHub.waitForExistence(timeout: 10), app.debugDescription)
+        if !keepHub.isHittable { app.swipeUp() }
+        keepHub.tap()
         XCTAssertTrue(app.webViews.buttons["消息"].waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(resume.waitForExistence(timeout: 15), web.debugDescription)
         resume.tap()

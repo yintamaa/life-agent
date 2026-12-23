@@ -36,6 +36,10 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var content: LinearLayout
     private lateinit var legacyActions: LinearLayout
+    private lateinit var connectionActions: LinearLayout
+    private lateinit var connectionLabel: TextView
+    private var opening = false
+    private var workspaceOffline = false
     private var menuReady = false
     private var dark = false
     private lateinit var defaultAgent: String
@@ -45,6 +49,15 @@ class MainActivity : Activity() {
     private var loadedHub: Hub? = null
     private var foreground = false
     private var failedAt = 0L
+    // Consult the last completed probe only. Never block the main thread
+    // behind a network attempt, and never reload a live editor on a blip.
+    private val checkConnection = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            updateConnectionActions()
+            content.postDelayed(this, 1000)
+        }
+    }
     // Only a failed top-level page may be loaded again. A network change
     // must not replace an already loaded workbench or re-submit an action.
     private val recover = object : Runnable {
@@ -123,13 +136,17 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 menuReady = false
+                opening = true
                 legacyActions.visibility = View.GONE
+                updateConnectionActions()
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 if (!menuReady && issue == null && sameOrigin(Uri.parse(url.orEmpty()))) {
                     legacyActions.visibility = View.VISIBLE
                 }
+                opening = false
+                updateConnectionActions()
                 if (resetHistory && sameOrigin(Uri.parse(url.orEmpty()))) {
                     view.clearHistory()
                     resetHistory = false
@@ -150,6 +167,26 @@ class MainActivity : Activity() {
             visibility = View.GONE
             addView(errorContent)
         }
+        connectionActions = LinearLayout(this).apply {
+            visibility = View.GONE
+            gravity = Gravity.CENTER_VERTICAL
+            val unit = resources.displayMetrics.density
+            connectionLabel = TextView(context).apply {
+                textSize = 14f
+                setPadding((12 * unit).toInt(), 0, 0, 0)
+            }
+            addView(connectionLabel, LinearLayout.LayoutParams(0, -2, 1f))
+            fun action(label: String, run: () -> Unit) {
+                addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = label
+                    isAllCaps = false
+                    minHeight = (48 * unit).toInt()
+                    setOnClickListener { run() }
+                })
+            }
+            action("手机设置", ::openSettings)
+            action("切换 Hub", ::switchHub)
+        }
         legacyActions = LinearLayout(this).apply {
             visibility = View.GONE
             fun action(label: String, run: () -> Unit) {
@@ -164,6 +201,7 @@ class MainActivity : Activity() {
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(connectionActions)
             addView(legacyActions)
             addView(FrameLayout(context).apply {
                 addView(web)
@@ -195,11 +233,13 @@ class MainActivity : Activity() {
         // after a 401 page), not only the address.
         if (loadedHub != prefs.hub) load("")
         HubService.start(this)
+        content.post(checkConnection)
         if (issue == ConnectionIssue.UNREACHABLE) web.post(recover)
     }
 
     override fun onPause() {
         foreground = false
+        content.removeCallbacks(checkConnection)
         web.removeCallbacks(recover)
         super.onPause()
     }
@@ -232,10 +272,18 @@ class MainActivity : Activity() {
                     if (loadedHub == hub && prefs.hub == hub && issue == null) {
                         menuReady = true
                         legacyActions.visibility = View.GONE
+                        updateConnectionActions()
                         applyAppearance(dark)
+                    }
+                }, { offline ->
+                    if (loadedHub == hub && prefs.hub == hub && issue == null) {
+                        if (offline && !workspaceOffline) HubService.start(this, HubService.ACTION_CHECK)
+                        workspaceOffline = offline
+                        updateConnectionActions()
                     }
                 }) { code ->
                     if (prefs.hub == hub && loadedHub == hub) {
+                        if (code == 401) Status.rejected = hub
                         showError(ConnectionIssue.fromResponse(code, issue))
                     }
                 }
@@ -246,10 +294,15 @@ class MainActivity : Activity() {
                 paired = bridge
             } else applyTokenCookie(prefs)
             web.settings.userAgentString = if (paired == null) defaultAgent else
-                "$defaultAgent LifeAgentMenu/1 LifeAgentDraft/${prefs.draftGeneration}"
+                "$defaultAgent LifeAgentMenu/1 LifeAgentRecovery/1 LifeAgentDraft/${prefs.draftGeneration}"
             loadedHub = hub
         }
         issue = null
+        opening = true
+        workspaceOffline = false
+        menuReady = false
+        legacyActions.visibility = View.GONE
+        updateConnectionActions()
         errorView.visibility = View.GONE
         web.visibility = View.VISIBLE
         val hash = route.trimStart('/').takeIf { it.startsWith("#/") }.orEmpty()
@@ -285,6 +338,31 @@ class MainActivity : Activity() {
         return u.scheme == base.scheme && u.host == base.host && u.port == base.port
     }
 
+    private fun updateConnectionActions() {
+        val hub = loadedHub
+        val report = if (hub != null && hub.pin.isNotEmpty() && hub == prefs.hub) Connections.report(hub) else null
+        if (report?.revoked == true && issue != ConnectionIssue.REVOKED) {
+            showError(ConnectionIssue.REVOKED)
+            return
+        }
+        val waiting = opening && !menuReady
+        val disconnected = workspaceOffline || (report != null && report.at > 0 && report.active == null)
+        val show = issue == null && (waiting || disconnected)
+        if (show) {
+            val label = if (disconnected) "正在重连…" else "正在连接…"
+            if (connectionLabel.text != label) connectionLabel.text = label
+        }
+        connectionActions.visibility = if (show) View.VISIBLE else View.GONE
+        if (issue == null && !menuReady && !opening) {
+            legacyActions.visibility = if (show) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun switchHub() {
+        startActivity(Intent(this, WelcomeActivity::class.java)
+            .putExtra(WelcomeActivity.EXTRA_REVOKED, issue == ConnectionIssue.REVOKED))
+    }
+
     private fun showError(problem: ConnectionIssue) {
         if (issue == problem || isFinishing || isDestroyed) return
         issue = problem
@@ -294,6 +372,7 @@ class MainActivity : Activity() {
             if (foreground) web.postDelayed(recover, 2000)
         }
         val night = dark
+        connectionActions.visibility = View.GONE
         legacyActions.visibility = View.GONE
         applyAppearance(night)
         val paper = Color.parseColor(if (night) "#211C23" else "#FFF8EE")
@@ -333,10 +412,7 @@ class MainActivity : Activity() {
                 load(currentRoute())
             }
             if (prefs.hub.pin.isNotEmpty()) action("查看连接状态", false) { openSettings() }
-            if (problem.pair) action("重新配对", !problem.retry) {
-                startActivity(Intent(context, WelcomeActivity::class.java)
-                    .putExtra(WelcomeActivity.EXTRA_REVOKED, problem == ConnectionIssue.REVOKED))
-            }
+            if (problem.pair) action(if (problem.retry) "切换 Hub" else "重新配对", !problem.retry, ::switchHub)
             if (prefs.hub.pin.isEmpty()) action("手机设置", false) { openSettings() }
             action(updateLabel, false) { checkUpdates(night) }
         }
@@ -355,6 +431,9 @@ class MainActivity : Activity() {
         val color = Color.parseColor(if (dark) "#1C1916" else "#FCFAF7")
         content.setBackgroundColor(color)
         web.setBackgroundColor(color)
+        for (i in 0 until connectionActions.childCount) {
+            (connectionActions.getChildAt(i) as TextView).setTextColor(Color.parseColor(if (dark) "#EEE8E1" else "#5F554C"))
+        }
         for (i in 0 until legacyActions.childCount) {
             (legacyActions.getChildAt(i) as Button).setTextColor(Color.parseColor(if (dark) "#EEE8E1" else "#5F554C"))
         }

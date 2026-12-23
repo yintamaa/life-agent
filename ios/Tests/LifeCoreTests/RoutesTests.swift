@@ -83,6 +83,28 @@ final class RoutesTests: XCTestCase {
         client.close()
     }
 
+    func testTailscalePreferenceOnlyReordersVerifiedRoutes() {
+        func report(_ tail: Reach, lan: Reach = .online) -> LinkReport {
+            LinkReport(checks: [PathCheck(path: .lan, state: lan), PathCheck(path: .tailscale, state: tail),
+                                PathCheck(path: .relay, state: .missing)], at: Date(), preferTailscale: true)
+        }
+        var both = report(.online)
+        XCTAssertTrue(both.hasTailscale)
+        XCTAssertEqual(both.active, .tailscale)
+        XCTAssertTrue(both.guidance.contains("已通过 Tailscale"))
+        both.preferTailscale = false
+        XCTAssertEqual(both.active, .lan)
+        XCTAssertTrue(report(.offline).guidance.contains("已改用局域网"))
+        XCTAssertEqual(report(.identity).active, .lan)
+        XCTAssertTrue(report(.identity).guidance.contains("身份不符"))
+        XCTAssertNil(report(.identity, lan: .offline).active)
+        XCTAssertNil(report(.online, lan: .revoked).active)
+        XCTAssertNil(report(.online).authorizationLost().active)
+        XCTAssertFalse(report(.missing).hasTailscale)
+        XCTAssertTrue(report(.missing, lan: .offline).guidance.contains("还没有 Tailscale 地址"))
+        XCTAssertTrue(report(.offline, lan: .offline).guidance.contains("同一 Tailscale 网络"))
+    }
+
     func testPriorityOfflineAndRevocation() async {
         let report = await LinkReport.probe(paths) { path, _ in
             PathCheck(path: path, state: path == .lan ? .offline : .online)

@@ -1,0 +1,131 @@
+// Exercise the production bundle with a stalled document API and no live Hub.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { installFixtures } from "./ux-fixtures.mjs";
+
+function setup(platform) {
+  const base = window.fetch;
+  const state = window.connectionTest = { mode: "offline", writes: [], reports: [] };
+  window.fetch = async (path, init = {}) => {
+    const url = new URL(path, location.href).pathname;
+    if (init.method && init.method !== "GET") {
+      state.writes.push(url);
+      return new Response(null, {status: 403});
+    }
+    if (url === "/api/counts" && state.mode === "stalled") {
+      return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+    }
+    if (url === "/api/outside" && state.mode === "waiting") {
+      await new Promise(resolve => { state.finish = resolve; });
+    }
+    if ((state.mode === "offline" && (url === "/api/counts" || url.startsWith("/api/outside"))) ||
+        (state.mode === "list-error" && url === "/api/outside")) {
+      return new Response(null, {status: 503});
+    }
+    return base(path, init);
+  };
+  if (platform !== "web") window.LifeAgentPair = {
+    ios: platform === "ios",
+    async postMessage(raw) {
+      const request = JSON.parse(raw);
+      if (request.workspace) state.reports.push(request.workspace);
+      if (!request.id) return;
+      const response = await window.fetch(request.path, request);
+      this.onmessage({data: JSON.stringify({id: request.id, status: response.status, body: await response.text()})});
+    },
+  };
+}
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
+const browser = await chromium.launch({channel:"chrome"});
+const origin = "http://localhost";
+const dist = new URL("../dist/", import.meta.url);
+try {
+  for (const [platform, width, native] of [
+    ["web",1280,false], ["android",320,false], ["ios",390,false], ["android",360,true], ["ios",375,true],
+  ]) {
+    const mobile = platform !== "web";
+    const client = platform === "ios" ? "LifeAgentIOS/0.4" : "LifeAgentAndroid/0.6";
+    const page = await browser.newPage({viewport:{width,height:680}, isMobile:mobile, hasTouch:mobile,
+      userAgent:mobile ? "Mozilla/5.0 Mobile " + client + " LifeAgentMenu/1 LifeAgentSettings/1" + (native ? " LifeAgentRecovery/1" : "") : undefined,
+      serviceWorkers:"block", colorScheme:platform === "ios" ? "dark" : "light"});
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.route("**/*", r => {
+      const url = new URL(r.request().url());
+      if (url.origin !== origin || r.request().method() !== "GET" || url.pathname.startsWith("/api/")) {
+        errors.push(url.pathname);
+        return r.abort();
+      }
+      return r.fulfill({path:fileURLToPath(new URL(url.pathname.slice(1) || "index.html", dist))});
+    });
+    await page.addInitScript({content:"(" + installFixtures + ")({interceptPages:true});(" + setup + ")(" + JSON.stringify(platform) + ");"});
+    await page.goto(origin + "/#/session?id=x:test:claude:test");
+    const notice = page.locator(".desk-recovery");
+    const footer = page.locator(".outside-foot");
+    const pill = page.locator(".task-detail .task-pill");
+    const mode = (mode, signal = false) => page.evaluate(({mode,signal}) => {
+      window.connectionTest.mode = mode;
+      if (signal) window.dispatchEvent(new Event("online"));
+    }, {mode,signal});
+    const click = target => mobile ? target.tap() : target.click();
+    const disconnected = async () => {
+      if (native) {
+        await page.waitForFunction(() => window.connectionTest.reports.at(-1) === "offline");
+        assert.equal(await notice.count(), 0);
+      } else {
+        await notice.getByText("暂时连不上工作台").waitFor();
+        assert.equal(await notice.locator("a").count(), Number(mobile));
+        if (mobile) assert.equal(await notice.locator("a").getAttribute("href"), "life-agent://phone/settings");
+        const back = await page.locator(".session-back").boundingBox();
+        const box = await notice.boundingBox();
+        assert.ok(back.y >= box.y + box.height - 1, "recovery must not cover Back");
+        assert.ok(await notice.evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
+      await pill.getByText("状态未知").waitFor();
+      assert.equal(await footer.count(), 0);
+    };
+    await disconnected();
+    await mode("waiting", native);
+    if (!native) await click(notice.getByRole("button",{name:"重试"}));
+    await page.waitForFunction(() => !!window.connectionTest.finish);
+    await notice.waitFor({state:"hidden"});
+    assert.equal(await page.getByText(/暂时无法直连|仅能查看|请在原窗口/).count(), 0);
+    await page.evaluate(() => { window.connectionTest.mode = "ok"; window.connectionTest.finish(); });
+    await footer.getByText(/仅能查看.*电脑上的终端/).waitFor();
+    if (native) assert.equal(await page.evaluate(() => window.connectionTest.reports.at(-1)), "online");
+    await click(page.getByRole("button", {name:"创建分支",exact:true}));
+    const draft = page.locator("#fork-input");
+    await draft.fill("keep this draft");
+    await mode("list-error", true);
+    await footer.getByText(/未能更新会话列表/).waitFor();
+    assert.equal(await notice.count(), 0);
+    await mode("ok");
+    await click(footer.getByRole("button",{name:"重试"}));
+    await footer.getByText(/仅能查看/).waitFor();
+    await mode(mobile ? "offline" : "stalled", true);
+    await disconnected();
+    assert.equal(await draft.inputValue(), "keep this draft");
+    await mode("ok", true);
+    await footer.getByText(/仅能查看/).waitFor();
+    assert.equal(await draft.inputValue(), "keep this draft");
+    await page.evaluate(() => Object.assign(window.uxFixtures.outside[0], {where:"VS Code", state:"needs"}));
+    await mode("ok", true);
+    await footer.getByText(/正在等你确认.*VS Code/).waitFor();
+    await page.evaluate(() => Object.assign(window.uxFixtures.outside[0], {state:"idle", control:{channel:"peer",lease:"test"}}));
+    await mode("ok", true);
+    await page.locator(".outside-controls").getByText("原会话已连接").waitFor();
+    assert.equal(await footer.count(), 0);
+    await mode("offline", true);
+    await disconnected();
+    await page.locator(".outside-controls").getByText("原会话状态待更新").waitFor();
+    await mode("ok", true);
+    await page.locator(".outside-controls").getByText("原会话已连接").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.connectionTest.writes), []);
+    assert.deepEqual(errors, []);
+    console.log(platform, width, native ? "native" : "web", "outage, retry, draft, list error, read-only, approval and control passed");
+    await page.close();
+  }
+} finally { await browser.close(); }

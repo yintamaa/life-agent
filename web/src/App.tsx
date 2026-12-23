@@ -1,8 +1,8 @@
-import { DeskActions, PairingURL } from "./packages/desk";
+import { ConnectionNotice, DeskActions, PairingURL } from "./packages/desk";
 import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
 import { isAndroidApp, isIOSApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
-import { pairedPhone, syncPhoneAppearance } from "./packages/phone";
+import { pairedPhone, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
 import { fitKeyboard } from "./packages/phone/keyboard";
 import { PhoneActions } from "./components/PhoneActions";
 import { useDraftWarning } from "./lib/useSessionDraft";
@@ -157,6 +157,11 @@ export default function App() {
     return () => window.removeEventListener("popstate", restore);
   }, []);
   const [hubError, setHubError] = useState<number | "offline">();
+  const [nativeRecovery, setNativeRecovery] = useState(false);
+  const unreachable = hubError === "offline" || hubError === 503;
+  useEffect(() => { setNativeRecovery(syncPhoneConnection(unreachable)); }, [unreachable]);
+  const [checkingHub, setCheckingHub] = useState(false);
+  const retryHub = useRef<() => void>();
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
@@ -180,10 +185,19 @@ export default function App() {
   const [outsideFailed, setOutsideFailed] = useState(false);
   const refreshOutside = useCallback(async (signal?: AbortSignal) => {
     const seq = ++outsideSeq.current;
+    // A hung listing must time out before the next 10s poll supersedes it.
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const deadline = setTimeout(abort, 8000);
+    signal?.addEventListener("abort", abort, { once:true });
     try {
-      const list = await api.outside(signal);
+      const list = await api.outside(controller.signal);
       if (seq === outsideSeq.current) { setOutside(list); setOutsideFailed(false); }
-    } catch { if (seq === outsideSeq.current) setOutsideFailed(true); }
+    } catch { if (seq === outsideSeq.current && !signal?.aborted) setOutsideFailed(true); }
+    finally {
+      clearTimeout(deadline);
+      signal?.removeEventListener("abort", abort);
+    }
   }, []);
   const loadWork = useStatusRead(async signal => {
     const outside = refreshOutside(signal);
@@ -197,24 +211,49 @@ export default function App() {
       }
       if (!signal.aborted) setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
     } catch (e) {
-      if (!signal.aborted) setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
+      // A timed-out task feed must release the initial loading gate for
+      // outside sessions. Discard unmount cancellations as before.
+      if (!signal.aborted || signal.reason?.name === "TimeoutError") {
+        setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
+      }
     }
     await outside;
   });
 
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
-    let latest = 0;
-    const load = async () => {
-      const seq = ++latest;
+    // Bound the existing read, including on a Wi-Fi to VPN handoff. Recheck
+    // in place: reloading the document would drop drafts and attachments.
+    let active: AbortController | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let recovering = false;
+    const load = async (force = false) => {
+      if (active && !force) return;
+      clearTimeout(retry);
+      active?.abort();
+      const controller = active = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6000);
+      if (force) setCheckingHub(true);
       try {
-        const next = await api.counts();
-        if (seq !== latest) return;
+        const next = await api.counts(controller.signal);
+        if (active !== controller) return;
         setCounts(next);
         setHubError(undefined);
+        if (recovering || force) {
+          loadNodes(); loadSources(); loadWork();
+        }
+        recovering = false;
       } catch (error) {
-        if (seq !== latest) return;
+        if (active !== controller) return;
+        recovering = true;
         setHubError(error instanceof ApiError ? error.status : "offline");
+        retry = setTimeout(() => void load(), 5000);
+      } finally {
+        clearTimeout(timeout);
+        if (active === controller) {
+          active = undefined;
+          setCheckingHub(false);
+        }
       }
     };
     const loadNodes = () => api.nodes().then(list => {
@@ -223,6 +262,9 @@ export default function App() {
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
+    const recheck = retryHub.current = () => void load(true);
+    window.addEventListener("online", recheck);
+    window.addEventListener("offline", recheck);
     load(); loadNodes(); loadSources(); loadWork();
     window.addEventListener("lifeagent:tools", loadNodes);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
@@ -235,7 +277,11 @@ export default function App() {
     const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
     return () => {
       window.removeEventListener("lifeagent:tools", loadNodes);
-      latest++; clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o);
+      window.removeEventListener("online", recheck);
+      window.removeEventListener("offline", recheck);
+      retryHub.current = undefined;
+      active?.abort(); active = undefined;
+      clearTimeout(retry); clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o);
     };
   }, [loadWork, refreshOutside, preferences.refreshSeconds]);
 
@@ -394,6 +440,9 @@ export default function App() {
   const fixedTitle = route === "personal" ? currentExtra?.label : undefined;
   return (
     <PairingURL.Provider value={pairing}>
+    {hubError && !(unreachable && nativeRecovery) && <ConnectionNotice message={unreachable ? tr("暂时连不上工作台") :
+      tr("工作台数据读取失败（HTTP {0}）", hubError)}
+      settings={phoneSettings()} checking={checkingHub} retry={() => retryHub.current?.()}/>}
     <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
         // Inline setup links need the same return path as the sidebar.
@@ -405,8 +454,6 @@ export default function App() {
         openSettings(link.hash);
       }}>
       <LanguageNotice/>
-      {hubError && <div role="alert" className="hub-error">{hubError === 503 ? tr("暂时连不上工作台，正在重试") :
-        (hubError === "offline" ? tr("无法连接本地服务") : tr("工作台数据读取失败（HTTP {0}）", hubError)) + tr("，数据可能不完整，正在重试")}</div>}
       {draftWarning && <div className="draft-warning" role="status">{tr("本机存储不可用，刷新前请复制草稿。")}</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
@@ -457,6 +504,7 @@ export default function App() {
         <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === fullSession} hidden={!!held} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
           focusSeq={id === fullSession && Number.isSafeInteger(focusEvent) && focusEvent > 0 ? focusEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles}
+          outsideFailed={outsideFailed} hubUnavailable={unreachable}
           outside={taskFeed.state === "loading" || !outside ? null : windows} />
       ))}
       <nav className="tabbar" aria-label={tr("主导航")}>

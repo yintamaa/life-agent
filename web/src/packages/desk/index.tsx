@@ -1,10 +1,23 @@
 import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from "react";
-import { Activity, QrCode, X } from "lucide-react";
+import { Activity, QrCode, WifiOff, X } from "lucide-react";
 import { LanguageButton, tr, locale } from "@life-agent/language";
 import "./desk.css";
 
 // Only the host knows whether this browser can manage local devices.
 export const PairingURL = createContext<string | undefined>(undefined);
+
+// The host supplies the local recovery entry. A regular browser cannot
+// choose a native route or start a new pairing on behalf of a phone.
+export function ConnectionNotice({ message, settings, checking, retry }: {
+  message: string; settings?: string; checking: boolean; retry: () => void;
+}) {
+  return <div className="desk-recovery">
+    <WifiOff size={16} aria-hidden/>
+    <span role="status">{message}</span>
+    <button type="button" disabled={checking} onClick={retry}>{checking ? tr("检测中…") : tr("重试")}</button>
+    {settings && <a href={settings}>{tr("手机设置")}</a>}
+  </div>;
+}
 
 export function DeskActions() {
   const pairing = useContext(PairingURL);

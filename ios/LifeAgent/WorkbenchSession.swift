@@ -50,6 +50,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     @Published var receiver: Bool?
     @Published var banner: String?
     @Published var reconnecting = false
+    @Published var workspaceOffline = false
     @Published var testTarget: String?
 
     init(hub: Hub, client: HubClient) {
@@ -62,7 +63,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func createView() -> WKWebView {
         let config = WKWebViewConfiguration()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2"
-        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentDraft/\(HubStore.draftGeneration)"
+        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentRecovery/1 LifeAgentDraft/\(HubStore.draftGeneration)"
         config.setURLSchemeHandler(self, forURLScheme: Self.scheme)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "lifeAgent")
         config.userContentController.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -83,6 +84,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         guard let web, let url = URL(string: "\(Self.scheme)://\(host)/") else { return }
         loading = true
         menuReady = false
+        workspaceOffline = false
         error = nil
         if sameOrigin(web.url) { web.reload() }
         else { web.load(URLRequest(url: url)) }
@@ -141,6 +143,20 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         }
         guard changes == nil, error == nil else { return }
         changes = Task { [weak self] in await self?.watch(device: false) }
+    }
+
+    func preferTailscale(_ enabled: Bool) async {
+        guard active, error != .authorization else { return }
+        let next = await client.preferTailscale(enabled)
+        guard active, !Task.isCancelled else { return }
+        let previous = paths.active
+        paths = next
+        if next.revoked { stopIfInvalid(PhoneError.authorization); return }
+        if previous != next.active && error == nil {
+            stopStreams()
+            start()
+        }
+        await checkPaths()
     }
 
     func checkPaths() async {
@@ -255,6 +271,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
                 guard let self, !Task.isCancelled, self.loads[id] != nil else { return }
                 var headers = result.headers
                 if parts.path == "/" {
+                    guard result.ok else { throw PhoneError.network }
                     headers["Content-Security-Policy"] = "default-src 'none'; script-src lifehub:; style-src lifehub: 'unsafe-inline'; img-src lifehub: data: blob:; media-src lifehub: blob:; font-src lifehub: data:; connect-src lifehub:; manifest-src lifehub:; frame-src 'none'; base-uri 'none'; form-action 'none'"
                 }
                 guard let response = HTTPURLResponse(url: url, statusCode: result.status, httpVersion: "HTTP/1.1", headerFields: headers) else { throw PhoneError.malformed }
@@ -285,6 +302,13 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         if [#"{"appearance":"dark"}"#, #"{"appearance":"light"}"#, #"{"appearance":"auto"}"#].contains(body) {
             menuReady = true
             appearance = body == #"{"appearance":"auto"}"# ? nil : (body == #"{"appearance":"dark"}"# ? .dark : .light)
+            replyHandler("{}", nil)
+            return
+        }
+        if body == #"{"workspace":"offline"}"# || body == #"{"workspace":"online"}"# {
+            let offline = body == #"{"workspace":"offline"}"#
+            if offline && !workspaceOffline { Task { await checkPaths() } }
+            workspaceOffline = offline
             replyHandler("{}", nil)
             return
         }

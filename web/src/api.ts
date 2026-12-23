@@ -84,7 +84,7 @@ export const api = {
     return agent === undefined ? req<Commands>(path, { headers: admin }) : postJSON<Commands>(path, { agent }, admin);
   },
   sources: (counts = false) => req<Source[]>(counts ? "/api/sources?counts=1" : "/api/sources"),
-  counts: () => req<Counts>("/api/counts"),
+  counts: (signal?: AbortSignal) => req<Counts>("/api/counts", { signal }),
   conversation: (id: string) => req<Conversation>(`/api/conversations/${enc(id)}`),
   conversations: (view: View, sources: string[] = [], before?: Conversation) => {
     const q = new URLSearchParams({ view, limit: "50" });

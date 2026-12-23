@@ -20,8 +20,11 @@ internal class PhonePaths(
     private var gatewayAddress = ""
     @Volatile var routes = initial
         private set
-    @Volatile var report = LinkReport.waiting(routes)
-        private set
+    @Volatile private var latest = LinkReport.waiting(routes)
+    // Temporary, per paired client. Changing the order must never wait on a
+    // probe or allow an in-flight probe to undo the user's choice.
+    @Volatile var preferTailscale = false
+    val report get() = latest.copy(preferTailscale = preferTailscale)
 
     @Synchronized private fun origin(path: Link, address: String): String {
         if (closed || address.isEmpty()) throw IOException("连接已更换")
@@ -76,7 +79,8 @@ internal class PhonePaths(
         val age = System.currentTimeMillis() - report.at
         if (!force && age in 0..(if (report.active == null) 1500L else 25_000L)) return@synchronized report
         var next = LinkReport.probe(routes, ::probe)
-        val learned = next.checks.firstOrNull { it.path == next.active }?.learned
+        val selected = next.copy(preferTailscale = preferTailscale).active
+        val learned = next.checks.firstOrNull { it.path == selected }?.learned
         if (!closed && !next.revoked && learned != null && learned != routes) {
             if (learned.relay != routes.relay) synchronized(this) {
                 gateway?.close()
@@ -86,8 +90,8 @@ internal class PhonePaths(
             save(learned)
             next = LinkReport.probe(learned, ::probe)
         }
-        if (!closed) report = next
-        next
+        if (!closed) latest = next
+        report
     }
 
     fun open(path: String): HttpsURLConnection {
@@ -112,7 +116,7 @@ internal class PhonePaths(
  * generation. Re-pairing is the only operation that replaces a credential. */
 internal object Connections {
     @Volatile var preferences: SharedPreferences? = null
-    private var current: Pair<Hub, PhonePaths>? = null
+    @Volatile private var current: Pair<Hub, PhonePaths>? = null
     val eventStreams = java.util.concurrent.ConcurrentHashMap<java.net.HttpURLConnection, Hub>()
     fun restartEvents(hub: Hub) {
         eventStreams.forEach { (connection, owner) ->
@@ -140,9 +144,17 @@ internal object Connections {
         return paths
     }
 
-    @Synchronized fun report(hub: Hub): LinkReport {
+    fun report(hub: Hub): LinkReport {
         val report = current?.takeIf { it.first == hub }?.second?.report ?: LinkReport.waiting(hub.routes)
         return if (Status.rejected == hub) report.authorizationLost() else report
+    }
+
+    // A switch in a stale Settings screen must never recreate an old client.
+    fun preferTailscale(hub: Hub, enabled: Boolean): Boolean {
+        val paths = current?.takeIf { it.first == hub }?.second ?: return false
+        if (Status.rejected == hub || paths.report.revoked || paths.preferTailscale == enabled) return false
+        paths.preferTailscale = enabled
+        return true
     }
 
     @Synchronized fun reset() {

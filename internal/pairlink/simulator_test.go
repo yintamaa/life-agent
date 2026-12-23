@@ -136,7 +136,7 @@ func TestPhoneSimulator(t *testing.T) {
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
-	var progressed, imageFailed atomic.Bool
+	var progressed, imageFailed, slowRestart atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
 		// dispatch to verify the native POST bridge and explicit retry.
@@ -163,6 +163,18 @@ func TestPhoneSimulator(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/":
+			// Hold the first document after the memory test, when both
+			// phones cold-start with an existing pairing and unsent draft.
+			// The native switch must work before the bundle can mount.
+			if undos.Load() > 0 && slowRestart.CompareAndSwap(false, true) {
+				select {
+				case <-time.After(15 * time.Second):
+				case <-r.Context().Done():
+					return
+				}
+			}
+			phone(false, w, r)
 		case "/api/usage":
 			// Both clients leave the running thread before opening usage.
 			if progressed.CompareAndSwap(false, true) {

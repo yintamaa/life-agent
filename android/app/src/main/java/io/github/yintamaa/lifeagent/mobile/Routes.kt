@@ -72,10 +72,14 @@ enum class Reach(val label: String) {
 }
 
 data class PathCheck(val path: Link, val state: Reach, val ms: Long = 0, val learned: Routes? = null)
-data class LinkReport(val checks: List<PathCheck>, val at: Long = 0) {
+data class LinkReport(val checks: List<PathCheck>, val at: Long = 0, val preferTailscale: Boolean = false) {
     val revoked get() = checks.any { it.state == Reach.REVOKED }
-    val active get() = if (revoked) null else Link.entries.firstOrNull { path ->
-        checks.any { it.path == path && it.state == Reach.ONLINE }
+    val hasTailscale get() = checks.any { it.path == Link.TAILSCALE && it.state != Reach.MISSING }
+    private fun online(path: Link) = checks.any { it.path == path && it.state == Reach.ONLINE }
+    val active get() = when {
+        revoked -> null
+        preferTailscale && online(Link.TAILSCALE) -> Link.TAILSCALE
+        else -> Link.entries.firstOrNull(::online)
     }
 
     // Keep certificate errors distinct from a transient outage even when
@@ -94,9 +98,15 @@ data class LinkReport(val checks: List<PathCheck>, val at: Long = 0) {
         revoked -> "授权已失效，请重新配对。"
         checks.any { it.state == Reach.IDENTITY } -> "有线路的电脑身份不符，已停止使用该线路。请在原电脑核对后再配对。"
         checks.any { it.state == Reach.CHECKING } -> "正在检测手机到电脑的连接。"
+        active == null && hasTailscale ->
+            "请确认电脑工作台已开启，两端已连接同一 Tailscale 网络，再点「立即检测」。也可以回到同一 Wi-Fi 重试。"
         active == null && checks.none { it.path == Link.LAN && it.state != Reach.MISSING } ->
             "请在电脑「设备配对」检查已启用的线路。恢复后点「立即检测」，或用新邀请重新配对。"
-        active == null -> "请确认电脑工作台保持开启。可回到同一 Wi-Fi 后点「立即检测」。"
+        active == null -> "还没有 Tailscale 地址。请在电脑「设备配对」启用两种直连，回到同一 Wi-Fi 后点「立即检测」，或用新邀请重新配对。"
+        preferTailscale && active == Link.TAILSCALE ->
+            "已通过 Tailscale 连到工作台。关闭优先选项可恢复局域网优先。"
+        preferTailscale && hasTailscale ->
+            "Tailscale 暂时连不上，已改用${active?.title}。请检查两端的 Tailscale 后点「立即检测」。"
         active == Link.RELAY && checks.none { it.path != Link.RELAY && it.state != Reach.MISSING } ->
             "正在使用公网中继。要在家里优先直连，请在电脑「设备配对」启用直连，再点「立即检测」。"
         active == Link.RELAY -> "正在使用公网中继。直连恢复后会优先尝试直连。"

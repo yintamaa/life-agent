@@ -94,9 +94,14 @@ public struct PathCheck: Sendable {
 public struct LinkReport: Sendable {
     public let checks: [PathCheck]
     public let at: Date?
+    public internal(set) var preferTailscale = false
+    public var hasTailscale: Bool { checks.contains { $0.path == .tailscale && $0.state != .missing } }
     public var revoked: Bool { checks.contains { $0.state == .revoked } }
     public var active: Link? {
         if revoked { return nil }
+        if preferTailscale && checks.contains(where: { $0.path == .tailscale && $0.state == .online }) {
+            return .tailscale
+        }
         return Link.allCases.first { kind in checks.contains { $0.path == kind && $0.state == .online } }
     }
     public var guidance: String {
@@ -106,10 +111,19 @@ public struct LinkReport: Sendable {
         }
         if checks.contains(where: { $0.state == .checking }) { return "正在检测手机到电脑的连接。" }
         guard let active else {
+            if hasTailscale {
+                return "请确认电脑工作台已开启，两端已连接同一 Tailscale 网络，再点「立即检测」。也可以回到同一 Wi-Fi 重试。"
+            }
             if !checks.contains(where: { $0.path == .lan && $0.state != .missing }) {
                 return "请在电脑「设备配对」检查已启用的线路。恢复后点「立即检测」，或用新邀请重新配对。"
             }
-            return "请确认电脑工作台保持开启。可回到同一 Wi-Fi 后点「立即检测」。"
+            return "还没有 Tailscale 地址。请在电脑「设备配对」启用两种直连，回到同一 Wi-Fi 后点「立即检测」，或用新邀请重新配对。"
+        }
+        if preferTailscale && active == .tailscale {
+            return "已通过 Tailscale 连到工作台。关闭优先选项可恢复局域网优先。"
+        }
+        if preferTailscale && hasTailscale {
+            return "Tailscale 暂时连不上，已改用\(active.rawValue)。请检查两端的 Tailscale 后点「立即检测」。"
         }
         if active == .relay {
             if !checks.contains(where: { $0.path != .relay && $0.state != .missing }) {

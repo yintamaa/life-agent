@@ -132,6 +132,7 @@ export async function checkPairingStates(context, origin, original) {
     await click("backLocal");
     await wait("已选 Tailscale");
     assert.equal(await page.locator("#network").inputValue(), network.Tailscale);
+    await wait("这台 Hub 还没有配对手机");
     assert(await page.locator("#generate").evaluate(e => e === document.activeElement));
     assert.deepEqual(posts, [{Op:"check"}]);
     const phone = {ID:"phone", Mobile:true, Path:"lan", Name:"Phone", Verified:["lan"]};
@@ -139,6 +140,7 @@ export async function checkPairingStates(context, origin, original) {
     state.Auto = true;
     state.Checks = ["lan","tailscale"].map(Kind => ({Kind, State:"online"}));
     await wait("先在同一 Wi-Fi 下");
+    await wait("本次优先用 Tailscale");
     await click("language");
     await wait("stay on the same Wi-Fi");
     await click("language");

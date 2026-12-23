@@ -74,8 +74,15 @@ private actor Router {
         return PathCheck(path: kind, state: .offline)
     }
 
+    // Scope the choice to this paired client, never to a new invitation.
+    func preferTailscale(_ enabled: Bool) -> LinkReport {
+        if hub != nil && !closed && !report.revoked { report.preferTailscale = enabled }
+        return report
+    }
+
     private func cycle() async -> LinkReport {
         var next = await LinkReport.probe(routes) { kind, _ in await self.probe(kind) }
+        next.preferTailscale = report.preferTailscale
         if !closed, !next.revoked, let learned = next.checks.first(where: { $0.path == next.active })?.learned,
            learned != routes {
             for kind in Link.allCases where routes[kind] != learned[kind] {
@@ -86,6 +93,8 @@ private actor Router {
             next = await LinkReport.probe(routes) { kind, _ in await self.probe(kind) }
         }
         if !closed && !report.revoked {
+            // The preference may have changed while learning new routes.
+            next.preferTailscale = report.preferTailscale
             report = next
             stale = false
         }
@@ -178,6 +187,7 @@ public final class HubClient: Sendable {
 
     public func close() { Task { [router] in await router.close() } }
     public func refresh(force: Bool = true) async -> LinkReport { await router.refresh(force: force) }
+    public func preferTailscale(_ enabled: Bool) async -> LinkReport { await router.preferTailscale(enabled) }
 
     public func send(_ path: String, method: String = "GET", headers: [String: String] = [:],
                      body: Data? = nil) async throws -> Reply {

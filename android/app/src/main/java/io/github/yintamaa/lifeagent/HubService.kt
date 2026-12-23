@@ -143,7 +143,12 @@ class HubService : Service() {
                 ensureSmsObserver()
                 handler.postDelayed(scanSms, 2000)
             }
-            ACTION_RECONNECT -> { checkPaths(); reconnectNow() }
+            ACTION_RECONNECT -> {
+                val hub = prefs.hub
+                handler.post { Connections.restartEvents(hub) }
+                checkPaths()
+                reconnectNow()
+            }
             ACTION_CHECK -> checkPaths()
         }
         return START_STICKY

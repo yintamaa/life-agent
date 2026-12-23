@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {phoneMenu, phoneSettings, phoneTransport, pairedPhone, request, resetPhoneMenuOnLoad, syncPhoneAppearance} from "../src/packages/phone/index.ts";
+import {phoneMenu, phoneSettings, phoneTransport, pairedPhone, request, resetPhoneMenuOnLoad, syncPhoneAppearance, syncPhoneConnection} from "../src/packages/phone/index.ts";
 import {fitKeyboard} from "../src/packages/phone/keyboard.ts";
 
 function install(t, name, value) {
@@ -34,6 +34,25 @@ test("re-pairing cannot strand a new phone document in More with no Back entry",
     resetPhoneMenuOnLoad();
     assert.equal(history.state, other);
   }
+});
+
+test("only a compatible paired host receives status, leaving the recovery link in older clients", t => {
+  const ua = { userAgent: "LifeAgentSettings/1 LifeAgentMenu/1" };
+  const values = [];
+  install(t, "navigator", ua);
+  install(t, "window", {});
+  assert.equal(syncPhoneConnection(true), false);
+  window.LifeAgentPair = {postMessage: data => values.push(data)};
+  assert.equal(syncPhoneConnection(true), false);
+  ua.userAgent += " LifeAgentRecovery/1";
+  for (const ios of [true, false]) {
+    window.LifeAgentPair.ios = ios;
+    assert.equal(syncPhoneConnection(true), true);
+    assert.equal(syncPhoneConnection(false), true);
+  }
+  assert.deepEqual(values, Array(2).fill(['{"workspace":"offline"}','{"workspace":"online"}']).flat());
+  window.LifeAgentPair.postMessage = () => { throw new Error("port down"); };
+  assert.equal(syncPhoneConnection(true), false);
 });
 
 test("only a paired shell with native actions receives appearance and menu readiness", t => {

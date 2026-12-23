@@ -23,6 +23,7 @@ internal class PairedWeb(
     private val web: WebView,
     private val hub: Hub,
     private val onAppearance: (Boolean) -> Unit,
+    private val onConnectivity: (Boolean) -> Unit,
     private val onFailure: (Int) -> Unit,
 ) {
     val origin = "https://hub-${hub.pin.take(48)}.invalid"
@@ -36,6 +37,10 @@ internal class PairedWeb(
         WebViewCompat.addWebMessageListener(web, "LifeAgentPair", setOf(origin)) { _, message, source, main, reply ->
             if (!main || !sameOrigin(source) || closed) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
+            if (raw == """{"workspace":"offline"}""" || raw == """{"workspace":"online"}""") {
+                onConnectivity(raw == """{"workspace":"offline"}""")
+                return@addWebMessageListener
+            }
             if (raw == """{"appearance":"dark"}""" || raw == """{"appearance":"light"}""") {
                 onAppearance(raw == """{"appearance":"dark"}""")
                 return@addWebMessageListener

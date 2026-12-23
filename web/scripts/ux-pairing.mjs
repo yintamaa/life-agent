@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { checkPairingStates } from "./pairing-states.mjs";
 import { checkLanguage, checkLanguagePosition } from "./ux-language.mjs";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -25,6 +26,12 @@ const failures = [];
 let hub, browser;
 try {
   await writeFile(join(cwd, "config.yaml"), config.replace("127.0.0.1:7788", host));
+  // Fresh Hubs now start both private listeners automatically. Use an
+  // unpaired, single-address fixture to keep this browser test on loopback.
+  await mkdir(join(cwd, "data"), {mode:0o700});
+  await writeFile(join(cwd, "data", "hub-pairing.json"), JSON.stringify({
+    Seed:randomBytes(32).toString("base64"), Peers:{}, LANHost:"192.0.2.1",
+  }), {mode:0o600});
   hub = spawn(join(root, "bin/lifeagent"), ["-config", "config.yaml"], {
     cwd, env: { HOME: cwd, LIFEAGENT_NO_OPEN: "1" }, stdio: "ignore",
   });

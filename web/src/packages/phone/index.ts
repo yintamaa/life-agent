@@ -23,6 +23,16 @@ export const phoneMenu = () => pairedPhone() && /\bLifeAgentMenu\/1\b/.test(navi
 export const phoneSettings = () => typeof navigator !== "undefined" && /\bLifeAgentSettings\/1\b/.test(navigator.userAgent)
   ? "life-agent://phone/settings" : undefined;
 
+// A hint for showing local recovery actions only. Never request navigation,
+// change a preferred path, or grant permission over the message channel.
+export function syncPhoneConnection(offline: boolean) {
+  if (!phoneMenu() || !/\bLifeAgentRecovery\/1\b/.test(navigator.userAgent)) return false;
+  try {
+    window.LifeAgentPair!.postMessage(JSON.stringify({ workspace: offline ? "offline" : "online" }));
+    return true;
+  } catch { return false; }
+}
+
 // Only announce the menu after its React host has mounted. Older Hubs or a
 // broken bundle must leave the shell's fallback actions in place.
 export function syncPhoneAppearance() {

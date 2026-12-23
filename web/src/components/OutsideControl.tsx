@@ -42,7 +42,8 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision, stopHost }: {
+export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision, stopHost, stale }: {
+  stale?: boolean;
   settingsRevision?: number;
   opened: { current: { manual: boolean; attempts: number; channel: string } };
   sequence: number;
@@ -292,12 +293,13 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     const timer = setTimeout(() => cancel(tr("连接超时，未发送。草稿已保留。")), intent.until - Date.now());
     return () => clearTimeout(timer);
   }, [intent, target, input, canSend, manual, waiting, question]);
-  return <div className="outside-controls" data-connection={c.lease ? "ready" : manual ? "off" : "waiting"}>
+  return <div className="outside-controls" data-connection={stale ? "waiting" : c.lease ? "ready" : manual ? "off" : "waiting"}>
     {stopHost && stop && createPortal(
       <TurnStop kind={peer && !preciseStop ? "request" : "turn"} onStop={stop} disabled={busy || !!pending}
         shortcut={!intent && !waiting && !question}/>, stopHost)}
     <div className="outside-actions">
-      <span className="connection-label" role="status">{pending === "detach" ? tr("正在断开…") : c.lease ? (acp ? tr("已恢复 agy 原会话 · ACP") : terminal ? tr("已连接 agy 原终端") : tr("原会话已连接")) : c.reconnect ? tr("连接中断，正在自动重连") : pending ? tr("连接中，可先输入") : tr("原会话未连接")}</span>
+      <span className="connection-label" role="status">{stale ? tr("原会话状态待更新")
+        : pending === "detach" ? tr("正在断开…") : c.lease ? (acp ? tr("已恢复 agy 原会话 · ACP") : terminal ? tr("已连接 agy 原终端") : tr("原会话已连接")) : c.reconnect ? tr("连接中断，正在自动重连") : pending ? tr("连接中，可先输入") : tr("原会话未连接")}</span>
       {!!queued && <span>{tr("排队中")} {queued >= 100 ? "100+" : queued}</span>}
       {peer && <span>{c.owner_input ? tr("本人输入可用") : tr("跨会话转达")}</span>}
       {c.lease || c.reconnect ? <button className="btn btn-quiet btn-sm disconnect" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? tr("停止重连") : tr("断开连接")}</button>

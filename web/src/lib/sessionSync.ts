@@ -71,7 +71,7 @@ export function useStatusRead(read: (signal: AbortSignal) => Promise<void>) {
     if (!mounted.current) return;
     const controller = new AbortController();
     current.current = controller;
-    const timer = setTimeout(() => controller.abort(), 15_000);
+    const timer = setTimeout(() => controller.abort(new DOMException("Timeout", "TimeoutError")), 15_000);
     try { await latest.current(controller.signal); }
     finally { clearTimeout(timer); }
   }), []);

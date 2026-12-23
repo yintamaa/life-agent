@@ -1,3 +1,15 @@
+.desk-recovery {
+  display:flex; align-items:center; justify-content:center; gap:4px; padding:0 8px;
+  flex:none; line-height:1.4; font-size:14px; background:var(--err-soft,#ffefe7); color:var(--text,#272320);
+}
+.desk-recovery > svg { flex:none; margin-right:4px; }
+.desk-recovery > span { min-width:0; overflow-wrap:anywhere; }
+.desk-recovery :is(a,button) {
+  display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px;
+  flex:none; padding-inline:6px; color:inherit; font-weight:600; text-decoration:underline; text-underline-offset:3px;
+}
+.desk-recovery button:disabled { text-decoration:none; }
+.desk-recovery :focus-visible { outline-offset:-3px; }
 .desk-landscape {
   position:relative; isolation:isolate; overflow:hidden; border-radius:var(--desk-radius,20px);
   background:linear-gradient(110deg,var(--accent-soft,#f8eddf),#ffefd1);

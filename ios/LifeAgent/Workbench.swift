@@ -40,10 +40,29 @@ private struct WorkbenchScreen: View {
     @State private var confirming = false
     @State private var replaceAfterDismiss = false
 
+    private var disconnected: Bool {
+        session.workspaceOffline || session.reconnecting ||
+            (session.paths.at != nil && session.paths.active == nil)
+    }
+
+    private var recoveryActions: some View {
+        HStack(spacing: 16) {
+            Button("手机设置") { session.openSettings = true }.frame(minHeight: 44)
+            Button("切换 Hub", action: replace).frame(minHeight: 44)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Old Hubs have no device section in More. Keep their actions usable.
-            if !session.menuReady && !session.loading && session.error == nil {
+            // Native recovery must be available even before WebKit gets HTML.
+            if session.error == nil && (session.loading && !session.menuReady || disconnected) {
+                HStack {
+                    Text(disconnected ? "正在重连…" : "正在连接…").font(.subheadline)
+                    Spacer()
+                    recoveryActions
+                }.padding(.horizontal, 12)
+            } else if !session.menuReady && !session.loading && session.error == nil {
+                // Old Hubs have no device section in More.
                 HStack {
                     Button("待我审批") { session.openApprovals = true }
                     Spacer()
@@ -60,9 +79,6 @@ private struct WorkbenchScreen: View {
                     Button("关闭") { session.banner = nil }
                 }.padding(12).background(.thinMaterial)
             }
-            if session.reconnecting && session.error == nil {
-                Text("连接中断，正在重连 · 草稿已保留").font(.footnote).padding(8)
-            }
             ZStack {
                 WorkbenchWebView(session: session)
                     .opacity(session.error == nil ? 1 : 0)
@@ -76,7 +92,7 @@ private struct WorkbenchScreen: View {
                         if issue != .authorization && issue != .identity {
                             Button("重试") { session.load() }.buttonStyle(.borderedProminent)
                         }
-                        Button("重新配对", action: replace).buttonStyle(.bordered)
+                        Button(issue == .network ? "切换 Hub" : "重新配对", action: replace).buttonStyle(.bordered)
                         UpdateButton()
                     }.padding(24)
                 } else if session.loading {
@@ -90,7 +106,8 @@ private struct WorkbenchScreen: View {
             if value == .active { session.start() }
             if value == .background { session.pause() }
         }
-        .onChange(of: session.error) { if $0 != nil { session.openApprovals = false; session.confirmReload = false; session.openSettings = false } }
+        // A late failure must not dismiss the settings sheet under the user.
+        .onChange(of: session.error) { if $0 != nil { session.openApprovals = false; session.confirmReload = false } }
         .alert("重新加载工作台？", isPresented: $session.confirmReload) {
             Button("取消", role: .cancel) {}
             Button("刷新") { session.load() }
@@ -106,7 +123,7 @@ private struct WorkbenchScreen: View {
         }) {
             NavigationStack {
                 Form {
-                    Section("已连接的工作台") {
+                    Section("当前工作台") {
                         Text(hub.name.isEmpty ? "小刺 Hub" : hub.name)
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
@@ -129,6 +146,12 @@ private struct WorkbenchScreen: View {
                         } else {
                             Button(session.checking ? "检测中…" : "立即检测") { Task { await session.checkPaths() } }
                                 .disabled(session.checking)
+                            if session.paths.hasTailscale {
+                                Toggle("本次优先用 Tailscale", isOn: Binding(
+                                    get: { session.paths.preferTailscale },
+                                    set: { enabled in Task { await session.preferTailscale(enabled) } }
+                                ))
+                            }
                         }
                     } header: { Text("连接状态") } footer: {
                         if !session.paths.revoked { Text(session.paths.guidance + " 进入后台后由系统安排检测。") }

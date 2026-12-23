@@ -1,4 +1,4 @@
-import { tr } from "@life-agent/language/locale";
+import { isEnglish, tr } from "@life-agent/language/locale";
 import { sendOnEnter } from "../packages/composer";
 import { Md } from "../lib/md";
 import { Check, Copy, Eye } from "lucide-react";
@@ -18,7 +18,7 @@ import { EventView, Steps, ToolRow, toItems, toRows } from "./TaskDetail";
 import { useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
 
 /** "终端" / " VS Code ": Latin names get spaces inside Chinese text. */
-const spaced = (w: string) => (/^[\x00-\x7f]+$/.test(w) ? ` ${w} ` : w);
+const spaced = (w: string) => (!isEnglish() && /^[\x00-\x7f]+$/.test(w) ? ` ${w} ` : w);
 
 /** The command that continues the session in another terminal (after quitting the original). */
 function resumeCommand(o: OutsideSession): string {
@@ -41,7 +41,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /**
  * Live view of a session started elsewhere. A takeover forks its history.
  */
-export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, onOpen }: {
+export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, failed, hubUnavailable, onOpen }: {
   onOpen: (id: string) => void;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -51,12 +51,20 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   session?: OutsideSession & SessionOrigin;
   /** the listing has loaded at least once (so a missing session has ended) */
   listed: boolean;
+  failed?: boolean;
+  hubUnavailable?: boolean;
 }) {
   const key = outsideKey({ node, id });
   const stopped = session?.state === "stopped";
   const { events, loaded, error } = useTranscript(key, session && (session.state === "working" || session.state === "needs"), stopped);
   const gone = error instanceof ApiError && error.status === 404;
-  const err = error && !gone ? String((error as Error).message ?? error) : "";
+  const err = error && !gone && !failed && !hubUnavailable ? String((error as Error).message ?? error) : "";
+  const [retrying, setRetrying] = useState(false);
+  async function retry() {
+    setRetrying(true);
+    try { await Promise.all([refreshOutside(), refreshTranscript(key)]); }
+    finally { setRetrying(false); }
+  }
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   // Keep the header after the session ends.
   const [last, setLast] = useState<OutsideSession | undefined>(session);
@@ -103,9 +111,12 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const o = session ?? last;
   // Listed again (a node that reconnected) wins over an earlier 404.
-  const ended = session ? false : gone || listed;
+  // A slow/failed listing tells us nothing about the original window's
+  // controls. In particular it does not mean the window is idle or read-only.
+  const ended = !session && !failed && !hubUnavailable && listed;
+  const waiting = !session && !ended;
   const st: AgentState = ended ? "stopped" : (o?.state ?? "idle");
-  const live = st === "working" || st === "needs";
+  const live = !hubUnavailable && !failed && (st === "working" || st === "needs");
   const owner = session?.managedBy;
   // Old links and native approval cards still open the original transcript.
   // Never join a mirror just to stop a task that the workbench already owns.
@@ -119,9 +130,11 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     <section className="task-detail" aria-label={o?.title ?? tr("外部会话")}>
       <header className="thread-head task-head task-conversation">
         <div className="thread-title">
-          <span className="thread-name">{displayTitle ?? item?.title ?? id}</span>
+          <span className="thread-name">{displayTitle ?? item?.title ?? tr("外部会话")}</span>
           <span className="thread-meta task-meta">
-            <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? tr("已结束") : AGENT_STATE[st].label}</span>
+            {hubUnavailable || failed || waiting
+              ? <span className="task-pill">{hubUnavailable || failed ? tr("状态未知") : tr("加载中…")}</span>
+              : <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? tr("已结束") : AGENT_STATE[st].label}</span>}
             {o && <span className="task-chip">{RUNTIME_LABEL[o.runtime] ?? o.runtime}</span>}
             {o && <span className="task-chip">{o.where}</span>}
             <span className="task-chip">{node}</span>
@@ -136,8 +149,12 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
       )}
 
       <div className="thread-body task-body" ref={scroller}>
-        {err && <div className="tl-error">{tr("读不到这个会话的记录：")}{err}</div>}
-        {!err && !native?.text && rows.length === 0 && <div className="thread-empty">{loaded ? tr("这个会话还没有记录") : tr("加载中…")}</div>}
+        {err && <div className="tl-error">{tr("读不到这个会话的记录：")}{err}
+          <button className="btn btn-quiet" disabled={retrying} onClick={() => void retry()}>{retrying ? tr("加载中…") : tr("重试")}</button>
+        </div>}
+        {!err && !native?.text && rows.length === 0 && (!failed || hubUnavailable) && <div className="thread-empty">
+          {hubUnavailable ? tr("连接恢复后会自动更新会话。") : loaded && !waiting ? tr("这个会话还没有记录") : tr("加载中…")}
+        </div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && live} />
         ) : (
@@ -156,17 +173,23 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           {o.turn_at && <span className="run-bar-time">{tr("已运行")} {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {showControls && <OutsideControl stopHost={owner ? null : actions} settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
+      {showControls && <OutsideControl stopHost={owner ? null : actions} stale={hubUnavailable || failed}
+        settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
-      {owner && !showControls ? <div className="outside-foot">{tr("本轮由工作台执行，点「查看任务」可停止本轮。")}</div>
+      {hubUnavailable ? null
+        : failed ? <div className="outside-foot">
+          <span className="outside-foot-text">{tr("未能更新会话列表，请重试。")}</span>
+          <button className="btn btn-quiet" disabled={retrying} onClick={() => void retry()}>{retrying ? tr("加载中…") : tr("重试")}</button>
+        </div> : waiting ? null
+        : owner && !showControls ? <div className="outside-foot">{tr("本轮由工作台执行，点「查看任务」可停止本轮。")}</div>
         : (!session?.control || (stopped && !agyACP)) && <div className="outside-foot">
         <Eye size={14} className="outside-foot-icon" aria-hidden />
         <span className="outside-foot-text">
           {ended ? tr("会话已移出列表或节点已离线。")
             : stopped ? tr("仅显示已保存的记录。用下方命令可在原机器上继续原会话。")
             : o?.runtime === "agy" ? tr("当前只读，请在原终端继续。要从工作台操作，需开启会话控制并用 lifeagent agy 启动。")
-            : st === "needs" ? tr("它在{0}里等你确认，请到那里处理。", spaced(o?.where ?? tr("原窗口")))
-            : tr("暂时无法直连，请在{0}里继续，或检查节点的会话控制设置。", spaced(o?.where ?? tr("原窗口")))}
+            : st === "needs" ? tr("这条会话正在等你确认。请回到电脑上的{0}处理。", spaced(o?.where || tr("原窗口")))
+            : tr("这里仅能查看这条会话。要继续对话，请回到电脑上的{0}。", spaced(o?.where || tr("原窗口")).trimEnd())}
         </span>
         {o && stopped && (
           <span className="outside-resume">

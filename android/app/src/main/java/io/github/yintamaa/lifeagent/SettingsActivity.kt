@@ -43,6 +43,7 @@ class SettingsActivity : Activity() {
     private lateinit var status: TextView
     private var paths: TextView? = null
     private var pathCheck: Button? = null
+    private var preferTailscale: Switch? = null
     private var requestedAt = 0L
     private lateinit var receiverState: TextView
     private lateinit var recheck: Button
@@ -107,6 +108,13 @@ class SettingsActivity : Activity() {
                 requestedAt = System.currentTimeMillis()
                 pathCheck?.apply { text = "检测中…"; isEnabled = false }
                 HubService.start(this, HubService.ACTION_CHECK)
+            }
+            preferTailscale = toggle("本次优先用 Tailscale", Connections.report(hub).preferTailscale) { enabled ->
+                if (prefs.hub == hub && Connections.preferTailscale(hub, enabled)) {
+                    requestedAt = System.currentTimeMillis()
+                    HubService.start(this, HubService.ACTION_RECONNECT)
+                    refresh()
+                }
             }
         } else {
             hint("当前使用旧版地址。重新配对后可查看局域网、Tailscale 和公网中继状态。")
@@ -321,11 +329,16 @@ class SettingsActivity : Activity() {
     }
 
     private fun refresh() {
-        val stream = Status.streamFor(prefs.hub)
+        val hub = prefs.hub
+        val report = if (hub.pin.isNotEmpty()) Connections.report(hub) else null
+        val stream = Status.streamFor(hub)
         refreshReminders(stream)
         val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
-        paths?.let { view ->
-            val report = Connections.report(prefs.hub)
+        if (report != null) paths?.let { view ->
+            preferTailscale?.apply {
+                visibility = if (report.hasTailscale && !report.revoked) View.VISIBLE else View.GONE
+                isChecked = report.preferTailscale
+            }
             val checking = !report.revoked && report.at < requestedAt &&
                 System.currentTimeMillis() - requestedAt in 0..15_000L
             pathCheck?.isEnabled = !report.revoked && !checking
@@ -336,9 +349,12 @@ class SettingsActivity : Activity() {
         val pending = try { Outbox.get(this).count() } catch (e: Exception) { -1 }
         status.text = buildString {
             append(when {
-                Status.rejected == prefs.hub -> "这台手机的授权已失效"
+                Status.rejected == hub || report?.revoked == true -> "这台手机的授权已失效"
+                report != null && report.at > 0 && report.active == null ->
+                    "暂时连不上工作台，正在重试"
                 stream != null -> "已连接工作台"
-                Status.remindersUnavailable == prefs.hub -> "提醒服务暂不可用"
+                report?.active != null -> "${report.active?.title}已通过连接检测"
+                Status.remindersUnavailable == hub -> "提醒服务暂不可用"
                 else -> "正在连接工作台"
             })
             if (pending < 0) append("\n暂时无法检查待上传消息")
@@ -348,7 +364,7 @@ class SettingsActivity : Activity() {
         }
         smsState.text = "读短信权限：" + granted(Manifest.permission.READ_SMS) +
             "；联系人：" + granted(Manifest.permission.READ_CONTACTS)
-        val apps = prefs.notificationSelection(prefs.hub).size
+        val apps = prefs.notificationSelection(hub).size
         notifyState.text = "通知使用权：" + (if (listenerGranted()) "已授权" else "未授权") + "；已选 $apps 个 App"
         val pm = getSystemService(PowerManager::class.java)
         keepState.text = "电池优化：" + if (pm.isIgnoringBatteryOptimizations(packageName)) "已关闭" else "未关闭"
@@ -473,16 +489,16 @@ class SettingsActivity : Activity() {
         return button
     }
 
-    private fun toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-        group.addView(Switch(this).apply {
+    private fun toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit): Switch =
+        Switch(this).apply {
             text = label
             isChecked = on
             textSize = 15f
             minHeight = dp(48)
             setPadding(0, dp(8), 0, dp(8))
             setOnCheckedChangeListener { _, v -> onChange(v) }
-        })
-    }
+            group.addView(this)
+        }
 
     companion object {
         private const val REQ_SMS = 1
