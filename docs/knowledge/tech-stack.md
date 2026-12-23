@@ -260,6 +260,7 @@ import { VoiceDraft } from "./packages/voice-draft";
 - `web/src/packages/inbox/channels.tsx` 依赖 React、lucide-react、`@life-agent/language/locale` 和包内样式。渠道与插件均读取成功后调用 `channelGroups(sources, connections)`，按来源 ID 去重，分出已配置、仅本地历史和缺少飞书。宿主提供 `/api/sources?counts=1` 的统计、管理权限、重试与显式登录。用 `<FeishuRecovery icon={icon}/>` 展示说明，`history` 标记只剩本地记录。插件继续负责账号、扫码与归档。未配置不会自动启动插件。
 - `web/src/packages/inbox/activity.tsx` 依赖 React、lucide-react、`@life-agent/language/locale` 和局部样式。在查找会话中使用，消息页不接收任务数据。宿主给 `ActivityInbox` 提供 items、state、onOpen、onRefresh、onCreate，输入由 `lib/workMessages.ts` 从任务及在线会话映射。本机已读只记录标识、类型和时间，不同步为外部已读或关闭审批。
 - `ios/Sources/LifeCore` 是独立 Swift 包，使用 Foundation、Security、Network 和 CryptoKit。`HubClient.refresh()` 供前台、网络变化和系统后台刷新复用。配对及原生宿主职责见 [iOS](../ios.md)。私网 TLS 叶证书 180 天，在 90 天后首个握手换证，保留原公钥。Apple 系统实际拒绝旧十年期证书。
+- [TASK-162](../../tasks/context/TASK-162.md) 的 iOS 宿主用 `try await client.events("/api/device/stream", since: lastNotice) { event in … }` 接收前台提醒，工作台变更使用 `/api/events`。宿主分别保存进度并在换网时重新订阅。LifeCore 为 [异步字节流](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29) 显式传入同一端点的 `HubTrust`。用新连接验证这两条路径，已有的读取连接可掩盖订阅没有收到身份校验回调的问题。保持[服务端身份校验](https://developer.apple.com/documentation/Foundation/performing-manual-server-trust-authentication)和配对公钥约束，身份不符和设备授权失效分别处理。
 
 ### Hub 配对码和移动工作台（TASK-108、111）
 

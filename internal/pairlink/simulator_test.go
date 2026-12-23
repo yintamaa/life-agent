@@ -136,7 +136,7 @@ func TestPhoneSimulator(t *testing.T) {
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
-	var progressed, imageFailed atomic.Bool
+	var progressed, imageFailed, interruptedStream atomic.Bool
 	var restarts atomic.Uint32
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Allow only undo and restoration in this temporary database. Fail before the first
@@ -164,6 +164,18 @@ func TestPhoneSimulator(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/device/stream":
+			if app.Feed != nil && interruptedStream.CompareAndSwap(false, true) {
+				// Send the real hello, end this connection and publish while
+				// disconnected. Only a resumed subscription can show the banner.
+				w.Header().Set("Connection", "close")
+				ctx, cancel := context.WithCancel(r.Context())
+				cancel()
+				phone(false, w, r.WithContext(ctx))
+				app.Feed.Publish(push.Notification{Title: "模拟器收到了新消息", Kind: "test", Body: "前台通知检查"})
+				return
+			}
+			phone(false, w, r)
 		case "/":
 			// Both clients relaunch twice with an unsent draft. First
 			// delay the document. Then fail once and delay its retry so
@@ -260,6 +272,9 @@ func TestPhoneSimulator(t *testing.T) {
 		}
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/link/health", func(w http.ResponseWriter, r *http.Request) {
+		h.phoneRequest(w, r, pairing.LAN)
+	})
 	mux.HandleFunc("/link/phone", h.enroll)
 	mux.HandleFunc("/", h.workbench)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 8 * time.Second}
@@ -272,16 +287,11 @@ func TestPhoneSimulator(t *testing.T) {
 	// separately cover a mismatched code, denial, expiration and revocation.
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
-	announced := false
 	for {
 		select {
 		case err := <-closed:
 			t.Fatal(err)
 		case <-tick.C:
-			if !announced && app.Feed != nil && app.Feed.Subscribers() > 0 {
-				app.Feed.Publish(push.Notification{Title: "模拟器收到了新消息", Kind: "test", Body: "前台通知检查"})
-				announced = true
-			}
 			h.Lock()
 			var pending Request
 			for _, q := range h.pending {

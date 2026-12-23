@@ -39,6 +39,33 @@ final class TransportTests: XCTestCase {
         }
     }
 
+    func testStreamOpensItsOwnPinnedConnection() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MOBILE_TEST_PLATFORM"] == "ios",
+                          "Requires the isolated Hub from scripts/mobile-test.sh")
+        let origin = try XCTUnwrap(URL(string: "https://127.0.0.1:32160"))
+        let probe = EndpointClient(origin: origin, pin: nil, token: nil)
+        defer { probe.close() }
+        let health = try await probe.send("/link/health", probe: true)
+        XCTAssertEqual(health.status, 204)
+        let expected = try XCTUnwrap(probe.pin)
+        let other = (expected.hasPrefix("0") ? "1" : "0") + expected.dropFirst()
+
+        // A fresh session cannot borrow the probe's HTTP connection. Only the
+        // right server can reach the Hub's 401 response for this dummy device.
+        for path in ["/api/events", "/api/device/stream"] {
+            for key in [expected, other] {
+                let client = EndpointClient(origin: origin, pin: key, token: "not-enrolled")
+                defer { client.close() }
+                do {
+                    try await client.events(path, since: "1-2") { _ in XCTFail("Unexpected event") }
+                    XCTFail("Unpaired stream opened")
+                } catch let error as PhoneError {
+                    XCTAssertEqual(error, key == expected ? .authorization : .identity, path)
+                }
+            }
+        }
+    }
+
     func testOversizedEventIsRejected() throws {
         var decoder = EventStreamDecoder()
         for _ in 0..<262144 { _ = try decoder.consume(97) }

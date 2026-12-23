@@ -200,7 +200,15 @@ final class EndpointClient: Sendable {
         var req = try request(path, method: "GET", headers: ["Accept": "text/event-stream"], body: nil)
         if !since.isEmpty { req.setValue(since, forHTTPHeaderField: "Last-Event-ID") }
         req.timeoutInterval = 90
-        let (stream, response) = try await session.bytes(for: req)
+        // AsyncBytes can open its own TLS connection after a route change.
+        // Give that task the same pinned verifier even without a warm HTTP connection.
+        let (stream, response): (URLSession.AsyncBytes, URLResponse)
+        do {
+            (stream, response) = try await session.bytes(for: req, delegate: trust)
+        } catch {
+            try Task.checkCancellation()
+            throw trust.failed ? PhoneError.identity : PhoneError.network
+        }
         guard let http = response as? HTTPURLResponse else { throw PhoneError.network }
         if http.statusCode == 401 { throw PhoneError.authorization }
         guard http.statusCode == 200, http.mimeType == "text/event-stream" else { throw PhoneError.network }
