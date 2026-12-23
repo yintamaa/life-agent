@@ -108,7 +108,7 @@
 | `3cbd967d05d5` | 2026-12-15 | 主线 | 同提交 | [TASK-042](context/TASK-042.md) | feat: sync Git and document sources into a scoped knowledge library with automatic organization |
 | `1648afd1cdf2` | 2026-12-15 | 主线 | 同提交 | [TASK-043](context/TASK-043.md) | feat: pair live agy terminals, recover native sessions and expose channel capabilities |
 | `64d90e0fc286` | 2026-12-15 | 主线 | 同提交 | [TASK-041](context/TASK-041.md) | fix(messages): show explicit on/off switch for owner commands |
-| `19ee5f580b03` | 2026-12-15 | 主线 | 同提交 | [TASK-044](context/TASK-044.md) | feat: subscribe to Feishu document trees and Codebase repository prefixes |
+| `19ee5f580b03` | 2026-12-15 | 主线 | 同提交 | [TASK-044](context/TASK-044.md) | 飞书文档目录与旧仓库前缀订阅（仓库订阅已停用） |
 | `1b86b25d1cf5` | 2026-12-15 | 其他引用 | 空检查点 | [TASK-082](context/TASK-082.md) | 无文件变化 |
 | `191ed6632e8c` | 2026-12-15 | 其他引用 | 空检查点 | [TASK-082](context/TASK-082.md) | 无文件变化 |
 | `d301ed9c32c5` | 2026-12-15 | 主线 | 同提交 | [TASK-045](context/TASK-045.md) | feat: deliver Meego requirements through native Codex with verified tests and guarded MR merge |

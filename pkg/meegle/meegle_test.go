@@ -2,6 +2,7 @@ package meegle
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,7 +115,8 @@ func TestParse(t *testing.T) {
 }
 
 // Use a clean home for an optional check against the actual public binary.
-// Local URL decoding and a signed-out read do not need a business account.
+// A temporary HOME cannot isolate every OS keychain. Only check the CLI
+// status here. Even on a signed-in computer never query a real work item.
 func TestOfficialCLI(t *testing.T) {
 	exe := os.Getenv("TEST_MEEGLE_BIN")
 	if exe == "" {
@@ -126,7 +128,18 @@ func TestOfficialCLI(t *testing.T) {
 			t.Fatal(id, e)
 		}
 	}
-	if _, e := Read(t.Context(), exe, "proj", "42", false); e == nil || !strings.Contains(e.Error(), "auth login") {
-		t.Fatal(e)
+	raw, err := run(t.Context(), exe, "auth", "status", "--format", "json")
+	var status struct {
+		Authenticated *bool
+		Reason        string
+	}
+	if json.Unmarshal(raw, &status) != nil || status.Authenticated == nil {
+		t.Fatal("missing CLI login status")
+	}
+	if *status.Authenticated {
+		t.Skip("CLI is already authorized, no work item was requested")
+	}
+	if err == nil || status.Reason != "no local token" {
+		t.Fatal("unexpected signed-out CLI status")
 	}
 }

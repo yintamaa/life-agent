@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 已接入公开 Meegle 与 GitHub CLI，待授权工作项正例及三端复验 |
+| TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 已核对公开构建、正式 Hub 和手机模拟器，待本人授权工作项正例 |
 | TASK-166 | 新建会话选择工作区，在当前工作台添加项目 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-166.md) | 新建会话工具栏已恢复单行，本机 Web 和两端模拟器已验，待真机与正式执行器添加项目 |
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
 | TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-164.md) | 13 种启动配置通过，本机已恢复配置、热换 Hub。旧节点仍只读，待空闲完整重启、iOS 整机和真机验证 |
@@ -144,7 +144,7 @@
 | TASK-041 | 默认使用 Codex 与消息本人指令开关 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-041.md) | 主预览已使用 Codex，消息指令改为按会话开关。配置、接口与模拟交互验证通过 |
 | TASK-042 | 链接知识源、定期同步和全库整理 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-042.md) | 主预览已更新，公开 Git、网页、隔离交互及只读归纳调度通过 |
 | TASK-043 | 原会话自动接入、重连与能力声明 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-043.md) | 预览已更新。Claude 自动加载、agy 终端配对、断线重连与 ACP 提问验证通过，真实模型回复待验证 |
-| TASK-044 | 飞书单篇与目录、Codebase 仓库前缀 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-044.md) | 已更新主预览。Codebase 示例实测、飞书目录模拟、迁移与隔离交互通过 |
+| TASK-044 | 飞书单篇与目录、旧仓库前缀订阅 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-044.md) | 当时的目录与迁移测试通过。仓库订阅已由 TASK-167 停用 |
 | TASK-045 | Meego 需求交付工作流 | completed | P0 | agent | 2026-12-15 | [context](context/TASK-045.md) | 主预览已更新，隔离交付与恢复通过。真实业务发布需配置受保护仓库 |
 | TASK-047 | 小刺工作台视觉改版 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-047.md) | 前端构建、Go 全量、交互测试与 Chrome 实测 |
 | TASK-048 | LarkAgentX 飞书内置表情与回应 | completed | P1 | agent | 2026-12-15 | [context](context/TASK-048.md) | 主预览已更新，消息正文与回应计数验证通过。上游 PR #2003 待合入 |

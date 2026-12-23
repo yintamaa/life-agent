@@ -23,6 +23,8 @@ cache=$(mktemp -d)
 (cd web && pnpm install --frozen-lockfile --registry=https://registry.npmjs.org --store-dir="$cache/store")
 ```
 
+如果 Gradle 在解析依赖时遇到公共 Maven 仓库的 HTTP 429，请等限流解除后用原仓库重试，保留已下载的依赖缓存。核对报错中完整的坐标与源地址。切勿把个人镜像或凭据写进项目。
+
 ## 按功能选装
 
 | 入口 | 公开工具或协议 | 授权与恢复 |
