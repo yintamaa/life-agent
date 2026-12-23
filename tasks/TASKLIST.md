@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对计费热点、执行节点和重复的 Android 测试下载，明细仅留本机，提供核对与节流办法 |
 | TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-162.md) | Android 0.6.3 已发布，iOS 0.4.2 构建 11 和两端模拟器重试切换通过。正式 Hub 两条线路自检可用，待已配对真机跨网核对 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
 | TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 本机 Hub 已切换，原配对保留，Android 0.6.1 正式升级通过，待真机跨网 |
