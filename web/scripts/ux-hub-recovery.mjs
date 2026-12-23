@@ -88,6 +88,20 @@ try {
       assert.equal(await footer.count(), 0);
     };
     await disconnected();
+    if (mobile && !native) {
+      const readable = await notice.evaluate(el => {
+        el.style.fontSize = "28px";
+        const label = el.querySelector("[role=status]");
+        const fits = label.offsetHeight <= 2 * parseFloat(getComputedStyle(label).lineHeight) &&
+          el.scrollWidth <= el.clientWidth && [...el.querySelectorAll("a,button")].every(button => {
+            const r = button.getBoundingClientRect();
+            return r.height >= 44 && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          });
+        el.style.removeProperty("font-size");
+        return fits;
+      });
+      assert.ok(readable, "at twice the text size, status and actions must still fit");
+    }
     await mode("waiting", native);
     if (!native) await click(notice.getByRole("button",{name:"重试"}));
     await page.waitForFunction(() => !!window.connectionTest.finish);

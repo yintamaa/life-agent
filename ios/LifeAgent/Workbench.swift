@@ -47,8 +47,12 @@ private struct WorkbenchScreen: View {
 
     private var recoveryActions: some View {
         HStack(spacing: 16) {
-            Button("手机设置") { session.openSettings = true }.frame(minHeight: 44)
-            Button("切换 Hub", action: replace).frame(minHeight: 44)
+            Button { session.openSettings = true } label: {
+                Text("手机设置").frame(minHeight: 44).contentShape(Rectangle())
+            }
+            Button(action: replace) {
+                Text("切换 Hub").frame(minHeight: 44).contentShape(Rectangle())
+            }
         }
     }
 
@@ -68,10 +72,17 @@ private struct WorkbenchScreen: View {
             }
             // Native recovery must be available even before WebKit gets HTML.
             if session.error == nil && (session.loading && !session.menuReady || disconnected) {
-                HStack {
-                    Text(disconnected ? "正在重连…" : "正在连接…").font(.subheadline)
-                    Spacer()
-                    recoveryActions
+                let status = Text(disconnected ? "正在重连…" : "正在连接…").font(.subheadline)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        status
+                        Spacer()
+                        recoveryActions
+                    }
+                    VStack(spacing: 0) {
+                        status.padding(.top, 6)
+                        recoveryActions
+                    }
                 }.padding(.horizontal, 12)
             } else if !session.menuReady && !session.loading && session.error == nil {
                 // Old Hubs have no device section in More.

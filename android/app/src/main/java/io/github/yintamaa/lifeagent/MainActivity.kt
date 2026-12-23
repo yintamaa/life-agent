@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var legacyActions: LinearLayout
     private lateinit var connectionActions: LinearLayout
+    private lateinit var connectionButtons: LinearLayout
     private lateinit var connectionLabel: TextView
     private var opening = false
     private var workspaceOffline = false
@@ -171,18 +172,24 @@ class MainActivity : Activity() {
             visibility = View.GONE
             gravity = Gravity.CENTER_VERTICAL
             val unit = resources.displayMetrics.density
+            val stacked = resources.configuration.fontScale > 1.35f || resources.configuration.screenWidthDp < 320
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             connectionLabel = TextView(context).apply {
                 textSize = 14f
-                setPadding((12 * unit).toInt(), 0, 0, 0)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                if (stacked) gravity = Gravity.CENTER
+                setPadding(if (stacked) 0 else (12 * unit).toInt(), if (stacked) (6 * unit).toInt() else 0, 0, 0)
             }
-            addView(connectionLabel, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(connectionLabel, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
+            connectionButtons = LinearLayout(context)
+            addView(connectionButtons, LinearLayout.LayoutParams(if (stacked) -1 else -2, -2))
             fun action(label: String, run: () -> Unit) {
-                addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                connectionButtons.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
                     text = label
                     isAllCaps = false
                     minHeight = (48 * unit).toInt()
                     setOnClickListener { run() }
-                })
+                }, if (stacked) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
             }
             action("手机设置", ::openSettings)
             action("切换 Hub", ::switchHub)
@@ -400,6 +407,7 @@ class MainActivity : Activity() {
             fun action(label: String, primary: Boolean, run: () -> Unit) {
                 addView(Button(context).apply {
                     text = label
+                    isAllCaps = false
                     setTextColor(if (primary) paper else ink)
                     backgroundTintList = android.content.res.ColorStateList.valueOf(if (primary) ink else
                         Color.parseColor(if (night) "#40343B" else "#F5E5D3"))
@@ -431,11 +439,10 @@ class MainActivity : Activity() {
         val color = Color.parseColor(if (dark) "#1C1916" else "#FCFAF7")
         content.setBackgroundColor(color)
         web.setBackgroundColor(color)
-        for (i in 0 until connectionActions.childCount) {
-            (connectionActions.getChildAt(i) as TextView).setTextColor(Color.parseColor(if (dark) "#EEE8E1" else "#5F554C"))
-        }
-        for (i in 0 until legacyActions.childCount) {
-            (legacyActions.getChildAt(i) as Button).setTextColor(Color.parseColor(if (dark) "#EEE8E1" else "#5F554C"))
+        val ink = Color.parseColor(if (dark) "#EEE8E1" else "#5F554C")
+        connectionLabel.setTextColor(ink)
+        for (buttons in listOf(connectionButtons, legacyActions)) {
+            for (i in 0 until buttons.childCount) (buttons.getChildAt(i) as Button).setTextColor(ink)
         }
         WindowCompat.getInsetsController(window, content).apply {
             isAppearanceLightStatusBars = !dark

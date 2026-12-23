@@ -1,5 +1,5 @@
 .desk-recovery {
-  display:flex; align-items:center; justify-content:center; gap:4px; padding:0 8px;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px; padding:0 8px;
   flex:none; line-height:1.4; font-size:14px; background:var(--err-soft,#ffefe7); color:var(--text,#272320);
 }
 .desk-recovery > svg { flex:none; margin-right:4px; }
