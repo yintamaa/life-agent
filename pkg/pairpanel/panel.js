@@ -345,7 +345,8 @@ export function mountPairPanel(root, routes) {
         ? ui('同一局域网和同账号 Tailscale 设备', 'LAN and your Tailscale devices')
         : ui('同账号 Tailscale 设备', 'Your Tailscale devices'))
       : ui('同一局域网', 'LAN')
-    return where + ui('可见临时标记，最多 3 分钟。仍需你确认。', ' · visible for up to 3 minutes. Your approval is required.')
+    return ui('发现已关闭。开启后，', 'Discovery is off. Turn it on to show a temporary label to ') + where +
+      ui('上的设备最多可看到本机 3 分钟。配对仍需你确认。', ' for up to 3 minutes. Pairing still requires approval.')
   }
   function network(v) {
     const n = v.Network
@@ -377,7 +378,7 @@ export function mountPairPanel(root, routes) {
     el('discovery').hidden = !n.Code || across
     el('marker').textContent = n.Beacon ? ui('附近可见 · 小刺 ', 'Discoverable · Moki ') + n.Beacon : ''
     el('discoveryState').textContent = n.DiscoveryFailed ? ui('部分网络无法发布。可换个码重试，或直接扫码。', 'Some networks could not announce. Try a new code or scan instead.')
-      : n.Beacon ? ui('在对方设备选择相同标记，申请后回这里确认。', 'Choose this label on the other device, then confirm here.')
+      : n.Beacon ? ui('在手机或另一台电脑刷新 Hub 列表，选择相同标记，申请后回这里确认。', 'Refresh nearby Hubs on the other device, choose this label, then confirm here.')
       : v.Requests?.length ? ui('请先处理上方申请。', 'Review the request above.') : visibility(tailAddress(v))
     el('toggleDiscovery').textContent = n.Beacon ? ui('停止发现', 'Stop advertising') : ui('允许附近设备发现', 'Allow discovery')
     el('toggleDiscovery').disabled = !n.Beacon && !!v.Requests?.length

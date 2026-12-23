@@ -49,7 +49,7 @@ func TestDiscoveryKeepsNetworkHelpOutsideLiveStatus(t *testing.T) {
 		if !ok || !strings.Contains(before, "同一局域网或连上 Tailscale") || !strings.Contains(before, "Use the same LAN") {
 			t.Fatal("network guidance must be visible before the first search finishes")
 		}
-		for _, label := range []string{"正在查找可加入的 Hub…", "暂未发现可加入的 Hub", "Looking for Hubs…", "No Hubs found yet"} {
+		for _, label := range []string{"发现已关闭。", "Discovery is off.", "正在查找可加入的 Hub…", "暂未发现可加入的 Hub", "Looking for Hubs…", "No Hubs found yet"} {
 			if !strings.Contains(page, label) {
 				t.Errorf("missing discovery status %q", label)
 			}
