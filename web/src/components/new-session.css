@@ -9,15 +9,13 @@
 .first-message:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .first-message textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 100px; max-height: 32dvh; font: inherit; font-size: 16px; line-height: 1.55; padding: 4px 6px; background: transparent; color: inherit; border: 0; outline: none; }
 .first-tools { display: flex; align-items: flex-start; gap: 6px; container-type: inline-size; }
-.session-choices {
-  flex: 1; min-width: 0; display: grid; align-items: center; gap: 2px;
-  grid-template-columns: repeat(4, minmax(0, max-content));
-}
+.session-choices { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-height: 40px; }
+.first-tools .session-choices { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); }
 /* Keep the four pickers beside Send. Only supplementary fields need their own row. */
-.session-choices > :is(small, .effort-hint:not(.is-loading)), .session-choices .custom-model {
+.first-tools :is(small, .effort-hint:not(.is-loading), .custom-model) {
   grid-column: 1 / -1; order: 1; min-width: 0; overflow-wrap: anywhere;
 }
-.session-choices .effort-hint.is-loading { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.first-tools .effort-hint.is-loading { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .first-tools .model-trigger { min-width: 40px; min-height: 40px; gap: 4px; padding-inline: 6px; white-space: nowrap; }
 .first-tools .model-badge { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
 .first-tools:lang(en) .model-prefix { display: none; }

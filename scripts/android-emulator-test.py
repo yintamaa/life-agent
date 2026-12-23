@@ -58,6 +58,28 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
     raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {visible[-24:]}")
 
 
+def new_session_in_notes():
+    find("新建会话", tap=True)
+    find("节点 / 工作区，选择工作区", tap=True, match="contains")
+    find("notes / simulator", tap=True, match="contains")
+
+
+def check_new_session_row(project):
+    toolbar = [f"节点 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
+    centers = []
+    end = 0
+    for label in toolbar:
+        bounds = find(label, match="exact" if label == "发送" else "contains", bounds=True)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
+        if left < end - 1 or left >= right or top >= bottom:
+            raise RuntimeError(f"Overlapping or empty new session control: {label} {bounds}, previous end {end}")
+        centers.append((top + bottom) / 2)
+        end = right
+    if max(centers) - min(centers) > 3:
+        raise RuntimeError(f"New session controls wrapped: {centers}")
+    print("New session row", project, centers, flush=True)
+
+
 if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu").strip() != "1":
     raise RuntimeError("Requires the disposable Android emulator in CI")
 if "life-mobile-ci" not in adb("emu", "avd", "name"):
@@ -192,6 +214,10 @@ find("会话", tap=True, clickable=True)
 find("会话动态")
 find("示例任务已停止", match="contains")
 find("图标对比 [图片] 小刺头像", match="contains")
+new_session_in_notes()
+check_new_session_row("notes")
+find("返回", tap=True)
+find("会话动态")
 find("筛选会话", tap=True)
 find("已隐藏", tap=True)
 find("查看 0 条会话", tap=True)
@@ -281,9 +307,7 @@ shell("input", "keyevent", "KEYCODE_BACK")
 find("手机设置")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("会话", tap=True, clickable=True)
-find("新建会话", tap=True)
-find("节点 / 工作区，选择工作区", tap=True, match="contains")
-find("notes / simulator", tap=True, match="contains")
+new_session_in_notes()
 find("节点 / 工作区，simulator / notes", match="contains")
 find("思考等级，工作台默认（高）", tap=True, match="contains")
 find("设置默认思考等级", tap=True, match="contains")
@@ -296,15 +320,7 @@ find("draft137")
 find("节点 / 工作区，simulator / notes", tap=True, match="contains")
 find("sample / simulator", tap=True, match="contains")
 find("draft137")
-find("思考等级，工作台默认（高）", match="contains")
-toolbar = ["节点 / 工作区，simulator / sample", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
-centers = []
-for label in toolbar:
-    bounds = find(label, match="exact" if label == "发送" else "contains", bounds=True)
-    left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
-    centers.append((top + bottom) / 2)
-if max(centers) - min(centers) > 3:
-    raise RuntimeError(f"New session controls wrapped after changing workspace: {centers}")
+check_new_session_row("sample")
 find("模型，跟随默认", tap=True, match="contains")
 find("关闭模型")
 find("android.widget.EditText", tap=True, clickable=True)

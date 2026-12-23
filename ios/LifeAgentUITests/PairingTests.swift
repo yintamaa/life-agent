@@ -95,6 +95,36 @@ final class PairingTests: XCTestCase {
         func exact(_ label: String) -> XCUIElement {
             web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
         }
+        let create = web.buttons["新建会话"].firstMatch
+        let workspace = control("节点 / 工作区，选择工作区")
+        let notes = control("节点 / 工作区，simulator / notes")
+        let following = control("思考等级，工作台默认（高）")
+        let model = control("模型，跟随默认")
+        func chooseNotes() {
+            XCTAssertTrue(create.waitForExistence(timeout: 20))
+            create.tap()
+            XCTAssertTrue(workspace.waitForExistence(timeout: 20))
+            workspace.tap()
+            control("notes / simulator").tap()
+            XCTAssertTrue(notes.waitForExistence(timeout: 10))
+            XCTAssertTrue(following.waitForExistence(timeout: 20))
+        }
+        func checkNewSessionRow(_ project: XCUIElement) {
+            let send = web.buttons["发送"].firstMatch
+            XCTAssertTrue(send.waitForExistence(timeout: 10))
+            var end: CGFloat = 0
+            for picker in [project, control("运行工具，Codex"), model, following] {
+                XCTAssertTrue(picker.isHittable)
+                XCTAssertGreaterThanOrEqual(picker.frame.minX, end - 1, picker.label)
+                XCTAssertEqual(picker.frame.midY, send.frame.midY, accuracy: 1, picker.label)
+                end = picker.frame.maxX
+            }
+            XCTAssertGreaterThanOrEqual(send.frame.minX, end - 1)
+        }
+        chooseNotes()
+        checkNewSessionRow(notes)
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
         exact("筛选会话").tap()
         XCTAssertTrue(exact("已隐藏").waitForExistence(timeout: 10))
         exact("已隐藏").tap()
@@ -208,17 +238,7 @@ final class PairingTests: XCTestCase {
         app.buttons["完成"].firstMatch.tap()
         web.buttons["关闭"].firstMatch.tap()
         web.buttons["会话"].firstMatch.tap()
-        let create = web.buttons["新建会话"].firstMatch
-        XCTAssertTrue(create.waitForExistence(timeout: 20))
-        create.tap()
-        let workspace = control("节点 / 工作区，选择工作区")
-        XCTAssertTrue(workspace.waitForExistence(timeout: 20))
-        workspace.tap()
-        control("notes / simulator").tap()
-        let notes = control("节点 / 工作区，simulator / notes")
-        XCTAssertTrue(notes.waitForExistence(timeout: 10))
-        let following = control("思考等级，工作台默认（高）")
-        XCTAssertTrue(following.waitForExistence(timeout: 20))
+        chooseNotes()
         following.tap()
         let defaults = control("设置默认思考等级")
         XCTAssertTrue(defaults.waitForExistence(timeout: 10))
@@ -236,12 +256,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(sampleWorkspace.waitForExistence(timeout: 10))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
         XCTAssertTrue(following.waitForExistence(timeout: 10))
-        let model = control("模型，跟随默认")
-        let send = web.buttons["发送"].firstMatch
-        for picker in [sampleWorkspace, control("运行工具，Codex"), model, following] {
-            XCTAssertTrue(picker.isHittable)
-            XCTAssertEqual(picker.frame.midY, send.frame.midY, accuracy: 1, picker.label)
-        }
+        checkNewSessionRow(sampleWorkspace)
         model.tap()
         let search = control("搜索模型名称或 ID")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
