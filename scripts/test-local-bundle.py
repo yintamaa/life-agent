@@ -26,6 +26,8 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     cfg = root / "config.yaml"
     subprocess.run([exe, "init"], cwd=root, env=env, check=True)
     assert cfg.read_bytes() == (root / "config.example.yaml").read_bytes()
+    # Check the actual archive against the sample exercised by TestOutsideStartupDefaults.
+    assert cfg.read_bytes() == (Path(__file__).resolve().parents[1] / "config.example.yaml").read_bytes()
     assert cfg.stat().st_mode & 0o077 == 0
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -63,9 +65,17 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                 state = json.load(response)
                 assert state["Embedded"] and not state["Requests"]
                 if panel == "pairing":
-                    assert not state["Network"]["Host"] and not state["Network"]["Code"]
+                    # Fresh Hubs check private routes before any invitation. The
+                    # first response can precede interface selection or probing.
+                    network = state["Network"]
+                    assert state["Auto"] and not state["Peers"] and not state["Address"]
+                    assert not any(network.get(k) for k in ("Code", "QR", "LegacyQR", "Share", "Beacon", "Ready"))
+                    assert not network["Host"] or network["Host"] in network["Interfaces"]
                     assert [c["Kind"] for c in state["Checks"]] == ["lan", "tailscale", "relay"]
-                    assert all(c["State"] in ("idle", "unconfigured") for c in state["Checks"])
+                    lan, tail, relay = (c["State"] for c in state["Checks"])
+                    assert lan in ("checking", "online", "offline")
+                    assert tail in ("checking", "online", "offline", "unconfigured")
+                    assert relay == "unconfigured"
                     with http.open(f"http://127.0.0.1:{port}/api/device/info", timeout=2) as info:
                         checks = json.load(info)["checks"]
                         assert [c["Kind"] for c in checks] == ["lan", "tailscale", "relay"]
