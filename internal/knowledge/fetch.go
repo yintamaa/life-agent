@@ -48,7 +48,7 @@ func lark(u *url.URL) bool {
 func Normalize(link, kind string) (string, string, error) {
 	link = strings.TrimSpace(link)
 	if kind == "codebase" || kind == "codebase_repo" {
-		return normalizeCodebase(link, kind)
+		return "", "", errors.New("该来源已停止同步")
 	}
 	if kind == "lark" || kind == "lark_dir" {
 		u, err := url.Parse(link)
@@ -121,11 +121,8 @@ func Fetch(ctx context.Context, link, kind string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if kind == "codebase_repo" {
-		return fetchCodebase(ctx, link)
-	}
 	if IsScope(kind) {
-		return Snapshot{}, errors.New("需先展开目录或仓库列表")
+		return Snapshot{}, errors.New("需先展开目录")
 	}
 	if kind == "git" {
 		return repository(ctx, link)

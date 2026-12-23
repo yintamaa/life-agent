@@ -23,7 +23,7 @@
       "space_id": "engineering", "environment": "test", "revision": 1,
       "flow": "issue.title@1", "compose": true,
       "actions": {
-        "issue.read@1": {"provider": "meego.cli@1", "connection": "local-bytedcli", "project": "example"}
+        "issue.read@1": {"provider": "meego.cli@1", "connection": "local-reader", "project": "example"}
       }
     }
   ]

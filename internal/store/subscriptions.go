@@ -93,7 +93,11 @@ func (s *Store) Links(ctx context.Context) ([]LibrarySource, error) {
 		if err = rows.Scan(&b.ID, &b.Link, &b.Kind, &b.Project, &b.Disabled, &b.Checked, &b.Due, &b.Skipped, &b.Problem, &d.ID, &d.Link, &d.Kind, &d.Title, &d.Checked, &d.Revision, &d.Problem, &d.Due, &d.Files, &d.Skipped, &d.Parts); err != nil {
 			return nil, err
 		}
-		if !kb.IsScope(b.Kind) {
+		// Retain legacy snapshots without exposing obsolete provider errors.
+		if b.Kind == "codebase" || b.Kind == "codebase_repo" {
+			b.Kind, b.Disabled, b.Problem, b.Due = "archived", true, "", 0
+			d.Kind, d.Problem = "archived", ""
+		} else if !kb.IsScope(b.Kind) {
 			d.ID = b.ID
 			d.Project = b.Project
 			d.Disabled = b.Disabled
@@ -114,7 +118,7 @@ func (s *Store) Links(ctx context.Context) ([]LibrarySource, error) {
 		if d.Problem != "" {
 			g.Failed++
 		}
-		if d.Due <= time.Now().UnixMilli() && g.Problem == "" {
+		if g.Kind != "archived" && d.Due <= time.Now().UnixMilli() && g.Problem == "" {
 			g.Pending++
 		}
 	}
@@ -136,9 +140,9 @@ func (s *Store) LinkEnabled(ctx context.Context, d LibrarySource) (bool, error) 
 func (s *Store) NextLink(ctx context.Context, now time.Time) (d LibrarySource, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT id,link,kind,project,due FROM (
  SELECT id,link,kind,project,due,0 priority FROM library_subscriptions
- WHERE kind IN ('codebase','lark_dir') AND disabled=0 AND due<=?
+ WHERE kind='lark_dir' AND disabled=0 AND due<=?
  UNION ALL
- SELECT id,link,kind,project,due,1 FROM library_sources WHERE disabled=0 AND due<=?
+ SELECT id,link,kind,project,due,1 FROM library_sources WHERE kind NOT IN ('codebase_repo','codebase') AND disabled=0 AND due<=?
  ) ORDER BY priority,due LIMIT 1`, now.UnixMilli(), now.UnixMilli()).Scan(&d.ID, &d.Link, &d.Kind, &d.Project, &d.Due)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
@@ -176,7 +180,7 @@ func (s *Store) LinkAction(ctx context.Context, id, action string) error {
 		if _, err = tx.ExecContext(ctx, "UPDATE library_sources SET due=0,problem='' WHERE id=?", id); err != nil {
 			return err
 		}
-		result, err = tx.ExecContext(ctx, "UPDATE library_subscriptions SET disabled=0,due=0,problem='' WHERE id=?", id)
+		result, err = tx.ExecContext(ctx, "UPDATE library_subscriptions SET disabled=0,due=0,problem='' WHERE id=? AND kind NOT IN ('codebase','codebase_repo')", id)
 	case "remove":
 		result, err = tx.ExecContext(ctx, "DELETE FROM library_subscriptions WHERE id=?", id)
 	default:

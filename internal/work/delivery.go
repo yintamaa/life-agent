@@ -42,6 +42,7 @@ const (
 var stages = []string{"读取 Meego 和代码基线", "编写技术方案", "核对实现与风险", "独立验收评审", "确认技术方案", "实现需求", "编写测试", "固定提交", "执行测试", "代码评审", "推送分支并关联 MR", "等待 CI 与仓库审批", "确认合入版本", "复核并自动合入", "核验合入结果"}
 
 type DeliveryProfile struct {
+	Adapter           string   `yaml:"adapter" json:"-"`
 	Agent             string   `yaml:"agent" json:"agent"`
 	Project           string   `yaml:"project" json:"project,omitempty"`
 	Repo              string   `yaml:"repo" json:"repo,omitempty"`
@@ -74,22 +75,13 @@ func (m *Manager) ConfigureDelivery(root, codex string, info node.Info, profiles
 		codex = "codex"
 	}
 	m.delivery = deliveryRunner{root: root, codex: codex, active: make(map[string]context.CancelFunc)}
-	// Without an explicit publishing policy support a local-only Go rehearsal.
-	if len(profiles) == 0 {
-		for _, a := range m.Presets {
-			if a.Node != info.Name || a.Runtime != "codex" || a.VerifiedOnly && !hasRuntime(info, a.Runtime, a.Workspace) {
-				continue
-			}
-			for _, w := range info.Workspaces {
-				if w.Name == a.Workspace && w.Worktree {
-					if _, err := os.Stat(filepath.Join(w.Path, "go.mod")); err == nil {
-						profiles = append(profiles, DeliveryProfile{Agent: a.Name, Tests: []string{"go", "test", "./..."}})
-					}
-				}
-			}
-		}
-	}
 	for _, p := range profiles {
+		if p.Adapter == "" {
+			continue
+		}
+		if !filepath.IsAbs(p.Adapter) {
+			return errors.New("交付适配器必须使用绝对路径")
+		}
 		a, ok := m.preset(p.Agent)
 		for _, w := range info.Workspaces {
 			if w.Name == a.Workspace {
@@ -110,7 +102,7 @@ func (m *Manager) ConfigureDelivery(root, codex string, info node.Info, profiles
 				return errors.New("交付 Agent 配置重复")
 			}
 		}
-		policy, _ := json.Marshal([]any{p, p.workspace, a, codex})
+		policy, _ := json.Marshal([]any{p, p.workspace, a, codex, p.Adapter})
 		p.policy = fmt.Sprintf("%x", sha256.Sum256(policy))
 		m.delivery.profiles = append(m.delivery.profiles, p)
 	}
@@ -344,12 +336,13 @@ func (m *Manager) runDeliveryStep(ctx context.Context, r *store.WorkflowRun) err
 	if !ok || p.policy != d.Policy {
 		return errors.New("交付配置已变化，请恢复原配置或取消后新建")
 	}
+	adapter := delivery.Adapter(p.Adapter)
 	s := &r.Steps[r.Current]
 	c := delivery.Checkout{Dir: filepath.Join(m.delivery.root, r.ID), Host: p.Host, Codex: m.delivery.codex, Workspace: p.workspace, Tests: p.Tests, D: d}
 	var err error
 	switch r.Current {
 	case intake:
-		s.Output, err = delivery.ReadItem(ctx, d)
+		s.Output, err = adapter.ReadItem(ctx, d)
 		if err == nil {
 			err = c.Prepare(ctx)
 		}
@@ -369,7 +362,7 @@ func (m *Manager) runDeliveryStep(ctx context.Context, r *store.WorkflowRun) err
 			if err = m.store.SaveRun(ctx, r); err != nil {
 				return err
 			}
-			if err = delivery.CreateMR(ctx, d); err != nil {
+			if err = adapter.CreateMR(ctx, d); err != nil {
 				return fmt.Errorf("请核实分支上的 MR 后关联：%w", err)
 			}
 			d.Pending = ""
@@ -377,13 +370,13 @@ func (m *Manager) runDeliveryStep(ctx context.Context, r *store.WorkflowRun) err
 		s.Output = fmt.Sprintf("MR !%d · %s → %s", d.MR, d.Branch, d.Target)
 	case checks:
 		var ready bool
-		ready, s.Output, err = delivery.Check(ctx, d)
+		ready, s.Output, err = adapter.Check(ctx, d)
 		if err == nil && !ready {
 			d.Next = time.Now().Add(45 * time.Second).Unix()
 			return nil
 		}
 	case merge:
-		ready, msg, e := delivery.Check(ctx, d)
+		ready, msg, e := adapter.Check(ctx, d)
 		if e != nil {
 			return e
 		}
@@ -398,12 +391,12 @@ func (m *Manager) runDeliveryStep(ctx context.Context, r *store.WorkflowRun) err
 		if err = m.store.SaveRun(ctx, r); err != nil {
 			return err
 		}
-		if err = delivery.Merge(ctx, d); err != nil {
+		if err = adapter.Merge(ctx, d); err != nil {
 			s.Output = "合入响应不明确，将只读核验"
 		}
 		return nil
 	case receipt:
-		s.Output, err = c.Receipt(ctx)
+		s.Output, err = c.Receipt(ctx, adapter)
 		if err == nil {
 			d.Pending = ""
 		}

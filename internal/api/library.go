@@ -172,9 +172,6 @@ func (s *Server) syncLink(ctx context.Context, d store.LibrarySource) error {
 	if kb.IsScope(d.Kind) {
 		timeout = 10 * time.Minute
 	}
-	if d.Kind == "codebase_repo" {
-		timeout = 20 * time.Minute
-	}
 	child, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	go func() {

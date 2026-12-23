@@ -14,7 +14,7 @@ func TestDeliveryLocalOnly(t *testing.T) {
 	srv, db, _ := setup(t)
 	srv.Work = work.New(db)
 	srv.Work.Presets = []work.Preset{{Name: "local", Node: "n", Workspace: "w", Runtime: "codex"}}
-	err := srv.Work.ConfigureDelivery(t.TempDir(), "codex", node.Info{Name: "n", Workspaces: []node.WorkspaceInfo{{Name: "w", Path: t.TempDir()}}}, []work.DeliveryProfile{{Agent: "local", Tests: []string{"go", "test", "./..."}}})
+	err := srv.Work.ConfigureDelivery(t.TempDir(), "codex", node.Info{Name: "n", Workspaces: []node.WorkspaceInfo{{Name: "w", Path: t.TempDir()}}}, []work.DeliveryProfile{{Adapter: "/example/adapter", Agent: "local", Tests: []string{"go", "test", "./..."}}})
 	if err != nil {
 		t.Fatal(err)
 	}

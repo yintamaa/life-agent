@@ -27,8 +27,10 @@ func ParseItem(s string) (string, string, error) {
 	return match[1], match[2], nil
 }
 
-func cli(ctx context.Context, dst any, args ...string) error {
-	out, err := command(ctx, "", append([]string{"bytedcli", "-j"}, args...)...)
+type Adapter string
+
+func (adapter Adapter) cli(ctx context.Context, dst any, args ...string) error {
+	out, err := command(ctx, "", append([]string{string(adapter), "--json"}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -37,14 +39,14 @@ func cli(ctx context.Context, dst any, args ...string) error {
 		Data   json.RawMessage
 	}
 	if json.Unmarshal([]byte(out), &envelope) != nil || envelope.Status != "success" || string(envelope.Data) == "null" || json.Unmarshal(envelope.Data, dst) != nil {
-		return errors.New("无法确认 bytedcli 返回结果，请检查登录、权限和 CLI 版本")
+		return errors.New("无法确认 交付适配器 返回结果，请检查登录、权限和 CLI 版本")
 	}
 	return nil
 }
 
-func ReadItem(ctx context.Context, d *store.Delivery) (string, error) {
+func (adapter Adapter) ReadItem(ctx context.Context, d *store.Delivery) (string, error) {
 	var raw json.RawMessage
-	if err := cli(ctx, &raw, "meego", "workitem", "get", "--project-key", d.Project, "--work-item-id", d.Item); err != nil {
+	if err := adapter.cli(ctx, &raw, "issue", "item", "get", "--project-key", d.Project, "--work-item-id", d.Item); err != nil {
 		return "", err
 	}
 	return requirement(raw, d.Item)
@@ -123,9 +125,9 @@ func (c Checkout) Push(ctx context.Context) error {
 	return err
 }
 
-func CreateMR(ctx context.Context, d *store.Delivery) error {
+func (adapter Adapter) CreateMR(ctx context.Context, d *store.Delivery) error {
 	var result struct{ MergeRequest struct{ Number int } }
-	err := cli(ctx, &result, "codebase", "mr", "create", "-R", d.Repo, "--head", d.Branch, "--base", d.Target, "--title", "feat: "+d.Project+"/"+d.Item, "--meego", d.Item, "--merge-method", "merge_commit")
+	err := adapter.cli(ctx, &result, "forge", "mr", "create", "-R", d.Repo, "--head", d.Branch, "--base", d.Target, "--title", "feat: "+d.Project+"/"+d.Item, "--issue", d.Item, "--merge-method", "merge_commit")
 	if err != nil {
 		return err
 	}
@@ -150,9 +152,9 @@ type detail struct {
 	} `json:"work_items"`
 }
 
-func get(ctx context.Context, d *store.Delivery) (detail, error) {
+func (adapter Adapter) get(ctx context.Context, d *store.Delivery) (detail, error) {
 	var data detail
-	err := cli(ctx, &data, "codebase", "mr", "get", strconv.Itoa(d.MR), "-R", d.Repo, "--work-items")
+	err := adapter.cli(ctx, &data, "forge", "mr", "get", strconv.Itoa(d.MR), "-R", d.Repo, "--work-items")
 	if err != nil {
 		return data, err
 	}
@@ -194,8 +196,8 @@ type status struct {
 	} `json:"check_runs"`
 }
 
-func Check(ctx context.Context, d *store.Delivery) (bool, string, error) {
-	data, err := get(ctx, d)
+func (adapter Adapter) Check(ctx context.Context, d *store.Delivery) (bool, string, error) {
+	data, err := adapter.get(ctx, d)
 	if err != nil {
 		return false, "", err
 	}
@@ -204,7 +206,7 @@ func Check(ctx context.Context, d *store.Delivery) (bool, string, error) {
 		return false, "", errors.New("要求开放、非草稿、未开启平台自动合入且不压缩提交的 MR")
 	}
 	var s status
-	if err = cli(ctx, &s, "codebase", "mr", "status", strconv.Itoa(d.MR), "-R", d.Repo); err != nil {
+	if err = adapter.cli(ctx, &s, "forge", "mr", "status", strconv.Itoa(d.MR), "-R", d.Repo); err != nil {
 		return false, "", err
 	}
 	if s.MR.Number != d.MR || s.MR.Status != "open" || s.MR.Head != d.Tested {
@@ -251,15 +253,15 @@ func (s status) ready() (bool, string, error) {
 	return true, "CI、评审、冲突和工作项检查均通过", nil
 }
 
-// Codebase's merge command has no expected-SHA option. Require an
+// The adapter merge command has no expected-SHA option. Require an
 // operator-configured exclusive source branch in addition to fresh checks.
-func Merge(ctx context.Context, d *store.Delivery) error {
+func (adapter Adapter) Merge(ctx context.Context, d *store.Delivery) error {
 	var result json.RawMessage
-	return cli(ctx, &result, "codebase", "mr", "merge", strconv.Itoa(d.MR), "-R", d.Repo, "--merge-method", "merge_commit", "--squash-commits", "false")
+	return adapter.cli(ctx, &result, "forge", "mr", "merge", strconv.Itoa(d.MR), "-R", d.Repo, "--merge-method", "merge_commit", "--squash-commits", "false")
 }
-func (c Checkout) Receipt(ctx context.Context) (string, error) {
+func (c Checkout) Receipt(ctx context.Context, adapter Adapter) (string, error) {
 	d := c.D
-	data, err := get(ctx, d)
+	data, err := adapter.get(ctx, d)
 	if err != nil {
 		return "", err
 	}

@@ -33,7 +33,7 @@ func (b *limited) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Never put stderr from authenticated git or bytedcli into a workflow.
+// Never put stderr from authenticated git or the delivery adapter into a workflow.
 func command(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir

@@ -23,10 +23,9 @@ type Inventory struct {
 	Skipped int      `json:"skipped"`
 }
 
-func IsScope(kind string) bool { return kind == "lark_dir" || kind == "codebase" }
+func IsScope(kind string) bool { return kind == "lark_dir" }
 
-// Only the requested hierarchy is walked. No links in document bodies or
-// repository files are followed.
+// Only the requested hierarchy is walked. No links in document bodies are followed.
 func Discover(ctx context.Context, link, kind string) (Inventory, error) {
 	link, kind, err := Normalize(link, kind)
 	if err != nil {
@@ -36,10 +35,8 @@ func Discover(ctx context.Context, link, kind string) (Inventory, error) {
 	case "lark_dir":
 		u, _ := url.Parse(link)
 		return larkDirectory(ctx, u)
-	case "codebase":
-		return codebaseRepos(ctx, link)
 	default:
-		return Inventory{}, errors.New("请选择飞书目录或 Codebase 仓库")
+		return Inventory{}, errors.New("请选择飞书目录")
 	}
 }
 

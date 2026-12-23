@@ -25,7 +25,7 @@ cd "$FIXTURE/forge"
 echo "$4" >> ../calls
 case "$4" in
 get)
- if [ "$2" = meego ]; then
+ if [ "$2" = issue ]; then
  echo '{"status":"success","data":{"result":{"content":[{"text":"{\"id\":42,\"name\":\"Add a greeting\",\"description\":\"print hello\"}"}]}}}'
  exit
  fi
@@ -87,7 +87,7 @@ func TestMeegoDelivery(t *testing.T) {
 	base := git("-C", "forge", "rev-parse", "HEAD")
 	git("clone", "git@example.invalid:org/demo.git", "user")
 	write("user/uncommitted", "private")
-	write("bytedcli", deliveryCLI)
+	write("adapter", deliveryCLI)
 	write("codex", `#!/bin/sh
 set -eu
 test "$1" = sandbox
@@ -140,7 +140,7 @@ exec "$@"`)
 	}}}
 	n.RegisterRuntime(rt)
 	m.Attach(LocalLink{N: n})
-	profile := DeliveryProfile{Agent: "dev", Project: "demo", Host: "example.invalid", Repo: "org/demo", Exclusive: true, Target: "main", Tests: []string{"sh", "test.sh"}}
+	profile := DeliveryProfile{Adapter: filepath.Join(root, "adapter"), Agent: "dev", Project: "demo", Host: "example.invalid", Repo: "org/demo", Exclusive: true, Target: "main", Tests: []string{"sh", "test.sh"}}
 	if e := m.ConfigureDelivery(root, "codex", n.Info(ctx), []DeliveryProfile{profile}); e != nil {
 		t.Fatal(e)
 	}

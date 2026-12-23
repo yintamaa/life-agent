@@ -20,11 +20,10 @@ const groupKey = (g:Group) => JSON.stringify([g.project, g.topic]);
 function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
   const [links, set] = useState("");
   const [project, scope] = useState("");
-  const [code, mode] = useState(false);
   const [folder, directory] = useState(false);
   const [preview, result] = useState<Inventory>();
   const [checking, check] = useState(false);
-  const kind = code ? "codebase" : folder ? "lark_dir" : "lark";
+  const kind = folder ? "lark_dir" : "lark";
   const clear = () => { result(undefined); fail(""); };
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
@@ -57,27 +56,23 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
       result(undefined); set(bad.join("\n")); lock(false);
       fail(tr("已添加") + " " + (list.length - bad.length) + " " + tr("条，以下链接未添加。") + [...errors].join(" · "));
     }}>
-      <div className="library-modes" role="group" aria-label={tr("知识类型")}>
-        <button type="button" aria-pressed={!code} disabled={checking || busy} onClick={() => { mode(false); clear(); }}><FileText size={17}/>{tr("文档")}</button>
-        <button type="button" aria-pressed={code} disabled={checking || busy} onClick={() => { mode(true); clear(); }}><GitBranch size={17}/>{tr("代码")}</button>
-      </div>
-      {!code && <div className="library-range">
+      <div className="library-range">
         <label className="studio-check"><input type="radio" name="scope" disabled={checking || busy} checked={!folder} onChange={() => { directory(false); clear(); }}/>{tr("当前文档")}</label>
         <label className="studio-check"><input type="radio" name="scope" disabled={checking || busy} checked={folder} onChange={() => { directory(true); clear(); }}/>{tr("当前目录")}</label>
-      </div>}
-      <label>{code ? tr("Codebase 仓库或前缀") : folder ? tr("飞书 Wiki 节点或云盘文件夹") : tr("飞书文档链接")} {tr("· 每行一个")}
-        <textarea required autoFocus rows={3} disabled={checking || busy} placeholder={code ? "team/*\nteam/service-*\nteam/one-repo" : folder ? "https://example.feishu.cn/wiki/…\nhttps://example.feishu.cn/drive/folder/…" : "https://example.feishu.cn/docx/…"} value={links} onChange={e => { set(e.target.value); clear(); }}/>
+      </div>
+      <label>{folder ? tr("飞书 Wiki 节点或云盘文件夹") : tr("飞书文档链接")} {tr("· 每行一个")}
+        <textarea required autoFocus rows={3} disabled={checking || busy} placeholder={folder ? "https://example.feishu.cn/wiki/…\nhttps://example.feishu.cn/drive/folder/…" : "https://example.feishu.cn/docx/…"} value={links} onChange={e => { set(e.target.value); clear(); }}/>
       </label>
-      <small>{code ? tr("使用 bytedcli。支持仓库链接或路径，末尾 * 匹配此前缀下所有可读仓库。同步根目录、说明文档、依赖清单和 docs、doc 下的文档。") : folder ? tr("使用 lark-cli 递归读取该 Wiki 节点及子节点，或云盘文件夹下的飞书新版文档。跳过快捷方式、表格等其他类型。") : tr("使用 lark-cli 仅读取链接指向的飞书新版文档或 Wiki 单页。")}</small>
+      <small>{folder ? tr("使用 lark-cli 递归读取该 Wiki 节点及子节点，或云盘文件夹下的飞书新版文档。跳过快捷方式、表格等其他类型。") : tr("使用 lark-cli 仅读取链接指向的飞书新版文档或 Wiki 单页。")}</small>
       {preview && <div className="library-preview" role="status">
-        <b>{tr("匹配")} {preview.members?.length ?? 0} {code ? tr("个仓库") : tr("篇文档")}{preview.skipped > 0 && " " + tr("· 已跳过") + " " + preview.skipped + " " + tr("项")}</b>
+        <b>{tr("匹配")} {preview.members?.length ?? 0} {tr("篇文档")}{preview.skipped > 0 && " " + tr("· 已跳过") + " " + preview.skipped + " " + tr("项")}</b>
         {preview.members?.map(m => <div key={m.link}>{m.title || m.link}</div>)}
       </div>}
       <label>{tr("限定项目")}<input maxLength={60} disabled={busy} placeholder={tr("留空为全局")} value={project} onChange={e => scope(e.target.value)}/></label>
       <small>{tr("每 24 小时重新检查范围并同步。小刺会在相关对话中引用正文")}{project && tr("，提问时单独写出 #") + project}{tr("。启用自动归纳后会将正文发送给模型。")}</small>
       {error && <div role="alert">{error}</div>}
       <footer><button disabled={busy} type="button" className="btn btn-quiet" onClick={close}>{tr("取消")}</button>
-        {(folder || code) && <button type="button" disabled={busy || checking || !list.length} className="btn btn-ghost" onClick={inspect}>{checking ? tr("查询中…") : tr("预览范围")}</button>}
+        {folder && <button type="button" disabled={busy || checking || !list.length} className="btn btn-ghost" onClick={inspect}>{checking ? tr("查询中…") : tr("预览范围")}</button>}
         <button className="btn btn-primary" disabled={busy || checking || !list.length}>{busy ? tr("添加中…") : tr("添加并同步")}</button></footer>
     </form>
   </StudioDialog>;
@@ -171,11 +166,11 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
           <h2><Link2 size={16}/>{tr("知识来源 ·")} {data?.sources.length ?? 0}</h2>
           <p>{tr("每 24 小时同步，失败后 1 小时重试。暂停会保留已同步的内容。")}</p>
           {data?.sources.map(s => <div className="library-origin" key={s.id}>
-            <div className="studio-meta">{s.kind === "git" || s.kind === "codebase" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : tr("全局")}</b>{s.kind === "codebase" ? "Codebase" : s.kind === "lark_dir" ? tr("飞书目录") : ""}
-              <span>{s.disabled ? tr("已暂停") : syncing(s) ? s.pending ? s.pending + " " + tr("项待同步") : tr("正在同步") : s.problem ? tr("同步失败") : s.failed ? s.failed + " " + tr("项失败") : tr("已同步")}</span></div>
+            <div className="studio-meta">{s.kind === "git" || s.kind === "archived" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : tr("全局")}</b>{s.kind === "lark_dir" ? tr("飞书目录") : ""}
+              <span>{s.kind === "archived" ? tr("已停止同步") : s.disabled ? tr("已暂停") : syncing(s) ? s.pending ? s.pending + " " + tr("项待同步") : tr("正在同步") : s.problem ? tr("同步失败") : s.failed ? s.failed + " " + tr("项失败") : tr("已同步")}</span></div>
             <Address link={s.link}/>
-            {(s.kind === "codebase" || s.kind === "lark_dir") && !!s.checked && <details>
-              <summary>{s.members?.length ?? 0} {s.kind === "codebase" ? tr("个仓库") : tr("篇文档")} {tr("· 展开清单")}</summary>
+            {(s.kind === "archived" || s.kind === "lark_dir") && !!s.checked && <details>
+              <summary>{s.members?.length ?? 0} {s.kind === "archived" ? tr("个仓库") : tr("篇文档")} {tr("· 展开清单")}</summary>
               <div className="library-members">{s.members?.map(m => <div key={m.id}>
                 <a target="_blank" rel="noreferrer" href={m.link}>{m.title || m.link}</a>
                 <small>{m.problem || (!m.checked || !m.due ? tr("待同步") : m.parts + " " + tr("条 ·") + " " + stamp(m.checked))}</small>
@@ -183,11 +178,11 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
             </details>}
             {!!s.parts && <button className="btn btn-quiet btn-sm" onClick={() => { reset(); filter(s.id); }}>{tr("查看此来源知识")}</button>}
             <small>{s.checked ? tr("上次尝试") + " " + stamp(s.checked) : tr("首次读取")}{s.revision && " · " + s.revision.slice(0,9)}{s.files ? " · " + s.files + " " + tr("份资料") : ""}{s.skipped ? " " + tr("· 跳过") + " " + s.skipped + " " + tr("份") : ""}</small>
-            {!s.disabled && s.due > Date.now() && <small>{tr("下次同步")} {stamp(s.due)}</small>}
+            {s.kind !== "archived" && !s.disabled && s.due > Date.now() && <small>{tr("下次同步")} {stamp(s.due)}</small>}
             {s.problem && <p role="alert">{s.problem}{s.parts ? tr("。保留上次成功版本。") : ""}</p>}
             <footer>
-              <button disabled={locked || syncing(s)} className="btn btn-ghost btn-sm" onClick={() => act("sync",s.id)}>{s.disabled ? tr("恢复同步") : tr("立即同步")}</button>
-              {!s.disabled && <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => act("pause",s.id)}>{tr("暂停")}</button>}
+              {s.kind !== "archived" && <button disabled={locked || syncing(s)} className="btn btn-ghost btn-sm" onClick={() => act("sync",s.id)}>{s.disabled ? tr("恢复同步") : tr("立即同步")}</button>}
+              {s.kind !== "archived" && !s.disabled && <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => act("pause",s.id)}>{tr("暂停")}</button>}
               <button disabled={locked} className="btn btn-quiet btn-sm" onClick={() => confirm(tr("移除此来源及其独有的资料？手动保存的知识和历史任务会保留。")) && act("remove",s.id)}>{tr("移除")}</button>
             </footer>
           </div>)}

@@ -16,7 +16,7 @@
 
 ## 接入只读插件
 
-1. 在仓库根目录执行 `go build -o ./workflow-meego ./cmd/workflow-meego`，审核后用 `shasum -a 256 ./workflow-meego` 取得文件摘要。确保 Hub 的 `PATH` 能找到 `bytedcli`，其运行用户已登录并可访问目标项目。此适配器只使用该用户的本机登录态。
+1. 自行提供符合下方协议的只读程序，审核后用 `shasum -a 256` 取得摘要。
 2. 复制[正式清单](workflow-meego.json)，将 `project` 改成允许访问的项目键。在配置中启用 [workflow_packs 和 workflow_grants](../config.example.yaml)，同步修改项目、清单路径、插件绝对路径和摘要。清单路径相对配置文件解析。授权按 `空间/环境/流程@版本`、动作、提供者、连接、项目和执行者逐项匹配。清单中不放密钥或可执行路径。
 3. 重启 Hub，在「查询需求标题」填写数字编号。选择「预览步骤」不会启动外部进程，选择「确认运行」才会读取。清单解析失败、重复绑定会阻止启动。单个绑定缺授权或版本不符时该项显示不可用，其余流程仍可用。
 4. 更新流程时发布新版本，调整绑定时递增 `revision`。启动会冻结计划和输入。若恢复执行时授权或实现不再匹配，恢复旧配置与旧二进制后重试，或核对新版并重新启动。启动请求丢失响应时保持原输入和预览，直接重试可复用请求标识。
@@ -24,7 +24,7 @@
 **适配器协议**见 [Invocation](../pkg/workflow/pack.go)。每次执行启动一次已授权的本地程序，无命令行参数，工作目录为程序所在目录，只传入 `HOME` 和 `PATH`。stdin 为一个 JSON 对象，stdout 只写契约规定的字符串字段，失败以非零码退出。以下两行依次为请求与响应示意。
 
 ```jsonl
-{"operation":"op-42","action":"issue.read@1","provider":"meego.cli@1","connection":"local-bytedcli","project":"example","args":{"id":"42"}}
+{"operation":"op-42","action":"issue.read@1","provider":"meego.cli@1","connection":"local-reader","project":"example","args":{"id":"42"}}
 {"id":"42","title":"优化搜索结果分页","revision":"source-digest"}
 ```
 

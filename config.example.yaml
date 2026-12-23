@@ -8,7 +8,7 @@ data_dir: data              # SQLite 数据库位置
 #   - binding: engineering/test/issue.title@1
 #     action: issue.read@1
 #     provider: meego.cli@1
-#     connection: local-bytedcli
+#     connection: local-reader
 #     project: example
 #     executable: /absolute/path/workflow-meego
 #     sha256: "替换为已审核二进制的 SHA256"
@@ -174,10 +174,11 @@ agents:                       # Agent 预设：手机上派活只需选一个名
   #   workspace: client
   #   runtime: codex
 
-# 单仓库 Meego 交付。未配置时，启用 worktree 的本机 Go 项目仅本地验证。
+# 单仓库 Meego 交付。需自行提供已审核的适配器。
 # 请先阅读 docs/knowledge/meego-delivery.md，确认源分支独占与平台审批保护。
 # deliveries:
 #   - agent: client-dev
+#     adapter: /absolute/path/delivery-adapter
 #     project: demo
 #     origin_host: code.example.invalid
 #     repo: org/demo

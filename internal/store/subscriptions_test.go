@@ -93,3 +93,24 @@ func TestLibraryMigrateSubscriptions(t *testing.T) {
 		t.Fatal(links, err)
 	}
 }
+
+func TestLibraryArchivedSubscription(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO library_subscriptions(id,link,kind,project,problem) VALUES('old','team/*','codebase','','obsolete error')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.LinkAction(ctx, "old", "sync"); err == nil {
+		t.Fatal("accepted archived refresh")
+	}
+	if d, e := s.NextLink(ctx, time.Now()); e != nil || d.ID != "" {
+		t.Fatal(d, e)
+	}
+	if links, e := s.Links(ctx); e != nil || len(links) != 1 || links[0].Kind != "archived" || !links[0].Disabled || links[0].Problem != "" {
+		t.Fatal(links, e)
+	}
+	if err = s.LinkAction(ctx, "old", "remove"); err != nil {
+		t.Fatal(err)
+	}
+}

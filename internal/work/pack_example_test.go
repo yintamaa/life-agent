@@ -20,7 +20,7 @@ func TestPackExampleCancelDuringRead(t *testing.T) {
 	}
 	grant := PackGrant{
 		Binding: "engineering/test/issue.title@1", Action: "issue.read@1", Provider: "meego.cli@1",
-		Connection: "local-bytedcli", Project: "example", Executable: plugin, SHA256: fmt.Sprintf("%x", sha256.Sum256(source)),
+		Connection: "local-reader", Project: "example", Executable: plugin, SHA256: fmt.Sprintf("%x", sha256.Sum256(source)),
 	}
 	if err := manager.ConfigurePacks("../../docs", []string{"workflow-meego.json"}, []PackGrant{grant}); err != nil {
 		t.Fatal(err)

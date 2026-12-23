@@ -116,7 +116,7 @@ export function Deliveries({ peek }: { peek: (id: string) => void }) {
         <button className="btn btn-primary" disabled={busy || !profile || !input.trim()}>{tr("开始交付")}</button>
       </div>
       {profile && <p>{profile.repo ? profile.project + " · " + profile.repo + " → " + profile.target : tr("本地验证模式 · 不推送、不建 MR、不合入")} · <code>{profile.test.join(" ")}</code></p>}
-      {data && !profile && <p>{tr("请在配置文件中设置本机 Codex 预设和 deliveries。")}</p>}
+      {data && !profile && <p>{tr("请配置本机 Codex 预设和 deliveries 中的交付适配器。")}</p>}
       {error && <p role="alert">{error}</p>}
     </form>
     {runs.map(r => <DeliveryRun key={r.id} r={r} busy={busy} post={post} peek={peek}/>)}
@@ -124,6 +124,6 @@ export function Deliveries({ peek }: { peek: (id: string) => void }) {
     <h2>{tr("两次确认")}</h2>
     <p><b>{tr("方案确认")}</b>　{tr("核对方案、实现风险与验收用例。确认后，Codex 才能改动隔离副本。")}</p>
     <p><b>{tr("合入确认")}</b>　{tr("已配置发布仓库时，本地测试和代码评审通过后自动创建 MR。CI 与仓库审批通过后，由你确认具体提交。")}</p>
-    <small>{tr("需要本机 bytedcli 登录。重复提交会打开已有流程，可在工作流记录中继续查看。")}</small>
+    <small>{tr("重复提交会打开已有流程，可在工作流记录中继续查看。")}</small>
   </div></aside></div></div>;
 }

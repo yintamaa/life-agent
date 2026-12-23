@@ -2,10 +2,8 @@ package knowledge
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -56,44 +54,10 @@ printf '{"ok":true,"data":%s}\n' "$data"
 	}
 }
 
-func TestLibraryCodebase(t *testing.T) {
-	var first []string
-	for i := 0; i < 100; i++ {
-		name := fmt.Sprintf("team/service-%03d", i)
-		if i == 1 {
-			name = "other/team/service-001"
-		}
-		first = append(first, fmt.Sprintf(`{"Path":"%s","URL":"https://code.example.org/%s"}`, name, name))
-	}
-	fixtureCLI(t, "bytedcli", `
-case "$*" in
- *"repo list --query team/service- --page 1 "*) data='{"PageNumber":1,"TotalCount":101,"Repositories":[`+strings.Join(first, ",")+`]}';;
- *"repo list --query team/service- --page 2 "*) data='{"PageNumber":2,"TotalCount":101,"Repositories":[{"Path":"team/service-last","URL":"https://code.example.org/team/service-last"}]}';;
- *"repo get team/service-last") data='{"Repository":{"Path":"team/service-last","URL":"https://code.example.org/team/service-last"}}';;
- *"directory list -R team/service-last --path . "*) data='{"revision":"main","entries":[{"Path":"docs","Type":"directory"},{"Path":".env","Type":"normal_file","Size":10}]}';;
- *"directory list -R team/service-last --path docs "*) data='{"revision":"main","entries":[{"Path":"docs/setup.md","Type":"normal_file","Size":10}]}';;
- *"repo file docs/setup.md -R team/service-last --revision main") data='{"file":{"Path":"docs/setup.md","Content":"aGVsbG8=","Encoding":"base64"}}';;
- *) exit 1;;
-esac
-printf '{"status":"success","data":%s}\n' "$data"
-`)
-	ctx := context.Background()
-	inv, err := Discover(ctx, "https://code.example.org/team/service-*", "codebase")
-	if err != nil || len(inv.Members) != 100 || inv.Members[99].Title != "team/service-last" {
-		t.Fatal(err, len(inv.Members))
-	}
-	inv, err = Discover(ctx, "team/service-last", "codebase")
-	if err != nil || len(inv.Members) != 1 {
-		t.Fatal(inv, err)
-	}
-	m := inv.Members[0]
-	s, err := Fetch(ctx, m.Link, m.Kind)
-	if err != nil || len(s.Documents) != 2 || s.Documents[1].Text != "hello" {
-		t.Fatal(s, err)
-	}
-	for _, v := range []string{"*", "team*/repo", "team/*/repo", "team/../other", "/tmp/demo", "https://other.example/a/b", "team/redo?token=demo", "team/repo;pwd"} {
-		if _, _, e := Normalize(v, "codebase"); e == nil {
-			t.Fatal(v)
+func TestLibraryRetiredSources(t *testing.T) {
+	for _, kind := range []string{"codebase", "codebase_repo"} {
+		if _, _, err := Normalize("https://example.org/team/repo", kind); err == nil {
+			t.Fatal(kind)
 		}
 	}
 }
