@@ -275,7 +275,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
   };
   // Only retry attaching. A sent request with an unknown outcome is never retried.
   useEffect(() => {
-    if (manual || busy || pending || c.reconnect || question) return;
+    if (stale || manual || busy || pending || c.reconnect || question) return;
     if (c.lease) { join.channel = c.channel; join.attempts = 0; return; }
     if (join.channel && join.channel !== c.channel) return;
     const delay = retryDelay(join.attempts);
@@ -285,7 +285,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       void send("attach");
     }, join.channel ? delay : 0);
     return () => clearTimeout(timer);
-  }, [manual, busy, pending, c.lease, c.reconnect, c.channel, question, retry]);
+  }, [stale, manual, busy, pending, c.lease, c.reconnect, c.channel, question, retry]);
   useEffect(() => {
     if (!intent) return;
     const state = deliveryState(intent, target, input, canSend);

@@ -41,7 +41,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /**
  * Live view of a session started elsewhere. A takeover forks its history.
  */
-export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, failed, hubUnavailable, onOpen }: {
+export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, retryListing, hubUnavailable, onOpen }: {
   onOpen: (id: string) => void;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -51,10 +51,11 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   session?: OutsideSession & SessionOrigin;
   /** the listing has loaded at least once (so a missing session has ended) */
   listed: boolean;
-  failed?: boolean;
+  retryListing?: () => Promise<void>;
   hubUnavailable?: boolean;
 }) {
   const key = outsideKey({ node, id });
+  const failed = !!retryListing;
   const stopped = session?.state === "stopped";
   const { events, loaded, error } = useTranscript(key, session && (session.state === "working" || session.state === "needs"), stopped);
   const gone = error instanceof ApiError && error.status === 404;
@@ -62,7 +63,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const [retrying, setRetrying] = useState(false);
   async function retry() {
     setRetrying(true);
-    try { await Promise.all([refreshOutside(), refreshTranscript(key)]); }
+    try { await Promise.all([(retryListing ?? refreshOutside)(), refreshTranscript(key)]); }
     finally { setRetrying(false); }
   }
   // Keep the header after the session ends.

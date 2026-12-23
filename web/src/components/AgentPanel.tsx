@@ -13,7 +13,7 @@ import { UsageShortcut } from "./UsageShortcut";
 import { DialogueContext } from "./DialogueContext";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside, outsideFailed, hubUnavailable }: {
+export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside, retryListing, hubUnavailable }: {
   summary?: Task;
   full: boolean;
   hidden?: boolean;
@@ -28,7 +28,7 @@ export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside
   agentTitles?: Record<string, string>;
   /** sessions you run yourself (null until first loaded); a "x:<node>:<id>" key opens one of them */
   outside?: (OutsideSession & SessionOrigin)[] | null;
-  outsideFailed?: boolean;
+  retryListing?: () => Promise<void>;
   hubUnavailable?: boolean;
 }) {
   const ext = parseOutsideKey(taskId);
@@ -80,7 +80,7 @@ export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside
             title={displayTitle || outside?.find(row => row.node === ext?.node && row.id === ext?.id)?.title}/>
         ) : ext ? (
           <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} listed={outside != null}
-            failed={outsideFailed} hubUnavailable={hubUnavailable}
+            retryListing={retryListing} hubUnavailable={hubUnavailable}
             session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
         ) : (
           <TaskDetail key={taskId} summary={summary} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />

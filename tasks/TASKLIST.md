@@ -9,7 +9,7 @@
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
 | TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-164.md) | 13 种启动配置通过，本机已恢复配置、热换 Hub。旧节点仍只读，待空闲完整重启、iOS 整机和真机验证 |
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对热点用量、独立测试目录重复取包、清理后重下和应用商店续传，明细仅留本机 |
-| TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-162.md) | Android 0.6.3 已发布，iOS 0.4.2 构建 12 修复订阅单独重连。正式 Hub 两条线路自检可用，待已配对真机跨网核对 |
+| TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-162.md) | Android 0.6.4 覆盖升级、iOS 0.4.2 重连补读通过。正式 Hub 两条线路自检可用，待已配对真机跨网核对 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
 | TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 本机 Hub 已切换，原配对保留，Android 0.6.1 正式升级通过，待真机跨网 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 已在主内容区打开，正式服务 DOM 与三端 CI 通过，保留 Chrome 实屏核对项 |

@@ -26,6 +26,17 @@ function setup(platform) {
       await new Promise(resolve => { state.finish = resolve; });
     }
     if (url === "/api/session/models" || url === "/api/assistant/models") state.models++;
+    if (url === "/api/tasks") {
+      const origin = new URL(path, location.href).searchParams.get("origin");
+      if (state.mode === "task-error" && origin === (platform === "ios" ? "automatic" : "manual")) {
+        return new Response(null, {status: platform === "android" ? 503 : 500});
+      }
+      if (state.mode === "managed" && origin === "manual") {
+        const tasks = await (await base(path, init)).json();
+        const {node, runtime, session_id} = window.uxFixtures.outside[0];
+        return Response.json([{...tasks[0], node, runtime, session_id, status:"running"}]);
+      }
+    }
     if ((state.mode === "offline" && (url === "/api/counts" || url.startsWith("/api/outside") ||
         url === "/api/nodes" || url === "/api/session/models" || url === "/api/assistant/models")) ||
         (state.mode === "list-error" && url === "/api/outside")) {
@@ -145,6 +156,23 @@ try {
     await mode("ok", true);
     await footer.getByText(/仅能查看/).waitFor();
     assert.equal(await draft.inputValue(), "keep this draft");
+    // The window list can be right while the task list is unreachable.
+    // Retrying must restore the owner without trying to attach to its mirror.
+    await page.evaluate(() => { window.uxFixtures.outside[0].state = "working"; });
+    await mode("task-error", true);
+    await footer.getByText(/未能更新会话列表/).waitFor();
+    await pill.getByText("状态未知", {exact:true}).waitFor();
+    assert.equal(await notice.count(), 0);
+    assert.equal(await footer.getByText(/仅能查看/).count(), 0);
+    await page.evaluate(() => { window.uxFixtures.outside[0].control = {channel:"peer"}; });
+    await mode("task-error", true);
+    await page.locator(".outside-controls").getByText("原会话状态待更新").waitFor();
+    await mode("managed");
+    await click(footer.getByRole("button",{name:"重试"}));
+    await page.getByRole("button",{name:"查看任务",exact:true}).waitFor();
+    await footer.getByText(/本轮由工作台执行/).waitFor();
+    assert.equal(await draft.inputValue(), "keep this draft");
+    await page.evaluate(() => { delete window.uxFixtures.outside[0].control; });
     await page.evaluate(() => Object.assign(window.uxFixtures.outside[0], {where:"VS Code", state:"needs"}));
     await mode("ok", true);
     await footer.getByText(/正在等你确认.*VS Code/).waitFor();

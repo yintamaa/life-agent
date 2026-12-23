@@ -386,6 +386,10 @@ export default function App() {
     t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length;
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
+  // An external window can be the mirror of a running workbench task.
+  // A successful window scan alone cannot establish who owns that turn.
+  const retryListing = taskFeed.state === "error" || taskFeed.state === "off"
+    ? loadWork : outsideFailed ? refreshOutside : undefined;
   useSessionSync(ts, outside);
   const windows = useMemo(() => classifyWindows(ts, outside ?? []), [ts, outside]);
   const sessions = useSessions(ts, windows, agentTitles, nodes, { value: preferences, onChange: setPreferences });
@@ -500,10 +504,11 @@ export default function App() {
       </main>}
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[fullSession, held?.peek ?? peek].map(id => id && (
-        <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === fullSession} hidden={!!held} taskId={id} displayTitle={sessions.alias(id)} refreshOutside={refreshOutside}
+        <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === fullSession} hidden={!!held} taskId={id} displayTitle={sessions.alias(id)}
+          refreshOutside={refreshOutside} retryListing={retryListing}
           focusSeq={id === fullSession && Number.isSafeInteger(focusEvent) && focusEvent > 0 ? focusEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles}
-          outsideFailed={outsideFailed} hubUnavailable={unreachable}
+          hubUnavailable={unreachable}
           outside={taskFeed.state === "loading" || !outside ? null : windows} />
       ))}
       <nav className="tabbar" aria-label={tr("主导航")}>
