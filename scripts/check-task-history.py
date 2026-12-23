@@ -9,8 +9,9 @@ TASKS = ROOT / "tasks"
 ID = r"\bTASK-\d{3,}\b"
 
 
-# Preserve unchanged historical rows. This is not retroactive certification.
-BASE = "ce213386028cc67f8a7c4b62195580f1eb507104"
+# The exact TASKLIST.md blob is shared by the two histories (ce21338 and
+# a5ddcb0). Preserve unchanged rows without certifying them retroactively.
+BASE_LIST = "234b2aa902830e8ae51f094bb524a78550c0943f"
 
 
 def acceptance_entries(path):
@@ -164,9 +165,9 @@ def audit(show, delivery_only=False, review=None):
             print(error)
         return int(bool(errors))
     try:
-        baseline = subprocess.check_output(["git", "show", BASE + ":tasks/TASKLIST.md"], cwd=ROOT, text=True)
+        baseline = subprocess.check_output(["git", "cat-file", "blob", BASE_LIST], cwd=ROOT, text=True)
     except subprocess.CalledProcessError:
-        print("找不到验收基线，请在含 ce21338 的完整仓库运行检查")
+        print("找不到任务清单验收基线，请在包含完整历史的仓库运行检查")
         return 1
     errors = delivery_errors(current, baseline, TASKS / "context")
     errors.extend(agent_errors(ROOT, current))
