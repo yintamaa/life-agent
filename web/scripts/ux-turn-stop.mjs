@@ -170,16 +170,21 @@ try {
     await sameSpot(initial, stop);
     await button("插话").waitFor();
     await button("排到下一轮").waitFor();
+    // Android WebView can miss an alert first mounted with its error text.
+    const feedback = page.locator(".task-composer").getByRole("alert");
+    const region = await feedback.elementHandle();
+    assert.equal(await region.getAttribute("aria-atomic"), "true");
+    assert.equal(await region.textContent(), "");
     await page.evaluate(() => { window.holdStop = window.rejectStop = true; });
     await click(stop);
     await page.waitForFunction(() => !!window.releaseStop);
     await input.press("Escape");
     await page.evaluate(() => window.releaseStop());
-    await page.getByText("轮次已变化，请刷新", { exact: true }).waitFor();
-    await page.getByRole("alert", { name: "轮次已变化，请刷新", exact: true }).waitFor();
+    await feedback.filter({ hasText: /^轮次已变化，请刷新$/ }).waitFor();
+    assert(await feedback.evaluate((node, previous) => node === previous, region));
     for (const control of [stop, input]) {
-      assert.equal(await control.evaluate(e => document.getElementById(e.getAttribute("aria-describedby"))?.textContent),
-        "轮次已变化，请刷新");
+      assert(await control.evaluate((e, alert) => document.getElementById(e.getAttribute("aria-describedby")) === alert,
+        region));
     }
     assert.deepEqual(await posts(), [["/api/tasks/sample/cancel", null, null]]);
     assert.equal(await input.inputValue(), "这段话不要发出");
@@ -187,6 +192,9 @@ try {
     await input.press("Escape");
     await button("关闭任务").waitFor();
     await sameSpot(initial, send);
+    assert.equal(await feedback.textContent(), "");
+    assert.equal(await send.getAttribute("aria-describedby"), null);
+    assert.equal(await input.getAttribute("aria-describedby"), null);
     assert.equal(await input.inputValue(), "这段话不要发出");
     assert.deepEqual((await posts()).map(p => p[0]), Array(2).fill("/api/tasks/sample/cancel"));
     // A fast second tap must not submit the draft that survived a stop.
