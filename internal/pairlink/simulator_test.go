@@ -141,7 +141,9 @@ func TestPhoneSimulator(t *testing.T) {
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Only the disposable live fixture can stop. There is no executor.
 		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/live/cancel" {
-			switch stops.Add(1) {
+			attempt := stops.Add(1)
+			fmt.Println("Simulator stop request", attempt)
+			switch attempt {
 			case 1:
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusConflict)

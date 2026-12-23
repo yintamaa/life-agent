@@ -1,6 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { ArrowUp, Square } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { queueKey } from "./index";
 import "./turn-stop.css";
 
@@ -24,13 +24,28 @@ export function TurnButton({ stop, label = tr("发送"), title = label, onSend, 
   showLabel?: boolean;
 }) {
   const lastPress = useRef<{ action: string; at: number }>();
+  const button = useRef<HTMLButtonElement>(null);
+  // Editing, queueing or taking a draft back ends a double-tap sequence,
+  // even when the acknowledgement and the next click are very close.
+  useEffect(() => {
+    const doc = button.current!.ownerDocument;
+    const reset = (event: Event) => {
+      if (lastPress.current && !button.current?.contains(event.target as Node)) lastPress.current = undefined;
+    };
+    doc.addEventListener("input", reset, true);
+    doc.addEventListener("click", reset, true);
+    return () => {
+      doc.removeEventListener("input", reset, true);
+      doc.removeEventListener("click", reset, true);
+    };
+  }, []);
   const action = stop?.kind ?? "send";
   const name = stop ? tr(labels[stop.kind]) : label;
   const shortcut = stop && stop.shortcut !== false;
   const caption = showLabel || (stop && stop.kind !== "turn");
   // Replace the target when its purpose changes mid-press. A second tap
   // after a fast acknowledgement must not run the opposite action.
-  return <button key={action} type={stop || onSend ? "button" : "submit"}
+  return <button ref={button} key={action} type={stop || onSend ? "button" : "submit"}
     className={`btn btn-primary turn-button${caption ? " has-label" : ""}`}
     aria-label={name} title={stop ? shortcut ? tr("{0}（Esc）", name) : name : title}
     aria-keyshortcuts={shortcut ? "Escape" : undefined}

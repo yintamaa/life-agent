@@ -167,7 +167,8 @@ export const api = {
   taskInput: (id: string, text: string, effort?: string) => post(`/api/tasks/${enc(id)}/input`, { text, effort }),
   taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }) =>
     post(`/api/tasks/${enc(id)}/action`, action),
-  taskCancel: (id: string) => post(`/api/tasks/${enc(id)}/cancel`),
+  // Give the paired phone an explicit POST body, without any draft content.
+  taskCancel: (id: string) => post(`/api/tasks/${enc(id)}/cancel`, {}),
   taskClose: (id: string) => post(`/api/tasks/${enc(id)}/close`),
   children: (id: string, signal?: AbortSignal) => req<Task[]>(`/api/tasks/${enc(id)}/children`, { signal }),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */

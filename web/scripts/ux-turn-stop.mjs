@@ -80,6 +80,7 @@ function setup(platform) {
     async postMessage(raw) {
       const request = JSON.parse(raw);
       if (!request.id) return;
+      if (request.path.endsWith("/cancel") && request.body !== "{}") throw Error("Unexpected stop payload");
       const response = await window.fetch(request.path, request);
       this.onmessage({ data: JSON.stringify({ id: request.id, status: response.status, body: await response.text() }) });
     }
@@ -202,6 +203,18 @@ try {
     await sameSpot(idle, stop);
     await click(stop);
     assert.deepEqual(await posts(), [["/api/tasks/sample/input", null, null]]);
+    // A real edit in between is intentional, even on a fast local Hub.
+    await input.fill("新的草稿");
+    await click(stop);
+    await send.waitFor();
+    assert.equal(await input.inputValue(), "新的草稿");
+    await input.fill("编辑后发送");
+    await click(send);
+    await stop.waitFor();
+    assert.deepEqual((await posts()).map(p => p[0]), [
+      "/api/tasks/sample/input", "/api/tasks/sample/cancel", "/api/tasks/sample/input",
+    ]);
+    assert.equal((await bodies())[2].text, "编辑后发送");
 
     for (const [label, mode] of [["插话", "steer"], ["排到下一轮", "queue"]]) {
       await go("basic", "session?id=sample");

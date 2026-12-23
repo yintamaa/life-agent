@@ -53,7 +53,9 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
         else:
             previous = None
         time.sleep(0.35)
-    raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {labels[-18:]}")
+    # Include the editor and any inline errors above the navigation bar.
+    visible = [value for value in labels if not value.startswith("android.widget.") and value != "android.view.View"]
+    raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {visible[-24:]}")
 
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu").strip() != "1":
@@ -199,13 +201,14 @@ find("android.widget.EditText", tap=True, clickable=True)
 shell("input", "text", "draft131")
 find("draft131")
 shell("input", "keyevent", "KEYCODE_BACK")
-stop_bounds = find("停止本轮", tap=True, bounds=True)
+stop_bounds = find("停止本轮", tap=True, clickable=True, bounds=True)
 find("模拟停止失败，请重试", match="contains")
 find("draft131")
-find("停止本轮", tap=True)
-find("已取消")
-if find("发送", bounds=True) != stop_bounds:
-    raise RuntimeError("Stop and send must share the same target")
+find("停止本轮", tap=True, clickable=True)
+find("已取消", match="contains")
+send_bounds = find("发送", clickable=True, bounds=True)
+if send_bounds != stop_bounds:
+    raise RuntimeError(f"Stop {stop_bounds} and send {send_bounds} must share the same target")
 find("draft131")
 find("返回", tap=True)
 find("会话动态")
