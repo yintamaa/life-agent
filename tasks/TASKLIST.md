@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-165.md) | 先发兼容版，再迁移仓库、下载站和工作台入口 |
+| TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
 | TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-164.md) | 13 种启动配置通过，本机已恢复配置、热换 Hub。旧节点仍只读，待空闲完整重启、iOS 整机和真机验证 |
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对热点用量、独立测试目录重复取包、清理后重下和应用商店续传，明细仅留本机 |
 | TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-162.md) | Android 0.6.3 已发布，iOS 0.4.2 构建 12 修复订阅单独重连。正式 Hub 两条线路自检可用，待已配对真机跨网核对 |
