@@ -15,9 +15,9 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def find(label, tap=False, match="exact", clickable=False, bounds=False):
+def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45):
     alternatives = label if isinstance(label, tuple) else (label,)
-    end = time.monotonic() + 45
+    end = time.monotonic() + timeout
     labels = []
     previous = None
     while time.monotonic() < end:
@@ -60,7 +60,34 @@ if "life-mobile-ci" not in adb("emu", "avd", "name"):
     raise RuntimeError("Unexpected Android test device")
 package = "io.github.yintamaa.lifeagent"
 component = package + "/.MainActivity"
-adb("install", "android/app/build/outputs/apk/debug/app-debug.apk")
+previous = os.environ.get("UPGRADE_FROM")
+current = os.environ.get("UPGRADE_TO")
+
+
+def signed_apk(version):
+    return os.path.join(os.environ["RUNNER_TEMP"], "android-v" + version, "life-agent.apk")
+
+
+def verify_paired_upgrade():
+    # Never grant installation privileges. The signed file was independently
+    # verified on the host. Replace only the app on this disposable device.
+    find("运行概览")
+    adb("install", "-r", signed_apk(current))
+    shell("am", "start", "-W", "-n", component)
+    find("运行概览")
+    find("会话", tap=True, clickable=True)
+    find("后台同步样例", match="contains")
+    find("更多页面", tap=True)
+    find("手机设置", tap=True)
+    find("检查更新 · " + current, tap=True, match="contains")
+    find("小刺 Moki · " + current)
+    find("已是最新版本。")
+    find("关闭", tap=True)
+    find("局域网   使用中", match="contains")
+    print(f"Signed {previous} -> {current}: pairing, task history and update check preserved")
+
+
+adb("install", signed_apk(previous) if previous else "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
 before = find("刷新附近的 Hub", bounds=True)
@@ -69,12 +96,29 @@ if state == "暂未发现可加入的 Hub" and find("刷新附近的 Hub", bound
     raise RuntimeError("The empty discovery status moved the refresh button")
 find("检查更新 · ", tap=True, match="contains")
 find("小刺 Moki · ", match="contains")
+if previous:
+    find("小刺 Moki · " + previous)
+    if os.environ["GITHUB_REPOSITORY"].endswith("/moki-xiaoci") and previous in {
+        "0.5.0", "0.6.0", "0.6.1", "0.6.2", "0.6.3"
+    }:
+        find("无法核实正式版信息", match="contains")
+        print("Legacy catalogue stopped at the rename. Testing manual recovery.")
+    else:
+        find("新版本 " + current, match="contains")
+        find("下载并安装", tap=True)
+        find("安装包已校验", match="contains", timeout=190)
 find("关闭", tap=True)
 find("输入配对码或粘贴邀请", tap=True)
 find("粘贴邀请")
 find("android:id/edit", tap=True)
 shell("input", "text", sys.argv[1])
 shell("input", "keyevent", "KEYCODE_ENTER")
+if find(("运行概览", "未连上电脑"), match="contains").startswith("未连上电脑"):
+    print("First pairing request failed; retrying the visible request once", flush=True)
+    find("请求配对", tap=True)
+if previous:
+    verify_paired_upgrade()
+    sys.exit(0)
 find("运行概览", tap=True)
 find("Agent 动态", match="contains")
 find("关闭概览", tap=True)
