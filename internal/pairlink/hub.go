@@ -254,6 +254,9 @@ func (h *Hub) act(a Action) error {
 			h.endInvite()
 		}
 		if a.Op == "relay" {
+			if h.lan.standby && !next.Auto {
+				h.closeNetwork()
+			}
 			for c := range h.lan.relayed {
 				delete(h.lan.relayed, c)
 				c.Close()

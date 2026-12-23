@@ -224,6 +224,10 @@ func (h *Hub) checkSoon() {
 	}
 }
 
+func (h *Hub) directEnabled() bool {
+	return h.lan.standby || h.hasLANPeer() || h.lan.code != "" && !h.relayOnly()
+}
+
 func (h *Hub) networkLoop() {
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
@@ -247,7 +251,7 @@ func (h *Hub) networkLoop() {
 		}
 		h.Lock()
 		h.lan.tail = tail
-		if h.hasLANPeer() || h.lan.code != "" && !h.relayOnly() {
+		if h.directEnabled() {
 			h.reconcile(ips)
 		}
 		routes, pin := h.routes(), h.lan.pin
@@ -352,7 +356,7 @@ func (h *Hub) hubChecks(status string) []pairing.Check {
 			if path == pairing.LAN || h.lan.tail != "" {
 				c.State = "idle"
 			}
-			if (h.hasLANPeer() || h.lan.code != "" && !h.relayOnly()) && (pairing.IPPath(h.data.LANHost) == path ||
+			if (h.directEnabled()) && (pairing.IPPath(h.data.LANHost) == path ||
 				h.data.Auto && (path == pairing.LAN || h.lan.tail != "")) {
 				c.State, c.Note = "offline", h.lan.problem
 			}

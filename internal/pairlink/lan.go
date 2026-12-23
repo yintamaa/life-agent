@@ -31,6 +31,7 @@ import (
 // The private-network listener never inherits the local Hub's loopback trust.
 // Its only public routes are enrollment and the TLS-authenticated node tunnel.
 type localNetwork struct {
+	standby                bool // startup listeners without an invitation or device grant
 	beacon                 *publication
 	app                    func(bool, http.ResponseWriter, *http.Request)
 	listener               net.Listener // primary address for typed invitations
@@ -97,8 +98,8 @@ func privateIPs() []string {
 	return out
 }
 
-// ConfigureNetwork installs the authorized phone handler. Only restore a
-// previous binding when a device is paired. Never auto-enroll a new device.
+// ConfigureNetwork prepares both private paths on a fresh Hub or one
+// already set to automatic. Preserve single-address and relay-only choices.
 func (h *Hub) ConfigureNetwork(app func(bool, http.ResponseWriter, *http.Request)) {
 	h.Lock()
 	defer h.Unlock()
@@ -108,6 +109,12 @@ func (h *Hub) ConfigureNetwork(app func(bool, http.ResponseWriter, *http.Request
 	h.lan.relayed = make(map[*stream]bool)
 	h.lan.links = make(map[pairing.Path]net.Listener)
 	h.lan.lastUse = make(map[string]usage)
+	if len(h.data.Peers) == 0 {
+		h.lan.standby = h.data.Auto || (h.data.LANHost == "" && h.data.Address == "" && len(h.data.LANKey) == 0)
+		if h.lan.standby {
+			h.data.Auto = true
+		}
+	}
 	if h.hasLANPeer() && h.data.LANHost != "" {
 		if err := h.listen(h.data.LANHost, h.data.Auto); err != nil {
 			h.lan.problem = err.Error()
@@ -133,6 +140,7 @@ func (h *Hub) hasLANPeer() bool {
 }
 
 func (h *Hub) closeNetwork() {
+	h.lan.standby = false
 	for path, ln := range h.lan.links {
 		ln.Close()
 		delete(h.lan.links, path)
@@ -336,6 +344,7 @@ func (h *Hub) listen(host string, auto bool) error {
 	if old := h.lan.links[path]; old != nil && old != ln {
 		h.dropPath(path)
 	}
+	h.lan.standby = false
 	h.lan.links[path], h.lan.listener = ln, ln
 	h.lan.checks = nil
 	h.lan.problem = ""

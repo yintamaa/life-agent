@@ -336,3 +336,44 @@ func TestLegacyPhoneLearnsRoutesWithoutReplacingAuthorization(t *testing.T) {
 	get("/link/routes", 401)
 	get("/api/device/info", 401)
 }
+
+func TestStartupWithoutPeers(t *testing.T) {
+	for _, tc := range []struct {
+		name, host string
+		auto, want bool
+	}{
+		{"fresh", "", false, true},
+		{"automatic", "192.168.1.11", true, true},
+		{"single", "192.168.1.11", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, err := NewHub(t.Context(), t.TempDir(), "startup", nil)
+			must(t, err)
+			h.data.Auto, h.data.LANHost = tc.auto, tc.host
+			h.ConfigureNetwork(func(bool, http.ResponseWriter, *http.Request) {})
+			h.Lock()
+			if h.directEnabled() != tc.want || h.lan.code != "" || h.lan.beacon != nil || h.hasLANPeer() {
+				t.Error("incorrect startup policy")
+			}
+			h.Unlock()
+			if !tc.want || len(privateIPs()) == 0 {
+				return
+			}
+			until(t, func() bool {
+				for _, c := range h.view().Checks {
+					if c.State == "online" {
+						return true
+					}
+				}
+				return false
+			})
+			must(t, h.act(Action{Op: "invite", Address: privateIPs()[0]}))
+			must(t, h.act(Action{Op: "cancel-invite"}))
+			h.Lock()
+			defer h.Unlock()
+			if h.directEnabled() || len(h.lan.links) != 0 {
+				t.Error("cancel left listeners active")
+			}
+		})
+	}
+}
