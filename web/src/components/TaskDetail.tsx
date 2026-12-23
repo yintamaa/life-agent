@@ -455,9 +455,9 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
   const composerError = actionErr || submission.error;
-  const feedback = composerError && <div role="alert" aria-labelledby={feedbackId} className="composer-err">
-    <p id={feedbackId} tabIndex={-1}>{composerError}</p>
-  </div>;
+  // Android WebView needs the live region before the failed request returns.
+  // Inserting the region with the error can leave it out of the accessibility tree.
+  const feedback = <div id={feedbackId} role="alert" aria-atomic="true" className="composer-err">{composerError}</div>;
   const stop = () => {
     if (busy || !live) return;
     // A local wait must never send the draft when cancellation settles.

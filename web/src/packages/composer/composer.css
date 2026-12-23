@@ -25,7 +25,8 @@
 .turn-footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .turn-footer > span:first-child { flex: 1 1 12em; }
 .task-composer .composer-err { align-self: stretch; flex: none; }
-.task-detail .composer-err > p { margin: 0; overflow-wrap: anywhere; }
+.task-detail .composer-err { overflow-wrap: anywhere; }
+.task-detail .composer-err:empty { position: absolute; }
 .assistant-composer .composer-err { flex-basis: 100%; }
 .task-detail .native-buttons, .task-detail .composer-toolbar { border-top: 1px solid var(--border); padding-top: 10px; }
 .task-detail .native-buttons .key-guide { margin-inline: 6px auto; }
