@@ -142,6 +142,22 @@ def reopen_and_keep_hub(*, retry=False):
     find("保留当前连接", tap=True)
 
 
+def verify_public_entries():
+    # These pages are served by the paired Hub. Check them on both the
+    # signed release and debug build without requiring a project account.
+    find("更多页面", tap=True)
+    find("记忆", tap=True)
+    find("挂链接", tap=True)
+    find("当前文档", match="contains")
+    find("当前目录", tap=True, match="contains")
+    find("飞书 Wiki 节点或云盘文件夹", match="contains")
+    find("关闭", tap=True)
+    find("更多页面", tap=True)
+    find("研发", tap=True)
+    find("飞书项目交付", tap=True)
+    find("从飞书项目工作项开始", match="contains")
+
+
 def verify_paired_release():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
@@ -165,6 +181,7 @@ def verify_paired_release():
     print("Signed APK kept the draft and pairing through delayed launch, HTTP 503 and retry")
     find("会话", tap=True, clickable=True)
     find("后台同步样例", match="contains")
+    verify_public_entries()
     find("更多页面", tap=True)
     find("手机设置", tap=True)
     find("检查更新 · " + current, tap=True, match="contains")
@@ -219,6 +236,7 @@ if current:
 find("运行概览", tap=True)
 find("Agent 动态", match="contains")
 find("关闭概览", tap=True)
+verify_public_entries()
 find("会话", tap=True, clickable=True)
 find("会话动态")
 find("示例任务已停止", match="contains")
@@ -300,15 +318,6 @@ find("当前连接无权修改记忆", match="contains")
 find("恢复记忆", tap=True)
 find("已恢复记忆", match="contains")
 find("撤销记忆", match="contains")
-find("挂链接", tap=True)
-find("当前文档", match="contains")
-find("当前目录", tap=True, match="contains")
-find("飞书 Wiki 节点或云盘文件夹", match="contains")
-find("关闭", tap=True)
-find("更多页面", tap=True)
-find("研发", tap=True)
-find("飞书项目交付", tap=True)
-find("从飞书项目工作项开始", match="contains")
 find("更多页面", tap=True)
 find("待我审批", tap=True)
 find("暂无待审批操作")
