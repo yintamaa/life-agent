@@ -56,6 +56,7 @@ function setup(platform) {
       bodies.push(body);
       posts.push([pathname, body.action ?? null, body.turn_id ?? null]);
       if (window.holdStop) await new Promise(resolve => { window.releaseStop = resolve; });
+      if (window.dropReply) throw new TypeError("Failed to fetch");
       if (window.rejectStop) return Response.json({ error: "轮次已变化，请刷新" }, { status: 409 });
       if (pathname.endsWith("/cancel")) (pathname.includes("/main/") ? main : task).status = "cancelled";
       if (pathname.endsWith("/input")) task.status = "running";
@@ -81,8 +82,12 @@ function setup(platform) {
       const request = JSON.parse(raw);
       if (!request.id) return;
       if (request.path.endsWith("/cancel") && request.body != null) throw Error("Unexpected stop payload");
-      const response = await window.fetch(request.path, request);
-      this.onmessage({ data: JSON.stringify({ id: request.id, status: response.status, body: await response.text() }) });
+      try {
+        const response = await window.fetch(request.path, request);
+        this.onmessage({ data: JSON.stringify({ id: request.id, status: response.status, body: await response.text() }) });
+      } catch (e) {
+        this.onmessage({ data: JSON.stringify({ id: request.id, error: e.message }) });
+      }
     }
   };
 }
@@ -172,6 +177,10 @@ try {
     await page.evaluate(() => window.releaseStop());
     await page.getByText("轮次已变化，请刷新", { exact: true }).waitFor();
     await page.getByRole("alert", { name: "轮次已变化，请刷新", exact: true }).waitFor();
+    for (const control of [stop, input]) {
+      assert.equal(await control.evaluate(e => document.getElementById(e.getAttribute("aria-describedby"))?.textContent),
+        "轮次已变化，请刷新");
+    }
     assert.deepEqual(await posts(), [["/api/tasks/sample/cancel", null, null]]);
     assert.equal(await input.inputValue(), "这段话不要发出");
     await page.evaluate(() => { window.holdStop = window.rejectStop = false; });
@@ -216,6 +225,28 @@ try {
       "/api/tasks/sample/input", "/api/tasks/sample/cancel", "/api/tasks/sample/input",
     ]);
     assert.equal((await bodies())[2].text, "编辑后发送");
+
+    for (const [mode, route, field] of [
+      ["basic", "session?id=sample", "继续会话"],
+      ["native", "session?id=x:test:ext", "发给原会话"],
+      ["main", "xiaoci", "给小刺的消息"],
+      ["main", "today", "让小刺去办"],
+    ]) {
+      await go(mode, route);
+      const draft = page.getByLabel(field, { exact: true });
+      await draft.fill("未收到停止回执时保留");
+      await page.evaluate(() => { window.dropReply = true; });
+      await click(stop);
+      await page.getByText("未确认是否已停止。请先查看本轮状态，再决定是否重试。", { exact: true }).waitFor();
+      assert.equal(await draft.inputValue(), "未收到停止回执时保留");
+      const beforeRetry = await posts();
+      assert.equal(beforeRetry.length, 1);
+      await page.evaluate(() => { window.dropReply = false; });
+      await click(stop);
+      await stop.waitFor({ state: "detached" });
+      assert.deepEqual(await posts(), [...beforeRetry, ...beforeRetry]);
+      assert.equal(await draft.inputValue(), "未收到停止回执时保留");
+    }
 
     for (const [label, mode] of [["插话", "steer"], ["排到下一轮", "queue"]]) {
       await go("basic", "session?id=sample");

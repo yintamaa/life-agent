@@ -27,6 +27,15 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) { super(message); }
 }
 
+export function stopFailure(reason: unknown) {
+  if (reason instanceof ApiError) {
+    if (reason.message && reason.message !== String(reason.status)) return reason;
+    if (reason.status === 401) return new Error(tr("连接已失效，请重新连接工作台。"));
+    if (reason.status === 403) return new Error(tr("当前连接无权停止本轮，请在执行电脑上核对授权。"));
+  }
+  return new Error(tr("未确认是否已停止。请先查看本轮状态，再决定是否重试。"));
+}
+
 const post = (path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) =>
   req<void>(path, {
     method: "POST", signal,
@@ -181,7 +190,10 @@ export const api = {
   taskInput: (id: string, text: string, effort?: string) => post(`/api/tasks/${enc(id)}/input`, { text, effort }),
   taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }) =>
     post(`/api/tasks/${enc(id)}/action`, action),
-  taskCancel: (id: string) => post(`/api/tasks/${enc(id)}/cancel`),
+  taskCancel: async (id: string) => {
+    try { await post(`/api/tasks/${enc(id)}/cancel`); }
+    catch (reason) { throw stopFailure(reason); }
+  },
   taskClose: (id: string) => post(`/api/tasks/${enc(id)}/close`),
   children: (id: string, signal?: AbortSignal) => req<Task[]>(`/api/tasks/${enc(id)}/children`, { signal }),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */

@@ -14,7 +14,7 @@ export type StopAction = {
 };
 
 /** One primary location. Only the idle send action can submit a form. */
-export function TurnButton({ stop, label = tr("发送"), title = label, onSend, disabled, pending, showLabel }: {
+export function TurnButton({ stop, label = tr("发送"), title = label, onSend, disabled, pending, showLabel, describedBy }: {
   stop?: StopAction;
   label?: string;
   title?: string;
@@ -22,6 +22,7 @@ export function TurnButton({ stop, label = tr("发送"), title = label, onSend, 
   disabled?: boolean;
   pending?: boolean;
   showLabel?: boolean;
+  describedBy?: string;
 }) {
   const lastPress = useRef<{ action: string; at: number }>();
   const button = useRef<HTMLButtonElement>(null);
@@ -48,7 +49,7 @@ export function TurnButton({ stop, label = tr("发送"), title = label, onSend, 
   return <button ref={button} key={action} type={stop || onSend ? "button" : "submit"}
     className={`btn btn-primary turn-button${caption ? " has-label" : ""}`}
     aria-label={name} title={stop ? shortcut ? tr("{0}（Esc）", name) : name : title}
-    aria-keyshortcuts={shortcut ? "Escape" : undefined}
+    aria-keyshortcuts={shortcut ? "Escape" : undefined} aria-describedby={describedBy}
     disabled={stop ? stop.disabled : disabled} aria-disabled={stop ? undefined : pending || undefined}
     onClick={event => {
       const last = lastPress.current;
@@ -67,8 +68,8 @@ export function TurnButton({ stop, label = tr("发送"), title = label, onSend, 
 }
 
 /** Keep a labelled action when the host has no message editor. */
-export function TurnStop({ compact, ...stop }: StopAction & { compact?: boolean }) {
-  return <TurnButton stop={stop} showLabel={!compact}/>;
+export function TurnStop({ compact, describedBy, ...stop }: StopAction & { compact?: boolean; describedBy?: string }) {
+  return <TurnButton stop={stop} showLabel={!compact} describedBy={describedBy}/>;
 }
 
 /** Additional ways to deliver a draft never occupy the stop target. */

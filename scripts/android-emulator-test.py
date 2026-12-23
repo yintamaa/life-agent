@@ -209,7 +209,7 @@ except RuntimeError:
     print("Draft bounds before and after stop:", editor_before_stop, find("draft131", bounds=True, timeout=8), flush=True)
     raise
 find("draft131")
-find("停止本轮", tap=True, clickable=True)
+find("停止本轮", tap=True, clickable=True, match="contains")
 find("已取消", match="contains")
 send_bounds = find("发送", clickable=True, bounds=True)
 if send_bounds != stop_bounds:

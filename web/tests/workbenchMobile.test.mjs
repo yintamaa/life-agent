@@ -33,6 +33,18 @@ test("发送和停止共用一个主按钮，停止不提交表单，也不继�
   }
 });
 
+test("停止失败区分明确拒绝和回执未知，保留服务端给出的恢复方式", async t => {
+  const v = await server(t);
+  const { ApiError, stopFailure } = await v.ssrLoadModule("/src/api.ts");
+  const conflict = new ApiError(409, "轮次已变化，请刷新");
+  assert.equal(stopFailure(conflict), conflict);
+  assert.match(stopFailure(new ApiError(401, "401")).message, /重新连接/);
+  assert.match(stopFailure(new ApiError(403, "403")).message, /无权停止/);
+  for (const failure of [new TypeError("Failed to fetch"), new Error("network offline"), new ApiError(502, "502")]) {
+    assert.match(stopFailure(failure).message, /未确认.*查看本轮状态/);
+  }
+});
+
 test("五个工具入口的草稿都能从普通入口找回，列表不暴露正文或本机目录", async t => {
   const v = await server(t);
   const { drafts } = await v.ssrLoadModule("/src/lib/useSessionDraft.ts");

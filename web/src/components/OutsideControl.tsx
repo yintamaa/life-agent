@@ -8,7 +8,7 @@ import { ImagePlus, X } from "lucide-react";
 import { outsideDraftKey } from "../lib/agents";
 import { drafts } from "../lib/useSessionDraft";
 import { supports } from "../lib/outsideControl";
-import { api, ApiError, newOpKey } from "../api";
+import { api, ApiError, newOpKey, stopFailure } from "../api";
 import "./OutsideControl.css";
 import { OutsideEffort } from "./OutsideEffort";
 import type { NativeSkill, OutsideSession } from "../types";
@@ -264,7 +264,8 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
       const rejected = e instanceof ApiError && e.status < 500;
       const conflict = e instanceof ApiError && e.status === 409 && e.message.includes("该操作已提交");
       if (ticket) box.finish(ticket, conflict ? "conflict" : rejected ? "rejected" : "unknown");
-      setError(ticket && (!rejected || conflict) ? "" : controller.signal.aborted ? tr("请求超时，请核对原会话状态。") : (e as Error).message);
+      if (action === "interrupt" || action === "abort") setError(stopFailure(e).message);
+      else setError(ticket && (!rejected || conflict) ? "" : controller.signal.aborted ? tr("请求超时，请核对原会话状态。") : (e as Error).message);
       void refreshOutside();
     } finally {
       clearTimeout(timer); posting.current = false; setBusy(false);

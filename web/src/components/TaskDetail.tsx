@@ -14,7 +14,7 @@ import {
   ShieldCheck, ShieldX, Terminal, Users, Wrench, X,
 } from "lucide-react";
 import { TeamPanel } from "./TeamPanel";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, ApiError, newOpKey } from "../api";
 import { clockTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
@@ -362,6 +362,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const ticket = canQueue ? task.controls?.ticket : undefined;
   const [revision, refresh] = useState(0);
   const [actionErr, setActionErr] = useState("");
+  const feedbackId = useId();
   const [copied, setCopied] = useState(false);
 
   // AgentPanel keys this component by taskId. Background reads outlive the
@@ -454,8 +455,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
   const composerError = actionErr || submission.error;
-  const feedback = composerError && <div role="alert" aria-label={composerError} className="composer-err">
-    {composerError}
+  const feedback = composerError && <div role="alert" aria-labelledby={feedbackId} className="composer-err">
+    <p id={feedbackId} tabIndex={-1}>{composerError}</p>
   </div>;
   const stop = () => {
     if (busy || !live) return;
@@ -531,7 +532,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
       {delivery ? <div className="composer turn-footer">
         <span>{tr("交付步骤只供查阅。需要修改时请在 Meego 交付页退回。")}</span>
         {feedback}
-        {stopAction && <TurnStop {...stopAction}/>}
+        {stopAction && <TurnStop {...stopAction} describedBy={composerError ? feedbackId : undefined}/>}
       </div> : <div className="composer task-composer">
         {pending && <div className="delivery-wait" role="status">
           <span className="pending-text">{pending.error || tr("已排到下一轮，可离开此页")} · {pending.text}</span>
@@ -548,6 +549,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>{tr("新建")} {RUNTIME_LABEL[task.runtime]} {tr("会话")}</a>
         </div>}
         {(!missingThread || input) && <textarea rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy} enterKeyHint="send" value={input} disabled={task.status === "done"}
+          aria-describedby={composerError ? feedbackId : undefined}
           placeholder={task.status === "done" ? tr("任务已关闭") : task.status === "waiting_approval" ? tr("等待审批中，可以先写草稿") :
             ticket ? tr("补充本轮要求，或排到下一轮…") :
             live ? tr("当前无法插话，可以排到下一轮") : isLead(task) ? tr("和主 Agent 讨论或调整计划…") : tr("继续追问或补充要求…")}
@@ -569,7 +571,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           <div className="composer-send">
             {!deferred && canQueue && !!input.trim() && <TurnOptions disabled={busy} queueDisabled={!!pending}
               onQueue={() => submit()} onSteer={ticket ? () => submit(true) : undefined}/>}
-            <TurnButton stop={stopAction} disabled={busy || !input.trim() || task.status === "done" || !!deferred}
+            <TurnButton stop={stopAction} describedBy={composerError ? feedbackId : undefined}
+              disabled={busy || !input.trim() || task.status === "done" || !!deferred}
               onSend={() => submit()}/>
           </div>
         </div>}

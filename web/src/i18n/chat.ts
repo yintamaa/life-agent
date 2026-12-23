@@ -161,6 +161,8 @@ export const chat = {
   "Enter 发送": "Enter to send",
   "· Shift+Enter 换行": "· Shift+Enter for a new line",
   "请求停止": "Request stop",
+  "当前连接无权停止本轮，请在执行电脑上核对授权。": "This connection can’t stop the turn. Check permissions on the computer running it.",
+  "未确认是否已停止。请先查看本轮状态，再决定是否重试。": "Stop unconfirmed. Check this turn’s status before retrying.",
   "请核对上一条消息后再排队。": "Check the previous message before queuing.",
   "原会话不支持排队，草稿已保留。": "This session can’t queue messages. Your draft is safe.",
   "当前无法排队，请确认连接后重试。": "Can’t queue now. Check the connection and retry.",
