@@ -66,6 +66,31 @@ class AppUpdatesTest {
         reject { release(ambiguous) }
     }
 
+    @Test fun renamedReleaseMustUseOneTrustedPathForBothFiles() {
+        val migrating = AppUpdates("example/new", cert, repositoryId = 127L, previousName = "app")
+        assertEquals("https://api.github.com/repositories/127/releases?per_page=50", migrating.catalogue)
+        assertEquals("https://api.github.com/repos/example/app/releases?per_page=50", policy.catalogue)
+        val before = JSONArray().put(row()).toString()
+        val after = before.replace("example/app", "example/new")
+        for ((body, prefix) in listOf(before to base, after to base.replace("example/app", "example/new"))) {
+            val release = migrating.latest(body)
+            assertEquals(prefix + "android.json", release.manifest)
+            assertEquals(prefix + "life-agent.apk", release.apk)
+            migrating.update(release, manifest().toString(), previous)
+        }
+        reject { policy.latest(after) }
+        reject { migrating.latest(before.replaceFirst("example/app", "example/new")) }
+        for (invalid in listOf("other/new", "other/app", "example/unknown", "example/new/../new")) {
+            reject { migrating.latest(before.replace("example/app", invalid)) }
+        }
+        reject { AppUpdates("example/new", cert, previousName = "app") }
+        reject { AppUpdates("example/new", cert, 0L, "app") }
+        reject { AppUpdates("example/new", cert, 127L, "other/app") }
+        reject { ReleaseDownloads.assetLocation(migrating.catalogue.toHttpUrl(), policy.catalogue) }
+        reject { ReleaseDownloads.assetLocation(migrating.catalogue.toHttpUrl(),
+            "https://release-assets.githubusercontent.com/file") }
+    }
+
     @Test fun noCredentialsOrUntrustedRedirects() {
         val origin = (base + "android.json").toHttpUrl()
         fun target(url: String?) = ReleaseDownloads.assetLocation(origin, url)

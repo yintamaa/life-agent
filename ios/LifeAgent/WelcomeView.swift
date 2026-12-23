@@ -336,7 +336,7 @@ private struct SourceUpdateView: View {
                 message = ""
                 do {
                     let current = try SourceVersion(version, build: build)
-                    let project = URL(string: "https://raw.githubusercontent.com/yintamaa/life-agent/main/ios/LifeAgent.xcodeproj/project.pbxproj")!
+                    let project = URL(string: "https://api.github.com/repositories/1462523931/contents/ios/LifeAgent.xcodeproj/project.pbxproj?ref=main")!
                     let latest = try await SourceVersion.latest(project: project)
                     try Task.checkCancellation()
                     if latest == current {

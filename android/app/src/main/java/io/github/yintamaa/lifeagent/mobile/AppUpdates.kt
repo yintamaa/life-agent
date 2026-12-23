@@ -8,13 +8,24 @@ import java.io.OutputStream
 import java.security.MessageDigest
 
 /** Public release rules. The host supplies the trusted identity and inspects the APK with PackageManager. */
-class AppUpdates(private val repository: String, private val certificate: String) {
+class AppUpdates(
+    repository: String,
+    private val certificate: String,
+    repositoryId: Long? = null,
+    previousName: String? = null
+) {
     init {
         require(repository.matches(Regex("[A-Za-z0-9_-]+/[A-Za-z0-9_-]+")))
         require(certificate.matches(Regex("[a-f0-9]{64}")))
+        require(repositoryId == null || repositoryId > 0)
+        require(previousName == null || (repositoryId != null && previousName.matches(Regex("[A-Za-z0-9_-]+"))))
     }
 
-    val catalogue = "https://api.github.com/repos/$repository/releases?per_page=50"
+    // The immutable repository ID works on both sides of a rename. Do not follow
+    // catalogue redirects or infer trusted download locations from the response.
+    private val repositories = setOfNotNull(repository, previousName?.let { repository.substringBefore('/') + "/" + it })
+    private val path = repositoryId?.let { "repositories/$it" } ?: "repos/$repository"
+    val catalogue = "https://api.github.com/$path/releases?per_page=50"
 
     class Release internal constructor(val version: String, val size: Long, private val base: String, val digest: String?) {
         val manifest get() = base + "android.json"
@@ -35,15 +46,15 @@ class AppUpdates(private val repository: String, private val certificate: String
             best = version
             selected = row
         }
-        val base = "https://github.com/$repository/releases/download/android-v$best/"
         val assets = requireNotNull(selected).getJSONArray("assets")
-        fun asset(name: String): JSONObject {
-            val item = (0 until assets.length()).map { assets.getJSONObject(it) }.single { it.optString("name") == name }
-            require(item.getString("browser_download_url") == base + name)
-            return item
-        }
-        asset("android.json")
+        fun asset(name: String) = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .single { it.optString("name") == name }
+        val manifest = asset("android.json")
         val apk = asset("life-agent.apk")
+        val base = repositories.map { "https://github.com/$it/releases/download/android-v$best/" }.single {
+            manifest.getString("browser_download_url") == it + "android.json" &&
+                apk.getString("browser_download_url") == it + "life-agent.apk"
+        }
         val size = apk.get("size")
         require(size is Int && size in 1..(128 shl 20))
         return Release(best, size.toLong(), base, if (apk.isNull("digest")) null else apk.getString("digest"))

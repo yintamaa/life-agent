@@ -1,6 +1,7 @@
 """Build the allowlisted public files only. Run with python3 site/build.py OUTPUT [RELEASES_JSON]."""
 import html
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -10,6 +11,7 @@ from downloads import catalogue
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "yintamaa/life-agent"
+RELEASE_SOURCES = {REPO, "yintamaa/moki-xiaoci"}
 
 
 def fetch(url, limit):
@@ -20,10 +22,12 @@ def fetch(url, limit):
         return data
 
 
-def build(out, releases_file=None):
+def build(out, releases_file=None, repository=REPO):
+    if repository not in RELEASE_SOURCES:
+        raise ValueError("unexpected release repository")
     limit = 4 << 20
     if releases_file is None:
-        data = fetch(f"https://api.github.com/repos/{REPO}/releases?per_page=100", limit)
+        data = fetch(f"https://api.github.com/repos/{repository}/releases?per_page=100", limit)
     else:
         with releases_file.open("rb") as source:
             data = source.read(limit + 1)
@@ -31,13 +35,13 @@ def build(out, releases_file=None):
             raise ValueError("release list too large")
     rows = json.loads(data)
     cert = (ROOT / "android/release-cert.sha256").read_text().strip()
-    releases = catalogue(rows, REPO, cert, fetch)
+    releases = catalogue(rows, repository, cert, fetch)
     latest = releases[0]
     history = "".join(
         f'<li><a href="{r.url}">Android {r.version} ↓</a><time>{r.date}</time>'
         f'<a href="{r.url}.sha256">SHA-256</a></li>' for r in releases[1:])
     page = (ROOT / "site/index.html").read_text()
-    for name, value in dict(version=latest.version, date=latest.date, url=latest.url,
+    for name, value in dict(repository=repository, version=latest.version, date=latest.date, url=latest.url,
                             size=f"{latest.size / 1_000_000:.2f}", sha=latest.sha256, cert=cert).items():
         page = page.replace("{{"+name+"}}", html.escape(value))
     page = page.replace("{{history}}", history)
@@ -48,4 +52,4 @@ def build(out, releases_file=None):
 
 
 if __name__ == "__main__":
-    build(*map(Path, sys.argv[1:]))
+    build(*map(Path, sys.argv[1:]), repository=os.environ.get("GITHUB_REPOSITORY", REPO))

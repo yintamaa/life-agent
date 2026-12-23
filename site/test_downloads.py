@@ -65,3 +65,29 @@ class DownloadTest(unittest.TestCase):
                 build(out, source)
             fetch.assert_not_called()
             self.assertFalse(out.exists())
+
+    def test_migration_keeps_links_and_verified_assets_on_the_same_repository(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from build import build, ROOT
+
+        certificate = (ROOT / "android/release-cert.sha256").read_text().strip()
+        with TemporaryDirectory() as root, patch("build.fetch") as fetch:
+            source = Path(root) / "releases.json"
+            out = Path(root) / "public"
+            for repo in ("yintamaa/life-agent", "yintamaa/moki-xiaoci"):
+                source.write_text(json.dumps(self.rows).replace("example/demo", repo))
+                files = {k.replace("example/demo", repo): v.replace(b'"cert"', json.dumps(certificate).encode())
+                         for k, v in self.files.items()}
+                fetch.side_effect = lambda url, limit: files[url]
+                build(out, source, repository=repo)
+                page = (out / "index.html").read_text()
+                self.assertIn(f"https://github.com/{repo}/releases/download/android-v0.10.0/life-agent.apk", page)
+                self.assertIn(f"https://github.com/{repo}/blob/main/docs/ios.md", page)
+                self.assertNotIn("{{", page)
+            fetch.reset_mock()
+            for repo in ("yintamaa/life-agent", "other/moki-xiaoci"):
+                with self.assertRaises(ValueError):
+                    build(out, source, repository=repo)
+                self.assertEqual((out / "index.html").read_text(), page)
+            fetch.assert_not_called()

@@ -1,5 +1,11 @@
 name: Task delivery
 on:
+  workflow_dispatch:
+    inputs:
+      upgrade_from:
+        description: 'Previous signed Android version to pair and upgrade to the release in this checkout'
+        type: string
+        required: true
   pull_request:
   push:
     branches: [main]
@@ -8,6 +14,7 @@ permissions:
 
 jobs:
   delivery:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -29,6 +36,7 @@ jobs:
         run: go test ./internal/work ./internal/api ./internal/node ./pkg/agent ./cmd/lifeagent ./pkg/hubupdate -run 'TestAgentEntryParity|TestUpgradeProtectsSubmissions|TestQuota|TestReadQuota|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit|TestHotUpgrade|TestSwapKeepsNodeAndSocket|TestLocalLinkUpgrade|TestLocalInputAtHandover|TestHubOnlyStepsBlockPlannedSwap|TestPackExampleCancelDuringRead'
 
   web:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -59,7 +67,32 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: cd android && ./gradlew --console=plain testDebugUnitTest assembleDebug lintRelease
+      - if: github.event_name != 'workflow_dispatch'
+        run: cd android && ./gradlew --console=plain testDebugUnitTest assembleDebug lintRelease assembleRelease
+      - name: Verify both public releases before the upgrade test
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.upgrade_from }}
+        run: |
+          set -euo pipefail
+          current=$(awk -F '"' '/versionName = / {print $2}' android/app/build.gradle.kts)
+          for version in "$PREVIOUS" "$current"; do
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            tag="android-v$version"
+            dir="$RUNNER_TEMP/$tag"
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "$dir" -p life-agent.apk -p life-agent.apk.sha256 -p android.json
+            cert=$(cat android/release-cert.sha256)
+            scripts/android-verify.sh "$dir/life-agent.apk" "$version" "$cert"
+            sha=$(sha256sum "$dir/life-agent.apk" | cut -d ' ' -f1)
+            test "$(cat "$dir/life-agent.apk.sha256")" = "$sha  life-agent.apk"
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+            jq -e --arg v "$version" --arg c "$cert" --arg h "$sha" --arg ref "$commit" \
+              '.name=="life-agent.apk" and .version==$v and .sha256==$h and .certificate_sha256==$c and .commit==$ref' "$dir/android.json"
+          done
+          jq -e -s '.[0].version_code < .[1].version_code' "$RUNNER_TEMP/android-v$PREVIOUS/android.json" "$RUNNER_TEMP/android-v$current/android.json"
+          echo "UPGRADE_FROM=$PREVIOUS" >> "$GITHUB_ENV"
+          echo "UPGRADE_TO=$current" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -104,6 +137,7 @@ jobs:
           sh scripts/mobile-test.sh android
 
   ios:
+    if: github.event_name != 'workflow_dispatch'
     # A second attempt can use the Intel pool when the hosted arm64 job
     # was never assigned. The original pool is available again on attempt 3.
     runs-on: ${{ github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}

@@ -37,15 +37,24 @@ public struct SourceVersion: Comparable, Sendable {
         return try Self(version, build: build)
     }
 
-    public static func latest(project: URL) async throws -> Self {
+    static func request(for project: URL) throws -> URLRequest {
         guard project.scheme == "https", project.user == nil, project.password == nil else { throw URLError(.badURL) }
+        var request = URLRequest(url: project)
+        if project.host == "api.github.com" {
+            request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
+        }
+        return request
+    }
+
+    public static func latest(project: URL) async throws -> Self {
+        let request = try request(for: project)
         let config = URLSessionConfiguration.ephemeral
         config.urlCredentialStorage = nil
         config.httpCookieStorage = nil
         config.timeoutIntervalForResource = 20
         let session = URLSession(configuration: config, delegate: RejectRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(from: project)
+        let (bytes, response) = try await session.bytes(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         var data = Data()
         for try await byte in bytes {

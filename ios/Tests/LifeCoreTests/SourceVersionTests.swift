@@ -3,6 +3,16 @@ import XCTest
 @testable import LifeCore
 
 final class SourceVersionTests: XCTestCase {
+    func testProjectContentByStableRepositoryID() throws {
+        let url = URL(string: "https://api.github.com/repositories/123/contents/App.xcodeproj/project.pbxproj?ref=main")!
+        let request = try SourceVersion.request(for: url)
+        XCTAssertEqual(request.url, url)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/vnd.github.raw+json")
+        let raw = try SourceVersion.request(for: URL(string: "https://example.org/project.pbxproj")!)
+        XCTAssertNil(raw.value(forHTTPHeaderField: "Accept"))
+        XCTAssertThrowsError(try SourceVersion.request(for: URL(string: "https://name@api.github.com/project")!))
+    }
+
     func testReleaseSettingsOnly() throws {
         let project = """
         { objects = {

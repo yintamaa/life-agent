@@ -27,7 +27,10 @@ import java.util.concurrent.Executors
 
 /** A local screen shared by first run, connection recovery and phone settings. Never needs a Hub. */
 class UpdateActivity : Activity() {
-    private val releases = AppUpdates("yintamaa/life-agent", BuildConfig.RELEASE_CERT_SHA256)
+    private val releases = AppUpdates(
+        "yintamaa/moki-xiaoci", BuildConfig.RELEASE_CERT_SHA256,
+        repositoryId = 1462523931L, previousName = "life-agent"
+    )
     private val source = ReleaseDownloads(releases)
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var installer: UpdateInstaller

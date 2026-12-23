@@ -208,6 +208,8 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 ### 手机应用更新
 
+仓库更名时，宿主指定不变的公开仓库编号。Android 用 `AppUpdates(repository, certificate, repositoryId, previousName)` 走 GitHub 的编号接口，只认同一所有者的新旧两个仓库名，两个附件必须同时匹配同一名称和版本。旧调用不提供编号仍只认指定名称。iOS 宿主向 `SourceVersion.latest(project:)` 传入按编号构造的 GitHub Contents 地址，包向 GitHub 请求原始工程文件。两端的版本查询都不跟随重定向。下载站使用 Actions 实际仓库名，解析清单时只信任该地址。[迁移验证](../../tasks/context/TASK-165.md)。
+
 [TASK-146](../../tasks/context/TASK-146.md) 的更新入口由本机绘制。配对、WebView 加载和 Hub 授权均不影响本机版本检查。只在点「检查更新」后访问公开源，使用不带 Hub 凭据和 Cookie 的独立客户端。Web 复用手机设置入口和安装指南，不传入 APK 地址或发起安装。
 
 - Android 的 [mobile 包](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt) 依赖 Kotlin、`org.json` 和已有 OkHttp。用 `val policy = AppUpdates(repository, certificate)` 注入仓库名和证书 SHA-256，`val source = ReleaseDownloads(policy)` 后在工作线程调用 `source.latest()`。用 `policy.status(release, installed)` 判断，只有 `AVAILABLE` 才读 `source.update(release, installed)`。用户确认后 `source.download(update, output, progress)` 边写边核对长度和摘要。宿主提供本机与归档包信息、调用 `update.matches(archive)`、管理私有缓存和取消，在 `PackageInstaller` 写入前再次通过 `update.copyVerified(input, output)` 核验。宿主决定何时请求安装授权和展示系统确认。版本来自正式 Android Release 与 `android.json`，缺字段、签名不同或非递增版本均不能安装。
