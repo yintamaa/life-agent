@@ -252,7 +252,8 @@
   --sidebar:#f8f7f4; --canvas:#fffefd; --surface-2:#f6f4f0; --border:#eae6df;
   --text:#292924; --text-2:#605f58; --muted:#746f68; --accent:#945032; --desk-ink:#864729;
 }
-@media(min-width:761px) {
+/* Keep the sidebar bounded even when zoom gives a fractional viewport above 760px. */
+@media not all and (max-width: 760px) {
   .app .sidebar { width:clamp(310px,26vw,368px); position:relative; padding-left:72px; }
   .app .sidebar .rail-primary {
     position:absolute; inset:0 auto 0 0; width:72px; background:var(--surface);

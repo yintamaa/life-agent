@@ -264,8 +264,16 @@ shell("input", "text", "draft137")
 find("draft137")
 find("节点 / 工作区，simulator / notes", tap=True, match="contains")
 find("sample / simulator", tap=True, match="contains")
-find("节点 / 工作区，simulator / sample", match="contains")
 find("draft137")
+find("思考等级，工作台默认（高）", match="contains")
+toolbar = ["节点 / 工作区，simulator / sample", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
+centers = []
+for label in toolbar:
+    bounds = find(label, match="exact" if label == "发送" else "contains", bounds=True)
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
+    centers.append((top + bottom) / 2)
+if max(centers) - min(centers) > 3:
+    raise RuntimeError(f"New session controls wrapped after changing workspace: {centers}")
 find("模型，跟随默认", tap=True, match="contains")
 find("关闭模型")
 find("android.widget.EditText", tap=True, clickable=True)

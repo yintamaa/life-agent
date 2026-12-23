@@ -235,7 +235,14 @@ final class PairingTests: XCTestCase {
         let sampleWorkspace = control("节点 / 工作区，simulator / sample")
         XCTAssertTrue(sampleWorkspace.waitForExistence(timeout: 10))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
-        control("模型，跟随默认").tap()
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        let model = control("模型，跟随默认")
+        let send = web.buttons["发送"].firstMatch
+        for picker in [sampleWorkspace, control("运行工具，Codex"), model, following] {
+            XCTAssertTrue(picker.isHittable)
+            XCTAssertEqual(picker.frame.midY, send.frame.midY, accuracy: 1, picker.label)
+        }
+        model.tap()
         let search = control("搜索模型名称或 ID")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()

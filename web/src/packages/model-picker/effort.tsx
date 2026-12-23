@@ -56,7 +56,7 @@ export function EffortPicker({ catalog, model, value, onChange, disabled, retry,
   catalog?: ModelCatalog; model?: string; value: string; onChange: (level: string) => void;
   disabled?: boolean; retry?: () => void; settingsHref?: string;
 }) {
-  if (!catalog) return <span className="effort-hint" role="status">{tr("读取思考等级…")}</span>;
+  if (!catalog) return <span className="effort-hint is-loading" role="status">{tr("读取思考等级…")}</span>;
   const { levels, defaultLevel } = effortOptions(catalog, model);
   const unavailable = !catalog.can_effort || !levels.length;
   const preferred = catalog.workspace_effort;

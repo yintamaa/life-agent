@@ -31,8 +31,11 @@ function setup(platform) {
         {name:"home", online: state.mode !== "offline", info:{name:"home", runtimes:[{name:state.mode === "tool" ? "agy" : "codex"}],
           workspaces:[project]}}]);
     }
-    if (url.pathname === "/api/session/models") return Response.json({runtime: "codex", default: "standard", can_effort: true,
-      models: [{id:"standard",efforts:["low","high"]},{id:"fast",efforts:["low"]}],workspace_effort:"high"});
+    if (url.pathname === "/api/session/models") {
+      if (state.mode === "one") await new Promise(resolve => { state.showModels = resolve; });
+      return Response.json({runtime: "codex", default: "standard", can_effort: true,
+        models: [{id:"standard",name:"Standard model with a long name",efforts:["low","high"]},{id:"fast",efforts:["low"]}],workspace_effort:"high"});
+    }
     return base(path, init);
   };
   if (platform !== "web") window.LifeAgentPair = {
@@ -45,6 +48,23 @@ function setup(platform) {
     },
   };
 }
+
+function checkToolbar() {
+  const bar = document.querySelector(".first-tools");
+  const buttons = [...bar.querySelectorAll(".model-trigger, :scope > .btn-primary")];
+  const bounds = bar.getBoundingClientRect();
+  const minSize = matchMedia("(pointer: coarse), (max-width: 760px)").matches ? 44 : 40;
+  let left = bounds.left;
+  return buttons.length === 5 && buttons.every(button => {
+    const r = button.getBoundingClientRect();
+    const fits = r.width >= minSize && r.height >= minSize && r.left >= left - 1 && r.right <= bounds.right + 1 &&
+      Math.abs(r.top - bounds.top) < 1 && button.scrollWidth <= button.clientWidth + 1 &&
+      button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    left = r.right;
+    return fits;
+  });
+}
+
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({channel:"chrome"});
 const origin = "http://localhost", dist = new URL("../dist/", import.meta.url);
@@ -89,6 +109,15 @@ try {
     };
     await button(page,"运行工具，Codex").waitFor();
     await input.fill(draft);
+    await page.waitForFunction(() => !!window.projectTest.showModels);
+    const loadingHeight = await page.locator(".first-tools").evaluate(bar => bar.clientHeight);
+    await page.evaluate(() => window.projectTest.showModels());
+    await page.locator(".first-tools .model-trigger").nth(3).waitFor();
+    assert.equal(await page.locator(".first-tools").evaluate(bar => bar.clientHeight), loadingHeight);
+    for (const w of mobile ? [width] : [761, 1024, width]) {
+      await page.setViewportSize({ width:w, height:760 });
+      assert(await page.evaluate(checkToolbar), platform + " toolbar at " + w);
+    }
     await trigger.click();
     await menu.getByText("当前只接入了这一个工作区。").waitFor();
     assert.equal(await button(menu,"添加工作区").count(),0);
@@ -112,6 +141,8 @@ try {
     });
     await item.click();
     assert.match(await trigger.textContent(),/app.*home.*原目录/);
+    await page.locator(".first-tools .model-trigger").nth(3).waitFor();
+    assert(await page.evaluate(checkToolbar), platform + " toolbar after switching workspace");
     await trigger.click();
     await dismiss();
     if (mobile) await page.setViewportSize({ width, height:760 });

@@ -8,39 +8,44 @@
 .first-message { margin: 0 auto auto; width: min(100%, 800px); padding: 14px; border: 1px solid var(--border-strong); border-radius: 22px; background: var(--surface); box-shadow: 0 8px 32px #4826110c; }
 .first-message:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .first-message textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 100px; max-height: 32dvh; font: inherit; font-size: 16px; line-height: 1.55; padding: 4px 6px; background: transparent; color: inherit; border: 0; outline: none; }
-.first-tools { display: flex; align-items: flex-end; gap: 6px; }
-.session-choices { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-height: 40px; }
+.first-tools { display: flex; align-items: flex-start; gap: 6px; container-type: inline-size; }
+.session-choices {
+  flex: 1; min-width: 0; display: grid; align-items: center; gap: 2px;
+  grid-template-columns: repeat(4, minmax(0, max-content));
+}
+/* Keep the four pickers beside Send. Only supplementary fields need their own row. */
+.session-choices > :is(small, .effort-hint:not(.is-loading)), .session-choices .custom-model {
+  grid-column: 1 / -1; order: 1; min-width: 0; overflow-wrap: anywhere;
+}
+.session-choices .effort-hint.is-loading { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.first-tools .model-trigger { min-width: 40px; min-height: 40px; gap: 4px; padding-inline: 6px; white-space: nowrap; }
+.first-tools .model-badge { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+.first-tools:lang(en) .model-prefix { display: none; }
 .handoff-grid > .model-trigger { background: var(--surface-2); align-self: end; min-height: 44px; max-width: 100%; }
 .first-tools > .btn-primary { flex: none; width: 40px; height: 40px; border-radius: 50%; padding: 0; }
+@media (pointer: coarse), (max-width: 760px) {
+  .first-tools .model-trigger, .new-session > header button { min-width: 44px; min-height: 44px; }
+  .first-tools > .btn-primary { width: 44px; height: 44px; }
+}
 @media (max-width: 600px) {
-  .new-session > header button { min-width: 44px; min-height: 44px; }
   .first-message { padding: 12px; }
-  .first-message .session-choices .model-trigger { min-height: 44px; }
-  .first-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .first-tools .session-choices { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-  .first-tools .model-trigger { gap: 4px; padding-inline: 4px; max-width: 100%; }
-  .first-tools .model-prefix { display: none; }
-  .first-tools .session-choices > :is(small, .effort-hint, .custom-model) { grid-column: 1/-1; }
-  .first-tools .custom-model { order: 1; }
-  .first-tools > .btn-primary { align-self: end; width: 44px; height: 44px; }
 }
-@media (max-width: 395px) {
-  .first-tools .model-trigger { gap: 3px; padding-inline: 2px; }
-  .first-tools .model-badge { padding-inline: 3px; }
-  .first-tools .model-chevron { width: 11px; }
-  .first-tools .model-trigger .model-value { font-size: 12px; }
+/* The sidebar and browser zoom also reduce available width on desktop. */
+@container (max-width: 730px) {
+  .first-tools .model-trigger .model-prefix { display: none; }
 }
-/* A source badge must never push the effective effort out of the button. */
-@media (max-width: 440px) {
-  .first-tools .session-choices { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-  .first-tools .model-trigger:has(.model-badge) {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto; row-gap: 0; padding-block: 3px;
-  }
-  .first-tools .model-trigger:has(.model-badge) > svg { grid-row: 1 / 3; }
-  .first-tools .model-trigger:has(.model-badge) .model-chevron { grid-column: 3; }
-  .first-tools .model-trigger:has(.model-badge) .model-value { grid-area: 1 / 2; }
-  .first-tools .model-badge { grid-area: 2 / 2; justify-self: start; padding: 0 2px; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+@container (max-width: 620px) {
+  .first-tools .model-trigger { padding-inline: 3px; gap: 3px; }
+  .first-tools .model-trigger .model-badge { display: none; }
+}
+@container (max-width: 420px) {
+  .first-tools .model-trigger { font-size: 12px; padding-inline: 2px; gap: 2px; }
+  .first-tools .model-trigger > svg:not(.model-chevron) { display: none; }
+  .first-tools .model-trigger .model-chevron { width: 11px; }
+}
+@container (max-width: 300px) {
+  .first-tools .model-trigger .model-chevron { display: none; }
+  .first-tools .model-trigger { justify-content: center; background: var(--surface-2); }
 }
 .first-message textarea:focus-visible { outline: none; }
 .first-message:has(textarea:focus-visible) { border-color: var(--accent); }
@@ -54,21 +59,4 @@
   .new-session > header { padding-bottom: 6px; }
   .new-session .first-message { margin-block: auto; }
   .new-session textarea { min-height: 52px; max-height: 26dvh; }
-}
-/* Leave enough space to identify a project on touch screens. */
-.first-tools .workspace-picker.model-trigger { grid-column: 1 / -1; }
-.first-tools .workspace-picker.model-trigger .model-prefix { display: inline; }
-@media (max-width: 600px) {
-  .first-tools:has(.workspace-picker ~ .model-trigger) { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) 44px; gap: 2px; }
-  .first-tools:has(.workspace-picker ~ .model-trigger) .session-choices { display: contents; }
-  .first-tools:has(.workspace-picker ~ .model-trigger) > .btn-primary { grid-area: 2 / -2; }
-  .first-tools .workspace-picker.model-trigger { display: flex; gap: 6px; padding-inline: 8px; }
-  .first-tools .session-model-picker .custom-model { grid-column: 1 / -1; }
-  .first-tools .workspace-picker .model-value { font-size: 13px; }
-  .first-tools .workspace-picker .model-badge { padding: 0; }
-}
-@media (min-width: 376px) and (max-width: 600px) {
-  .first-tools:has(.workspace-picker ~ .model-trigger) {
-    grid-template-columns: minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.24fr) 44px;
-  }
 }
