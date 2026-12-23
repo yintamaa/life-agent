@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-164.md) | 已修复 13 种启动配置，Codex 原线程 Web、Android 模拟器与 iOS 核心续聊通过。待本机节点完整重启和真机验证 |
+| TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-164.md) | 13 种启动配置通过，本机已恢复配置、热换 Hub。旧节点仍只读，待空闲完整重启、iOS 整机和真机验证 |
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对计费热点、执行节点和重复的 Android 测试下载，明细仅留本机，提供核对与节流办法 |
 | TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-162.md) | Android 0.6.3 已发布，iOS 0.4.2 构建 11 和两端模拟器重试切换通过。正式 Hub 两条线路自检可用，待已配对真机跨网核对 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
