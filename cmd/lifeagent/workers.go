@@ -74,7 +74,7 @@ func launch(ctx context.Context, cfgPath string, openPage, projectMode, debug bo
 		return err
 	}
 	if projectMode && !cfg.Node.Outside.Disabled {
-		slog.Info("只读显示本机活跃的 agy、Claude Code 和 Codex 窗口")
+		slog.Info("本机外部会话", "显示历史", !cfg.Node.Outside.LiveOnly, "允许直连支持的窗口", cfg.Node.Outside.Control)
 	}
 	exe, err := os.Executable()
 	if err != nil {

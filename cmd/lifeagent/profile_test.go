@@ -88,7 +88,7 @@ func TestProfileRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.DataDir != filepath.Dir(path) || !cfg.Node.Enabled || !cfg.Node.Codex.Enabled ||
-		cfg.Node.Claude.Enabled || cfg.Node.Agy.Enabled || !activeWindowsOnly(cfg.Node.Outside) ||
+		cfg.Node.Claude.Enabled || cfg.Node.Agy.Enabled || !defaultLocalOutside(cfg.Node.Outside) ||
 		len(cfg.Node.Workspaces) != 1 || !cfg.Node.Workspaces[0].Worktree || cfg.Listen != "127.0.0.1:7791" {
 		t.Fatal("unexpected scope")
 	}
@@ -138,7 +138,17 @@ func TestProfileKeepsPreviousLimit(t *testing.T) {
 
 func TestProfileLocalCodex(t *testing.T) {
 	if os.Getenv("LIFEAGENT_TEST_LOCAL_CODEX") != "1" {
-		t.Skip("opt in to local codex --version")
+		t.Skip("opt in to local codex --version and login status")
+	}
+	// blankStart isolates the install, including HOME. Check the signed-out
+	// case first, then recheck using the CLI's original configuration.
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		codexHome = filepath.Join(home, ".codex")
 	}
 	root, _ := blankStart(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
@@ -195,6 +205,14 @@ func TestProfileLocalCodex(t *testing.T) {
 	}
 	var agents []work.AgentStatus
 	get("/api/agents", &agents)
+	if len(agents) != 1 || agents[0].Available || agents[0].Name != cfg.Assistant.Agent {
+		t.Fatal("a fresh Codex home should require login")
+	}
+	t.Setenv("CODEX_HOME", codexHome)
+	if _, err := n.ChangeTool(t.Context(), "", "", "refresh", ""); err != nil {
+		t.Fatal(err)
+	}
+	get("/api/agents", &agents)
 	if len(agents) != 1 || !agents[0].Available || agents[0].Name != cfg.Assistant.Agent {
 		t.Fatalf("availability: %+v", agents)
 	}
@@ -239,7 +257,7 @@ func TestProfilePortRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "127.0.0.1:7790" || !cfg.Node.Codex.Enabled || cfg.Node.Workspaces[0].Path != root || !activeWindowsOnly(cfg.Node.Outside) {
+	if cfg.Listen != "127.0.0.1:7790" || !cfg.Node.Codex.Enabled || cfg.Node.Workspaces[0].Path != root || !defaultLocalOutside(cfg.Node.Outside) {
 		t.Fatal("wrong recovery scope")
 	}
 	if b, err := os.ReadFile("config.yaml"); err != nil || !bytes.Equal(b, original) {
@@ -264,7 +282,7 @@ func TestNativeMainProfiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := config.Load(path)
-		if err != nil || len(c.Agents) != 1 || c.Agents[0].Runtime != tc.tool || c.Assistant.Agent != "xiaoci" || !activeWindowsOnly(c.Node.Outside) || !c.Node.Workspaces[0].Worktree ||
+		if err != nil || len(c.Agents) != 1 || c.Agents[0].Runtime != tc.tool || c.Assistant.Agent != "xiaoci" || !defaultLocalOutside(c.Node.Outside) || !c.Node.Workspaces[0].Worktree ||
 			c.Node.T3.Enabled != (tc.tool == "t3") || c.Node.Trae.Enabled != (tc.tool == "traecli") || c.Node.T3.Model != tc.model {
 			t.Fatal("unexpected profile", err)
 		}

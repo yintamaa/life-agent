@@ -26,7 +26,7 @@ func TestBackgroundLimit(t *testing.T) {
 				t.Fatalf("%s missing default limit", tool)
 			}
 			if bytes.Count(generated, []byte(defaultOutside)) != 1 {
-				t.Fatalf("missing live discovery for %s", tool)
+				t.Fatalf("missing external session settings for %s", tool)
 			}
 		}
 		old := bytes.Replace(profile, []byte("max_concurrent: 20\n"), []byte("max_concurrent: 2\n"), 1)
@@ -50,16 +50,21 @@ func TestPreservePreviousDiscoveryChoice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		old := bytes.Replace(fresh, []byte(localHeader), []byte("# 本机首次启动。消息、外部会话扫描和控制默认关闭。\n"), 1)
-		old = bytes.Replace(old, []byte(defaultOutside), []byte("  outside: {disabled: true, control: false}\n"), 1)
-		for _, previous := range [][]byte{old, bytes.Replace(old, []byte(defaultLimit), []byte("  max_concurrent: 2\n"), 1)} {
-			if !MatchesProfile(previous, fresh) || MatchesProfile(bytes.Replace(previous, []byte("control: false"), []byte("control: true"), 1), fresh) {
-				t.Fatalf("unexpected legacy match for %s", tool.Command)
-			}
-			base, _, _ := bytes.Cut(previous, []byte("agents:\n"))
-			updated, ok := UpgradeProfile(tool.Command, base, fresh)
-			if ok != (tool.Command == "t3" || tool.Command == "traecli") || ok && !bytes.Equal(updated, old) {
-				t.Fatalf("unexpected profile upgrade for %s", tool.Command)
+		for _, legacy := range []struct{ header, scope string }{
+			{"# 本机首次启动。消息、外部会话扫描和控制默认关闭。\n", "  outside: {disabled: true, control: false}\n"},
+			{"# 本机首次启动。只读显示活跃的原窗口，消息渠道默认关闭。\n", "  outside: {disabled: false, live_only: true, control: false, local_only: true}\n"},
+		} {
+			old := bytes.Replace(fresh, []byte(localHeader), []byte(legacy.header), 1)
+			old = bytes.Replace(old, []byte(defaultOutside), []byte(legacy.scope), 1)
+			for _, previous := range [][]byte{old, bytes.Replace(old, []byte(defaultLimit), []byte("  max_concurrent: 2\n"), 1)} {
+				if !MatchesProfile(previous, fresh) || MatchesProfile(bytes.Replace(previous, []byte("control: false"), []byte("control: true"), 1), fresh) {
+					t.Fatalf("unexpected legacy match for %s", tool.Command)
+				}
+				base, _, _ := bytes.Cut(previous, []byte("agents:\n"))
+				updated, ok := UpgradeProfile(tool.Command, base, fresh)
+				if ok != (tool.Command == "t3" || tool.Command == "traecli") || ok && !bytes.Equal(updated, old) {
+					t.Fatalf("unexpected profile upgrade for %s", tool.Command)
+				}
 			}
 		}
 	}
@@ -68,7 +73,7 @@ func TestPreservePreviousDiscoveryChoice(t *testing.T) {
 func TestConfig(t *testing.T) {
 	for _, name := range []string{"codex", "agy", "claude"} {
 		b, err := Config(name, "/repo #1\nlisten: public", "/my bin/tool")
-		if err != nil || strings.Count(string(b), "\nlisten:") != 1 || !strings.Contains(string(b), "control: false") {
+		if err != nil || strings.Count(string(b), "\nlisten:") != 1 || !strings.Contains(string(b), "control: true") {
 			t.Fatalf("invalid %q %v", b, err)
 		}
 	}

@@ -37,7 +37,7 @@ func TestPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Node.Enabled || !c.Node.Codex.Enabled || c.Node.Claude.Enabled || c.Node.Agy.Enabled || !activeWindowsOnly(c.Node.Outside) || !c.Node.Workspaces[0].Worktree || c.Node.Codex.Path != filepath.Join(dir, "codex") {
+	if !c.Node.Enabled || !c.Node.Codex.Enabled || c.Node.Claude.Enabled || c.Node.Agy.Enabled || !defaultLocalOutside(c.Node.Outside) || !c.Node.Workspaces[0].Worktree || c.Node.Codex.Path != filepath.Join(dir, "codex") {
 		t.Fatal("unexpected access")
 	}
 	if err := prepare("codex", ""); err == nil {
@@ -53,20 +53,20 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
-func activeWindowsOnly(o node.OutsideConfig) bool {
-	return !o.Disabled && o.LiveOnly && !o.Control && o.LocalOnly
+func defaultLocalOutside(o node.OutsideConfig) bool {
+	return !o.Disabled && !o.LiveOnly && o.Control && o.LocalOnly
 }
 
-func TestBlankConfigShowsLiveWindowsWithoutToolAccess(t *testing.T) {
+func TestBlankConfigEnablesOutsideWithoutTaskGrants(t *testing.T) {
 	blankStart(t)
 	c, err := config.Load("config.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	n := c.Node
-	if !n.Enabled || n.Name != "local" || !activeWindowsOnly(n.Outside) ||
+	if !n.Enabled || n.Name != "local" || !defaultLocalOutside(n.Outside) ||
 		n.Codex.Enabled || n.Claude.Enabled || n.T3.Enabled || n.Trae.Enabled || n.Agy.Enabled || len(n.Workspaces) > 0 {
-		t.Fatal("default node should show local live windows without tool or workspace access")
+		t.Fatal("default node should allow local history and supported controls without task grants")
 	}
 }
 
@@ -134,7 +134,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Node.Enabled || c.Node.Name != "local" || len(c.Node.Workspaces) != 1 || c.Listen != "127.0.0.1:7788" || !activeWindowsOnly(c.Node.Outside) || c.Node.Codex.Enabled || c.Node.Claude.Enabled || c.Feishu.Enabled {
+	if !c.Node.Enabled || c.Node.Name != "local" || len(c.Node.Workspaces) != 1 || c.Listen != "127.0.0.1:7788" || !defaultLocalOutside(c.Node.Outside) || c.Node.Codex.Enabled || c.Node.Claude.Enabled || c.Feishu.Enabled {
 		t.Fatal("unexpected source access")
 	}
 	ws := c.Node.Workspaces[0]

@@ -17,7 +17,7 @@ import (
 func TestEmbeddedDiscoveryStaysOnLocalHub(t *testing.T) {
 	for _, localOnly := range []bool{true, false} {
 		cfg := node.Config{Name: "desk", DataDir: t.TempDir(), Outside: node.OutsideConfig{
-			LiveOnly: true, LocalOnly: localOnly, AgyDir: t.TempDir(), ClaudeDir: t.TempDir(), CodexDir: t.TempDir(),
+			Control: true, LocalOnly: localOnly, AgyDir: t.TempDir(), ClaudeDir: t.TempDir(), CodexDir: t.TempDir(),
 		}}
 		local, err := node.New(cfg, nil, "")
 		must(t, err)
@@ -25,12 +25,20 @@ func TestEmbeddedDiscoveryStaysOnLocalHub(t *testing.T) {
 		for _, id := range []string{"local", "paired", "legacy", "local"} {
 			rt, err := n.prepare(Peer{ID: id})
 			must(t, err)
-			_, err = rt.n.OutsideEvents("agy:11111111-1111-1111-1111-111111111111", 0)
+			const session = "agy:11111111-1111-1111-1111-111111111111"
+			_, err = rt.n.OutsideEvents(session, 0)
+			// A foreign Hub must be rejected before a live lease is even
+			// considered. On the local Hub a missing lease still fails.
+			controlErr := rt.n.ControlOutside(t.Context(), node.ControlRequest{ID: session, Action: "thread_effort"})
 			if rt.Client != nil {
 				must(t, rt.Close())
 			}
-			if err == nil || strings.Contains(err.Error(), "没有开启外部会话发现") != (localOnly && id != "local") {
+			blocked := localOnly && id != "local"
+			if err == nil || strings.Contains(err.Error(), "没有开启外部会话发现") != blocked {
 				t.Fatalf("local_only=%t peer=%s: %v", localOnly, id, err)
+			}
+			if controlErr == nil || strings.Contains(controlErr.Error(), "未开启外部会话控制") != blocked {
+				t.Fatalf("local_only=%t peer=%s control: %v", localOnly, id, controlErr)
 			}
 		}
 	}

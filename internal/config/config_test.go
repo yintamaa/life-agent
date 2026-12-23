@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/pkg/firststart"
 )
 
 func TestExampleConcurrency(t *testing.T) {
@@ -98,6 +101,58 @@ func TestOutsideDefaults(t *testing.T) {
 			if a.Control != tc.control || b.Control != tc.control || a.Disabled != tc.disabled || b.Disabled != tc.disabled || a.LiveOnly != tc.liveOnly || b.LiveOnly != tc.liveOnly {
 				t.Fatal(a, b)
 			}
+		})
+	}
+}
+
+// A template can override a correct parser default. Exercise the actual
+// starting configurations as well as hand-written YAML with omitted fields.
+func TestOutsideStartupDefaults(t *testing.T) {
+	check := func(t *testing.T, o node.OutsideConfig, embedded bool) {
+		t.Helper()
+		if o.Disabled || !o.Control || o.LiveOnly || o.LocalOnly != embedded || len(o.AgyACPWorkspaces) != 0 {
+			t.Errorf("want discovery, history and supported live controls, local_only=%t, no ACP grants, got %+v", embedded, o)
+		}
+	}
+	t.Run("bundle", func(t *testing.T) {
+		cfg, err := Load("../../config.example.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, cfg.Node.Outside, true)
+	})
+	t.Run("standalone", func(t *testing.T) {
+		cfg, err := LoadNode("../../node.example.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, cfg.Outside, false)
+	})
+	load := func(t *testing.T, raw []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := decodeConfig(raw, "config.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, cfg.Node.Outside, true)
+	}
+	t.Run("source", func(t *testing.T) {
+		raw, err := firststart.SourceConfig("/repo", func(firststart.Tool) (string, error) { return "", os.ErrNotExist })
+		load(t, raw, err)
+	})
+	for _, tool := range firststart.Tools() {
+		model := ""
+		if tool.Command == "t3" {
+			model = "chosen"
+		}
+		t.Run(tool.Command, func(t *testing.T) {
+			raw, err := firststart.ConfigWithModel(tool.Command, "/repo", "/bin/tool", model)
+			load(t, raw, err)
+			_, raw, err = firststart.ProfileWithModel(tool.Command, "/repo", "/bin/tool", model)
+			load(t, raw, err)
 		})
 	}
 }

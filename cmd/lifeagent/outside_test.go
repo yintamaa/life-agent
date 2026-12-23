@@ -21,14 +21,19 @@ import (
 	"github.com/yintamaa/life-agent/pkg/firststart"
 )
 
-// A terminal window can be listed without granting the project any CLI.
-// Use a real open presence file and a second, stale one left on disk.
 func TestFirstStartFindsLiveAgy(t *testing.T) {
 	if _, err := exec.LookPath("lsof"); err != nil {
 		if _, err := os.Stat("/usr/sbin/lsof"); err != nil {
 			t.Skip("requires lsof for live detection")
 		}
 	}
+	t.Run("default", func(t *testing.T) { checkAgyWindows(t, false) })
+	t.Run("explicit live only and read only", func(t *testing.T) { checkAgyWindows(t, true) })
+}
+
+// A stale presence file is history, never a controllable terminal. Even with
+// control enabled an ordinary agy window has no paired input channel.
+func checkAgyWindows(t *testing.T, restricted bool) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
@@ -45,8 +50,12 @@ func TestFirstStartFindsLiveAgy(t *testing.T) {
 	check(createConfig(path, raw))
 	cfg, err := config.Load(path)
 	check(err)
-	if !activeWindowsOnly(cfg.Node.Outside) {
+	if !defaultLocalOutside(cfg.Node.Outside) {
 		t.Fatal("unexpected discovery scope")
+	}
+	if restricted {
+		cfg.Node.Outside.LiveOnly = true
+		cfg.Node.Outside.Control = false
 	}
 	cfg.Node.DataDir = t.TempDir()
 	idx, err := sql.Open("sqlite", filepath.Join(root, "conversation_summaries.db"))
@@ -102,7 +111,7 @@ func TestFirstStartFindsLiveAgy(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("no first snapshot")
 	}
-	clients := []string{"Web", "LifeAgentAndroid/0.4.1", "LifeAgentIOS/0.2.1"}
+	clients := []string{"Web", "LifeAgentAndroid/0.6.3", "LifeAgentIOS/0.4.2"}
 	read := func(client, path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
@@ -119,22 +128,37 @@ func TestFirstStartFindsLiveAgy(t *testing.T) {
 		reply := read(client, "/api/outside")
 		var windows []work.OutsideSession
 		check(json.Unmarshal(reply.Body.Bytes(), &windows))
-		if reply.Code != 200 || len(windows) != 1 || windows[0].SessionID != current || windows[0].Control != nil || windows[0].State == node.OutsideStopped {
-			t.Fatalf("%s: expected one live, read-only terminal, got %+v", client, windows)
+		byID := make(map[string]work.OutsideSession)
+		for _, window := range windows {
+			byID[window.SessionID] = window
+		}
+		active, found := byID[current]
+		if reply.Code != 200 || !found || active.Control != nil || active.State == node.OutsideStopped {
+			t.Fatalf("%s: missing unpaired live terminal, got %+v", client, windows)
 		}
 		messages := read(client, events)
 		if messages.Code != 200 || !strings.Contains(messages.Body.String(), "visible reply") || strings.Contains(messages.Body.String(), "private reasoning") {
 			t.Fatalf("%s: unexpected visible events", client)
 		}
-		if read(client, "/api/outside/local/agy:"+stale+"/events").Code != 404 {
-			t.Fatalf("%s: stale window exposed", client)
+		history, found := byID[stale]
+		saved := read(client, "/api/outside/local/agy:"+stale+"/events")
+		if restricted {
+			if found || saved.Code != 404 || len(windows) != 1 {
+				t.Fatalf("%s: live_only exposed history", client)
+			}
+		} else if !found || len(windows) != 2 || history.State != node.OutsideStopped || history.Control != nil || saved.Code != 200 {
+			t.Fatalf("%s: expected read-only history, got %+v", client, windows)
 		}
 	}
-	if err := n.ControlOutside(ctx, node.ControlRequest{ID: "agy:" + current, Action: "attach"}); err == nil || !strings.Contains(err.Error(), "未开启外部会话控制") {
-		t.Fatal("control should be disabled", err)
+	want := "缺少本机控制通道"
+	if restricted {
+		want = "未开启外部会话控制"
 	}
-	if _, err := os.Stat(filepath.Join(cfg.Node.DataDir, "outside-index.json")); !os.IsNotExist(err) {
-		t.Fatal("unexpected history index", err)
+	if err := n.ControlOutside(ctx, node.ControlRequest{ID: "agy:" + current, Action: "attach"}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatal("unpaired control should fail", err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Node.DataDir, "outside-index.json")); restricted && !os.IsNotExist(err) {
+		t.Fatal("live_only created a history index", err)
 	}
 	hub.Detach(link)
 	for _, client := range clients {

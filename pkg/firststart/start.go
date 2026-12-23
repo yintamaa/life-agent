@@ -14,10 +14,9 @@ type Tool struct{ Command, Key, Runtime, Title string }
 
 const (
 	defaultLimit = "  max_concurrent: 20\n"
-	// Discover active windows on this Hub without granting control or
-	// sharing this computer's sessions when the node switches to another Hub.
-	defaultOutside = "  outside: {disabled: false, live_only: true, control: false, local_only: true}\n"
-	localHeader    = "# 本机首次启动。只读显示活跃的原窗口，消息渠道默认关闭。\n"
+	// Enable supported native controls and history on this Hub only.
+	defaultOutside = "  outside: {disabled: false, live_only: false, control: true, local_only: true}\n"
+	localHeader    = "# 本机首次启动。显示外部会话历史，支持直连的原窗口沿用原进程权限。消息渠道默认关闭。\n"
 )
 
 func Tools() []Tool {
@@ -97,7 +96,12 @@ assistant: {agent: xiaoci}
 }
 
 func MatchesProfile(current, generated []byte) bool {
-	return matchesLimit(current, generated) || matchesLimit(current, previousOutside(generated))
+	for _, candidate := range profileTemplates(generated) {
+		if matchesLimit(current, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesLimit(current, generated []byte) bool {
@@ -105,11 +109,21 @@ func matchesLimit(current, generated []byte) bool {
 		bytes.Replace(generated, []byte(defaultLimit), []byte("  max_concurrent: 2\n"), 1))
 }
 
-// Older isolated projects were created with discovery disabled. Recognize
-// only the exact template and retain that choice when adding a main session.
-func previousOutside(generated []byte) []byte {
-	old := bytes.Replace(generated, []byte(localHeader), []byte("# 本机首次启动。消息、外部会话扫描和控制默认关闭。\n"), 1)
-	return bytes.Replace(old, []byte(defaultOutside), []byte("  outside: {disabled: true, control: false}\n"), 1)
+// Match each historical header and scope as a pair. Never broaden an old
+// project's permissions when reopening it or adding its main session.
+func profileTemplates(generated []byte) [][]byte {
+	templates := [][]byte{generated}
+	if !bytes.HasPrefix(generated, []byte(localHeader)) || !bytes.Contains(generated, []byte(defaultOutside)) {
+		return templates
+	}
+	for _, old := range []struct{ header, outside string }{
+		{"# 本机首次启动。只读显示活跃的原窗口，消息渠道默认关闭。\n", "  outside: {disabled: false, live_only: true, control: false, local_only: true}\n"},
+		{"# 本机首次启动。消息、外部会话扫描和控制默认关闭。\n", "  outside: {disabled: true, control: false}\n"},
+	} {
+		candidate := bytes.Replace(generated, []byte(localHeader), []byte(old.header), 1)
+		templates = append(templates, bytes.Replace(candidate, []byte(defaultOutside), []byte(old.outside), 1))
+	}
+	return templates
 }
 
 // PreviousProfile recognizes the exact task-only profile emitted before
@@ -124,7 +138,7 @@ func UpgradeProfile(name string, current, generated []byte) ([]byte, bool) {
 	if name != "t3" && name != "traecli" {
 		return nil, false
 	}
-	for _, candidate := range [][]byte{generated, previousOutside(generated)} {
+	for _, candidate := range profileTemplates(generated) {
 		if i := bytes.Index(candidate, []byte("\nagents:\n")); i >= 0 && matchesLimit(current, candidate[:i+1]) {
 			return candidate, true
 		}
@@ -139,7 +153,8 @@ func CheckBlank(current, template []byte) error {
 			return nil
 		}
 		switch fmt.Sprintf("%x", sha256.Sum256(current)) {
-		case "637b1be7984a8ee8c0cdf8a8eb28ded2552af765d48218949b52e1c444e4c02f",
+		case "38f11163df79d1dfd7aff20d76231cd3a3bf10f7c96701515e1323f7d5282540",
+			"637b1be7984a8ee8c0cdf8a8eb28ded2552af765d48218949b52e1c444e4c02f",
 			"ddfc6bbcc867f3287e41ecaedbe9f5b9be841711d86f07a45332587632ded4f6",
 			"d54b8c8a134f699308ab99b13cf0932895d9ed0151a6844c5515368ea247fb52",
 			"b6ed3b5b62b8a523cddd3e03bcd589b9d0f40286688be36758d3ea3f8e380c27",
