@@ -16,6 +16,25 @@ export function coalesce(read: () => Promise<void>) {
   };
 }
 
+// Report the result of an actual read, not just a change of network.
+// Only mounted views with a failed read should subscribe. Never replay writes.
+export function createReadRecovery() {
+  const listeners = new Set<() => void>();
+  let offline = false;
+  return {
+    watch(read: () => void) {
+      listeners.add(read);
+      return () => { listeners.delete(read); };
+    },
+    report(ok: boolean) {
+      const recovered = offline && ok;
+      offline = !ok;
+      if (recovered) for (const read of [...listeners]) read();
+      return recovered;
+    },
+  };
+}
+
 type Snapshot<E> = { events: E[]; loaded: boolean; error?: unknown };
 type Source<E> = {
   read: (key: string, after: number, signal: AbortSignal) => Promise<E[]>;

@@ -1,6 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSessionCache, observeTail } from "../src/packages/session-sync/index.ts";
+import { createReadRecovery, createSessionCache, observeTail } from "../src/packages/session-sync/index.ts";
+
+test("only the first good read after an outage retries failed reads still on this Hub", () => {
+  const hub = createReadRecovery(), other = createReadRecovery();
+  const calls = [];
+  const remove = hub.watch(() => calls.push("model"));
+  const leave = hub.watch(() => calls.push("closed"));
+  other.watch(() => calls.push("other"));
+  assert.equal(hub.report(true), false);
+  hub.report(false);
+  assert.equal(hub.report(false), false);
+  leave();
+  assert.deepEqual(calls, []);
+  assert.equal(hub.report(true), true);
+  assert.equal(hub.report(true), false);
+  remove();
+  hub.report(false);
+  hub.report(true);
+  assert.deepEqual(calls, ["model"]);
+});
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const events = (count, start = 1) => Array.from({length:count}, (_, i) => ({seq:start + i}));

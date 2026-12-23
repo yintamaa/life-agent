@@ -1,6 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { useEffect, useState } from "react";
 import { req } from "../api";
+import { useRetryOnReconnect } from "../lib/sessionSync";
 import type { ModelCatalog } from "../packages/model-picker";
 
 export const reasoningSettings = "#/settings?section=reasoning";
@@ -35,6 +36,7 @@ export function useSessionCatalog(node?: string, workspace?: string, runtime?: s
   const catalog = entry?.key !== key ? undefined : entry.data ?? (runtime === "traecli"
     ? { verification_required: true, warning: tr("暂时无法核对 TRAE CLI 登录状态") }
     : { warning: tr("无法读取模型和思考等级") });
-  return { catalog, enabled: !!key,
-    retry: () => { setEntry(undefined); setRevision(n => n + 1); } };
+  const retry = () => { setEntry(undefined); setRevision(n => n + 1); };
+  useRetryOnReconnect(!!key && entry?.key === key && !entry.data, retry);
+  return { catalog, enabled: !!key, retry };
 }

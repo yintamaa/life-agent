@@ -6,7 +6,7 @@ import { installFixtures } from "./ux-fixtures.mjs";
 
 function setup(platform) {
   const base = window.fetch;
-  const state = window.connectionTest = { mode: "offline", writes: [], reports: [] };
+  const state = window.connectionTest = { mode: "offline", writes: [], reports: [], models: 0 };
   window.fetch = async (path, init = {}) => {
     const url = new URL(path, location.href).pathname;
     if (init.method && init.method !== "GET") {
@@ -25,7 +25,9 @@ function setup(platform) {
     if (url === "/api/outside" && state.mode === "waiting") {
       await new Promise(resolve => { state.finish = resolve; });
     }
-    if ((state.mode === "offline" && (url === "/api/counts" || url.startsWith("/api/outside"))) ||
+    if (url === "/api/session/models" || url === "/api/assistant/models") state.models++;
+    if ((state.mode === "offline" && (url === "/api/counts" || url.startsWith("/api/outside") ||
+        url === "/api/nodes" || url === "/api/session/models" || url === "/api/assistant/models")) ||
         (state.mode === "list-error" && url === "/api/outside")) {
       return new Response(null, {status: 503});
     }
@@ -155,6 +157,49 @@ try {
     await page.locator(".outside-controls").getByText("原会话状态待更新").waitFor();
     await mode("ok", true);
     await page.locator(".outside-controls").getByText("原会话已连接").waitFor();
+
+    // Returning from the native pairing screen while offline refreshes
+    // the active model picker. Reconnect must repair it without sending.
+    await page.evaluate(() => { location.hash = "#/new"; });
+    const composer = page.locator(".new-session textarea");
+    await composer.fill("still editing");
+    await page.locator(".new-session .first-tools button[aria-label^=模型]").waitFor();
+    await mode("offline", true);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const failed = page.getByText("无法读取模型和思考等级", {exact: false});
+    await failed.waitFor();
+    const reads = () => page.evaluate(() => window.connectionTest.models);
+    const before = await reads();
+    await mode("ok", true);
+    await failed.waitFor({state:"hidden"});
+    await page.waitForFunction(n => window.connectionTest.models > n, before);
+    assert.equal(await reads(), before + 1);
+    assert.equal(await composer.inputValue(), "still editing");
+    assert.equal(await page.getByRole("button", {name:"发送",exact:true}).isEnabled(), true);
+
+    await page.evaluate(() => { location.hash = "#/xiaoci"; });
+    const assistant = page.locator(".assistant-composer textarea");
+    const picker = page.locator(".assistant-composer button[aria-label^=小刺模型]");
+    await picker.waitFor();
+    await assistant.fill("another draft");
+    await mode("offline", true);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByRole("button", {name:"重试加载模型"}).waitFor();
+    const beforeAssistant = await reads();
+    await mode("ok", true);
+    await picker.waitFor();
+    assert.equal(await reads(), beforeAssistant + 1);
+    assert.equal(await assistant.inputValue(), "another draft");
+
+    // Opening the composer with the Hub unreachable used to leave the
+    // workspace selector disabled even after the rest of the app recovered.
+    await mode("offline", true);
+    await page.evaluate(() => { location.hash = "#/new"; });
+    await page.locator(".new-session .workspace-notice").getByRole("button", {name:"重试"}).waitFor();
+    await mode("ok", true);
+    await page.locator(".new-session .first-tools button[aria-label^=模型]").waitFor();
+    assert.equal(await composer.inputValue(), "still editing");
+    assert.equal(await page.getByRole("button", {name:"发送",exact:true}).isEnabled(), true);
     assert.deepEqual(await page.evaluate(() => window.connectionTest.writes), []);
     assert.deepEqual(errors, []);
     console.log(platform, width, native ? "native" : "web", "outage, retry, draft, list error, read-only, approval and control passed");

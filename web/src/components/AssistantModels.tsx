@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { reasoningSettings, useReasoningRevision } from "./useSessionCatalog";
 import { RuntimeTools } from "./RuntimeTools";
 import { api, req } from "../api";
+import { useRetryOnReconnect } from "../lib/sessionSync";
 import { RUNTIME_LABEL } from "../lib/task";
 import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
@@ -50,6 +51,7 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const catalog = loaded?.runtime === runtime ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
+  useRetryOnReconnect(failed, () => refresh(v => v + 1));
   const revision = useReasoningRevision();
   const available = runtime && (state?.tool_target || state?.runtimes) ? !!state.runtimes?.includes(runtime) : state?.agent_ready;
   useEffect(() => {

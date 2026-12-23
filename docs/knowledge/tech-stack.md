@@ -224,6 +224,8 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 [TASK-162](../../tasks/context/TASK-162.md) 的 `web/src/packages/desk` 依赖 React、lucide-react 和语言包。传入 `<ConnectionNotice message={text} settings={url} checking={busy} retry={read}/>`，宿主预留顶部空间并限制只重试读取。浏览器包 `web/src/packages/phone` 的 `syncPhoneConnection(offline)` 只向声明 `LifeAgentRecovery/1` 的配对主框架发送状态。返回 false 时沿用网页提示与 `phoneSettings()`。原生宿主独立提供打开页面前的恢复入口，状态消息不触发导航、选路或授权。Android 的 `mobile.LinkReport` 与 Swift 的 `LifeCore.LinkReport` 只对已核验的同一 Hub 调整优先级。宿主保留临时选择、重建事件订阅、显示实际使用线路。新配对和客户端进程重开恢复默认顺序。
 
+同一工作台用无外部依赖的 `web/src/packages/session-sync` 创建一个 `const recovery = createReadRecovery()`。只为读取失败且还在显示的编辑器调用 `const stop = recovery.watch(read)`，离开或恢复后调用 `stop()`。宿主按实际计数请求结果调用 `recovery.report(ok)`，连续失败后的首次成功触发补读。不订阅提交、审批或发送操作。
+
 独立包 `github.com/yintamaa/life-agent/pkg/pairing` 只用 Go 标准库。首次用 `seed := pairing.NewSeed()` 创建设备身份，宿主私密保存并在重启时复用。调用 `id, err := pairing.FromSeed(seed)`，检查错误后用 `ch, err := id.Connect(ctx, conn, server, pin)` 建立双向 TLS 1.3。宿主提供有超时的 `net.Conn`，处理错误并关闭连接。第一次没有 pin 时只能进入待核对流程。双方通过独立可信页面交叉核对 `ch.Verify` 的前后六位，核对成功才允许信任 `ch.Peer`。后续节点固定 Hub 身份，Hub 按客户端证书指纹和节点名核对授权。宿主实现过期、撤销、原子存储与重连。
 
 `internal/pairlink` 复用项目现有 WebSocket 依赖。宿主在回环地址提供页面和受保护的同源管理接口。跨内网且没有直达地址时需要公共会合点，可选的 `lifeagent relay` 子命令使用同一个二进制，无额外存储服务。见[节点配对与中继](../pairing.md)。

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { api, ApiError, subscribe } from "../api";
 import { appendMemoryEvents } from "../packages/memory";
-import { coalesce, createSessionCache, observeTail } from "../packages/session-sync";
+import { coalesce, createReadRecovery, createSessionCache, observeTail } from "../packages/session-sync";
 import type { OutsideSession, Task, TaskEvent } from "../types";
 import { outsideKey, parseOutsideKey } from "./agents";
 import { isLive } from "./task";
@@ -58,6 +58,12 @@ export function useTranscript(key: string, live?: boolean, stopped = false) {
     if (key && live !== undefined) cache.activity(key, live, stopped);
   }, [key, live, stopped]);
   return snapshot;
+}
+
+const recovery = createReadRecovery();
+export const reportHubRead = recovery.report;
+export function useRetryOnReconnect(failed: boolean, read: () => void) {
+  useLayoutEffect(() => failed ? recovery.watch(read) : undefined, [failed, read]);
 }
 
 // Task controls and assistant status have separate freshness requirements

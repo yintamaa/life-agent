@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
+import { useRetryOnReconnect } from "../lib/sessionSync";
 import { api, ApiError, newOpKey } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
@@ -108,6 +109,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     const fail = (e: unknown) => setLoadErr(e instanceof ApiError && e.status === 503 ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。") : (e as Error).message);
     api.nodes().then(setNodes).catch((e) => { setNodes([]); fail(e); });
   }
+  useRetryOnReconnect(!!loadErr, loadNodes);
   useEffect(() => {
     loadNodes();
     if (!newSession && (!template || template.kind === "workflow")) {

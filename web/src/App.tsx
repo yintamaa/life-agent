@@ -35,7 +35,7 @@ import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
-import { useSessionSync, useStatusRead } from "./lib/sessionSync";
+import { reportHubRead, useSessionSync, useStatusRead } from "./lib/sessionSync";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
   return [
@@ -226,7 +226,6 @@ export default function App() {
     // in place: reloading the document would drop drafts and attachments.
     let active: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let recovering = false;
     const load = async (force = false) => {
       if (active && !force) return;
       clearTimeout(retry);
@@ -239,13 +238,13 @@ export default function App() {
         if (active !== controller) return;
         setCounts(next);
         setHubError(undefined);
-        if (recovering || force) {
+        const recovered = reportHubRead(true);
+        if (recovered || force) {
           loadNodes(); loadSources(); loadWork();
         }
-        recovering = false;
       } catch (error) {
         if (active !== controller) return;
-        recovering = true;
+        reportHubRead(false);
         setHubError(error instanceof ApiError ? error.status : "offline");
         retry = setTimeout(() => void load(), 5000);
       } finally {
