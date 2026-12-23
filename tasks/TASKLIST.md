@@ -6,19 +6,19 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 已验证独立进程、在线热换、回退和旧版迁移。待在用单进程工作台首次切换及真机验证 |
-| TASK-160 | 电脑和手机发现可加入的 Hub，恢复 Tailscale 直连 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 本机双线在线，Android 0.6.1 正式升级通过，待现用 Hub 切换与真机跨网 |
+| TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
+| TASK-160 | 电脑和手机发现可加入的 Hub，恢复 Tailscale 直连 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-160.md) | 本机 Hub 已切换，原配对保留，Android 0.6.1 正式升级通过，待真机跨网 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 已在主内容区打开，正式服务 DOM 与三端 CI 通过，保留 Chrome 实屏核对项 |
 | TASK-157 | 手机会话列表让出首屏空间，沿用原工作台动态样式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-157.md) | 本机页面已生效。360 × 680 多项目样例首屏 3 条增至 5 条，Android、iOS 模拟器通过，待真机复验 |
 | TASK-156 | 小刺品牌区与会话图片预览 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-156.md) | 保留现有形象与首页，先改品牌区，再解决图片只显示路径的问题 |
-| TASK-155 | Hub 更新重启后自动续跑未完成会话 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-155.md) | 隔离 Hub 实测 Codex、Claude Code、agy 原线程续跑，待首次切换、三端及受限工具核对 |
+| TASK-155 | Hub 更新重启后自动续跑未完成会话 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-155.md) | 正式切换后 Codex 原线程已续跑一次，其他运行时、真机与受限入口仍待复验 |
 | TASK-154 | 长任务离开会话后继续同步 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-154.md) | 本机 f176c1b 已上线。真实任务离开后自动同步，返回时拦住全部新请求仍见新增操作。Android、iOS 模拟器通过切页和重进，待真机挂起恢复 |
 | TASK-153 | 手机底栏连续切换与会话图标 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-153.md) | 本机 Hub 已更新，会话和用量可直接切换，搜索与会话图标分开。待设备复验 |
 | TASK-152 | 合并后清理本地任务分支 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-152.md) | 本地分支从 59 个减至 1 个（main），保留 445 个工作树。52 份历史原稿可还原，未重新启用旧方案 |
 | TASK-151 | 首页选择工作台、连接其他 Hub 与附近发现的现状和设计 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-151.md) | [结论](../docs/knowledge/hub-selection.md)及[离线演示](../docs/ux/hub-picker.html)。核对三 Hub、Android 模拟器和 iOS 连接库，未上线新功能 |
 | TASK-150 | 消息与会话分开、飞书渠道状态与恢复入口 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-150.md) | 消息与会话已分开，飞书未登记。本机已装 b00bd4b，运行 0f88ee1。待空闲切换、原归档核对、飞书真实恢复和 iOS 原生验证 |
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-149.md) | 远端主线已含记忆优化。本机升级、回退和忙时保护演练通过。正式切换结果见本机回执，待原生 iOS、真机及其余运行时验证 |
-| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-148.md) | Hub 定时更新，三端查看快照。待正式切换和设备复验 |
+| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-148.md) | 正式 Hub 已在后台读取 Codex 和 agy 快照，待真机及其余工具复验 |
 | TASK-147 | 工作台右上角中英切换 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-147.md) | 已合入本机主线并安装，Web、Android 模拟器双向切换与草稿恢复通过，待 Hub 空闲启用和 iOS 整机验证 |
 | TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-146.md) | Android 0.5.0 已正式发布，旧版接口和签名通过。修复下载页限流，待设备覆盖升级、iOS 与工作台复验 |
 | TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
