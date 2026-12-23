@@ -138,6 +138,8 @@ func TestPhoneSimulator(t *testing.T) {
 	var refreshedAt atomic.Int64
 	var progressed, imageFailed, interruptedStream atomic.Bool
 	var restarts atomic.Uint32
+	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
+	var opened atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		// Only the disposable live fixture can stop. There is no executor.
 		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/live/cancel" {
@@ -203,7 +205,9 @@ func TestPhoneSimulator(t *testing.T) {
 			// Both clients relaunch twice with an unsent draft. First
 			// delay the document. Then fail once and delay its retry so
 			// the switch can also be exercised on the native error page.
-			if undos.Load() > 0 {
+			// The signed APK checks relaunch immediately after writing a
+			// draft, without editing a memory. Allow the first document.
+			if undos.Load() > 0 || (signedAndroid && opened.Swap(true)) {
 				attempt := restarts.Add(1)
 				delay := 15 * time.Second
 				if attempt == 2 {

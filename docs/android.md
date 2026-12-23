@@ -201,7 +201,7 @@ App 侧的可靠性：
 2. 更新 `android/app/build.gradle.kts` 的 versionName，每次升级递增 versionCode。先运行 `make android-test android`。本地未配置签名时产物仅供测试。
 3. 在审核过的提交上推送 `android-v<versionName>` 标签会触发公开发布。工作流运行测试和 lint，重新签名，验证对齐、证书、包名、版本和调试标志，再上传 `life-agent.apk`、`life-agent.apk.sha256` 和 `android.json`。缺少签名配置时发布失败。
 4. 下载两个文件并运行 `shasum -a 256 -c life-agent.apk.sha256`。可用 `scripts/android-verify.sh life-agent.apk 0.1.0 "$ANDROID_CERT_SHA256"` 独立复核，版本按实际替换。指定 `ANDROID_HOME`，Build Tools 默认 35.0.0，可用 `BUILD_TOOLS_VERSION` 覆盖。
-5. 正式版已发布且主线版本与之相同时，在 Actions 的「Task delivery」选择「Run workflow」，在 `upgrade_from` 填上一版版本号。任务验证两个正式包及来源，在空白模拟器中从旧版检查更新、配对，覆盖安装并回读原任务与最新版本。只使用隔离模拟器，不更改手机的安装来源权限。改名后旧版如无法识别发布地址，另验手动覆盖。
+5. 正式版已发布且主线版本与之相同时，在 Actions 的「Task delivery」选择「Run workflow」。验证升级时在 `upgrade_from` 填上一版版本号，任务验证两个正式包及来源，在空白模拟器中从旧版检查更新、配对并写下未发送的草稿，再覆盖安装。留空则只测当前正式版的全新安装和断线恢复，不计作覆盖升级。两种流程都让测试 Hub 延迟首页，再让下一次启动返回 503。分别在等待和重试时点「切换 Hub → 保留当前连接」，核对草稿、原任务、连接状态和最新版本。只使用隔离模拟器，不更改手机的安装来源权限。改名后旧版如无法识别发布地址，另验手动覆盖。
 
 0.4.2 起 App 将 `android/release-cert.sha256` 编入本机。新版本必须使用相同证书、包名和更高的版本号、版本码。发布后应从上一版正式签名且带新入口的应用检查，分别在未配对、已配对和断线时核对下载、取消、安装与重新打开。首个采用此流程的正式版本还需验证老用户从下载页覆盖升级。安装机制和客户端检查见[技术栈](knowledge/tech-stack.md#手机应用更新)。
 

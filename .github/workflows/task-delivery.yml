@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       upgrade_from:
-        description: 'Previous signed Android version to pair and upgrade to the release in this checkout'
+        description: 'Previous Android release to upgrade from. Leave empty to test connection recovery on the current signed release only.'
         type: string
-        required: true
+        required: false
   pull_request:
   push:
     branches: [main]
@@ -69,7 +69,7 @@ jobs:
           java-version: '17'
       - if: github.event_name != 'workflow_dispatch'
         run: cd android && ./gradlew --console=plain testDebugUnitTest assembleDebug lintRelease assembleRelease
-      - name: Verify both public releases before the upgrade test
+      - name: Verify public Android releases before testing
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,7 +77,9 @@ jobs:
         run: |
           set -euo pipefail
           current=$(awk -F '"' '/versionName = / {print $2}' android/app/build.gradle.kts)
-          for version in "$PREVIOUS" "$current"; do
+          versions=("$current")
+          if [[ -n "$PREVIOUS" ]]; then versions+=("$PREVIOUS"); fi
+          for version in "${versions[@]}"; do
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
             tag="android-v$version"
             dir="$RUNNER_TEMP/$tag"
@@ -87,10 +89,21 @@ jobs:
             sha=$(sha256sum "$dir/life-agent.apk" | cut -d ' ' -f1)
             test "$(cat "$dir/life-agent.apk.sha256")" = "$sha  life-agent.apk"
             commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+            # The signed 0.6.4 manifest predates the repository history rewrite.
+            # Accept that exact source only after comparing both Git trees.
+            if [[ "$version" == 0.6.4 && "$commit" == 00bb40a1d5d7317cc784d8819e133d78ada88fb3 ]]; then
+              original=7387c161680c2ebb5aecd5c79edb5f15460895f2
+              tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$commit" --jq .tree.sha)
+              test "$tree" = e5f1d76a21c4e7d8033dafe6c279091438c6d2e5
+              test "$tree" = "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$original" --jq .tree.sha)"
+              commit=$original
+            fi
             jq -e --arg v "$version" --arg c "$cert" --arg h "$sha" --arg ref "$commit" \
               '.name=="life-agent.apk" and .version==$v and .sha256==$h and .certificate_sha256==$c and .commit==$ref' "$dir/android.json"
           done
-          jq -e -s '.[0].version_code < .[1].version_code' "$RUNNER_TEMP/android-v$PREVIOUS/android.json" "$RUNNER_TEMP/android-v$current/android.json"
+          if [[ -n "$PREVIOUS" ]]; then
+            jq -e -s '.[0].version_code < .[1].version_code' "$RUNNER_TEMP/android-v$PREVIOUS/android.json" "$RUNNER_TEMP/android-v$current/android.json"
+          fi
           echo "UPGRADE_FROM=$PREVIOUS" >> "$GITHUB_ENV"
           echo "UPGRADE_TO=$current" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5

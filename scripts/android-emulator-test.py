@@ -96,13 +96,42 @@ def update_status(expected, catalogue):
     return False
 
 
-def verify_paired_upgrade():
+def reopen_and_keep_hub(*, retry=False):
+    """The disposable Hub delays the document and fails the second launch."""
+    shell("am", "force-stop", package)
+    shell("am", "start", "-W", "-n", component)
+    if retry:
+        find("暂时连不上工作台")
+        before = find("切换 Hub", bounds=True)
+        find("重试", tap=True)
+        find("正在重试…")
+        if find("切换 Hub", tap=True, bounds=True) != before:
+            raise RuntimeError("Retry moved the Hub switch")
+    else:
+        find("切换 Hub", tap=True)
+    find("保留当前连接", tap=True)
+
+
+def verify_paired_release():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
     find("运行概览")
-    adb("install", "-r", signed_apk(current))
-    shell("am", "start", "-W", "-n", component)
-    find("运行概览")
+    find("新建会话", tap=True)
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "upgrade162")
+    find("upgrade162")
+    find("返回", tap=True)
+    find("继续草稿")
+    if previous:
+        adb("install", "-r", signed_apk(current))
+    for retry in (False, True):
+        reopen_and_keep_hub(retry=retry)
+        find("运行概览")
+        find("继续草稿", tap=True)
+        find("upgrade162")
+        find("返回", tap=True)
+        find("运行概览")
+    print("Signed APK kept the draft and pairing through delayed launch, HTTP 503 and retry")
     find("会话", tap=True, clickable=True)
     find("后台同步样例", match="contains")
     find("更多页面", tap=True)
@@ -110,13 +139,15 @@ def verify_paired_upgrade():
     find("检查更新 · " + current, tap=True, match="contains")
     find("小刺 Moki · " + current)
     if not update_status("已是最新版本。", "repositories/1462523931"):
-        raise RuntimeError("Signed upgrade installed and pairing retained, but current release check failed")
+        raise RuntimeError("Pairing retained, but current release check failed")
     find("关闭", tap=True)
     find("局域网   使用中", match="contains")
-    print(f"Signed {previous} -> {current}: pairing, task history and update check preserved")
+    find("Tailscale   未配置", match="contains")
+    versions = f"{previous} -> {current}" if previous else current
+    print(f"Signed {versions}: pairing, task history and update check preserved")
 
 
-adb("install", signed_apk(previous) if previous else "android/app/build/outputs/apk/debug/app-debug.apk")
+adb("install", signed_apk(previous or current) if current else "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
 before = find("刷新附近的 Hub", bounds=True)
@@ -149,9 +180,9 @@ shell("input", "keyevent", "KEYCODE_ENTER")
 if find(("运行概览", "未连上电脑"), match="contains").startswith("未连上电脑"):
     print("First pairing request failed; retrying the visible request once", flush=True)
     find("请求配对", tap=True)
-if previous:
-    verify_paired_upgrade()
-    if not checked:
+if current:
+    verify_paired_release()
+    if previous and not checked:
         raise RuntimeError("Legacy release check failed after retries")
     sys.exit(0)
 find("运行概览", tap=True)
@@ -319,10 +350,7 @@ find("模拟器会话", tap=True, match="contains")
 find("已收到第二页进度", match="contains")
 find("reply137")
 find("思考等级，低", match="contains")
-shell("am", "force-stop", package)
-shell("am", "start", "-W", "-n", component)
-find("切换 Hub", tap=True)
-find("保留当前连接", tap=True)
+reopen_and_keep_hub()
 find("消息")
 find("继续草稿", tap=True)
 find("draft137")
@@ -334,15 +362,7 @@ print("Paired Android WebView reopened without a new invite")
 find("Switch to English", tap=True)
 find("Clear draft")
 find("draft137")
-shell("am", "force-stop", package)
-shell("am", "start", "-W", "-n", component)
-find("暂时连不上工作台")
-before = find("切换 Hub", bounds=True)
-find("重试", tap=True)
-find("正在重试…")
-if find("切换 Hub", tap=True, bounds=True) != before:
-    raise RuntimeError("Retry moved the Hub switch")
-find("保留当前连接", tap=True)
+reopen_and_keep_hub(retry=True)
 find("Messages")
 find("Resume draft", tap=True)
 find("draft137")
