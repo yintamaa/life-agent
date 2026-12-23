@@ -4,6 +4,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 
 
@@ -68,6 +70,30 @@ def signed_apk(version):
     return os.path.join(os.environ["RUNNER_TEMP"], "android-v" + version, "life-agent.apk")
 
 
+def update_status(expected, catalogue):
+    """Use the real retry action for transient network errors on a hosted emulator."""
+    network_error = "无法获取正式版本"
+    for attempt in range(3):
+        result = find((expected, network_error), match="contains")
+        if result.startswith(expected):
+            return True
+        # Check only the public endpoint. Never pass credentials to the app or log response bodies.
+        url = "https://api.github.com/" + catalogue + "/releases?per_page=50"
+        req = urllib.request.Request(url, headers={"User-Agent": "Moki-Android"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                print("Public catalogue on runner:", response.status, flush=True)
+        except urllib.error.HTTPError as error:
+            print("Public catalogue on runner:", error.code, "remaining:",
+                  error.headers.get("X-RateLimit-Remaining"), flush=True)
+        except (OSError, ValueError) as error:
+            print("Public catalogue on runner:", type(error).__name__, flush=True)
+        if attempt < 2:
+            time.sleep(3)
+            find("重试", tap=True)
+    return False
+
+
 def verify_paired_upgrade():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
@@ -81,7 +107,8 @@ def verify_paired_upgrade():
     find("手机设置", tap=True)
     find("检查更新 · " + current, tap=True, match="contains")
     find("小刺 Moki · " + current)
-    find("已是最新版本。")
+    if not update_status("已是最新版本。", "repositories/1462523931"):
+        raise RuntimeError("Signed upgrade installed and pairing retained, but current release check failed")
     find("关闭", tap=True)
     find("局域网   使用中", match="contains")
     print(f"Signed {previous} -> {current}: pairing, task history and update check preserved")
@@ -98,15 +125,19 @@ find("检查更新 · ", tap=True, match="contains")
 find("小刺 Moki · ", match="contains")
 if previous:
     find("小刺 Moki · " + previous)
-    if os.environ["GITHUB_REPOSITORY"].endswith("/moki-xiaoci") and previous in {
-        "0.5.0", "0.6.0", "0.6.1", "0.6.2", "0.6.3"
-    }:
-        find("无法核实正式版信息", match="contains")
-        print("Legacy catalogue stopped at the rename. Testing manual recovery.")
+    legacy = previous in {"0.5.0", "0.6.0", "0.6.1", "0.6.2", "0.6.3"}
+    catalogue = "repos/yintamaa/life-agent" if legacy else "repositories/1462523931"
+    if os.environ["GITHUB_REPOSITORY"].endswith("/moki-xiaoci") and legacy:
+        checked = update_status("无法核实正式版信息", catalogue)
+        if checked:
+            print("Legacy catalogue stopped at the rename. Testing manual recovery.")
     else:
-        find("新版本 " + current, match="contains")
-        find("下载并安装", tap=True)
-        find("安装包已校验", match="contains", timeout=190)
+        checked = update_status("新版本 " + current, catalogue)
+        if checked:
+            find("下载并安装", tap=True)
+            find("安装包已校验", match="contains", timeout=190)
+    if not checked:
+        print("Legacy release check failed. Exercising manual recovery before reporting failure.", flush=True)
 find("关闭", tap=True)
 find("输入配对码或粘贴邀请", tap=True)
 find("粘贴邀请")
@@ -118,6 +149,8 @@ if find(("运行概览", "未连上电脑"), match="contains").startswith("未�
     find("请求配对", tap=True)
 if previous:
     verify_paired_upgrade()
+    if not checked:
+        raise RuntimeError("Legacy release check failed after retries")
     sys.exit(0)
 find("运行概览", tap=True)
 find("Agent 动态", match="contains")
