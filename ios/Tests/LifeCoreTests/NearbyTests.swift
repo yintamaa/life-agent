@@ -17,8 +17,11 @@ final class NearbyTests: XCTestCase {
         let id = "moki-abcdef123456abcdef123456"
         let lan = try XCTUnwrap(NearbyHub(name: id, host: "192.168.1.8", port: 32160, path: .lan))
         XCTAssertEqual(lan.label, "ABCDEF")
-        XCTAssertEqual(lan.invite.origin.absoluteString, "https://192.168.1.8:32160")
-        XCTAssertNil(lan.invite.pin)
+        XCTAssertEqual(lan.origin.absoluteString, "https://192.168.1.8:32160")
+        XCTAssertTrue(lan.accepts(try Invite("g008 803n qk8n")))
+        XCTAssertFalse(lan.accepts(try Invite("G008813NQK8N")))
+        XCTAssertFalse(lan.accepts(try Invite("G008903NQK8N")))
+        XCTAssertFalse(lan.accepts(try Invite("123456789", relay: "https://example.org")))
         XCTAssertThrowsError(try Invite(id))
         let bytes = Data("MOKI1 \(id) 32191".utf8)
         XCTAssertEqual(NearbyHub.tail(bytes, host: "100.64.2.18")?.path, .tailscale)

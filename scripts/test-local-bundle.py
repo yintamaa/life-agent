@@ -69,7 +69,9 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                     # first response can precede interface selection or probing.
                     network = state["Network"]
                     assert state["Auto"] and not state["Peers"] and not state["Address"]
-                    assert not any(network.get(k) for k in ("Code", "QR", "LegacyQR", "Share", "Beacon", "Ready"))
+                    assert not any(network.get(k) for k in ("Code", "QR", "LegacyQR", "Share", "TailBeacon", "Ready"))
+                    if network.get("Beacon"):
+                        assert len(network["Beacon"]) == 6 and not network["Hidden"]
                     assert not network["Host"] or network["Host"] in network["Interfaces"]
                     assert [c["Kind"] for c in state["Checks"]] == ["lan", "tailscale", "relay"]
                     lan, tail, relay = (c["State"] for c in state["Checks"])

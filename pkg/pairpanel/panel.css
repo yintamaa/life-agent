@@ -236,11 +236,11 @@ details > div { padding:8px 0 20px 31px; }
   #paths h2 { font-size:16px; }
   #paths button { padding-inline:10px; }
 }
-#found,#publish,#discovery { margin:10px 0; }
+#found,#selection,#discovery { margin:10px 0; }
 #found .row { padding:8px 0; border-bottom:1px solid var(--line); gap:8px; }
-#found button,#rescan,#toggleDiscovery { min-height:44px; }
+#found button,#rescan,#toggleDiscovery,#unselect { min-height:44px; }
 #marker { color:var(--accent); font-size:19px; letter-spacing:.04em; }
-#publish small,#discovery small { display:block; margin:6px 0; }
+#discovery small { display:block; margin:6px 0; }
 #node h3 { font-size:16px; margin:0; }
 
 /* Workbench settings supply the width, typography and active palette. */

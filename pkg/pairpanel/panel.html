@@ -40,10 +40,14 @@
     <div id="requests" aria-label="待确认的设备" data-en-aria-label="Devices awaiting confirmation" aria-live="polite"></div>
     <section id="node" hidden>
       <h2 data-en="Add another Hub">添加其他 Hub</h2>
-      <p data-en="Use the same LAN or connect both computers to Tailscale. On the other computer, choose Pair devices → Allow discovery. Match the short label before sending a request.">两台电脑接入同一局域网或连上 Tailscale。在另一台电脑点「设备配对 → 允许附近设备发现」，核对标记后申请加入。</p>
+      <p data-en="Use the same LAN or connect both computers to Tailscale. Select a Hub, then enter the code from Pair devices on that computer.">两台电脑接入同一局域网或连上 Tailscale。选择要连接的 Hub，再输入那台电脑「设备配对」里生成的配对码。</p>
       <div class="row"><h3 data-en="Available Hubs">可加入的 Hub</h3><button type="button" id="rescan" data-en="Refresh">刷新</button></div>
       <div id="found" aria-live="polite"></div>
       <small data-en="Only changes where this node receives tasks. The current workspace stays open. You can also enter a code or paste an invitation.">只切换这台电脑接任务的来源，当前网页仍看本机数据。也可输码或粘贴邀请。</small>
+      <div class="row" id="selection" hidden>
+        <b id="selectedHub" role="status"></b>
+        <button type="button" id="unselect" data-en="Choose another Hub">重新选择</button>
+      </div>
       <form id="nearby">
         <label data-en="Hub pairing code">Hub 配对码<input id="digits" required placeholder="12 位直连码、9 位匹配码或跨网邀请" data-en-placeholder="12-character code, 9 digits or invitation" autocapitalize="off" autocomplete="off" maxlength="2049" spellcheck="false"></label>
         <button class="go" data-en="Request pairing">请求配对</button>
@@ -52,6 +56,13 @@
       <small data-en="Only one Hub can be connected at a time. Switching gives the new Hub access to the workspaces and sessions shared on this computer.">一次只能连接一个 Hub。切换后，新 Hub 可以访问这台电脑已共享的工作区和会话。</small>
     </section>
     <section id="networkPanel" hidden>
+      <div id="discovery" hidden>
+        <div class="row">
+          <b id="marker" role="status"></b>
+          <button type="button" id="toggleDiscovery"></button>
+        </div>
+        <small id="discoveryState"></small>
+      </div>
       <div id="before">
         <div class="choice">
           <h2 data-en="Connect a phone or another computer">连接手机或另一台电脑</h2>
@@ -63,10 +74,7 @@
             <p id="directHint">连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。</p>
             <label class="grant" id="autoLabel" data-en="Enable LAN for Wi-Fi and Tailscale for remote access"><input type="checkbox" id="auto" checked>同一 Wi-Fi 用局域网，离开后可用 Tailscale</label>
           </div>
-          <div id="publish">
-            <button type="button" id="allowDiscovery" class="go" data-en="Allow discovery">允许附近设备发现</button>
-            <small id="visibility"></small>
-          </div>
+          <label class="grant" hidden id="tailOption" data-en="Show on my Tailscale devices while this code is valid"><input type="checkbox" id="shareTail">配对码有效期内在同账号 Tailscale 设备上显示</label>
           <div id="crossIntro" hidden>
             <div class="meta"><b id="crossState" role="status"></b><span id="origin"></span></div>
             <p id="crossHint"></p>
@@ -115,11 +123,6 @@
           <p id="inviteHint">用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。</p>
           <div class="phrase"><strong id="phrase"></strong><button id="copyCode" data-en-title="Copy code" data-en-aria-label="Copy code" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
           <small id="expires"></small>
-          <div id="discovery" hidden>
-            <b id="marker" role="status"></b>
-            <small id="discoveryState"></small>
-            <button type="button" id="toggleDiscovery"></button>
-          </div>
           <textarea id="rawInvite" hidden readonly aria-label="完整跨网邀请" data-en-aria-label="Full remote invitation" rows="3" spellcheck="false" autocomplete="off"></textarea>
           <div class="actions"><button class="go" id="copyInvite" data-en="Copy invitation" hidden>复制邀请</button><button id="legacyQr" hidden>旧版二维码</button><button id="refreshCode" data-en="New code">换一个码</button><button id="cancelCode" data-en="Cancel pairing">取消配对</button></div>
         </div>

@@ -221,16 +221,27 @@ func (n *Node) act(a Action) error {
 			n.running.paths.refresh()
 		}
 		return nil
-	case "pair", "nearby":
+	case "nearby":
+		return errors.New("请刷新页面，选择 Hub 后输入配对码")
+	case "pair":
 		raw := strings.TrimSpace(a.Code)
 		code := strings.NewReplacer(" ", "", "-", "").Replace(raw)
 		p := Peer{Address: a.Address, Relay: a.Relay}
-		if a.Op == "nearby" {
-			if n.browser == nil || !slices.ContainsFunc(n.browser.list.Live(time.Now()), func(c pairing.Nearby) bool { return c.ID == a.ID && c.Address == a.Address }) {
+		if a.ID != "" {
+			if n.browser == nil || a.Address != "" || a.Relay {
 				return errors.New("工作台已离开，请刷新或输入配对码")
 			}
-			p = Peer{Address: a.Address, LAN: true}
-			code = a.ID
+			rows := n.browser.list.Live(time.Now())
+			idx := slices.IndexFunc(rows, func(c pairing.Nearby) bool { return c.ID == a.ID && c.Address == a.Target })
+			if idx < 0 {
+				return errors.New("工作台已离开，请刷新或输入配对码")
+			}
+			typed, err := rows[idx].DirectCode(raw)
+			if err != nil {
+				return err
+			}
+			p = Peer{Address: rows[idx].Address, LAN: true}
+			code = typed
 		} else if a.Address == "" && !a.Relay && strings.HasPrefix(raw, pairing.RelayPrefix) {
 			invite, err := pairing.ParseRelayInvite(raw)
 			if err != nil {

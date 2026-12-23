@@ -352,7 +352,7 @@ func TestStartupWithoutPeers(t *testing.T) {
 			h.data.Auto, h.data.LANHost = tc.auto, tc.host
 			h.ConfigureNetwork(func(bool, http.ResponseWriter, *http.Request) {})
 			h.Lock()
-			if h.directEnabled() != tc.want || h.lan.code != "" || h.lan.beacon != nil || h.hasLANPeer() {
+			if h.directEnabled() != tc.want || h.lan.code != "" || (!tc.want && h.lan.beacon != nil) || h.hasLANPeer() {
 				t.Error("incorrect startup policy")
 			}
 			h.Unlock()
@@ -371,8 +371,11 @@ func TestStartupWithoutPeers(t *testing.T) {
 			must(t, h.act(Action{Op: "cancel-invite"}))
 			h.Lock()
 			defer h.Unlock()
-			if h.directEnabled() || len(h.lan.links) != 0 {
-				t.Error("cancel left listeners active")
+			if h.lan.code != "" || h.hasLANPeer() || len(h.pending) != 0 {
+				t.Error("cancel left an invitation or grant")
+			}
+			if h.lan.links[pairing.LAN] != nil && (!h.lan.standby || h.lan.beacon == nil) {
+				t.Error("cancel did not restore discovery")
 			}
 		})
 	}

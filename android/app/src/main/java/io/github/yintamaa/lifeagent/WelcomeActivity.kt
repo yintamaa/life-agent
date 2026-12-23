@@ -2,6 +2,7 @@ package io.github.yintamaa.lifeagent
 
 import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 import io.github.yintamaa.lifeagent.mobile.Invite
+import io.github.yintamaa.lifeagent.mobile.NearbyHub
 import io.github.yintamaa.lifeagent.mobile.Routes
 import android.content.ClipboardManager
 import android.view.inputmethod.EditorInfo
@@ -46,6 +47,7 @@ class WelcomeActivity : Activity() {
     private var active = false
     private lateinit var nearby: LinearLayout
     private var manual = false
+    private var selected: NearbyHub? = null
     private var entry = ""
     private var relay = ""
     private val defaultRelay = Routes.relayRoot(BuildConfig.DEFAULT_RELAY)
@@ -66,6 +68,10 @@ class WelcomeActivity : Activity() {
         previous = prefs.hub
         manual = state?.getBoolean("manual") ?: false
         entry = state?.getString("entry") ?: ""
+        if (state?.containsKey("discoveryId") == true) {
+            selected = NearbyHub.restore(state.getString("discoveryId").orEmpty(), state.getString("origin").orEmpty())
+            if (selected == null) { manual = false; entry = "" }
+        }
         relay = state?.getString("relay") ?: ""
         custom = state?.getBoolean("custom") ?: false
         render()
@@ -98,7 +104,13 @@ class WelcomeActivity : Activity() {
                 }, MATCH_PARENT, WRAP_CONTENT)
             }
             rows.forEach { row ->
-                action("申请加入 · 小刺 ${row.label} · ${row.path.title}", parent = nearby) { start(row.invite) }
+                action("连接 · 小刺 ${row.label} · ${row.path.title}", parent = nearby) {
+                    retryInvite = null
+                    selected = row
+                    entry = ""
+                    manual = true
+                    render()
+                }
             }
             action("刷新附近的 Hub", plain = true, parent = nearby) { browse() }
         }.also { it.start() }
@@ -142,11 +154,14 @@ class WelcomeActivity : Activity() {
             return
         }
         label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
-        label("电脑打开「设备配对」，允许附近设备发现。选择相同标记，回电脑确认。", 15)
+        label("同一局域网的 Hub 会自动出现。选择要连接的电脑，再输入配对码。", 15)
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
         if (error.isNotEmpty()) feedback(error)
         space(16)
         retryInvite?.let { saved -> action("重试连接", true) { start(saved) } }
+        nearby = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(nearby, MATCH_PARENT, WRAP_CONTENT)
+        browse()
         action("扫码连接", retryInvite == null) {
             retryInvite = null
             when {
@@ -156,10 +171,6 @@ class WelcomeActivity : Activity() {
             }
         }
         action("输入配对码或粘贴邀请") { retryInvite = null; manual = true; render() }
-        nearby = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        space(12)
-        column.addView(nearby, MATCH_PARENT, WRAP_CONTENT)
-        browse()
         label("用手机流量时，连接两端的 Tailscale，或在电脑选「跨网连接」。", 14)
         if (previous.configured) {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
@@ -177,12 +188,19 @@ class WelcomeActivity : Activity() {
     }
 
     private fun manualEntry(error: String) {
-        label("输入配对码", 24, true)
-        label("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。", 15)
+        val row = selected
+        if (row != null) {
+            label("连接小刺 ${row.label}", 24, true)
+            label("${row.path.title} · ${row.origin.removePrefix("https://")}", 14)
+            label("在这台电脑的「设备配对」中生成配对码，输入 ${row.path.title} 的 12 位直连码。", 15)
+        } else {
+            label("输入配对码", 24, true)
+            label("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。", 15)
+        }
         space(8)
         val input = EditText(this).apply {
             id = android.R.id.edit
-            hint = "配对码或邀请"
+            hint = if (row == null) "配对码或邀请" else "12 位直连码"
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
             setTextColor(ink)
@@ -246,19 +264,19 @@ class WelcomeActivity : Activity() {
         server.afterChange { relay = it; issue.visibility = View.GONE }
         if (error == cameraHint) issue.setTextColor(muted)
         fun updateRelay() {
-            val envelope = entry.trim().startsWith(Invite.RELAY_PREFIX)
+            val envelope = row == null && entry.trim().startsWith(Invite.RELAY_PREFIX)
             val parsed = if (envelope) Invite.parse(entry) else null
             input.visibility = if (parsed == null) View.VISIBLE else View.GONE
             summary.visibility = if (parsed == null) View.GONE else View.VISIBLE
             summary.text = parsed?.code?.chunked(3)?.joinToString(" ")
             summary.contentDescription = parsed?.code?.toList()?.joinToString(" ")
             paste.text = if (parsed == null) "粘贴" else "清除"
-            paste.contentDescription = if (parsed == null) "粘贴邀请" else "清除邀请"
+            paste.contentDescription = if (row != null) "粘贴配对码" else if (parsed == null) "粘贴邀请" else "清除邀请"
             if (parsed != null && input.isAttachedToWindow) {
                 getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                     .hideSoftInputFromWindow(input.windowToken, 0)
             }
-            val short = Invite.matchCode(entry) != null
+            val short = row == null && Invite.matchCode(entry) != null
             val address = short && (defaultRelay == null || custom)
             toggle.visibility = if (short && defaultRelay != null) View.VISIBLE else View.GONE
             server.visibility = if (address) View.VISIBLE else View.GONE
@@ -293,16 +311,24 @@ class WelcomeActivity : Activity() {
             // Reading the clipboard is always a deliberate action.
             val clip = runCatching { getSystemService(ClipboardManager::class.java).primaryClip }.getOrNull()
             val value = if (clip != null && clip.itemCount == 1) clip.getItemAt(0).text?.toString()?.trim() else null
-            if (value != null && (Invite.parse(value) != null || Invite.matchCode(value) != null)) {
+            if (value != null && (if (row != null) Invite.parse(value)?.code?.length == 12
+                    else Invite.parse(value) != null || Invite.matchCode(value) != null)) {
                 input.setText(value)
                 input.setSelection(value.length)
             } else {
                 issue.setTextColor(color("#A1392C", "#FFB0A3"))
-                issue.text = "没有找到配对邀请。请在电脑上点「复制邀请」。"
+                issue.text = if (row != null) "请复制这台电脑的 12 位直连码。" else "没有找到配对邀请。请在电脑上点「复制邀请」。"
                 issue.visibility = View.VISIBLE
             }
         }
-        action("返回", plain = true) { manual = false; render() }
+        action(if (row != null) "返回选择 Hub" else "返回", plain = true) { leaveEntry() }
+    }
+
+    private fun leaveEntry() {
+        if (selected != null) entry = ""
+        selected = null
+        manual = false
+        render()
     }
 
     private fun feedback(error: String) = label(error, 14).apply {
@@ -341,6 +367,15 @@ class WelcomeActivity : Activity() {
         if (enrollment != null) return
         if (!qr) entry = value
         val target = if (custom || defaultRelay == null) relay else defaultRelay
+        selected?.let { row ->
+            val direct = Invite.parse(value)
+            when {
+                direct == null || direct.code.length != 12 -> render("请输入所选电脑显示的 12 位直连码。")
+                !row.accepts(direct) -> render("配对码与所选 Hub 或线路不符。请核对电脑和网络，或返回重选。")
+                else -> start(direct)
+            }
+            return
+        }
         val invite = Invite.parse(value, qr, target)
         if (invite == null) {
             render(when {
@@ -392,7 +427,7 @@ class WelcomeActivity : Activity() {
                 attempt.cancel()
                 post(attempt) {
                     val identity = ConnectionIssue.identityFailure(e)
-                    if (!manual && !invite.code.startsWith("moki-") && e is java.io.IOException && !identity) retryInvite = invite
+                    if (!manual && e is java.io.IOException && !identity) retryInvite = invite
                     fail(when {
                         e is PairError -> e.message.orEmpty()
                         identity -> "无法核实工作台身份，请在电脑重新生成配对码。"
@@ -479,13 +514,17 @@ class WelcomeActivity : Activity() {
     override fun onBackPressed() {
         when {
             enrollment != null -> { enrollment = null; render() }
-            manual -> { manual = false; render() }
+            manual -> leaveEntry()
             previous.configured -> finish()
             else -> finishAffinity()
         }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
+        selected?.let {
+            out.putString("discoveryId", it.id)
+            out.putString("origin", it.origin)
+        }
         out.putBoolean("manual", manual)
         out.putString("relay", relay.take(512))
         out.putBoolean("custom", custom)

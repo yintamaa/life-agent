@@ -17,8 +17,14 @@ class NearbyTest {
         val id = "moki-abcdef123456abcdef123456"
         val lan = NearbyHub.from(id, "192.168.1.8", 32160, Link.LAN)!!
         assertEquals("ABCDEF", lan.label)
-        assertEquals("https://192.168.1.8:32160", lan.invite.origin)
-        assertEquals("", lan.invite.pin)
+        assertEquals("https://192.168.1.8:32160", lan.origin)
+        assertEquals(lan, NearbyHub.restore(id, lan.origin))
+        assertNull(NearbyHub.restore(id, "https://example.org"))
+        assertTrue(lan.accepts(Invite.parse("g008 803n qk8n")!!))
+        assertFalse(lan.accepts(Invite.parse("G008813NQK8N")!!))
+        assertFalse(lan.accepts(Invite.parse("G008903NQK8N")!!))
+        assertFalse(lan.accepts(Invite.parse("123456789", relay = "https://example.org")!!))
+        assertFalse(lan.accepts(Invite(id, lan.origin, "")))
         assertNull(Invite.parse(id))
         val msg = "MOKI1 $id 32191"
         assertEquals(Link.TAILSCALE, NearbyHub.tail(msg, "100.64.2.18")?.path)

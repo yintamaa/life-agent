@@ -51,3 +51,23 @@ func TestNearby(t *testing.T) {
 		t.Fatal("stale")
 	}
 }
+
+func TestNearbyDirectCode(t *testing.T) {
+	ap := netip.MustParseAddrPort("192.168.1.8:32160")
+	target, _ := Candidate(NewBeacon(), ap, LAN)
+	code, _ := Invite(ap, "123456789")
+	if got, err := target.DirectCode(code[:4] + "-" + code[4:]); err != nil || got != code {
+		t.Fatal("valid code refused")
+	}
+	for _, addr := range []string{"192.168.1.9:32160", "192.168.1.8:32161", "100.64.2.18:32160"} {
+		other, _ := Invite(netip.MustParseAddrPort(addr), "123456789")
+		if _, err := target.DirectCode(other); err == nil {
+			t.Fatal("wrong listener accepted")
+		}
+	}
+	for _, value := range []string{"", target.ID, target.Label, "123456789", "life-agent:pair:3:xx"} {
+		if _, err := target.DirectCode(value); err == nil {
+			t.Fatal("non-direct invitation accepted")
+		}
+	}
+}

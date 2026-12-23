@@ -4,10 +4,11 @@ import Combine
 
 /// A transient hint. It never represents a trusted or saved workspace.
 public struct NearbyHub: Identifiable, Sendable, Equatable {
-    public let invite: Invite
+    let name: String
+    public let origin: URL
     public let path: Link
-    public var label: String { String(invite.code.dropFirst(5).prefix(6)).uppercased() }
-    public var id: String { invite.code + "@" + invite.origin.absoluteString }
+    public var label: String { String(name.dropFirst(5).prefix(6)).uppercased() }
+    public var id: String { name + "@" + origin.absoluteString }
     static let service = "_moki-hub._tcp."
     static let port: UInt16 = 32159
 
@@ -20,8 +21,13 @@ public struct NearbyHub: Identifiable, Sendable, Equatable {
         let address = "https://\(host):\(port)"
         guard Self.validName(name), path != .relay, Routes.direct(address) == path,
               let origin = URL(string: address) else { return nil }
-        self.invite = Invite(nearby: name, origin: origin)
+        self.name = name
+        self.origin = origin
         self.path = path
+    }
+
+    public func accepts(_ invite: Invite) -> Bool {
+        invite.code.count == 12 && invite.origin == origin
     }
 
     static func tail(_ bytes: Data, host: String) -> NearbyHub? {
@@ -113,7 +119,7 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
         let item = services.removeValue(forKey: service.name)
         item?.delegate = nil
         item?.stop()
-        rows.removeAll { $0.path == .lan && $0.invite.code == service.name }
+        rows.removeAll { $0.path == .lan && $0.name == service.name }
     }
 
     public func netServiceBrowser(_ sender: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {

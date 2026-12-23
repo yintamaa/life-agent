@@ -3,7 +3,6 @@ package pairlink
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -13,62 +12,69 @@ import (
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
-// Publication is bound to one direct invitation, never to a saved pairing.
-// A single request consumes the public marker even if it is later rejected.
+// A public locator follows a private listener, never an authorization.
+// Its lifetime is independent of pairing codes, requests and approvals.
 type publication struct {
-	id     string
-	cancel context.CancelFunc
-	routes pairing.Routes
-	failed bool
+	id, address string
+	cancel      context.CancelFunc
+	failed      bool
+}
+
+func stopPublication(p **publication) {
+	if *p != nil {
+		(*p).cancel()
+		*p = nil
+	}
 }
 
 func (h *Hub) hide() {
-	if d := h.lan.beacon; d != nil {
-		d.cancel()
-		h.lan.beacon = nil
-	}
+	stopPublication(&h.lan.beacon)
+	stopPublication(&h.lan.tailBeacon)
 }
 
-func (h *Hub) publish() error {
-	if h.lan.code == "" || h.relayOnly() || !time.Now().Before(h.lan.until) || len(h.pending) > 0 {
-		return errors.New("请先处理待确认的设备，或重新生成直连码")
+// Called under the Hub lock. Never open a listener or change network policy
+// to advertise. Only a deliberate Tailscale invitation can send VPN hints.
+func (h *Hub) syncDiscovery() {
+	if h.data.Hidden || h.ctx.Err() != nil {
+		h.hide()
+		return
 	}
-	h.hide()
-	ctx, cancel := context.WithDeadline(h.ctx, h.lan.until)
-	d := &publication{id: pairing.NewBeacon(), cancel: cancel, routes: h.routes()}
-	h.lan.beacon = d
-	for _, path := range []pairing.Path{pairing.LAN, pairing.Tailscale} {
-		ap, err := netip.ParseAddrPort(strings.TrimPrefix(d.routes.Address(path), "https://"))
-		if err != nil {
-			continue
+	routes := h.routes()
+	h.advertise(&h.lan.beacon, routes.LAN, pairing.LAN)
+	tail := ""
+	if h.lan.shareTail && h.validInvite(h.lan.code) && !h.relayOnly() &&
+		pairing.IPPath(listenerHost(h.lan.listener)) == pairing.Tailscale {
+		tail = routes.Tailscale
+	}
+	h.advertise(&h.lan.tailBeacon, tail, pairing.Tailscale)
+}
+
+func (h *Hub) advertise(slot **publication, address string, path pairing.Path) {
+	if d := *slot; d != nil && d.address == address && !d.failed {
+		return
+	}
+	stopPublication(slot)
+	if address == "" || pairing.PrivatePath(address) != path {
+		return
+	}
+	ap, _ := netip.ParseAddrPort(strings.TrimPrefix(address, "https://"))
+	ctx, cancel := context.WithCancel(h.ctx)
+	d := &publication{id: pairing.NewBeacon(), cancel: cancel, address: address}
+	*slot = d
+	go func() {
+		if path == pairing.LAN {
+			_ = advertiseLAN(ctx, d.id, ap)
+		} else {
+			_ = advertiseTail(ctx, d.id, ap)
 		}
-		go func() {
-			var err error
-			if path == pairing.LAN {
-				err = advertiseLAN(ctx, d.id, ap)
-			} else {
-				err = advertiseTail(ctx, d.id, ap)
-			}
-			if ctx.Err() == nil && err != nil {
-				h.Lock()
-				defer h.Unlock()
-				if h.lan.beacon == d {
-					d.failed = true
-				}
-			}
-		}()
-	}
-	return nil
-}
-
-func (h *Hub) takeBeacon(id string, path pairing.Path) bool {
-	d := h.lan.beacon
-	if d == nil || id != d.id || !time.Now().Before(h.lan.until) || h.relayOnly() ||
-		(path != pairing.LAN && path != pairing.Tailscale) || d.routes.Address(path) == "" || h.routes().Address(path) != d.routes.Address(path) {
-		return false
-	}
-	h.hide()
-	return true
+		// A failed registration is retried by the network loop, without
+		// restarting the other path or generating an invitation.
+		h.Lock()
+		defer h.Unlock()
+		if *slot == d && ctx.Err() == nil {
+			d.failed = true
+		}
+	}()
 }
 
 // Tailscale has no LAN multicast. Unicast a temporary service record to
@@ -253,5 +259,5 @@ func (n *Node) isOwnBeacon(id string) bool {
 	}
 	n.host.Lock()
 	defer n.host.Unlock()
-	return n.host.lan.beacon != nil && n.host.lan.beacon.id == id
+	return n.host.lan.beacon != nil && n.host.lan.beacon.id == id || n.host.lan.tailBeacon != nil && n.host.lan.tailBeacon.id == id
 }

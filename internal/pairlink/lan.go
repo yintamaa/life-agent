@@ -32,7 +32,8 @@ import (
 // Its only public routes are enrollment and the TLS-authenticated node tunnel.
 type localNetwork struct {
 	standby                bool // startup listeners without an invitation or device grant
-	beacon                 *publication
+	beacon, tailBeacon     *publication
+	shareTail              bool
 	app                    func(bool, http.ResponseWriter, *http.Request)
 	listener               net.Listener // primary address for typed invitations
 	links                  map[pairing.Path]net.Listener
@@ -52,8 +53,9 @@ type localNetwork struct {
 }
 
 type Network struct {
-	Beacon                            string `json:",omitempty"`
-	DiscoveryFailed                   bool   `json:",omitempty"`
+	Beacon, TailBeacon                string `json:",omitempty"`
+	Hidden                            bool
+	DiscoveryFailed                   bool `json:",omitempty"`
 	RelayOnly, Ready                  bool
 	Share                             string `json:",omitempty"`
 	InviteProblem                     string `json:",omitempty"`
@@ -140,6 +142,7 @@ func (h *Hub) hasLANPeer() bool {
 }
 
 func (h *Hub) closeNetwork() {
+	h.hide()
 	h.lan.standby = false
 	for path, ln := range h.lan.links {
 		ln.Close()
@@ -178,11 +181,16 @@ func (h *Hub) networkView() *Network {
 	if h.lan.listener != nil {
 		n.Host = listenerHost(h.lan.listener)
 	}
+	n.Hidden = h.data.Hidden
+	if d := h.lan.beacon; d != nil {
+		n.Beacon = pairing.BeaconLabel(d.id)
+		n.DiscoveryFailed = d.failed
+	}
+	if d := h.lan.tailBeacon; d != nil {
+		n.TailBeacon = pairing.BeaconLabel(d.id)
+		n.DiscoveryFailed = n.DiscoveryFailed || d.failed
+	}
 	if time.Now().Before(h.lan.until) && (h.lan.listener != nil || h.relayOnly()) {
-		if d := h.lan.beacon; d != nil {
-			n.Beacon = pairing.BeaconLabel(d.id)
-			n.DiscoveryFailed = d.failed
-		}
 		n.Code, n.QR, n.LegacyQR = h.lan.code, h.lan.qr, h.lan.legacyQR
 		n.Until, n.Share, n.RelayOnly, n.Ready = h.lan.until, h.lan.share, h.relayOnly(), true
 		if n.RelayOnly {
@@ -359,7 +367,8 @@ func (h *Hub) listen(host string, auto bool) error {
 }
 
 func (h *Hub) clearInvite() {
-	h.hide()
+	h.lan.shareTail = false
+	stopPublication(&h.lan.tailBeacon)
 	if h.lan.cancelAliases != nil {
 		h.lan.cancelAliases()
 		h.lan.cancelAliases = nil
@@ -382,6 +391,12 @@ func (h *Hub) clearInvite() {
 func (h *Hub) endInvite() {
 	h.clearInvite()
 	if !h.hasLANPeer() {
+		// Automatic mode already listens before any code is issued. Return
+		// to standby on cancel/expiry without turning a code into a grant.
+		if h.data.Auto {
+			h.lan.standby = true
+			return
+		}
 		h.closeNetwork()
 	}
 }
@@ -521,7 +536,10 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	h.prune()
 	state := phoneReply{State: "denied"}
 	switch a.Op {
-	case "pair", "nearby":
+	case "nearby":
+		http.Error(w, "请升级手机应用并输入电脑显示的 12 位配对码", http.StatusForbidden)
+		return
+	case "pair":
 		if time.Since(h.last) < time.Second || len(h.pending) >= 10 {
 			http.Error(w, "请求频繁，请稍后重试", 429)
 			return
@@ -530,10 +548,6 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 		viaRelay := pathOf(r) == pairing.Relay
 		match := viaRelay && !h.data.Managed && h.data.Address != "" && a.Code == h.data.Code
 		limited := h.validInvite(a.Code) && (!h.relayOnly() || viaRelay)
-		if a.Op == "nearby" {
-			match = false
-			limited = h.takeBeacon(a.Code, pathOf(r))
-		}
 		if (!match && !limited) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
 			http.Error(w, "配对码错误或已过期", 403)
 			return

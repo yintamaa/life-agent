@@ -14,6 +14,7 @@ struct WelcomeView: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var discovery = HubDiscovery()
     @State private var manual = false
+    @State private var selected: NearbyHub?
     @State private var entry = ""
     @State private var relay = ""
     @State private var custom = false
@@ -59,16 +60,21 @@ struct WelcomeView: View {
                             manualEntry
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
-                            Text("电脑打开「设备配对」，允许附近设备发现。选择相同标记，回电脑确认。").lineSpacing(3)
+                            Text("同一局域网的 Hub 会自动出现。选择要连接的电脑，再输入配对码。").lineSpacing(3)
                             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
-                            action("扫码连接", primary: retry == nil) { retry = nil; error = ""; scanning = true }
-                            action("输入配对码或粘贴邀请") { retry = nil; error = ""; manualHint = false; manual = true }
                             VStack(spacing: 6) {
                                 if discovery.rows.isEmpty { Text(discovery.hint).font(.footnote) }
                                 ForEach(discovery.rows) { row in
-                                    action("申请加入 · 小刺 \(row.label) · \(row.path.rawValue)") { start(row.invite) }
+                                    action("连接 · 小刺 \(row.label) · \(row.path.rawValue)") {
+                                        selected = row
+                                        entry = ""
+                                        retry = nil
+                                        error = ""
+                                        manualHint = false
+                                        manual = true
+                                    }
                                 }
                                 action("刷新附近的 Hub", plain: true) { discovery.start() }
                             }
@@ -78,6 +84,8 @@ struct WelcomeView: View {
                                 if value == .active && !scanning { discovery.start() }
                                 else if value == .background { discovery.stop() }
                             }
+                            action("扫码连接", primary: retry == nil) { retry = nil; error = ""; scanning = true }
+                            action("输入配对码或粘贴邀请") { retry = nil; error = ""; manualHint = false; manual = true }
                             Text("用手机流量时，连接两端的 Tailscale，或在电脑选「跨网连接」。").font(.footnote)
                             if let cancel { action("保留当前连接", plain: true, perform: cancel) }
                             UpdateButton().buttonStyle(.plain).foregroundStyle(ink)
@@ -102,10 +110,16 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var manualEntry: some View {
-        title("输入配对码", size: 25)
-        Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")
+        if let selected {
+            title("连接小刺 \(selected.label)", size: 25)
+            Text("\(selected.path.rawValue) · \(selected.origin.absoluteString.dropFirst(8))").font(.footnote)
+            Text("在这台电脑的「设备配对」中生成配对码，输入 \(selected.path.rawValue) 的 12 位直连码。")
+        } else {
+            title("输入配对码", size: 25)
+            Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")
+        }
         if manualHint { Text("无需相机权限，直接输入电脑显示的配对码即可。").font(.footnote) }
-        let envelope = entry.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Invite.relayPrefix)
+        let envelope = selected == nil && entry.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Invite.relayPrefix)
         let parsed = envelope ? (try? Invite(entry)) : nil
         HStack(spacing: 8) {
             if let parsed {
@@ -117,29 +131,30 @@ struct WelcomeView: View {
                     .foregroundStyle(ink).frame(minWidth: 64, minHeight: 48)
                     .background(soft, in: RoundedRectangle(cornerRadius: 14)).accessibilityLabel("清除邀请")
             } else {
-                TextField("配对码或邀请", text: $entry)
+                TextField(selected == nil ? "配对码或邀请" : "12 位直连码", text: $entry)
                     .font(.system(size: 19, design: .monospaced))
                     .keyboardType(.asciiCapable).textInputAutocapitalization(.never)
                     .autocorrectionDisabled().focused($editing).foregroundStyle(ink).privacySensitive()
                     .submitLabel(.go).onSubmit { submit(entry) }
                     .padding(.horizontal, 10).frame(minHeight: 56).background(soft, in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityLabel("12 位配对码或 9 位匹配码").onAppear { editing = true }
+                    .accessibilityLabel(selected == nil ? "12 位配对码或 9 位匹配码" : "12 位直连码").onAppear { editing = true }
                     .onChange(of: entry) { value in
                         error = ""
                         if value.count > 2049 { entry = String(value.prefix(2049)) }
                     }
                 PasteButton(payloadType: String.self) { values in
                     guard values.count == 1, let value = values.first,
-                          (try? Invite(value)) != nil || Invite.matchCode(value) != nil else {
-                        error = "没有找到配对邀请。请在电脑上点「复制邀请」。"
+                          selected == nil ? ((try? Invite(value)) != nil || Invite.matchCode(value) != nil)
+                              : (try? Invite(value))?.code.count == 12 else {
+                        error = selected == nil ? "没有找到配对邀请。请在电脑上点「复制邀请」。" : "请复制这台电脑的 12 位直连码。"
                         return
                     }
                     entry = value.trimmingCharacters(in: .whitespacesAndNewlines)
                     error = ""
-                }.labelStyle(.titleOnly).tint(ink).frame(minWidth: 48, minHeight: 48).accessibilityLabel("粘贴邀请")
+                }.labelStyle(.titleOnly).tint(ink).frame(minWidth: 48, minHeight: 48).accessibilityLabel(selected == nil ? "粘贴邀请" : "粘贴配对码")
             }
         }
-        if Invite.matchCode(entry) != nil {
+        if selected == nil && Invite.matchCode(entry) != nil {
             if let root = Self.defaultRelay {
                 if !custom { Text("默认中继 · " + String(root.dropFirst(8))).font(.footnote) }
                 Toggle("使用自建中继", isOn: $custom).frame(minHeight: 44).onChange(of: custom) { _ in error = "" }
@@ -160,7 +175,12 @@ struct WelcomeView: View {
         }
         feedback
         action("请求配对", primary: true) { submit(entry) }
-        action("返回", plain: true) { manual = false; error = "" }
+        action(selected == nil ? "返回" : "返回选择 Hub", plain: true) {
+            if selected != nil { entry = "" }
+            selected = nil
+            manual = false
+            error = ""
+        }
     }
 
     @ViewBuilder private var feedback: some View {
@@ -215,6 +235,18 @@ struct WelcomeView: View {
         guard attempt == nil else { return }
         editing = false
         error = ""
+        if let selected {
+            guard let code = try? Invite(text), code.code.count == 12 else {
+                error = "请输入所选电脑显示的 12 位直连码。"
+                return
+            }
+            guard selected.accepts(code) else {
+                error = "配对码与所选 Hub 或线路不符。请核对电脑和网络，或返回重选。"
+                return
+            }
+            start(code)
+            return
+        }
         do { start(try Invite(text, qr: qr, relay: address)) }
         catch {
             let raw = text.filter { !$0.isWhitespace }
@@ -267,12 +299,10 @@ struct WelcomeView: View {
                     guard !Task.isCancelled, attempt === request else { return }
                     let failure = error as? PhoneError ?? .network
                     if failure == .network {
-                        if !manual && !invite.code.hasPrefix("moki-") { retry = invite }
+                        if !manual { retry = invite }
                         self.error = invite.code.count == 9 ?
                             "未连上电脑。请确认电脑的中继在线、邀请未过期，再试一次。" :
                             "未连上电脑。请连接同一网络，或在电脑选「跨网连接」重新扫码。"
-                    } else if failure == .expired && invite.code.hasPrefix("moki-") {
-                        self.error = "本次发现已结束，请在电脑重新允许发现或扫码。"
                     } else { self.error = failure.localizedDescription }
                     stop()
                 }

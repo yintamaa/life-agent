@@ -135,23 +135,21 @@ func (h *Hub) act(a Action) error {
 	next.Peers = maps.Clone(next.Peers)
 	switch a.Op {
 	case "invite":
-		if a.Discover && (a.Relay || a.Address == "" || len(h.pending) > 0) {
-			return errors.New("请先处理待确认的设备，再选择直连网络允许发现")
-		}
 		if a.Relay || a.Address == "" && len(privateIPs()) == 0 && h.data.Address != "" {
 			return h.relayInvite()
 		}
 		if err := h.invite(a.Address, !a.Single); err != nil {
 			return err
 		}
-		if a.Discover {
-			return h.publish()
-		}
+		h.lan.shareTail = a.Discover && a.Address == h.lan.tail
+		h.syncDiscovery()
 		return nil
-	case "show-nearby":
-		return h.publish()
-	case "hide-nearby":
-		h.hide()
+	case "show-nearby", "hide-nearby":
+		next.Hidden = a.Op == "hide-nearby"
+		if err := h.save(next); err != nil {
+			return err
+		}
+		h.syncDiscovery()
 		return nil
 	case "paths":
 		if len(h.data.Peers) == 0 && h.lan.code == "" {
@@ -478,7 +476,10 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 	if path == pairing.Relay && addr != h.data.Address {
 		return errors.New("中继已停用")
 	}
-	if v.Op == "pair" || v.Op == "nearby" {
+	if v.Op == "nearby" {
+		return errors.New("请更新电脑工作台并输入目标电脑显示的 12 位配对码")
+	}
+	if v.Op == "pair" {
 		if h.updating {
 			return errUpdating
 		}
@@ -493,13 +494,6 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 		}
 		limited := h.validInvite(v.Code) && (lan && !h.relayOnly() || path == pairing.Relay && h.relayOnly())
 		legacy := !lan && (path != pairing.Relay || !h.data.Managed) && v.Code == h.data.Code
-		if v.Op == "nearby" {
-			legacy = false
-			limited = lan && h.takeBeacon(v.Code, path)
-			if !limited {
-				return errors.New("本次发现已结束，请在目标电脑重新允许发现或输入配对码")
-			}
-		}
 		if (!limited && !legacy) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
 			return errors.New("匹配码或节点名无效")
 		}

@@ -143,6 +143,7 @@ func (h *Hub) reconcile(ips []string) {
 	if h.data.LANHost == "" && !h.data.Auto {
 		return
 	}
+	defer h.syncDiscovery()
 	previous := h.routes()
 	primary := pairing.IPPath(h.data.LANHost)
 	wanted := map[pairing.Path]string{}
@@ -192,7 +193,6 @@ func (h *Hub) reconcile(ips []string) {
 		h.lan.problem = "原网络不可用，正在重试。可选择其他网络。"
 	}
 	if current := h.routes(); previous != current {
-		h.hide()
 		h.lan.checks = nil
 		if h.lan.code != "" && !h.relayOnly() {
 			bound, _, err := pairing.ParseInvite(h.lan.code)

@@ -3,6 +3,7 @@ package pairing
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -10,7 +11,7 @@ import (
 	"time"
 )
 
-// A Beacon identifies a single opportunity to request pairing. It is public,
+// A Beacon identifies a nearby private listener. It is public,
 // never an invitation code, device identity or proof of authorization.
 const (
 	ServiceType = "_moki-hub._tcp"
@@ -45,6 +46,20 @@ func Candidate(id string, source netip.AddrPort, path Path) (Nearby, bool) {
 		return Nearby{}, false
 	}
 	return Nearby{ID: id, Label: label, Address: address, Path: path}, true
+}
+
+// DirectCode binds a typed invitation to the chosen listener. Never follow
+// a different address, relay or port just because the user pasted its code.
+func (n Nearby) DirectCode(raw string) (string, error) {
+	ap, suffix, err := ParseInvite(raw)
+	if err != nil {
+		return "", err
+	}
+	expected, ok := Candidate(n.ID, ap, n.Path)
+	if !ok || expected != n {
+		return "", errors.New("配对码与所选 Hub 或线路不符，请核对电脑和网络")
+	}
+	return Invite(ap, suffix)
 }
 
 func (n Nearby) Datagram() string {

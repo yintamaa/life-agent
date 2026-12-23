@@ -1,3 +1,24 @@
+// The original local Node only understands typed pair requests. Check the
+// public locator (first six characters, pkg/pairing.Invite) here too so a
+// hot-updated Hub can safely keep serving that Node until a full restart.
+export function matchesNearbyCode(raw, address) {
+  const code = raw.trim().toUpperCase().replace(/[- ]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  if (!/^[0-9A-HJKMNP-TV-Z]{12}$/.test(code)) return false
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+  const unpack = part => [...part].reduce((n, c) => n * 32 + alphabet.indexOf(c), 0)
+  if (unpack(code.slice(6)) >= 1_000_000_000) return false
+  let offset = unpack(code.slice(0, 5))
+  const port = 32160 + alphabet.indexOf(code[5])
+  for (const [start, size] of [[0x0a000000, 1<<24], [0xc0a80000, 1<<16], [0xac100000, 1<<20], [0x64400000, 1<<22]]) {
+    if (offset < size) {
+      const ip = [24, 16, 8, 0].map(shift => ((start + offset) >>> shift) & 255).join('.')
+      return address === 'https://' + ip + ':' + port
+    }
+    offset -= size
+  }
+  return false
+}
+
 // The workbench supplies a shadow root and navigation. Standalone nodes use
 // the same markup and actions, with their own page header and preferences.
 export function mountPairPanel(root, routes) {
@@ -185,8 +206,8 @@ export function mountPairPanel(root, routes) {
       '无法连接中继，请检查网络和服务状态，正在重试':'Cannot reach the relay. Check your network and service. Retrying',
       '原网络不可用，正在重试。可选择其他网络。':'Previous network unavailable. Retrying. You can choose another network.',
       '工作台已离开，请刷新或输入配对码':'This Hub is no longer available. Refresh or enter a pairing code.',
-      '本次发现已结束，请在目标电脑重新允许发现或输入配对码':'Discovery ended. Allow discovery again on the other computer or enter a code.',
-      '请先处理待确认的设备，再选择直连网络允许发现':'Review pending requests before allowing discovery.',
+      '配对码与所选 Hub 或线路不符，请核对电脑和网络':'This code is for another Hub or network. Check the computer and network.',
+      '请刷新页面，选择 Hub 后输入配对码':'Refresh the page, choose a Hub, then enter its pairing code.',
       '请先处理待确认的设备，或重新生成直连码':'Review pending requests or generate a new direct code.',
       '网络已变化，请重新生成配对码。':'Network changed. Create a new code.',
     }
@@ -249,7 +270,7 @@ export function mountPairPanel(root, routes) {
     el('legacyQr').textContent = showLegacy ? ui('多线路二维码', 'Multi-network QR code') : ui('旧版二维码', 'Legacy QR code')
   }
   el('legacyQr').onclick = () => { showLegacy = !showLegacy; drawQR() }
-  el('auto').onchange = () => { autoChanged = true; el('visibility').textContent = visibility(tailAddress(lastView)) }
+  el('auto').onchange = () => { autoChanged = true }
   el('probe').onclick = () => update({Op:'check'})
   // Polls may change reachability. Keep the user's network choice and any
   // half-entered confirmation intact while a route is being checked.
@@ -298,11 +319,9 @@ export function mountPairPanel(root, routes) {
     el('localIntro').hidden = across
     el('directHint').textContent = tail && el('network').value === tail
       ? ui('已选 Tailscale。两端接入同一 Tailscale 网络后，即使不在同一 Wi-Fi 也可扫码或输入 12 位码。', 'On the same Tailscale network, scan the QR code or enter 12 characters even on different Wi-Fi networks.')
-      : ui('连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。', 'Use the same Wi-Fi or Tailscale network. Scan the code, then return here to confirm.')
-    el('publish').hidden = across || !direct
-    el('allowDiscovery').disabled = !!v.Requests?.length
-    el('generate').classList.toggle('go', !!across || !direct)
-    el('visibility').textContent = visibility(tail)
+      : ui('选择这台电脑后，在这里生成局域网配对码。也可以直接扫码。', 'After selecting this computer, generate its LAN code here. You can also scan the QR code.')
+    el('tailOption').hidden = across || !direct || !tail || el('network').value !== tail || v.Network.Hidden
+    if (el('tailOption').hidden) el('shareTail').checked = false
     el('crossIntro').hidden = !across
     el('autoLabel').hidden = !direct
     el('showRelay').hidden = across || !!v.Network.Code
@@ -336,18 +355,6 @@ export function mountPairPanel(root, routes) {
       : ui('正在检查这台电脑能否通过中继接收连接。检测通过后可以生成邀请。', 'Checking if the relay can reach this computer. Create an invitation once the check passes.')
   }
 
-  function visibility(tail) {
-    const existing = lastView.Network.Code
-    const selected = existing ? boundHost : el('network').value
-    const both = existing ? lastView.Auto : el('auto').checked
-    const where = tail && (both || selected === tail)
-      ? (both && lastView.Network.Interfaces.some(ip => !ip.startsWith('100.'))
-        ? ui('同一局域网和同账号 Tailscale 设备', 'LAN and your Tailscale devices')
-        : ui('同账号 Tailscale 设备', 'Your Tailscale devices'))
-      : ui('同一局域网', 'LAN')
-    return ui('发现已关闭。开启后，', 'Discovery is off. Turn it on to show a temporary label to ') + where +
-      ui('上的设备最多可看到本机 3 分钟。配对仍需你确认。', ' for up to 3 minutes. Pairing still requires approval.')
-  }
   function network(v) {
     const n = v.Network
     el('networkPanel').hidden = el('netopts').hidden = !n
@@ -375,13 +382,19 @@ export function mountPairPanel(root, routes) {
     el('networkPanel').toggleAttribute('data-cross', across)
     el('before').hidden = !!n.Code
     el('invite').hidden = !n.Code
-    el('discovery').hidden = !n.Code || across
-    el('marker').textContent = n.Beacon ? ui('附近可见 · 小刺 ', 'Discoverable · Moki ') + n.Beacon : ''
-    el('discoveryState').textContent = n.DiscoveryFailed ? ui('部分网络无法发布。可换个码重试，或直接扫码。', 'Some networks could not announce. Try a new code or scan instead.')
-      : n.Beacon ? ui('在手机或另一台电脑刷新 Hub 列表，选择相同标记，申请后回这里确认。', 'Refresh nearby Hubs on the other device, choose this label, then confirm here.')
-      : v.Requests?.length ? ui('请先处理上方申请。', 'Review the request above.') : visibility(tailAddress(v))
-    el('toggleDiscovery').textContent = n.Beacon ? ui('停止发现', 'Stop advertising') : ui('允许附近设备发现', 'Allow discovery')
-    el('toggleDiscovery').disabled = !n.Beacon && !!v.Requests?.length
+    el('discovery').hidden = across && !n.Beacon
+    const marker = label => ui('小刺 ', 'Moki ') + label
+    const labels = [n.Beacon && ui('局域网 · ', 'LAN · ') + marker(n.Beacon),
+      n.TailBeacon && 'Tailscale · ' + marker(n.TailBeacon)].filter(Boolean)
+    el('marker').textContent = n.Hidden ? ui('本机已隐藏', 'This Hub is hidden') :
+      labels.join(' / ') || ui('局域网暂不可见', 'Not visible on the LAN')
+    el('discoveryState').textContent = n.Hidden ? ui('已配对设备仍可连接，也可扫码或输码。', 'Paired devices can still connect. Scanning and manual entry still work.')
+      : n.DiscoveryFailed ? ui('部分网络公告失败。请检查网络，或直接扫码。', 'Some announcements failed. Check the network or scan instead.')
+      : labels.length && across ? ui('手机上选了局域网？请回到「同一网络」生成 12 位码。', 'Selected a LAN Hub? Use Same network for a 12-character code.')
+      : n.Beacon && n.Tailscale && select.value === n.Tailscale ? ui('当前选择了 Tailscale。要用局域网标记，请先在「选择网络」改选局域网，再生成码。', 'Tailscale is selected. For the LAN label, select LAN under Choose network before generating a code.')
+      : labels.length ? ui('在手机上选择相同标记，点「连接」后输入这台电脑的 12 位码。', 'Choose the matching label on your phone, tap Connect and enter this computer’s 12-character code.')
+      : ui('请检查局域网直连，也可直接扫码或输码。', 'Check the LAN connection or use a QR code or a pairing code.')
+    el('toggleDiscovery').textContent = n.Hidden ? ui('显示本机', 'Show Hub') : ui('隐藏本机', 'Hide Hub')
     if (n.Code !== invitation) {
       if (invitation && !n.Code && expires <= Date.now()) notice(message('配对码已过期，可以重新生成。', 'Pairing code expired. Generate a new one.'))
       showLegacy = false
@@ -440,12 +453,12 @@ export function mountPairPanel(root, routes) {
     el('expires').textContent = left ? ui('仅限一台设备 · ' + left + '后失效', 'One device · Expires in ' + left) : ui('配对码已失效，请重新生成', 'Code expired. Generate a new one.')
   }
   const clock = setInterval(countdown, 1000)
-  el('toggleDiscovery').onclick = () => update({ Op:lastView.Network.Beacon ? 'hide-nearby' : 'show-nearby' })
-  el('generate').onclick = el('refreshCode').onclick = el('allowDiscovery').onclick = event => {
+  el('toggleDiscovery').onclick = () => update({ Op:lastView.Network.Hidden ? 'show-nearby' : 'hide-nearby' })
+  el('generate').onclick = el('refreshCode').onclick = () => {
     if (across) return update({ Op:'invite', Relay:true })
     const Address = el('network').value
     if (boundHost && boundHost !== Address && !confirm(ui('更换网络会断开已连接的设备，继续吗？', 'Changing networks disconnects existing devices. Continue?'))) return
-    update({ Op:'invite', Address, Single:!el('auto').checked, Discover:event.currentTarget === el('allowDiscovery') })
+    update({ Op:'invite', Address, Single:!el('auto').checked, Discover:!el('tailOption').hidden && el('shareTail').checked })
   }
   el('cancelCode').onclick = () => update({ Op:'cancel-invite' })
   el('copyInvite').onclick = async () => {
@@ -478,7 +491,27 @@ export function mountPairPanel(root, routes) {
       notice(message('请手动复制选中的配对码。', 'Copy the selected pairing code manually.'))
     }
   }
+  let selectedHub = null, previousEntry = ''
+  const isSelected = row => row.ID === selectedHub?.ID && row.Address === selectedHub?.Address
+  function selectHub(row) {
+    if (!selectedHub) previousEntry = el('digits').value
+    selectedHub = row
+    el('digits').value = row ? '' : previousEntry
+    nodeHint()
+    el('digits').focus()
+  }
+  el('unselect').onclick = () => selectHub(null)
   function nodeHint() {
+    el('selection').hidden = !selectedHub
+    el('digits').placeholder = selectedHub ? ui('12 位直连码', '12-character code') :
+      ui('12 位直连码、9 位匹配码或跨网邀请', '12-character code, 9 digits or invitation')
+    if (selectedHub) {
+      el('selectedHub').textContent = ui('连接小刺 ', 'Connect to Moki ') + selectedHub.Label + ' · ' + statusLabel(names[selectedHub.Path])
+      el('nodeHint').textContent = lastView?.Nearby?.some(isSelected)
+        ? ui('请输入所选电脑的 12 位直连码。', 'Enter the 12-character code on the selected computer.')
+        : ui('所选 Hub 已离线。请刷新列表或重新选择。', 'This Hub went offline. Refresh or choose another Hub.')
+      return
+    }
     const value = el('digits').value.trim()
     const short = /^\d{9}$/.test(value.replace(/[- ]/g, ''))
     el('nodeHint').textContent = short ? (lastView?.DefaultRelay ? ui('默认中继 · ', 'Default relay · ') + lastView.DefaultRelay : ui('请粘贴完整跨网邀请，或展开下方选项填写中继地址。', 'Paste the full remote invitation or expand the options below to enter the relay address.')) :
@@ -488,6 +521,14 @@ export function mountPairPanel(root, routes) {
   el('nearby').onsubmit = e => {
     e.preventDefault()
     const code = el('digits').value.trim()
+    if (selectedHub) {
+      if (!lastView?.Nearby?.some(isSelected)) return nodeHint()
+      if (!matchesNearbyCode(code, selectedHub.Address)) {
+        notice(message('请输入所选 Hub 和线路对应的 12 位直连码。', 'Enter the 12-character code for the selected Hub and network.'), true)
+        return
+      }
+      return update({Op:'pair', ID:selectedHub.ID, Target:selectedHub.Address, Code:code})
+    }
     const short = code.replace(/[- ]/g, '')
     if (/^\d{9}$/.test(short) && !lastView?.DefaultRelay) {
       el('advancedNode').open = true
@@ -654,7 +695,7 @@ export function mountPairPanel(root, routes) {
     for (const row of rows) {
       const line = make('div', '', 'row')
       const name = ui('小刺 ', 'Moki ') + row.Label
-      const join = button(ui('申请加入', 'Request to join'), () => update({Op:'nearby', ID:row.ID, Address:row.Address}), 'go')
+      const join = button(ui('连接', 'Connect'), () => selectHub(row), 'go')
       join.setAttribute('aria-label', join.textContent + ' ' + name + ' ' + statusLabel(names[row.Path]))
       line.append(make('b', name + ' · ' + statusLabel(names[row.Path])), join)
       found.append(line)
@@ -759,6 +800,8 @@ export function mountPairPanel(root, routes) {
         } catch { /* A storage failure does not undo a submitted request. */ }
         el('legacydigits').value = ''
       }
+      selectedHub = null
+      previousEntry = ''
       el('digits').value = ''
       nodeHint()
       el('advancedNode').open = false
@@ -774,12 +817,11 @@ export function mountPairPanel(root, routes) {
       relay:v.Address ? message('中继已启用。检测通过后可生成跨网邀请。', 'Relay enabled. Create an invitation once the connection check passes.') : message('已停用中继，保留已配对设备。', 'Relay disabled. Paired devices are saved.'),
       paths:v.Auto ? message('已启用局域网和 Tailscale，后台会自动检测。', 'LAN and Tailscale enabled. Checks run in the background.') : message('已保留所选直连。', 'Kept the selected direct connection.'),
       confirm:message('已保存。请在「我的 Hub」中选择要连接的电脑。', 'Saved. Choose a computer in My Hubs to connect.'),
-      nearby:message('已申请加入，请在两台电脑上核对数字。', 'Request sent. Verify the digits on both computers.'),
       pair:message('请求已发出，请在两台电脑上核对数字。', 'Request sent. Verify the digits on both computers.'),
       deny:message('已取消这次配对。', 'Pairing canceled.'), revoke:message('已撤销设备授权。', 'Device access revoked.'), forget:message('已移除这个 Hub。', 'Hub removed.'),
       manage:a.Manage ? message('已允许这台手机管理工作台。', 'This phone can now manage the workspace.') : message('已关闭这台手机的管理权限。', 'Management access removed for this phone.'),
     }[a.Op] || '')
-    if (a.Op === 'pair' || a.Op === 'nearby') el('requests').querySelector('input[inputmode]')?.focus()
+    if (a.Op === 'pair') el('requests').querySelector('input[inputmode]')?.focus()
     if (a.Op === 'invite') el(ready ? (share ? 'copyInvite' : 'copyCode') : 'cancelCode').focus({preventScroll:true})
     if (a.Op === 'cancel-invite') el(across ? 'across' : 'generate').focus({preventScroll:true})
   }

@@ -68,7 +68,7 @@ func TestOnlyOwnOnlineTailscaleDevices(t *testing.T) {
 	}
 }
 
-func TestDiscoveryRequestIsSingleUseAndStillNeedsApproval(t *testing.T) {
+func TestDiscoveryRequiresCodeAndApproval(t *testing.T) {
 	h, err := NewHub(t.Context(), t.TempDir(), "test", nil)
 	must(t, err)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -83,7 +83,7 @@ func TestDiscoveryRequestIsSingleUseAndStillNeedsApproval(t *testing.T) {
 	var marker string
 	show := func() {
 		marker = pairing.NewBeacon()
-		h.lan.beacon = &publication{id: marker, cancel: func() {}, routes: h.routes()}
+		h.lan.beacon = &publication{id: marker, cancel: func() {}, address: h.routes().LAN}
 	}
 	request := func(op, id string, via pairing.Path, want int) phoneReply {
 		t.Helper()
@@ -108,25 +108,30 @@ func TestDiscoveryRequestIsSingleUseAndStillNeedsApproval(t *testing.T) {
 	request("nearby", h.lan.code, pairing.LAN, 403)
 	request("nearby", marker, pairing.Relay, 403)
 	request("nearby", marker, pairing.Tailscale, 403)
-	q := request("nearby", marker, pairing.LAN, 200)
-	if q.State != "pending" || len(h.data.Peers) != 0 || h.lan.beacon != nil || !h.pending[q.Key].Limited {
+	request("nearby", marker, pairing.LAN, 403)
+	if err := h.authorize(nil, &pairing.Channel{}, hello{Op: "nearby", Code: marker, Name: "node"}, lanTransport); err == nil {
+		t.Fatal("public marker authorized a node")
+	}
+	if len(h.pending) != 0 {
+		t.Fatal("public marker created a request")
+	}
+	code := h.lan.code
+	q := request("pair", code, pairing.LAN, 200)
+	if q.State != "pending" || len(h.data.Peers) != 0 || h.lan.beacon == nil || !h.pending[q.Key].Limited {
 		t.Fatal("unexpected enrollment")
 	}
-	request("nearby", marker, pairing.LAN, 403)
 	must(t, h.act(Action{Op: "deny", ID: q.Key}))
-	request("nearby", marker, pairing.LAN, 403)
-	show()
-	q = request("nearby", marker, pairing.LAN, 200)
+	q = request("pair", code, pairing.LAN, 200)
 	if h.act(Action{Op: "approve", ID: q.Key, Code: "wrong"}) == nil || len(h.data.Peers) != 0 {
 		t.Fatal("missing number check")
 	}
-	show()
-	q = request("nearby", marker, pairing.LAN, 200)
+	q = request("pair", code, pairing.LAN, 200)
 	id := h.pending[q.Key].ID
 	must(t, h.act(Action{Op: "approve", ID: q.Key, Code: h.pending[q.Key].Verify}))
 	if len(h.data.Peers) != 1 || h.data.Peers[id].Manage || h.lan.code != "" {
 		t.Fatal("unexpected permissions")
 	}
+	request("pair", code, pairing.LAN, 403)
 	h.markUse(id, pairing.LAN, true)
 	h.markUse(id, pairing.Tailscale, false)
 	p := h.view().Peers[0]
@@ -161,7 +166,10 @@ func TestDiscoverAndJoinOnLAN(t *testing.T) {
 	must(t, err)
 	defer n.Close()
 	must(t, n.act(Action{Op: "browse"}))
-	must(t, h.act(Action{Op: "invite", Address: ip, Single: true, Discover: true}))
+	until(t, func() bool { return h.view().Network.Beacon != "" })
+	if h.view().Network.Code != "" {
+		t.Fatal("discovery created an invitation")
+	}
 	defer h.act(Action{Op: "cancel-invite"})
 	// Keep one visible node page through multiple withdrawals and retries.
 	// A lost subscription can go unnoticed when only the first invite is tested.
@@ -193,12 +201,17 @@ func TestDiscoverAndJoinOnLAN(t *testing.T) {
 			return false
 		})
 	}
-	if n.act(Action{Op: "nearby", ID: row.ID, Address: "https://127.0.0.1:32160"}) == nil {
+	must(t, h.act(Action{Op: "invite", Address: ip}))
+	code := h.view().Network.Code
+	if n.act(Action{Op: "pair", ID: row.ID, Target: "https://127.0.0.1:32160", Code: code}) == nil {
 		t.Fatal("address substitution")
 	}
-	must(t, n.act(Action{Op: "nearby", ID: row.ID, Address: row.Address}))
-	if len(h.view().Peers) != 0 || h.view().Network.Beacon != "" {
-		t.Fatal("auto approval or stale beacon")
+	if n.act(Action{Op: "nearby", ID: row.ID, Address: row.Address}) == nil || len(h.view().Requests) != 0 {
+		t.Fatal("legacy marker request")
+	}
+	must(t, n.act(Action{Op: "pair", ID: row.ID, Target: row.Address, Code: code}))
+	if len(h.view().Peers) != 0 || h.view().Network.Beacon != row.Label {
+		t.Fatal("auto approval or lost beacon")
 	}
 	req := h.view().Requests[0]
 	other := n.view().Requests[0]
@@ -206,6 +219,9 @@ func TestDiscoverAndJoinOnLAN(t *testing.T) {
 	must(t, n.act(Action{Op: "confirm", ID: other.Key, Code: req.Verify}))
 	if len(n.view().Peers) != 1 || n.view().Active != "" {
 		t.Fatal("saved pairing should not switch the node")
+	}
+	if v := h.view(); v.Network.Code != "" || v.Network.Beacon != row.Label {
+		t.Fatal("pairing should consume the code and retain the LAN announcement")
 	}
 }
 
@@ -298,7 +314,10 @@ func TestDiscoverMultipleHubs(t *testing.T) {
 		h, err := NewHub(ctx, t.TempDir(), name, nil)
 		must(t, err)
 		h.ConfigureNetwork(func(bool, http.ResponseWriter, *http.Request) {})
-		must(t, h.act(Action{Op: "invite", Address: ip, Single: true, Discover: true}))
+		until(t, func() bool { return h.view().Network.Beacon != "" })
+		if h.view().Network.Code != "" {
+			t.Fatal("discovery created an invitation")
+		}
 		defer h.act(Action{Op: "cancel-invite"})
 		hubs = append(hubs, h)
 	}
@@ -323,8 +342,55 @@ func TestDiscoverMultipleHubs(t *testing.T) {
 			return sawFirst && sawSecond
 		})
 	}
-	must(t, n.act(Action{Op: "nearby", ID: target.ID, Address: target.Address}))
+	for i, h := range hubs {
+		must(t, h.act(Action{Op: "invite", Address: ip}))
+		if h.view().Network.Beacon != []string{first, second}[i] {
+			t.Fatal("code changed locator")
+		}
+	}
+	pair := func(code string) error {
+		return n.act(Action{Op: "pair", ID: target.ID, Target: target.Address, Code: code})
+	}
+	for _, wrong := range []string{"", target.ID, "123456789", hubs[0].view().Network.Code} {
+		if pair(wrong) == nil {
+			t.Fatal("wrong invitation accepted")
+		}
+	}
+	if len(hubs[0].view().Requests)+len(hubs[1].view().Requests) != 0 {
+		t.Fatal("wrong target received an application")
+	}
+	must(t, pair(hubs[1].view().Network.Code))
 	if len(hubs[0].view().Requests) != 0 || len(hubs[1].view().Requests) != 1 || len(hubs[1].view().Peers) != 0 {
 		t.Fatal("request must reach the selected Hub only and still require approval")
+	}
+}
+
+func TestDiscoveryResumesAfterNetworkLossDuringInvite(t *testing.T) {
+	h, err := NewHub(t.Context(), t.TempDir(), "test", nil)
+	must(t, err)
+	h.data.Auto = true
+	h.lan.code, h.lan.until = "G008803NQK8N", time.Now().Add(time.Minute)
+	h.endInvite()
+	if !h.directEnabled() || !h.lan.standby || h.lan.code != "" || h.lan.beacon != nil || h.hasLANPeer() {
+		t.Fatal("must wait for a LAN to return without a code or a grant")
+	}
+}
+
+func TestDiscoveryOptOutPersists(t *testing.T) {
+	dir := t.TempDir()
+	h, err := NewHub(t.Context(), dir, "test", nil)
+	must(t, err)
+	if h.data.Hidden {
+		t.Fatal("fresh Hub default hidden")
+	}
+	must(t, h.act(Action{Op: "hide-nearby"}))
+	reopened, err := NewHub(t.Context(), dir, "test", nil)
+	must(t, err)
+	if !reopened.data.Hidden {
+		t.Fatal("lost opt-out")
+	}
+	must(t, reopened.act(Action{Op: "show-nearby"}))
+	if reopened.data.Hidden || reopened.lan.code != "" || len(reopened.lan.links) > 0 {
+		t.Fatal("unhiding changed network or invitation")
 	}
 }

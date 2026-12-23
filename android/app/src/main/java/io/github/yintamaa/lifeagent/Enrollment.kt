@@ -100,7 +100,7 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
             c.setFixedLengthStreamingMode(bytes.size)
             c.outputStream.use { it.write(bytes) }
             when (c.responseCode) {
-                403 -> throw PairError(if (invite.code.startsWith("moki-")) "本次发现已结束，请在电脑重新允许发现或扫码。" else "配对码错误或已过期，请在电脑重新生成。")
+                403 -> throw PairError("配对码错误或已过期，请在电脑重新生成。")
                 429 -> throw PairError("尝试过于频繁，请稍后重试。")
                 200 -> return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
                 else -> throw PairError("请确认电脑使用支持配对的新版工作台。")
@@ -111,7 +111,7 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
     }
 
     fun begin(): String {
-        val r = request(if (invite.code.startsWith("moki-")) "nearby" else "pair")
+        val r = request("pair")
         key = r.getString("Key")
         name = r.getString("Name").take(80)
         check(trust.pin.isNotEmpty() && key.isNotEmpty() && r.getString("State") == "pending")

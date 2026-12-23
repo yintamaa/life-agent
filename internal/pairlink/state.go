@@ -32,6 +32,7 @@ type Request struct {
 	Until       time.Time
 }
 type book struct {
+	Hidden                        bool `json:",omitempty"` // local owner opted out of nearby discovery
 	Managed                       bool `json:",omitempty"`
 	Private                       bool `json:",omitempty"` // explicitly selected for existing relay-only peers
 	Auto                          bool `json:",omitempty"`
@@ -110,6 +111,7 @@ func (s *state) request(p Peer, verify string) Request {
 }
 
 type Action struct {
+	Target                        string // selected private listener, never an override for a typed code
 	Discover                      bool
 	UseDefault                    bool
 	EnablePaths                   bool // explicit private access when setting up a relay
@@ -136,8 +138,7 @@ type controller interface {
 	act(Action) error
 }
 
-// Sent on the private panel socket only. The marker expires with the
-// current invitation. The node still checks the authenticated peer ID.
+// Only sent on the private panel socket. Local announcements are not targets.
 const ownBeaconHeader = "X-Lifeagent-Own-Beacon"
 
 func (h *Hub) SetLocalBeacon(r *http.Request) {
@@ -145,6 +146,9 @@ func (h *Hub) SetLocalBeacon(r *http.Request) {
 	defer h.Unlock()
 	if d := h.lan.beacon; d != nil {
 		r.Header.Set(ownBeaconHeader, d.id)
+	}
+	if d := h.lan.tailBeacon; d != nil {
+		r.Header.Add(ownBeaconHeader, d.id)
 	}
 }
 
@@ -186,8 +190,8 @@ func management(c controller, workbench bool) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		v := c.view()
-		if id := r.Header.Get(ownBeaconHeader); !workbench && id != "" {
-			v.Nearby = slices.DeleteFunc(v.Nearby, func(n pairing.Nearby) bool { return n.ID == id })
+		if ids := r.Header.Values(ownBeaconHeader); !workbench && len(ids) != 0 {
+			v.Nearby = slices.DeleteFunc(v.Nearby, func(n pairing.Nearby) bool { return slices.Contains(ids, n.ID) })
 		}
 		json.NewEncoder(w).Encode(v)
 	}

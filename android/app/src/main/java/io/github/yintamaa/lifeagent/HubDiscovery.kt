@@ -100,7 +100,7 @@ internal class HubDiscovery(context: Context, val changed: (List<NearbyHub>, Str
         ui.post {
             if (closed) return@post
             services.remove(info.serviceName)?.let { waiting.remove(it) }
-            if (found.keys.removeAll { it.path == Link.LAN && it.invite.code == info.serviceName }) render()
+            if (found.keys.removeAll { it.path == Link.LAN && it.id == info.serviceName }) render()
         }
     }
 
