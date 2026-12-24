@@ -27,6 +27,13 @@ class LocalDelivery(unittest.TestCase):
             self.assertIn("Mount the test volume", self.reject(MOKI_TEST_ROOT=str(missing)))
             self.assertFalse(missing.exists())
 
+    def test_windows_rejects_hosted_runner(self):
+        result = subprocess.run([sys.executable, "scripts/test-local-windows.py"],
+                                env={**os.environ, "GITHUB_ACTIONS": "true"},
+                                capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("local Windows", result.stderr)
+
     def test_device_guard(self):
         result = subprocess.run(["sh", "scripts/mobile-test.sh", "android"],
                                 env={**os.environ, "MOKI_LOCAL_DEVICE": ""},

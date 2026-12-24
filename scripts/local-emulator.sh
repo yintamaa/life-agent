@@ -31,7 +31,7 @@ port=$(python3 -c 'import socket
 with socket.socket() as s:
     s.bind(("127.0.0.1",0))
     print(s.getsockname()[1])')
-export ANDROID_ADB_SERVER_PORT="$port" ADB_SERVER_SOCKET="tcp:127.0.0.1:$port"
+export ANDROID_ADB_SERVER_PORT="$port" ADB_SERVER_SOCKET="tcp:$port"
 adb start-server
 pid=
 cleanup() {
@@ -50,7 +50,8 @@ for ((i=0; i<120; i++)); do
     if adb -s emulator-5580 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
     sleep 2
 done
-adb -s emulator-5580 emu avd name | grep -Fx "$name"
+adb -s emulator-5580 shell getprop sys.boot_completed | grep -q 1
+adb -s emulator-5580 emu avd name | tr -d '\r' | tee "$RUNNER_TEMP/avd-name" | grep -Fx "$name"
 adb -s emulator-5580 shell input keyevent KEYCODE_WAKEUP
 adb -s emulator-5580 shell wm dismiss-keyguard
 sh scripts/mobile-test.sh android
