@@ -36,6 +36,12 @@ web)
     make web
     cd web
     node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs ;;
+windows-cross)
+    export GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOFLAGS="${GOFLAGS:-} -p=2"
+    go vet ./...
+    go test -c -o /dev/null ./...
+    make test-packages
+    echo 'Windows x64 cross-compilation only. Run scripts/test-local-windows.py on Windows for native checks.' ;;
 go)
     npm install --prefix "$root/meegle" --ignore-scripts --no-audit --no-fund @lark-project/meegle@1.0.30
     export TEST_MEEGLE_BIN="$root/meegle/node_modules/.bin/meegle"
@@ -77,5 +83,5 @@ android|upgrade|ios)
         fi
         bash scripts/local-emulator.sh
     fi ;;
-*) echo 'Expected checks, web, go, android, upgrade or ios' >&2; exit 2 ;;
+*) echo 'Expected checks, web, go, windows-cross, android, upgrade or ios' >&2; exit 2 ;;
 esac

@@ -53,6 +53,10 @@ test-node-update:     ## real local processes, fixture tool, temporary installat
 	$(GO) build -o "$$root/lifeagent" ./cmd/lifeagent; \
 	python3 scripts/test-node-update.py "$$root/lifeagent"
 
+.PHONY: test-windows-cross
+test-windows-cross:    ## compile Windows tests on an external Mac worktree, without running them
+	bash scripts/test-local.sh windows-cross
+
 test-packages:
 	@set -eu; root=$$(mktemp -d "$${TMPDIR:-/tmp}/moki.XXXXXXXX"); trap 'rm -rf "$$root"' EXIT; \
 	for dir in pkg/*/; do \
@@ -63,8 +67,18 @@ test-packages:
 			hubupdate|nodeupdate) cp -R pkg/localproc "$$root/$$name/pkg/" ;; \
 			agent|firststart|meegle|traediag) cp -R pkg/toolcmd "$$root/$$name/pkg/" ;; \
 		esac; \
-		(cd "$$root/$$name" && export GOWORK=off GOPROXY=off && \
-			$(GO) mod init github.com/yintamaa/life-agent && $(GO) test -race ./...); \
+		awk '$$1 == "module" || $$1 == "go"' go.mod > "$$root/$$name/go.mod"; \
+		if [ "$${GOOS:-}" = windows ]; then \
+			case "$$name" in \
+				desktop|hubupdate|nodeupdate|localproc) \
+					awk '$$1 == "golang.org/x/sys" {print "require", $$1, $$2}' go.mod >> "$$root/$$name/go.mod"; \
+					grep '^golang.org/x/sys ' go.sum > "$$root/$$name/go.sum" ;; \
+			esac; \
+			(cd "$$root/$$name" && GOWORK=off GOPROXY=off $(GO) test -mod=readonly -c -o test.exe "./pkg/$$name" && test -s test.exe); \
+			echo "Compiled Windows tests for $$name"; \
+		else \
+			(cd "$$root/$$name" && GOWORK=off GOPROXY=off $(GO) test -mod=readonly -race ./...); \
+		fi; \
 	done
 
 # Ignore generic AGENT and PROJECT inherited from an unrelated shell.

@@ -21,6 +21,36 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
+func TestNodeAttachesOnlyAfterHookListenerIsReady(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	local, err := node.New(node.Config{Name: "local", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}, nil, "moki")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve, err := local.ListenHooks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attached := false
+	n := &Node{local: local, ctx: t.Context(), attach: func(active bool) { attached = active }}
+	defer n.stop()
+	if err := n.start(&runtime{n: local}); err == nil || attached || n.running != nil {
+		t.Fatalf("attached with an unavailable approval listener: %v, attached=%t", err, attached)
+	}
+	cancel()
+	if err := serve(); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.start(&runtime{n: local}); err != nil || !attached {
+		t.Fatalf("retry failed: %v, attached=%t", err, attached)
+	}
+	n.stop()
+	if attached {
+		t.Error("stopped node still attached")
+	}
+}
+
 func TestDiscoveryAnnouncement(t *testing.T) {
 	ap := netip.MustParseAddrPort("192.168.1.3:32163")
 	one, two := pairing.NewBeacon(), pairing.NewBeacon()

@@ -192,9 +192,9 @@ type Node struct {
 	hub      Hub
 	runtimes map[string]agent.Runtime
 	hookExe  string
-	sock     string
 
 	mu           sync.Mutex
+	sock         string // published only while the private hook listener is active
 	paused       bool
 	sessions     map[string]*session
 	agyConnected map[string]bool
@@ -380,27 +380,52 @@ func (n *Node) Info(ctx context.Context) Info {
 
 // Serve runs the local hook server until ctx is done.
 func (n *Node) Serve(ctx context.Context) error {
-	ln, err := n.listenHooks()
+	serve, err := n.ListenHooks(ctx)
 	if err != nil {
 		return err
 	}
-	return n.serveHooks(ctx, ln)
+	return serve()
 }
-func (n *Node) listenHooks() (net.Listener, error) {
+
+// ListenHooks binds and protects the approval socket before a node accepts
+// work. The caller must run the returned function once, until ctx is done.
+func (n *Node) ListenHooks(ctx context.Context) (func() error, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.sock != "" {
+		return nil, errors.New("审批服务已启动")
+	}
 	dir, err := localproc.SocketDir("moki-hook-")
 	if err != nil {
 		return nil, err
 	}
-	n.sock = filepath.Join(dir, "hook")
-	ln, err := net.Listen("unix", n.sock)
+	path := filepath.Join(dir, "hook")
+	ln, err := net.Listen("unix", path)
+	if err == nil {
+		err = localproc.ProtectSocket(path)
+	}
 	if err != nil {
+		if ln != nil {
+			ln.Close()
+		}
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("hook socket: %w", err)
 	}
-	return ln, nil
+	n.sock = path
+	return func() error {
+		defer os.RemoveAll(dir)
+		defer func() {
+			n.mu.Lock()
+			if n.sock == path {
+				n.sock = ""
+			}
+			n.mu.Unlock()
+		}()
+		return n.serveHooks(ctx, ln)
+	}, nil
 }
+
 func (n *Node) serveHooks(ctx context.Context, ln net.Listener) error {
-	defer os.RemoveAll(filepath.Dir(n.sock))
 	srv := &http.Server{Handler: http.HandlerFunc(n.handleHook), ReadHeaderTimeout: 10 * time.Second}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()
@@ -544,6 +569,7 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	cancel := func() { interrupt(context.Canceled) }
 	finished := make(chan struct{})
 	n.mu.Lock()
+	hookSocket := n.sock
 	n.sessions[req.TaskID] = &session{interrupt: interrupt, finished: finished, agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
 	n.mu.Unlock()
 
@@ -563,7 +589,7 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	}
 	spec := agent.Spec{
 		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, Effort: req.Effort, ReadOnly: req.ReadOnly,
-		Env: []string{EnvHookSock + "=" + n.sock, EnvTaskID + "=" + req.TaskID,
+		Env: []string{EnvHookSock + "=" + hookSocket, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 	}
 	interactive := req.Interactive && req.ForkFrom == "" && req.DeliveryDir == "" && (req.Runtime == "claude-code" || req.Runtime == "codex")

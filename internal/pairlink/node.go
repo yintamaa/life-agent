@@ -485,8 +485,15 @@ func (n *Node) start(rt *runtime) error {
 			return err
 		}
 	} else {
+		serve, err := rt.n.ListenHooks(ctx)
+		if err != nil {
+			n.running = nil
+			cancel()
+			rt.dispose()
+			return err
+		}
 		rt.wg.Go(func() {
-			if err := rt.n.Serve(ctx); err != nil {
+			if err := serve(); err != nil {
 				slog.Error("node hook server", "err", err)
 				cancel()
 			}

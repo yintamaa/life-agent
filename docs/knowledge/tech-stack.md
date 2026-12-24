@@ -36,7 +36,7 @@
 
 以下 Go 包位于 `github.com/yintamaa/life-agent/pkg/`。移植时把能力包、测试与直接依赖的同级包一并复制。保留模块导入路径或按宿主改写。Windows 的本机接口另需 go.mod 锁定的 x/sys 版本，在目标系统上运行 `go test ./...` 即可验证独立性。使用项目指定的 Go 工具链。
 
-在 macOS 或 Linux 运行 `make test-packages`，按每个包及其必要同级依赖创建临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
+在 macOS 或 Linux 运行 `make test-packages`，按每个包及其必要同级依赖创建临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。Mac 外置工作树另有 `make test-windows-cross`，共用同一份包依赖清单，额外按仓库锁定版本引入 Windows 所需的 x/sys。它检查 Windows x64 整库和脱离宿主的包能否编译，不执行 Windows 程序。
 
 **历史飞书消息**从 `web/src/packages/message-display` 导入 `messageText(text, type)`、`messageSummary(text)` 和 `calendarEvent(text)`。仅依赖 TypeScript 标准环境。宿主按平台选择入口，旧日程把可见字段交给 `richtext` 的 `Agenda`，不传原始回调。其他日程和表格保留富文本解析。`channel.CalendarPreview(text)` 在截断前生成主题，旧预览由存储层按会话、来源、时间、原文前缀查回，原文不变。验证用 `go test ./pkg/channel ./internal/store` 和 web 下的 `node --test tests/feishuCard.test.mjs tests/richtext.test.mjs`。
 

@@ -37,7 +37,7 @@
 
 Windows 系统接口使用 go.mod 中原有的 `golang.org/x/sys` 模块。桌面包无需额外数据库、服务或 WSL。官方工具按需安装，验证用的工具、样本和辅助脚本不进入压缩包。
 
-Windows 上，Claude Code [命令钩子](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form)使用 `agent.ClaudeHookSettings` 分开传递可执行文件和参数，避免依赖默认的 Bash 或 PowerShell。工作台任务的 PreToolUse 钩子使用 `onFailure=block`，外部会话的 PermissionRequest 保留原生提示。PowerShell 不套用 Bash 的免批前缀。
+Windows 上，Claude Code [命令钩子](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form)使用 `agent.ClaudeHookSettings` 分开传递可执行文件和参数，避免依赖默认的 Bash 或 PowerShell。工作台任务的 PreToolUse 钩子使用 `onFailure=block`，外部会话的 PermissionRequest 保留原生提示。PowerShell 不套用 Bash 的免批前缀。独立执行器和内置节点均在 `Node.ListenHooks` 确认监听与权限后接入。启动失败就停止接入，退出时撤销地址并清理私有目录。
 
 ## 哪些地方仍然分开
 
@@ -55,7 +55,7 @@ Windows 上，Claude Code [命令钩子](https://code.claude.com/docs/en/hooks#e
 
 ## 如何回归
 
-1. 在 macOS 外置工作树按[本机测试流程](task-latency.md#主线交付如何减少重复等待)验证 Mac、Web、移动端和节点。用 `make test-packages` 验证独立包、`make windows` 构建 Windows x64 包。交叉编译只能证明可构建。
+1. 在 macOS 外置工作树按[本机测试流程](task-latency.md#主线交付如何减少重复等待)验证 Mac、Web、移动端和节点。用 `make test-packages` 验证独立包，另跑 `make test-windows-cross` 检查 Windows x64 的整库静态分析、测试程序和独立包编译。后者只做交叉编译。运行 `make windows` 构建 Windows x64 包。
 2. 在本地 Windows x64 主机或本地虚拟机中选择外置 NTFS 卷，工作树和专用测试目录需在同一非系统卷上。先用 `Get-Volume` 核对外置盘，设置 `$env:MOKI_TEST_ROOT` 为已存在且较短的测试目录绝对路径。准备[构建工具](../windows.md#从源码构建)，在仓库根目录执行 `python scripts/test-local-windows.py`。脚本试写两处目录，核对文件、进程、配对、目录授权、离线历史与解压包。脚本还会下载指定版本的五种 CLI，用临时用户目录验证发现、未登录状态及回环对话。不要提供真实凭据。
 3. 用 [解压测试](../../scripts/test-local-bundle.py) 检查端口冲突恢复、同源管理限制、项目名包含中文和特殊字符的 Git 仓库、重新加载、升级回退和完整重启。用 [节点集成测试](../../scripts/test-node-update.py) 检查临时安装中的排队、审批、取消、损坏候选和旧任务保留。
 4. Windows 客户端上从取得 ZIP 开始，核对启动、文件夹选择和手填、工具登录、首轮、追问、原生审批与设备恢复。记录实际版本和失败恢复过程。不要把回环模型、测试替身或模拟器计为真实账号和实体设备通过。

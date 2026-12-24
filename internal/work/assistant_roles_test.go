@@ -107,4 +107,5 @@ func TestAssistantRoleTeam(t *testing.T) {
 	if err != nil || template.TaskID != "" {
 		t.Fatal("resident session changed")
 	}
+	waitForSupervision(t, manager, 2)
 }

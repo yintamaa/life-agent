@@ -57,6 +57,18 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// A note can be visible before its asynchronous report reaches the main
+// session. Wait for the receipt before cleanup waits for background work.
+func waitForSupervision(t *testing.T, m *Manager, minTurns int) {
+	t.Helper()
+	waitFor(t, "supervision answered", func() bool {
+		m.teamMu.Lock()
+		defer m.teamMu.Unlock()
+		main, ok := m.Main(t.Context())
+		return ok && main.Team.Turns >= minTurns && !mainBusy(main) && len(main.Team.Signals) == 0
+	})
+}
+
 // promptsOf waits until the task's runtime saw at least n prompts.
 func promptsOf(t *testing.T, rt *scriptRT, id string, n int) []string {
 	t.Helper()
@@ -169,7 +181,6 @@ func TestAssistantDispatchReviewRework(t *testing.T) {
 // A bad action block goes back to 小刺 with the problems; the follow-up
 // is fixed and runs.
 func TestAssistantActionErrorsGoBack(t *testing.T) {
-	var m *Manager
 	m, st, rt := assistantRig(t, func(sp agent.Spec) string {
 		switch {
 		case strings.Contains(sp.Prompt, "动作有问题"):
@@ -181,7 +192,6 @@ func TestAssistantActionErrorsGoBack(t *testing.T) {
 		}
 		return "收到"
 	})
-	_ = m
 	ctx := context.Background()
 	main, err := m.Ask(ctx, "做点事")
 	if err != nil {
@@ -189,8 +199,9 @@ func TestAssistantActionErrorsGoBack(t *testing.T) {
 	}
 	waitFor(t, "note started after fix", func() bool {
 		ns, _ := st.ListNotes(ctx, 10)
-		return len(ns) == 1
+		return len(ns) == 1 && ns[0].State == store.NoteReview
 	})
+	waitForSupervision(t, m, 3)
 	ps := promptsOf(t, rt, main.ID, 2)
 	if len(ps) < 2 || !strings.Contains(ps[1], `没有名为 "ghost" 的 Agent`) || !strings.Contains(ps[1], "done_when 要有 1～5 条完成标准") {
 		t.Fatalf("second main prompt should carry the errors: %q", ps)
@@ -227,15 +238,16 @@ func TestAssistantReworkLimit(t *testing.T) {
 	if n.Round != 2 || !strings.Contains(n.Reason, "打回 1 次仍不达标") {
 		t.Fatalf("note %+v", n)
 	}
-	nmu.Lock()
-	defer nmu.Unlock()
-	found := false
-	for _, x := range notices {
-		found = found || x.Kind == "assistant"
-	}
-	if !found {
-		t.Fatalf("user not notified: %+v", notices)
-	}
+	waitFor(t, "user notified", func() bool {
+		nmu.Lock()
+		defer nmu.Unlock()
+		for _, x := range notices {
+			if x.Kind == "assistant" {
+				return true
+			}
+		}
+		return false
+	})
 	// The user takes it from here: accepting closes it and tells 小刺.
 	if err := m.NoteAction(ctx, n.ID, "accept", ""); err != nil {
 		t.Fatal(err)
@@ -243,6 +255,7 @@ func TestAssistantReworkLimit(t *testing.T) {
 	if n, _ = st.GetNote(ctx, n.ID); n.State != store.NoteClosed || n.Outcome != store.OutcomeAccepted {
 		t.Fatalf("after user accept %+v", n)
 	}
+	waitForSupervision(t, m, 4)
 }
 
 // Handoff: generation 2 gets a briefing, generation 1 retires, open notes move over.

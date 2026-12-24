@@ -30,6 +30,44 @@ func decisionOf(t *testing.T, out []byte) (string, string) {
 	return v.H.Decision, v.H.Reason
 }
 
+func TestHookSocketLifecycle(t *testing.T) {
+	n, err := New(Config{Name: "hooks", DataDir: t.TempDir()}, nil, "moki")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previous string
+	for range 2 {
+		ctx, cancel := context.WithCancel(t.Context())
+		serve, err := n.ListenHooks(ctx)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		path := n.sock
+		done := make(chan error, 1)
+		go func() { done <- serve() }()
+		if path == previous || !privateSocket(path) {
+			t.Errorf("expected a new private listener, got %q", path)
+		}
+		if _, err := n.ListenHooks(ctx); err == nil {
+			t.Error("concurrent listener replaced the active one")
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("hook listener did not stop")
+		}
+		if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) || n.sock != "" {
+			t.Fatalf("listener not cleaned up: %q, %v", n.sock, err)
+		}
+		previous = path
+	}
+}
+
 // Every failure path must deny (fail closed), with exit 0.
 func TestHookFailsClosed(t *testing.T) {
 	var out bytes.Buffer
@@ -207,8 +245,11 @@ func TestRunTurnWithApproval(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go n.Serve(ctx)
-	time.Sleep(100 * time.Millisecond)
+	serve, err := n.ListenHooks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go serve()
 	n.RegisterRuntime(&fakeRuntime{tools: []map[string]any{
 		{"tool_name": "Read", "tool_input": map[string]any{"file_path": "x"}},                  // auto-allowed
 		{"tool_name": "Bash", "tool_input": map[string]any{"command": "git push origin main"}}, // needs a human

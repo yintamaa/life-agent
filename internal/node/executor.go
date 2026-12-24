@@ -156,13 +156,13 @@ func (w *executor) init(p ExecutorInit, reply *ExecutorInfo) error {
 		}
 	}
 	client.node = n
-	ln, err := n.listenHooks()
+	serve, err := n.ListenHooks(w.ctx)
 	if err != nil {
 		return err
 	}
 	w.client = client
 	go func() {
-		if err := n.serveHooks(w.ctx, ln); err != nil {
+		if err := serve(); err != nil {
 			slog.Error("执行器审批服务停止", "err", err)
 		}
 	}()
