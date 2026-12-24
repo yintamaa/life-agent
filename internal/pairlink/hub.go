@@ -100,7 +100,7 @@ func (h *Hub) view() View {
 		v.Peers = append(v.Peers, p)
 	}
 	for _, q := range h.pending {
-		if !q.Mobile {
+		if !q.Mobile && q.Personal == "" {
 			q.Verify = q.Verify[:6]
 		} else {
 			q.Verify = ""
@@ -126,6 +126,16 @@ func (h *Hub) PrepareUpgrade() error {
 var errUpdating = errors.New("工作台正在更新，请稍后重试")
 
 func (h *Hub) act(a Action) error {
+	var verified personalBinding
+	if a.Op == "approve-personal" {
+		h.Lock()
+		q, ok := h.pending[a.ID]
+		h.Unlock()
+		if !ok || q.Personal == "" || a.Manage || a.Code != "" || !q.binding.valid(h.ctx, h.lookup) {
+			return errPersonal
+		}
+		verified = q.binding
+	}
 	var account uint64
 	if a.Op == "show-tail" {
 		// Never run the system client while holding the Hub lock.
@@ -151,6 +161,16 @@ func (h *Hub) act(a Action) error {
 			return err
 		}
 		h.lan.shareTail = a.Discover && !h.data.Hidden && h.data.TailAccount == 0 && a.Address == h.lan.tail
+		h.syncDiscovery()
+		return nil
+	case "display":
+		next.Display = pairing.DisplayName(a.Display)
+		if next.Display == "" && strings.TrimSpace(a.Display) != "" {
+			return errors.New("请使用 48 个字以内的单行名称")
+		}
+		if err := h.save(next); err != nil {
+			return err
+		}
 		h.syncDiscovery()
 		return nil
 	case "show-nearby", "hide-nearby", "show-tail", "hide-tail":
@@ -225,7 +245,7 @@ func (h *Hub) act(a Action) error {
 	case "deny":
 		delete(h.pending, a.ID)
 		return nil
-	case "approve":
+	case "approve", "approve-personal":
 		q, ok := h.pending[a.ID]
 		if !ok {
 			return errors.New("请求已过期")
@@ -234,13 +254,20 @@ func (h *Hub) act(a Action) error {
 			delete(h.pending, a.ID)
 			return errors.New("配对码已过期，请重新生成")
 		}
-		expected := q.Verify
-		if !q.Mobile {
-			expected = q.Verify[6:]
-		}
-		if a.Code != expected {
-			delete(h.pending, a.ID)
-			return errors.New("核对数字不一致，已拒绝")
+		if q.Personal != "" || a.Op == "approve-personal" {
+			if a.Op != "approve-personal" || q.Personal == "" || verified != q.binding ||
+				!h.personalVisible(verified) || next.Peers[q.ID].ID != "" {
+				return errPersonal
+			}
+		} else {
+			expected := q.Verify
+			if !q.Mobile {
+				expected = q.Verify[6:]
+			}
+			if a.Code != expected {
+				delete(h.pending, a.ID)
+				return errors.New("核对数字不一致，已拒绝")
+			}
 		}
 		for id, p := range next.Peers {
 			if !q.Mobile && !p.Mobile && id != q.ID && p.Name == q.Name {
@@ -294,7 +321,10 @@ func (h *Hub) act(a Action) error {
 		clear(h.pending)
 		h.restart()
 		h.checkSoon()
-	case "approve":
+	case "approve", "approve-personal":
+		if a.Op == "approve-personal" {
+			h.lan.standby = false
+		}
 		if h.pending[a.ID].Limited {
 			h.endInvite()
 		}
@@ -494,6 +524,19 @@ func receive(r io.Reader) (hello, error) {
 	return v, err
 }
 func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) error {
+	if v.Op == "personal" {
+		if addr != tailTransport || c == nil {
+			return errPersonal
+		}
+		b, err := h.personalSource(h.ctx, v.Code, endpoint(c.LocalAddr()), endpoint(c.RemoteAddr()))
+		if err != nil {
+			return err
+		}
+		h.Lock()
+		defer h.Unlock()
+		_, err = h.requestPersonal(Peer{ID: ch.Peer, Name: v.Name, LAN: true, Path: pairing.Tailscale}, b)
+		return err
+	}
 	h.Lock()
 	defer h.Unlock()
 	path := nodePath(addr)

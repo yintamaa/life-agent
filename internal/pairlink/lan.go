@@ -53,6 +53,7 @@ type localNetwork struct {
 }
 
 type Network struct {
+	Display                           string
 	TailVisible, TailAvailable        bool
 	Beacon, TailBeacon                string `json:",omitempty"`
 	Hidden                            bool
@@ -178,7 +179,7 @@ func (h *Hub) networkView() *Network {
 	if h.lan.app == nil {
 		return nil
 	}
-	n := &Network{Interfaces: privateIPs(), Tailscale: h.lan.tail, Problem: h.lan.problem}
+	n := &Network{Display: h.data.Display, Interfaces: privateIPs(), Tailscale: h.lan.tail, Problem: h.lan.problem}
 	if h.lan.listener != nil {
 		n.Host = listenerHost(h.lan.listener)
 	}
@@ -533,6 +534,20 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "设备标识无效", 400)
 		return
 	}
+	var binding personalBinding
+	if a.Op == "personal" {
+		local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+		remote, err := netip.ParseAddrPort(r.RemoteAddr)
+		if !ok || err != nil || pathOf(r) != pairing.Tailscale || r.TLS == nil {
+			http.Error(w, errPersonal.Error(), 403)
+			return
+		}
+		binding, err = h.personalSource(r.Context(), a.Code, endpoint(local), remote)
+		if err != nil {
+			http.Error(w, errPersonal.Error(), 403)
+			return
+		}
+	}
 	h.Lock()
 	defer h.Unlock()
 	if h.updating {
@@ -545,32 +560,42 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	case "nearby":
 		http.Error(w, "请升级手机应用并输入电脑显示的 12 位配对码", http.StatusForbidden)
 		return
-	case "pair":
-		if time.Since(h.last) < time.Second || len(h.pending) >= 10 {
-			http.Error(w, "请求频繁，请稍后重试", 429)
-			return
-		}
-		h.last = time.Now()
-		viaRelay := pathOf(r) == pairing.Relay
-		match := viaRelay && !h.data.Managed && h.data.Address != "" && a.Code == h.data.Code
-		limited := h.validInvite(a.Code) && (!h.relayOnly() || viaRelay)
-		if (!match && !limited) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
-			http.Error(w, "配对码错误或已过期", 403)
-			return
-		}
-		if _, exists := h.data.Peers[a.ID]; exists {
-			http.Error(w, "请重新发起配对", 409)
-			return
-		}
+	case "pair", "personal":
 		platform := "Android"
 		if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
 			platform = "iOS"
 		}
-		q := h.request(Peer{ID: a.ID, Name: a.Name, LAN: limited && !h.relayOnly(), Mobile: true, Relay: viaRelay, Platform: platform, Path: pathOf(r)}, "")
-		q.Verify = pairing.PhoneDigits(h.lan.pin, a.ID, q.Key)
-		h.pending[q.Key] = q
-		if limited {
-			q = h.limitRequest(q)
+		var q Request
+		if a.Op == "personal" {
+			var err error
+			q, err = h.requestPersonal(Peer{ID: a.ID, Name: a.Name, LAN: true, Mobile: true, Platform: platform, Path: pairing.Tailscale}, binding)
+			if err != nil {
+				http.Error(w, err.Error(), 403)
+				return
+			}
+		} else {
+			if time.Since(h.last) < time.Second || len(h.pending) >= 10 {
+				http.Error(w, "请求频繁，请稍后重试", 429)
+				return
+			}
+			h.last = time.Now()
+			viaRelay := pathOf(r) == pairing.Relay
+			match := viaRelay && !h.data.Managed && h.data.Address != "" && a.Code == h.data.Code
+			limited := h.validInvite(a.Code) && (!h.relayOnly() || viaRelay)
+			if (!match && !limited) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 100 {
+				http.Error(w, "配对码错误或已过期", 403)
+				return
+			}
+			if _, exists := h.data.Peers[a.ID]; exists {
+				http.Error(w, "请重新发起配对", 409)
+				return
+			}
+			q = h.request(Peer{ID: a.ID, Name: a.Name, LAN: limited && !h.relayOnly(), Mobile: true, Relay: viaRelay, Platform: platform, Path: pathOf(r)}, "")
+			q.Verify = pairing.PhoneDigits(h.lan.pin, a.ID, q.Key)
+			h.pending[q.Key] = q
+			if limited {
+				q = h.limitRequest(q)
+			}
 		}
 		remaining := (time.Until(q.Until) + time.Second - 1) / time.Second
 		state = phoneReply{State: "pending", Key: q.Key, Name: h.name, Remaining: max(1, int(remaining))}

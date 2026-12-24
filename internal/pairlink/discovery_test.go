@@ -26,7 +26,7 @@ func TestDiscoveryAnnouncement(t *testing.T) {
 	one, two := pairing.NewBeacon(), pairing.NewBeacon()
 	var batch dnsmessage.Message
 	for i, id := range []string{one, two} {
-		raw, err := announcement(id, ap, uint32(i*10))
+		raw, err := announcement(id, ap, uint32(i*10), "")
 		must(t, err)
 		var m dnsmessage.Message
 		must(t, m.Unpack(raw))

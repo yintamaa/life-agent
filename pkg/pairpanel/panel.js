@@ -19,6 +19,18 @@ export function matchesNearbyCode(raw, address) {
   return false
 }
 
+// Discovery conveys a target, never an authorization. Require the same live
+// binding after every refresh, even when both rows have identical names.
+export function personalMethod(row) {
+  const digest = /^[0-9a-f]{64}$/
+  return row.Path === 'tailscale' && digest.test(row.Device) &&
+    (row.Method === 'personal' && digest.test(row.Pin) || row.Method === 'personal-legacy' && !row.Pin)
+}
+
+export function samePersonalHub(row, selected) {
+  return personalMethod(row) && ['ID','Address','Device','Pin','Method','Display','Machine'].every(k => row[k] === selected?.[k])
+}
+
 // The workbench supplies a shadow root and navigation. Standalone nodes use
 // the same markup and actions, with their own page header and preferences.
 export function mountPairPanel(root, routes) {
@@ -210,6 +222,12 @@ export function mountPairPanel(root, routes) {
       '请刷新页面，选择 Hub 后输入配对码':'Refresh the page, choose a Hub, then enter its pairing code.',
       '请先处理待确认的设备，或重新生成直连码':'Review pending requests or generate a new direct code.',
       '请先显示本机，确认个人 Tailscale 账号和直连可用后重试':'Show this Hub and check your personal Tailscale account and direct connection before trying again.',
+      '无法核实同账号个人设备，请检查两端的 Tailscale，刷新后重试或改用配对码':'Could not verify both devices. Check Tailscale, refresh or use a pairing code.',
+      '对方还未允许配对。请在目标电脑确认后重试，已拒绝时请取消并重新申请':'Allow pairing on the other computer first. If denied, cancel and request again.',
+      '这台设备已经配对，请查看已保存的设备':'This device is already paired. Check saved devices.',
+      '未完成旧版配对，请核对两端的配对状态和 Tailscale 连接，再刷新或改用配对码':'Pairing with the older Hub did not finish. Check Tailscale and both devices, then refresh or use a code.',
+      '已有配对请求，请在电脑确认或取消':'Another pairing request is pending. Confirm or cancel it first.',
+      '请使用 48 个字以内的单行名称':'Use a single line of up to 48 characters.',
       '网络已变化，请重新生成配对码。':'Network changed. Create a new code.',
     }
     return Object.prototype.hasOwnProperty.call(captions, status) ? captions[status] : status
@@ -245,7 +263,9 @@ export function mountPairPanel(root, routes) {
     const needsPhoneCheck = hub && v.Auto && v.Peers?.some(p => p.Mobile && p.Path !== 'tailscale' && !p.Verified?.includes('tailscale')) &&
       ['lan', 'tailscale'].every(kind => checks.some(c => c.Kind === kind && c.State === 'online'))
     const noPhone = hub && v.Network && !v.Network.Code && !v.Peers?.some(p => p.Mobile) && !v.Requests?.some(q => q.Mobile)
-    const hint = noPhone ? ui('这台 Hub 还没有配对手机。请在「连接新设备」生成配对码，用手机扫码或输码，再到电脑核对。', 'No phone is paired with this Hub. Generate a code under Connect a new device, scan or enter it on your phone and confirm on this computer.')
+    const hint = noPhone && v.Network.TailVisible && v.Network.TailBeacon
+      ? ui('同账号手机可选中这台电脑申请免输码配对。请在这里确认，也可生成配对码。', 'Select this computer on your phone to request pairing on the same Tailscale account. Confirm here, or generate a code.')
+      : noPhone ? ui('这台 Hub 还没有配对手机。请在「连接新设备」生成配对码，用手机扫码或输码，再到电脑核对。', 'No phone is paired with this Hub. Generate a code under Connect a new device, scan or enter it on your phone and confirm on this computer.')
       : needsPhoneCheck ? ui('电脑两条线路自测通过。先在同一 Wi-Fi 下打开「手机设置 → 连接状态」，点「立即检测」。Tailscale 显示「可用」后，可打开「本次优先用 Tailscale」或切到流量，复查是否为「使用中」。', 'Both connections work on this computer. First stay on the same Wi-Fi and tap Check now under Phone settings → Connection status. Once Tailscale is available, prefer it for this session or switch to mobile data and confirm it is in use.')
       : hub ? ui('这里显示电脑自测结果。要确认离开 Wi-Fi 后能否使用，请用手机流量在「手机设置 → 连接状态」点「立即检测」。', 'These checks run on your computer. To test remote access, switch to mobile data and tap Check now under Phone settings → Connection status.')
       : local ? ui('正在使用本机 Hub，无需网络。切换到其他已配对的 Hub 后会自动检测三条线路。', 'The local Hub needs no network. When you switch to another paired Hub, all three routes are checked automatically.')
@@ -391,18 +411,25 @@ export function mountPairPanel(root, routes) {
       ? ui('已暂停。原账号的 Tailscale 直连恢复后会继续显示。', 'Paused until the original Tailscale account and direct connection are available.')
       : n.TailVisible && !n.TailBeacon
         ? ui('暂时无法显示。请检查原账号是否在线。换账号后需关闭再开启。', 'Not visible. Check the original account, or turn this off and on again after switching accounts.')
-        : ui('显示随机标记和直连地址，重启后保留设置。配对仍需输码和确认。', 'Shares a random label and the direct address across restarts. Pairing still requires a code and confirmation.')
+        : ui('同账号个人设备会看到设备名，可申请免输码配对。首次仍需在这里确认。', 'Personal devices on this account see the device name and can request pairing without a code. Confirm each new device here.')
     const marker = label => ui('小刺 ', 'Moki ') + label
     const labels = [n.Beacon && ui('局域网 · ', 'LAN · ') + marker(n.Beacon),
       n.TailBeacon && 'Tailscale · ' + marker(n.TailBeacon)].filter(Boolean)
+    el('markers').textContent = labels.join(' / ')
+    el('displayForm').hidden = el('displayHelp').hidden = n.Display === undefined
+    if (el('display').dataset.saved !== n.Display && n.Display !== undefined) {
+      el('display').dataset.saved = n.Display
+      el('display').value = n.Display
+    }
     el('marker').textContent = n.Hidden ? ui('本机已隐藏', 'This Hub is hidden') :
-      labels.join(' / ') || ui('局域网暂不可见', 'Not visible on the LAN')
+      labels.length ? (n.Display || ui('本机可被发现', 'This Hub is visible')) : ui('局域网暂不可见', 'Not visible on the LAN')
     el('discoveryState').textContent = n.Hidden ? ui('已配对设备仍可连接，也可扫码或输码。', 'Paired devices can still connect. Scanning and manual entry still work.')
       : n.DiscoveryFailed ? ui('部分网络公告失败。请检查网络，或直接扫码。', 'Some announcements failed. Check the network or scan instead.')
+      : n.TailBeacon && n.TailVisible ? ui('同账号设备可在「可加入的 Hub」里选中这台电脑。其他设备请扫码或输码。', 'Choose this computer under Available Hubs on your personal devices. Other devices can scan or enter a code.')
       : labels.length && across ? ui('选了局域网或 Tailscale 标记？请回到「同一网络」生成 12 位码。', 'Selected a LAN or Tailscale label? Use Same network for a 12-character code.')
       : n.TailBeacon && select.value !== n.Tailscale ? ui('通过 Tailscale 配对时，先在「选择网络」选 Tailscale，再生成 12 位码。', 'To pair over Tailscale, choose Tailscale under Select network before generating the 12-character code.')
       : n.Beacon && n.Tailscale && select.value === n.Tailscale ? ui('当前选择了 Tailscale。要用局域网标记，请先在「选择网络」改选局域网，再生成码。', 'Tailscale is selected. For the LAN label, select LAN under Choose network before generating a code.')
-      : labels.length ? ui('在另一台设备上选择相同标记，点「连接」后输入这台电脑的 12 位码。', 'Choose the matching label on the other device, select Connect and enter this computer’s 12-character code.')
+      : labels.length ? ui('在另一台设备上选择这台电脑，输入它的 12 位码。可在详情里核对标记。', 'Choose this computer on the other device and enter its 12-character code. Check the label in Details.')
       : ui('请检查局域网直连，也可直接扫码或输码。', 'Check the LAN connection or use a QR code or a pairing code.')
     el('toggleDiscovery').textContent = n.Hidden ? ui('显示本机', 'Show Hub') : ui('隐藏本机', 'Hide Hub')
     if (n.Code !== invitation) {
@@ -470,6 +497,10 @@ export function mountPairPanel(root, routes) {
     el('keepTail').checked = !!lastView?.Network?.TailVisible
     update(enabled ? {Op:'show-tail', Address:tailAddress(lastView)} : {Op:'hide-tail'})
   }
+  el('displayForm').onsubmit = e => {
+    e.preventDefault()
+    update({Op:'display', Display:el('display').value.trim()})
+  }
   el('toggleDiscovery').onclick = () => update({ Op:lastView.Network.Hidden ? 'show-nearby' : 'hide-nearby' })
   el('generate').onclick = el('refreshCode').onclick = () => {
     if (across) return update({ Op:'invite', Relay:true })
@@ -508,22 +539,48 @@ export function mountPairPanel(root, routes) {
       notice(message('请手动复制选中的配对码。', 'Copy the selected pairing code manually.'))
     }
   }
-  let selectedHub = null, previousEntry = ''
+  let selectedHub = null, previousEntry = '', usePersonal = false
+  const noteKey = r => 'moki.hub-note.' + (r.Device ? r.Device + '.' + r.Address.split(':').pop() : r.Pin || r.ID)
+  function hubTitle(r) {
+    return stored(noteKey(r)) || r.Display || ui('电脑 ', 'Computer ') + r.Address.replace('https://', '')
+  }
   const isSelected = row => row.ID === selectedHub?.ID && row.Address === selectedHub?.Address
-  function selectHub(row) {
+  function selectHub(row, manual = false) {
     if (!selectedHub) previousEntry = el('digits').value
     selectedHub = row
+    usePersonal = !!(row && !manual && personalMethod(row))
     el('digits').value = row ? '' : previousEntry
     nodeHint()
-    el('digits').focus()
+    el(usePersonal ? 'personalSubmit' : 'digits').focus()
   }
   el('unselect').onclick = () => selectHub(null)
+  el('useCode').onclick = () => selectHub(selectedHub, true)
+  function stillPersonal() {
+    return lastView?.Nearby?.some(r => samePersonalHub(r, selectedHub))
+  }
+  el('personalSubmit').onclick = () => {
+    if (busy || !usePersonal || !stillPersonal()) return nodeHint()
+    const {ID, Address, Device, Method, Pin} = selectedHub
+    update({Op:Method, ID, Target:Address, Device, Pin})
+  }
   function nodeHint() {
     el('selection').hidden = !selectedHub
+    el('personalChoice').hidden = !selectedHub || !usePersonal
+    el('nearby').hidden = !el('personalChoice').hidden
     el('digits').placeholder = selectedHub ? ui('12 位直连码', '12-character code') :
       ui('12 位直连码、9 位匹配码或跨网邀请', '12-character code, 9 digits or invitation')
     if (selectedHub) {
-      el('selectedHub').textContent = ui('连接小刺 ', 'Connect to Moki ') + selectedHub.Label + ' · ' + statusLabel(names[selectedHub.Path])
+      el('selectedHub').textContent = ui('连接 ', 'Connect to ') + hubTitle(selectedHub) + ' · ' + statusLabel(names[selectedHub.Path])
+      if (usePersonal) {
+        const ready = stillPersonal()
+        el('personalSubmit').disabled = !ready
+        el('personalScope').textContent = (selectedHub.Machine ? selectedHub.Machine + ' · ' : '') + (selectedHub.Method === 'personal-legacy'
+          ? ui('使用已信任的 SSH 连接核对这两台电脑并保存配对。', 'Verify and pair both computers over your trusted SSH connection. ')
+          : ui('向这台同账号电脑申请配对，在对方的「设备配对」中允许后保存。', 'Request pairing, then allow it under Pair devices on the other computer. ')) +
+          ui('只保存信任，仍由当前 Hub 接单。', 'Your current Hub will keep receiving tasks.')
+        el('nodeHint').textContent = ready ? '' : ui('设备或身份已变化，请重新选择。', 'Device or identity changed. Choose again.')
+        return
+      }
       el('nodeHint').textContent = lastView?.Nearby?.some(isSelected)
         ? ui('请输入所选电脑的 12 位直连码。', 'Enter the 12-character code on the selected computer.')
         : ui('所选 Hub 已离线。请刷新列表或重新选择。', 'This Hub went offline. Refresh or choose another Hub.')
@@ -537,6 +594,7 @@ export function mountPairPanel(root, routes) {
   el('digits').oninput = nodeHint
   el('nearby').onsubmit = e => {
     e.preventDefault()
+    if (usePersonal && selectedHub) return
     const code = el('digits').value.trim()
     if (selectedHub) {
       if (!lastView?.Nearby?.some(isSelected)) return nodeHint()
@@ -585,12 +643,27 @@ export function mountPairPanel(root, routes) {
     const section = make('section', '')
     section.dataset.request = q.Key
     const form = make('form', '')
-    section.append(make('h2', caption(`与 ${q.Name} 配对`, `Pair with ${q.Name}`)))
+    const device = q.Personal || q.Name
+    section.append(make('h2', caption(`与 ${device} 配对`, `Pair with ${device}`)))
     if (q.Until) {
       const time = make('small', '', 'remaining')
       time.dataset.until = q.Until
       time.setAttribute('aria-live', 'off')
       section.append(time)
+    }
+    if (q.Personal) {
+      section.append(make('p', hub
+        ? (q.Mobile
+          ? caption('同账号 Tailscale 手机。允许后可查看消息和会话、派发任务并审批，不含管理权限。只允许你刚发起的申请。', 'Phone on your Tailscale account. Can view messages and sessions, assign tasks and approve actions. No management access. Allow only requests you initiated.')
+          : caption('同账号 Tailscale 电脑。允许后，对方可将这个节点连接到本工作台。只允许你刚发起的申请。', 'Computer on your Tailscale account. Allows its node to connect to this workspace. Allow only requests you initiated.'))
+        : caption('请在对方电脑的「设备配对」点「允许配对」，然后在这里保存。接单来源保持不变。', 'Allow pairing under Pair devices on the other computer, then save here. Your current Hub stays connected.')))
+      if (hub) section.append(make('small', (q.Platform || 'Node') + ' · ' + q.Name + ' · ' + q.ID.slice(0,10)))
+      const actions = make('div', '', 'actions')
+      actions.append(button(hub ? caption('允许配对', 'Allow pairing') : caption('确认并保存', 'Confirm and save'),
+        () => update({Op:hub ? 'approve-personal' : 'confirm-personal', ID:q.Key}), 'go'),
+        button(caption('取消', 'Cancel'), () => update({Op:'deny', ID:q.Key})))
+      section.append(actions)
+      return section
     }
     const manage = make('input', '')
     manage.type = 'checkbox'
@@ -651,6 +724,46 @@ export function mountPairPanel(root, routes) {
       }
     }
   }
+  // Only a confirmed pairing can associate a local note with a saved ID.
+  // An address alone never renames a Hub already in the trust store.
+  const savedKey = id => 'moki.saved-hub-note.' + id
+  let noteRequest = null
+  function rememberNote(a, v) {
+    if (a.Op === 'forget') {
+      try { localStorage.removeItem(savedKey(a.ID)) } catch { /* optional */ }
+      return
+    }
+    if (a.Op === 'deny') noteRequest = null
+    let row
+    if (['personal', 'personal-legacy', 'pair'].includes(a.Op)) {
+      noteRequest = null
+      if (!selectedHub || a.ID !== selectedHub.ID || a.Target !== selectedHub.Address) return
+      if (a.Op !== 'personal-legacy') {
+        const requests = v.Requests?.filter(p => p.Address === a.Target)
+        if (requests?.length === 1) noteRequest = {request:requests[0], row:selectedHub}
+        return
+      }
+      row = selectedHub
+    } else if (['confirm', 'confirm-personal'].includes(a.Op) && noteRequest && noteRequest.request.Key === a.ID) {
+      row = noteRequest.row
+    } else return
+    const added = v.Peers?.filter(p => p.ID && !lastView.Peers?.some(old => old.ID === p.ID) &&
+      (noteRequest ? p.ID === noteRequest.request.ID : p.Address === row.Address || p.Routes?.Tailscale === row.Address))
+    noteRequest = null
+    if (added?.length !== 1) return
+    const key = noteKey(row)
+    try {
+      if (stored(key) || row.Display) localStorage.setItem(savedKey(added[0].ID),
+        JSON.stringify({key, display:row.Display || ''}))
+    } catch { /* Pairing remains available without local storage. */ }
+  }
+  function savedTitle(p) {
+    try {
+      const ref = JSON.parse(stored(savedKey(p.ID)) || 'null')
+      if (ref?.key?.startsWith('moki.hub-note.')) return stored(ref.key) || ref.display || p.Name
+    } catch { /* A damaged note cannot hide the Hub's verified name. */ }
+    return p.Name
+  }
   function peerRow(p, v, hub) {
     const row = make('div', '', 'line row')
     const left = make('div', '', 'peer')
@@ -659,7 +772,9 @@ export function mountPairPanel(root, routes) {
     const saved = p.ID !== 'legacy' && p.ID !== 'local'
     const identity = (hub ? (p.Mobile ? ui('配对', 'Pairing') : 'Node') : 'Hub') + ui(' 标识 ', ' ID ') + p.ID.slice(0, 10)
     const target = saved ? p.Name + ui('（', ' (') + identity + ui('）', ')') : p.Name
-    details.append(make('b', p.Name))
+    const title = !hub && saved ? savedTitle(p) : p.Name
+    details.append(make('b', title))
+    if (title !== p.Name) details.append(make('small', p.Name))
     const meta = make('div', '', 'meta')
     if (hub) meta.append(make('span', p.Online ? ui('在线', 'Online') : ui('离线', 'Offline'), p.Online ? 'online' : 'away'))
     if (saved) {
@@ -703,7 +818,7 @@ export function mountPairPanel(root, routes) {
     const rows = v.Nearby || []
     const waiting = Date.now() - searchStarted < 5000
     el('findTailHelp').hidden = waiting || rows.some(row => row.Path === 'tailscale')
-    const key = JSON.stringify([english, rows, waiting && !rows.length])
+    const key = JSON.stringify([english, rows, waiting && !rows.length, v.Peers?.map(p => [p.ID,p.Address,p.Routes]), v.Active])
     if (foundKey === key) return
     foundKey = key
     const found = el('found')
@@ -711,11 +826,54 @@ export function mountPairPanel(root, routes) {
     if (!rows.length) found.append(make('small', waiting ? ui('正在查找可加入的 Hub…', 'Looking for Hubs…') :
       ui('暂未发现可加入的 Hub', 'No Hubs found yet')))
     for (const row of rows) {
-      const line = make('div', '', 'row')
-      const name = ui('小刺 ', 'Moki ') + row.Label
-      const join = button(ui('连接', 'Connect'), () => selectHub(row), 'go')
-      join.setAttribute('aria-label', join.textContent + ' ' + name + ' ' + statusLabel(names[row.Path]))
-      line.append(make('b', name + ' · ' + statusLabel(names[row.Path])), join)
+      const name = hubTitle(row)
+      const route = statusLabel(names[row.Path])
+      const saved = (v.Peers || []).find(p => p.ID !== 'local' && p.ID !== 'legacy' &&
+        (p.Address === row.Address || p.Routes?.[row.Path === 'lan' ? 'LAN' : 'Tailscale'] === row.Address))
+      const line = make('div', '', 'row discoveryRow')
+      const left = make('div', '', 'peer')
+      const info = make('div', '')
+      const meta = make('div', '', 'meta')
+      meta.append(make('span', ui('在线', 'Online'), 'online'), make('span', route))
+      if (row.Device) meta.append(make('span', ui('我的设备', 'My device')))
+      if (saved) meta.append(make('span', ui('已保存该地址', 'Saved address')))
+      else if (personalMethod(row)) meta.append(make('span', ui('免输码', 'No code'), 'status'))
+      if (rows.some(r => r !== row && hubTitle(r) === name)) meta.append(make('span', row.Address.replace('https://','')))
+      const detail = make('details', '')
+      detail.append(make('summary', ui('详情与备注', 'Details and note')),
+        make('small', [row.Display, row.Display !== row.Machine && row.Machine, row.Address.replace('https://',''), ui('标记 ', 'Label ') + row.Label].filter(Boolean).join(' · ')))
+      const edit = make('form', '', 'noteForm')
+      const label = make('label', ui('本机备注', 'Local nickname'))
+      const input = make('input', '')
+      input.maxLength = 48
+      input.value = stored(noteKey(row))
+      input.placeholder = row.Display || ui('例如，书房电脑', 'e.g. Study computer')
+      label.append(input)
+      edit.append(label, make('button', ui('保存', 'Save')))
+      edit.onsubmit = e => {
+        e.preventDefault()
+        const value = input.value.trim()
+        if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return notice(ui('请使用单行备注。', 'Use a single line.'), true)
+        try {
+          if (value) localStorage.setItem(noteKey(row), value)
+          else localStorage.removeItem(noteKey(row))
+          previous = foundKey = ''
+          paint(lastView)
+          notice(message('本机备注已更新。', 'Local nickname updated.'))
+        } catch { notice(ui('无法保存备注，请允许浏览器使用本机存储。', 'Allow local storage to save nicknames.'), true) }
+      }
+      detail.append(edit)
+      if (!row.Device && !row.Pin) detail.append(make('small', ui('此设备只有临时标记。标记改变后请重新备注。', 'This note lasts until the discovery label changes.')))
+      if (saved) detail.append(button(ui('重新配对', 'Pair again'), () => selectHub(row)))
+      info.append(make('b', name), meta, detail)
+      left.append(icon('laptop'), info)
+      const join = button(saved ? ui('查看已保存', 'View saved') : personalMethod(row) ? ui('连接', 'Connect') : ui('配对', 'Pair'), () => {
+        if (!saved) return selectHub(row)
+        const item = Array.from(el('list').children).find(x => x.dataset.id === saved.ID)
+        if (item) { item.tabIndex = -1; item.focus(); item.scrollIntoView({block:'nearest'}) }
+      }, 'go')
+      join.setAttribute('aria-label', join.textContent + ' ' + name + ' ' + route)
+      line.append(left, join)
       found.append(line)
     }
   }
@@ -797,7 +955,8 @@ export function mountPairPanel(root, routes) {
   async function readPanel(action) {
     const r = await fetch(endpoint, {
       method:action ? 'POST' : 'GET',
-      headers:{'X-Lifeagent-Admin':'1', 'Content-Type':'application/json'},
+      headers:{'X-Lifeagent-Admin':'1', 'Content-Type':'application/json',
+        ...(action?.Op === 'personal-legacy' ? {'X-Lifeagent-Pair':'personal-legacy'} : {})},
       body:JSON.stringify(action),
       cache:'no-store', signal:lifetime.signal,
     })
@@ -809,7 +968,8 @@ export function mountPairPanel(root, routes) {
   }
 
   function completed(a, v, reminder) {
-    if (a.Op === 'pair') {
+    if (['pair', 'personal', 'personal-legacy'].includes(a.Op)) {
+      usePersonal = false
       if (a.Address) {
         try {
           const kind = a.Relay ? 'relay' : 'direct'
@@ -831,6 +991,11 @@ export function mountPairPanel(root, routes) {
       el('server').value = v.Managed ? '' : v.Address
     }
     notice({
+      display:message('已更新公开名称。', 'Public name updated.'),
+      personal:message('已发出免输码申请，请在对方电脑允许配对。', 'Request sent. Allow pairing on the other computer.'),
+      'personal-legacy':message('两台电脑已核对并保存配对，接单来源不变。', 'Both computers verified and paired. Your current Hub stays connected.'),
+      'approve-personal':message('已允许这台设备配对。', 'Pairing approved.'),
+      'confirm-personal':message('已保存到「我的 Hub」，接单来源不变。', 'Saved to My Hubs. Your current Hub stays connected.'),
       'show-tail':message('已保存同账号持续显示设置。', 'Saved ongoing visibility for your Tailscale account.'),
       'hide-tail':message('已停止在 Tailscale 上显示。已配对设备仍可连接。', 'No longer visible on Tailscale. Paired devices can still connect.'),
       approve:reminder ? message(`已允许，请在对方电脑输入 ${reminder} 确认保存。`, `Approved. Enter ${reminder} on the other computer to confirm and save.`) : message('已允许这台手机连接。请在手机上查看工作台。', 'Phone paired. Open the workspace on your phone.'),
@@ -864,17 +1029,19 @@ export function mountPairPanel(root, routes) {
       if (seq !== version) return
       if (a?.Op === 'check') requestedAt = Math.floor(Date.now() / 1000)
       if (a?.Op === 'paths' || a?.Op === 'invite') autoChanged = false
+      if (a) rememberNote(a, v)
       paint(v)
       el('offline').hidden = true
       if (a) completed(a, v, reminder)
     } catch (e) {
       if (seq !== version) return
       // A rejected code consumes the request. A failed connection can be retried.
-      if (a?.Op === 'approve' || a?.Op === 'confirm') {
+      if (['approve','confirm','approve-personal','confirm-personal','personal-legacy'].includes(a?.Op)) {
         const fresh = await readPanel().catch(() => null)
         if (fresh && seq === version) paint(fresh)
       }
       if (seq !== version) return
+      if (a?.Op === 'personal' || a?.Op === 'personal-legacy') el('useCode').focus({preventScroll:true})
       const reason = e instanceof TypeError ? ui('无法连接本机服务。请确认工作台正在运行。', 'Local service unavailable. Check that the workspace is running.') : e.message
       if (a) notice(reason, true)
       else {

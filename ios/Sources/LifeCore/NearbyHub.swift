@@ -7,6 +7,21 @@ public struct NearbyHub: Identifiable, Sendable, Equatable {
     let name: String
     public let origin: URL
     public let path: Link
+    public let display: String
+    let pin: String?
+    public var title: String { display.isEmpty ? "电脑 " + String(origin.absoluteString.dropFirst(8)) : display }
+    public var noteKey: String { pin ?? name }
+    public var personal: Bool { path == .tailscale && pin != nil }
+    public static func clean(_ text: String) -> String {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.unicodeScalars.count <= 48, value.unicodeScalars.allSatisfy({
+            switch $0.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return false
+            default: return $0.value != 0xfffd
+            }
+        }) else { return "" }
+        return value
+    }
     public var label: String { String(name.dropFirst(5).prefix(6)).uppercased() }
     public var id: String { name + "@" + origin.absoluteString }
     static let service = "_moki-hub._tcp."
@@ -17,10 +32,13 @@ public struct NearbyHub: Identifiable, Sendable, Equatable {
             name.utf8.dropFirst(5).allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    init?(name: String, host: String, port: Int, path: Link) {
+    init?(name: String, host: String, port: Int, path: Link, display: String = "", pin: String? = nil) {
         let address = "https://\(host):\(port)"
         guard Self.validName(name), path != .relay, Routes.direct(address) == path,
               let origin = URL(string: address) else { return nil }
+        if let pin, path != .tailscale || !isHexKey(pin) { return nil }
+        self.display = Self.clean(display)
+        self.pin = pin
         self.name = name
         self.origin = origin
         self.path = path
@@ -31,10 +49,15 @@ public struct NearbyHub: Identifiable, Sendable, Equatable {
     }
 
     static func tail(_ bytes: Data, host: String) -> NearbyHub? {
-        guard bytes.count == 41, let str = String(data: bytes, encoding: .ascii) else { return nil }
-        let fields = str.components(separatedBy: " ")
-        guard fields.count == 3, fields[0] == "MOKI1", let port = Int(fields[2]) else { return nil }
-        return NearbyHub(name: fields[1], host: host, port: port, path: .tailscale)
+        guard bytes.count <= 300, let str = String(data: bytes, encoding: .utf8) else { return nil }
+        let fields = str.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: false)
+        let personal = fields.count == 5 && fields[0] == "MOKI2"
+        guard personal || (fields.count == 3 && fields[0] == "MOKI1"),
+              fields[2].utf8.count == 5, let port = Int(fields[2]) else { return nil }
+        let display = personal ? String(fields[4]) : ""
+        if personal && (display.isEmpty || clean(display) != display) { return nil }
+        return NearbyHub(name: String(fields[1]), host: host, port: port, path: .tailscale,
+                         display: display, pin: personal ? String(fields[3]) : nil)
     }
 }
 
@@ -101,9 +124,17 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
     }
 
     private func add(_ item: NearbyHub) {
-        guard rows.count < 32 || rows.contains(item) else { return }
-        if item.path == .tailscale { lastSeen[item.id] = ProcessInfo.processInfo.systemUptime }
-        if !rows.contains(item) { rows.append(item); rows.sort { $0.id < $1.id } }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let index = rows.firstIndex(where: { $0.id == item.id }) {
+            // MOKI1 neither erases a current pin nor renews its expiry.
+            if rows[index].personal && !item.personal && now - (lastSeen[item.id] ?? 0) < 10 { return }
+            if rows[index] != item { rows[index] = item }
+        } else {
+            guard rows.count < 32 else { return }
+            rows.append(item)
+            rows.sort { $0.id < $1.id }
+        }
+        if item.path == .tailscale { lastSeen[item.id] = now }
     }
 
     public func netServiceBrowser(_ sender: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
@@ -129,10 +160,12 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
 
     public func netServiceDidResolveAddress(_ sender: NetService) {
         guard services[sender.name] === sender else { return }
+        let display = sender.txtRecordData().flatMap { NetService.dictionary(fromTXTRecord: $0)["name"] }
+            .flatMap { String(data: $0, encoding: .utf8) } ?? ""
         for data in sender.addresses ?? [] where data.count >= MemoryLayout<sockaddr_in>.size {
             let addr = data.withUnsafeBytes { $0.loadUnaligned(as: sockaddr_in.self) }
             guard addr.sin_family == AF_INET else { continue }
-            if let item = NearbyHub(name: sender.name, host: ipString(addr.sin_addr), port: sender.port, path: .lan) {
+            if let item = NearbyHub(name: sender.name, host: ipString(addr.sin_addr), port: sender.port, path: .lan, display: display) {
                 add(item)
                 return
             }
@@ -166,13 +199,13 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
             source.setEventHandler { [weak self] in
                 var peer = sockaddr_in()
                 var size = socklen_t(MemoryLayout<sockaddr_in>.size)
-                var data = [UInt8](repeating: 0, count: 64)
+                var data = [UInt8](repeating: 0, count: 301)
                 let length = withUnsafeMutablePointer(to: &peer) {
                     $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                        recvfrom(fd, &data, 64, MSG_DONTWAIT, $0, &size)
+                        recvfrom(fd, &data, 301, MSG_DONTWAIT, $0, &size)
                     }
                 }
-                guard length == 41, let item = NearbyHub.tail(Data(data.prefix(length)), host: ipString(peer.sin_addr)) else { return }
+                guard length > 0, length <= 300, let item = NearbyHub.tail(Data(data.prefix(length)), host: ipString(peer.sin_addr)) else { return }
                 self?.add(item)
             }
             listener = source

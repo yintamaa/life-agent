@@ -68,7 +68,7 @@ public actor Enrollment {
 
     public func begin() async throws -> (digits: String, name: String) {
         guard !cancelled, key.isEmpty else { throw PhoneError.cancelled }
-        let reply = try await exchange("pair")
+        let reply = try await exchange(invite.personal ? "personal" : "pair")
         guard reply.State == "pending", let nonce = reply.Key, !nonce.isEmpty, let pin = await client.pin else { throw PhoneError.malformed }
         key = nonce
         confirmedPin = pin
@@ -77,7 +77,7 @@ public actor Enrollment {
         if invite.code.count == 9 && invite.pin == nil { reconnect(pin) }
         name = String((reply.Name ?? "").prefix(80))
         if cancelled { await cancel(); throw PhoneError.cancelled }
-        return (Invite.digits(pin: pin, id: id, key: key), name)
+        return (invite.personal ? "" : Invite.digits(pin: pin, id: id, key: key), name)
     }
 
     private func reconnect(_ pin: String) {

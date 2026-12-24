@@ -25,6 +25,27 @@ final class NearbyTests: XCTestCase {
         XCTAssertFalse(other.accepts(code))
     }
 
+    func testOnlyDirectedPinsCanSelectPersonalPairing() throws {
+        let id = "moki-abcdef123456abcdef123456"
+        let pin = String(repeating: "a", count: 64)
+        let msg = "MOKI2 \(id) 32167 \(pin) 书房 Mac mini"
+        let item = try XCTUnwrap(NearbyHub.tail(Data(msg.utf8), host: "100.64.12.1"))
+        XCTAssertEqual(item.display, "书房 Mac mini")
+        XCTAssertEqual(item.noteKey, pin)
+        let invite = try XCTUnwrap(Invite(personal: item))
+        XCTAssertTrue(invite.personal)
+        XCTAssertEqual(invite.pin, pin)
+        XCTAssertEqual(invite.routes, Routes(tailscale: item.origin.absoluteString))
+        XCTAssertThrowsError(try Invite(msg))
+        let legacy = try XCTUnwrap(NearbyHub.tail(Data("MOKI1 \(id) 32167".utf8), host: "100.64.12.1"))
+        XCTAssertNil(Invite(personal: legacy))
+        XCTAssertNil(NearbyHub.tail(Data(msg.utf8), host: "192.168.1.3"))
+        XCTAssertNil(NearbyHub(name: id, host: "192.168.1.3", port: 32167, path: .lan, pin: pin))
+        for invalid in [msg + "\n", msg + "\u{202e}", msg.replacingOccurrences(of: pin, with: "bad"), msg + String(repeating: "a", count: 48)] {
+            XCTAssertNil(NearbyHub.tail(Data(invalid.utf8), host: "100.64.12.1"))
+        }
+    }
+
     func testPublicLabelsCannotBecomeTrustedInvites() throws {
         let id = "moki-abcdef123456abcdef123456"
         let lan = try XCTUnwrap(NearbyHub(name: id, host: "192.168.1.8", port: 32160, path: .lan))

@@ -43,6 +43,17 @@ public struct Invite: Equatable, Sendable {
     }
     public static let relayPrefix = "life-agent:pair:3:"
 
+    // Only a pinned, directed announcement can select this operation.
+    // Pasted input, QR codes and LAN records never select it.
+    public var personal: Bool { NearbyHub.validName(code) && pin != nil && Routes.direct(origin.absoluteString) == .tailscale }
+    public init?(personal row: NearbyHub) {
+        guard row.personal, let pin = row.pin, isHexKey(pin) else { return nil }
+        code = row.name
+        origin = row.origin
+        advertised = nil
+        self.pin = pin
+    }
+
     public static func matchCode(_ text: String) -> String? {
         let digits = text.trimmingCharacters(in: .whitespacesAndNewlines).filter { $0 != " " && $0 != "-" }
         return digits.utf8.count == 9 && digits.utf8.allSatisfy { (48...57).contains($0) } ? digits : nil

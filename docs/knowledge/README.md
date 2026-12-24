@@ -10,7 +10,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 最近整理：2026-12-24
 
-[局域网发现](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-24 核对）。先更新每台电脑的 Hub，再用 Android 0.6.5 或 iOS 0.4.3 及以上版本。启用局域网直连的 Hub 默认可见，无需生成配对码。手机点「连接」选目标后才输入 12 位码。列表为空先看电脑「设备配对」的局域网标记和本地网络权限。协议入口见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
+[发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-24 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。同账号个人设备可在持续显示的 Tailscale 直连上[免输码申请](../pairing.md#首次免输码配对)。电脑工作台、Android 0.6.6 和 iOS 0.4.4 支持名称、备注和明确确认。列表为空先检查线路、显示开关和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
 
 [Android 默认发布](../../AGENTS.md#实现任务的完成标准)（[TASK-146](../../tasks/context/TASK-146.md)，2026-12-24 核对）。手机检查更新读取 GitHub Releases。合并主线后由交付负责人按[发布步骤](../android.md#发布-android-安装包)推送版本标签，触发 [Android APK](../../.github/workflows/android-release.yml)，成功后 [Downloads](../../.github/workflows/downloads.yml) 刷新官网。排查版本滞后时依次核对正式附件、更新接口和下载页。
 

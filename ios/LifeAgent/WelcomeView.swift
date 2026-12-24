@@ -15,6 +15,11 @@ struct WelcomeView: View {
     @StateObject private var discovery = HubDiscovery()
     @State private var manual = false
     @State private var selected: NearbyHub?
+    @State private var preferCode = false
+    @State private var requestingPersonal = false
+    @State private var editingNote = false
+    @State private var note = ""
+    @State private var notes = UserDefaults.standard.dictionary(forKey: "local-hub-notes") as? [String: String] ?? [:]
     @State private var entry = ""
     @State private var relay = ""
     @State private var custom = false
@@ -60,21 +65,29 @@ struct WelcomeView: View {
                             manualEntry
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
-                            Text("同一局域网的 Hub 会自动出现。选择要连接的电脑，再输入配对码。").lineSpacing(3)
+                            Text("选择附近的电脑。同账号 Tailscale 设备可申请免输码配对。").lineSpacing(3)
                             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
                             VStack(spacing: 6) {
                                 if discovery.rows.isEmpty { Text(discovery.hint).font(.footnote) }
                                 ForEach(discovery.rows) { row in
-                                    action("连接 · 小刺 \(row.label) · \(row.path.rawValue)") {
+                                    Button {
                                         selected = row
+                                        preferCode = false
                                         entry = ""
                                         retry = nil
                                         error = ""
                                         manualHint = false
                                         manual = true
-                                    }
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            Text(hubTitle(row)).font(.system(size: 17, weight: .semibold))
+                                            Text(routeLabel(row)).font(.system(size: 14))
+                                        }
+                                        .padding(8).frame(maxWidth: .infinity, minHeight: 54)
+                                        .foregroundStyle(ink).background(soft, in: RoundedRectangle(cornerRadius: 16))
+                                    }.buttonStyle(.plain)
                                 }
                                 action("刷新附近的 Hub", plain: true) { discovery.start() }
                             }
@@ -109,14 +122,63 @@ struct WelcomeView: View {
         .onDisappear { if !scanning { stop() } }
     }
 
+    private func hubTitle(_ row: NearbyHub) -> String { notes[row.noteKey] ?? row.title }
+
+    private func routeLabel(_ row: NearbyHub) -> String {
+        let duplicate = discovery.rows.contains { $0.id != row.id && hubTitle($0) == hubTitle(row) }
+        let suffix = duplicate ? " · " + String(row.origin.absoluteString.dropFirst(8)) : ""
+        return row.path.rawValue + (row.personal ? " · 申请免输码" : " · 配对") + suffix
+    }
+
     @ViewBuilder private var manualEntry: some View {
         if let selected {
-            title("连接小刺 \(selected.label)", size: 25)
-            Text("\(selected.path.rawValue) · \(selected.origin.absoluteString.dropFirst(8))").font(.footnote)
-            Text("在这台电脑的「设备配对」中生成配对码，输入 \(selected.path.rawValue) 的 12 位直连码。")
+            title("连接 " + hubTitle(selected), size: 25)
+            Text("\(selected.path.rawValue) · \(selected.origin.absoluteString.dropFirst(8)) · 标记 \(selected.label)").font(.footnote)
+            if hubTitle(selected) != selected.title { Text(selected.title).font(.footnote) }
+            action("本机备注", plain: true) {
+                note = notes[selected.noteKey] ?? ""
+                editingNote = true
+            }
+            .alert("本机备注", isPresented: $editingNote) {
+                TextField("本机备注", text: $note)
+                Button("取消", role: .cancel) {}
+                Button("保存") {
+                    let name = NearbyHub.clean(note)
+                    if name.isEmpty && !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        error = "请使用 48 个字以内的单行备注。"
+                    } else {
+                        notes[selected.noteKey] = name.isEmpty ? nil : name
+                        UserDefaults.standard.set(notes, forKey: "local-hub-notes")
+                        error = ""
+                    }
+                }
+            } message: {
+                Text(selected.personal ? "仅保存在本机，留空可清除。" : "仅保存在本机，临时标记变化后请重新备注。")
+            }
         } else {
             title("输入配对码", size: 25)
             Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")
+        }
+        if let selected, let invite = Invite(personal: selected), !preferCode {
+            Text("电脑会核实同一 Tailscale 账号。请只在自己的电脑上允许配对，允许后手机可查看消息和会话、派发任务并审批，不含管理权限。")
+            if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
+            feedback
+            action("确认申请免输码配对", primary: true) { start(invite) }
+            action("改用配对码") { preferCode = true; error = "" }
+        } else {
+            codeEntry
+        }
+        action(selected == nil ? "返回" : "返回选择 Hub", plain: true) {
+            if selected != nil { entry = "" }
+            selected = nil
+            manual = false
+            error = ""
+        }
+    }
+
+    @ViewBuilder private var codeEntry: some View {
+        if let selected {
+            Text("在这台电脑的「设备配对」中生成配对码，输入 \(selected.path.rawValue) 的 12 位直连码。")
         }
         if manualHint { Text("无需相机权限，直接输入电脑显示的配对码即可。").font(.footnote) }
         let envelope = selected == nil && entry.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Invite.relayPrefix)
@@ -175,12 +237,7 @@ struct WelcomeView: View {
         }
         feedback
         action("请求配对", primary: true) { submit(entry) }
-        action(selected == nil ? "返回" : "返回选择 Hub", plain: true) {
-            if selected != nil { entry = "" }
-            selected = nil
-            manual = false
-            error = ""
-        }
+
     }
 
     @ViewBuilder private var feedback: some View {
@@ -189,14 +246,19 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var confirmation: some View {
-        title(digits.isEmpty ? "正在连接电脑…" : "在电脑上确认", size: 25)
-        if digits.isEmpty { ProgressView() }
+        let loading = digits.isEmpty && !requestingPersonal
+        title(loading ? "正在连接电脑…" : "在电脑上确认", size: 25)
+        if loading { ProgressView() }
         else {
             Text([name, link?.rawValue ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote)
-            Text("在自己的电脑上输入下方数字，点「允许配对」。")
-            Text(String(digits.prefix(4)) + "  " + String(digits.suffix(4)))
-                .font(.system(size: 32, weight: .bold, design: .monospaced)).foregroundStyle(ink)
-                .accessibilityLabel(digits.map(String.init).joined(separator: " ")).privacySensitive()
+            if requestingPersonal {
+                Text("无需输码。请到这台电脑的「设备配对」核对手机名称，点「允许配对」。")
+            } else {
+                Text("在自己的电脑上输入下方数字，点「允许配对」。")
+                Text(String(digits.prefix(4)) + "  " + String(digits.suffix(4)))
+                    .font(.system(size: 32, weight: .bold, design: .monospaced)).foregroundStyle(ink)
+                    .accessibilityLabel(digits.map(String.init).joined(separator: " ")).privacySensitive()
+            }
             HStack {
                 Text("剩余")
                 Text(timerInterval: deadline.addingTimeInterval(-120)...deadline, countsDown: true, showsHours: false)
@@ -226,6 +288,7 @@ struct WelcomeView: View {
         if let current = attempt { Task { await current.cancel() } }
         attempt = nil
         digits = ""
+        requestingPersonal = false
         name = ""
         link = nil
         reconnecting = false
@@ -271,6 +334,7 @@ struct WelcomeView: View {
                     let seconds = await request.remaining
                     let route = await request.selected
                     guard !Task.isCancelled, attempt === request else { return }
+                    requestingPersonal = invite.personal
                     digits = code.digits
                     name = code.name
                     link = route
@@ -298,7 +362,9 @@ struct WelcomeView: View {
                 } catch {
                     guard !Task.isCancelled, attempt === request else { return }
                     let failure = error as? PhoneError ?? .network
-                    if failure == .network {
+                    if invite.personal && [PhoneError.network, .identity, .expired].contains(failure) {
+                        self.error = "电脑未能核实同账号设备。请检查 Tailscale，重新选择或改用配对码。"
+                    } else if failure == .network {
                         if !manual { retry = invite }
                         self.error = invite.code.count == 9 ?
                             "未连上电脑。请确认电脑的中继在线、邀请未过期，再试一次。" :

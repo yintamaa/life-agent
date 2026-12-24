@@ -237,8 +237,18 @@ details > div { padding:8px 0 20px 31px; }
   #paths button { padding-inline:10px; }
 }
 #found,#selection,#discovery { margin:10px 0; }
-#found .row { padding:8px 0; border-bottom:1px solid var(--line); gap:8px; }
+#found .row { padding:14px 0; border-bottom:1px solid var(--line); gap:8px; }
 #found button,#rescan,#toggleDiscovery,#unselect { min-height:44px; }
+.discoveryRow .peer { align-items:flex-start; flex-basis:192px; }
+.discoveryRow .peer>div { min-width:0; flex:1; }
+.discoveryRow b { font-size:18px; line-height:1.35; overflow-wrap:anywhere; }
+.discoveryRow summary,#nameOptions summary { min-height:40px; width:max-content; color:var(--sub); font-size:13px; }
+.discoveryRow>button { margin-left:auto; align-self:flex-start; }
+.discoveryRow small { word-break:break-word; }
+.noteForm,#displayForm { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; margin:10px 0; }
+.noteForm label,#displayForm label { flex:1 1 140px; min-width:0; margin:0; }
+#personalChoice { border:1px solid var(--line); background:var(--hero); padding:14px; border-radius:12px; margin-bottom:10px; }
+#personalChoice p { margin:0 0 12px; color:var(--text); }
 #marker { color:var(--accent); font-size:19px; letter-spacing:.04em; }
 #discovery small { display:block; margin:6px 0; }
 #node h3 { font-size:16px; margin:0; }

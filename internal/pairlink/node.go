@@ -125,7 +125,7 @@ func (n *Node) view() View {
 	n.Lock()
 	defer n.Unlock()
 	n.prune()
-	v := View{Role: "node", DefaultRelay: n.defaultAddress, Name: n.cfg.Name, ShortID: n.id.ID[:10], Active: n.data.Active, Status: "未连接"}
+	v := View{Role: "node", PersonalNode: true, DefaultRelay: n.defaultAddress, Name: n.cfg.Name, ShortID: n.id.ID[:10], Active: n.data.Active, Status: "未连接"}
 	if n.browser != nil {
 		v.Nearby = n.browser.list.Live(time.Now())
 	}
@@ -149,12 +149,26 @@ func (n *Node) view() View {
 		v.Peers = append(v.Peers, p)
 	}
 	for _, q := range n.pending {
-		q.Verify = q.Verify[6:]
+		if q.Personal == "" {
+			q.Verify = q.Verify[6:]
+		}
 		v.Requests = append(v.Requests, q)
 	}
 	return v
 }
 func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.Channel, hello, error) {
+	return n.openChannel(ctx, p, op, code, nil)
+}
+
+type personalSelection struct {
+	row     pairing.Nearby
+	binding personalBinding
+}
+
+func (n *Node) openChannel(ctx context.Context, p Peer, op, code string, selection *personalSelection) (*pairing.Channel, hello, error) {
+	if (op == "personal") != (selection != nil) {
+		return nil, hello{}, errPersonal
+	}
 	route, path := "", "/link/direct"
 	if p.Relay {
 		route = p.ID
@@ -174,11 +188,21 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 	raw.SetDeadline(time.Now().Add(10 * time.Second))
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
 	defer stop()
+	if selection != nil {
+		selection.binding, err = n.personalTarget(raw.Conn, selection.row)
+		if err != nil {
+			raw.Close()
+			return nil, hello{}, err
+		}
+	}
 	ch, err := n.id.Connect(ctx, raw, false, p.ID)
 	// Never send a request to this computer's own Hub, even when its
 	// public display name differs from the name of the embedded node.
 	if err == nil && ch.Peer == n.self {
 		err = errors.New("此码属于本机，请输入另一台电脑的配对码")
+	}
+	if err == nil && selection != nil && n.data.Peers[ch.Peer].ID != "" {
+		err = errors.New("这台设备已经配对，请查看已保存的设备")
 	}
 	if err == nil {
 		err = send(ch, hello{Op: op, Name: n.cfg.Name, Code: code})
@@ -234,6 +258,29 @@ func (n *Node) act(a Action) error {
 		return nil
 	case "nearby":
 		return errors.New("请刷新页面，选择 Hub 后输入配对码")
+	case "personal":
+		if n.browser == nil || len(n.pending) != 0 || a.Device == "" || a.Pin == "" || a.Manage || a.Relay || a.Code != "" || a.Address != "" {
+			return errPersonal
+		}
+		for _, row := range n.browser.list.Live(time.Now()) {
+			if row.Path != pairing.Tailscale || row.ID != a.ID || row.Address != a.Target || row.Pin != a.Pin {
+				continue
+			}
+			row.Device = a.Device
+			selection := &personalSelection{row: row}
+			p := Peer{Address: row.Address, LAN: true, Path: pairing.Tailscale}
+			ch, _, err := n.openChannel(n.ctx, p, "personal", row.ID, selection)
+			if err != nil {
+				return err
+			}
+			defer ch.Close()
+			p.ID, p.Name = ch.Peer, selection.binding.device.Name
+			q := n.request(p, "")
+			q.Personal, q.binding = p.Name, selection.binding
+			n.pending[q.Key] = q
+			return nil
+		}
+		return errPersonal
 	case "pair":
 		raw := strings.TrimSpace(a.Code)
 		code := strings.NewReplacer(" ", "", "-", "").Replace(raw)
@@ -287,16 +334,23 @@ func (n *Node) act(a Action) error {
 	case "deny":
 		delete(n.pending, a.ID)
 		return nil
-	case "confirm":
+	case "confirm", "confirm-personal":
 		q, ok := n.pending[a.ID]
 		if !ok {
 			return errors.New("配对已过期，请重新发起")
 		}
-		if q.Verify[:6] != a.Code {
+		if q.Personal != "" || a.Op == "confirm-personal" {
+			if a.Op != "confirm-personal" || q.Personal == "" || a.Code != "" || a.Manage || !q.binding.valid(n.ctx, n.lookup) {
+				return errPersonal
+			}
+		} else if q.Verify[:6] != a.Code {
 			delete(n.pending, a.ID)
 			return errors.New("核对数字不一致，已取消配对")
 		}
 		paired, _, err := n.probeRoutes(n.ctx, q.Peer)
+		if q.Personal != "" && errors.Is(err, pairing.ErrRevoked) {
+			return errors.New("对方还未允许配对。请在目标电脑确认后重试，已拒绝时请取消并重新申请")
+		}
 		if err != nil {
 			return err
 		}

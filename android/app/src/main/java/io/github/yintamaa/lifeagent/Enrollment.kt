@@ -40,8 +40,8 @@ internal class HubTrust(private val expected: String) : X509TrustManager {
         }
 }
 
-/** Only the digest leaves the phone until the owner types the confirmation
- * digits on the computer. The App retains its own revocable credential. */
+/** Only the digest leaves the phone until the owner confirms on the
+ * computer. The App retains its own revocable credential. */
 internal class Enrollment(private val invite: Invite, private val deviceName: String) {
     private val trust = HubTrust(invite.pin)
     private val secret = ByteArray(32).apply { SecureRandom().nextBytes(this) }
@@ -100,7 +100,8 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
             c.setFixedLengthStreamingMode(bytes.size)
             c.outputStream.use { it.write(bytes) }
             when (c.responseCode) {
-                403 -> throw PairError("配对码错误或已过期，请在电脑重新生成。")
+                403 -> throw PairError(if (invite.personal) "电脑未能核实同账号设备。请检查 Tailscale，重新选择或改用配对码。"
+                    else "配对码错误或已过期，请在电脑重新生成。")
                 429 -> throw PairError("尝试过于频繁，请稍后重试。")
                 200 -> return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
                 else -> throw PairError("请确认电脑使用支持配对的新版工作台。")
@@ -111,13 +112,13 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
     }
 
     fun begin(): String {
-        val r = request("pair")
+        val r = request(if (invite.personal) "personal" else "pair")
         key = r.getString("Key")
         name = r.getString("Name").take(80)
         check(trust.pin.isNotEmpty() && key.isNotEmpty() && r.getString("State") == "pending")
         remaining = r.optInt("Remaining", 120).coerceIn(1, 120)
         if (invite.code.length == 9 && invite.pin.isEmpty()) resetRoute()
-        return Invite.digits(trust.pin, id, key)
+        return if (invite.personal) "" else Invite.digits(trust.pin, id, key)
     }
 
     private fun resetRoute() {
@@ -136,7 +137,8 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
             when (reply.getString("State")) {
                 "pending" -> return null
                 "approved" -> { approved = true; resetRoute() }
-                else -> throw PairError("电脑已取消或配对已过期，请重新生成配对码。")
+                else -> throw PairError(if (invite.personal) "电脑已取消或配对已过期，请重新申请。"
+                    else "电脑已取消或配对已过期，请重新生成配对码。")
             }
         }
         val h = Hub(invite.origin, secret, 0, trust.pin, name, invite.routes)

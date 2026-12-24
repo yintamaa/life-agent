@@ -6,7 +6,12 @@ import java.util.Base64
 import org.json.JSONObject
 
 /** Wire-compatible with pkg/pairing.Invite. A locator is never an access token. */
-data class Invite(val code: String, val origin: String, val pin: String, val routes: Routes = Routes.single(origin)) {
+data class Invite(val code: String, val origin: String, val pin: String, val routes: Routes = Routes.single(origin),
+                  val personal: Boolean = false) {
+    init {
+        if (personal) require(Routes.direct(origin) == Link.TAILSCALE && routes == Routes(tailscale = origin) &&
+            code.matches(Regex("moki-[0-9a-f]{24}")) && pin.matches(Regex("[a-f0-9]{64}")))
+    }
     val relayKey: String get() = if (pin.isEmpty() && code.length == 9) digest(("life-agent:phone:" + code).toByteArray()) else pin
     companion object {
         private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

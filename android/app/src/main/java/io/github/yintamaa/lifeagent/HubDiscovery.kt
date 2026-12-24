@@ -57,15 +57,24 @@ internal class HubDiscovery(context: Context, val changed: (List<NearbyHub>, Str
         } ?: return
         DatagramSocket(InetSocketAddress(addr, NearbyHub.PORT)).use { udp ->
             socket = udp
-            val data = ByteArray(64)
+            val data = ByteArray(301)
             while (!closed) {
                 val packet = DatagramPacket(data, data.size)
                 udp.receive(packet)
-                val row = NearbyHub.tail(String(data, 0, packet.length, Charsets.US_ASCII),
+                if (packet.length > 300) continue
+                val row = NearbyHub.tail(String(data, 0, packet.length, Charsets.UTF_8),
                     packet.address.hostAddress ?: continue) ?: continue
                 ui.post {
-                    if (closed || (found.size >= 32 && row !in found)) return@post
-                    val first = found.put(row, SystemClock.elapsedRealtime()) == null
+                    if (closed) return@post
+                    val previous = found.keys.find { it.id == row.id && it.origin == row.origin }
+                    if (previous == null && found.size >= 32) return@post
+                    val now = SystemClock.elapsedRealtime()
+                    if (previous != null && previous != row) {
+                        // MOKI1 cannot erase a current pin or renew its expiry.
+                        if (previous.pin.isNotEmpty() && row.pin.isEmpty() && now - found.getValue(previous) < 10_000) return@post
+                        found.remove(previous)
+                    }
+                    val first = found.put(row, now) == null
                     if (first) { render(); expire(row) }
                 }
             }
@@ -121,7 +130,8 @@ internal class HubDiscovery(context: Context, val changed: (List<NearbyHub>, Str
                         val host = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses.firstOrNull { it is Inet4Address }
                             else info.host
                         host?.hostAddress?.let { address ->
-                            NearbyHub.from(item.serviceName, address, info.port, Link.LAN)?.let {
+                            val name = info.attributes["name"]?.toString(Charsets.UTF_8).orEmpty()
+                            NearbyHub.from(item.serviceName, address, info.port, Link.LAN, name)?.let {
                                 found[it] = SystemClock.elapsedRealtime()
                                 render()
                             }

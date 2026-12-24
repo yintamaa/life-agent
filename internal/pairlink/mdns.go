@@ -21,7 +21,11 @@ var group = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 
 // All records fit in one packet. Omit machine and account names, long-lived
 // identifiers, the real pairing code and other interface addresses.
-func announcement(id string, ap netip.AddrPort, ttl uint32) ([]byte, error) {
+func announcement(id string, ap netip.AddrPort, ttl uint32, display string) ([]byte, error) {
+	txt := []string{"v=1", "ip=" + ap.Addr().String()}
+	if label := pairing.DisplayName(display); label != "" {
+		txt = append(txt, "name="+label)
+	}
 	service := dnsmessage.MustNewName(serviceName)
 	instance := dnsmessage.MustNewName(id + "." + serviceName)
 	host := dnsmessage.MustNewName(id + ".local.")
@@ -34,7 +38,7 @@ func announcement(id string, ap netip.AddrPort, ttl uint32) ([]byte, error) {
 		Answers: []dnsmessage.Resource{
 			{Header: ptr, Body: &dnsmessage.PTRResource{PTR: instance}},
 			{Header: header(instance), Body: &dnsmessage.SRVResource{Target: host, Port: ap.Port()}},
-			{Header: header(instance), Body: &dnsmessage.TXTResource{TXT: []string{"v=1", "ip=" + ap.Addr().String()}}},
+			{Header: header(instance), Body: &dnsmessage.TXTResource{TXT: txt}},
 			{Header: header(host), Body: &dnsmessage.AResource{A: ap.Addr().As4()}},
 		}}
 	return msg.Pack()
@@ -45,7 +49,18 @@ func readAnnouncements(data []byte, from netip.Addr, report func(pairing.Nearby,
 	if len(data) > 1500 || msg.Unpack(data) != nil || !msg.Response || !msg.Authoritative {
 		return
 	}
-	for _, r := range append(msg.Answers, msg.Additionals...) {
+	records := append(msg.Answers, msg.Additionals...)
+	labels := map[dnsmessage.Name]string{}
+	for _, r := range records {
+		if txt, ok := r.Body.(*dnsmessage.TXTResource); ok {
+			for _, field := range txt.TXT {
+				if value, ok := strings.CutPrefix(field, "name="); ok {
+					labels[r.Header.Name] = pairing.DisplayName(value)
+				}
+			}
+		}
+	}
+	for _, r := range records {
 		srv, ok := r.Body.(*dnsmessage.SRVResource)
 		if !ok {
 			continue
@@ -56,6 +71,7 @@ func readAnnouncements(data []byte, from netip.Addr, report func(pairing.Nearby,
 		}
 		n, ok := pairing.Candidate(id, netip.AddrPortFrom(from, srv.Port), pairing.LAN)
 		if ok {
+			n.Display = labels[r.Header.Name]
 			report(n, r.Header.TTL == 0)
 		}
 	}
@@ -125,13 +141,16 @@ func queryServices(ctx context.Context, conn *net.UDPConn) {
 // Re-announce with a short TTL so a late joiner (including a phone) sees
 // the service without needing a cache or a directory. A goodbye revokes
 // the cached record. Hub authorization independently enforces expiry.
-func advertiseLAN(ctx context.Context, id string, ap netip.AddrPort) error {
+func advertiseLAN(ctx context.Context, id string, ap netip.AddrPort, display string) error {
 	iface := localLANs()[ap.Addr()]
 	if iface == nil {
 		return net.ErrClosed
 	}
 	if goruntime.GOOS == "darwin" {
 		cmd := exec.CommandContext(ctx, "/usr/bin/dns-sd", "-i", iface.Name, "-P", id, pairing.ServiceType, "local.", strconv.Itoa(int(ap.Port())), id+".local.", ap.Addr().String(), "v=1", "ip="+ap.Addr().String())
+		if label := pairing.DisplayName(display); label != "" {
+			cmd.Args = append(cmd.Args, "name="+label)
+		}
 		return cmd.Run()
 	}
 	conn, err := multicast(iface)
@@ -139,11 +158,11 @@ func advertiseLAN(ctx context.Context, id string, ap netip.AddrPort) error {
 		return err
 	}
 	defer conn.Close()
-	packet, err := announcement(id, ap, uint32(pairing.BeaconAge/time.Second))
+	packet, err := announcement(id, ap, uint32(pairing.BeaconAge/time.Second), display)
 	if err != nil {
 		return err
 	}
-	goodbye, _ := announcement(id, ap, 0)
+	goodbye, _ := announcement(id, ap, 0, display)
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {

@@ -213,7 +213,7 @@ adb("install", signed_apk(previous or current) if current else "android/app/buil
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
 before = find("刷新附近的 Hub", bounds=True)
-state = find(("暂未发现可加入的 Hub", "无法查找局域网设备", "连接 · 小刺", "申请加入 · 小刺"), match="contains")
+state = find(("暂未发现可加入的 Hub", "无法查找局域网设备", "连接 · 小刺", "申请加入 · 小刺", "局域网 · 配对", "Tailscale · 配对", "Tailscale · 申请免输码"), match="contains")
 if state == "暂未发现可加入的 Hub" and find("刷新附近的 Hub", bounds=True) != before:
     raise RuntimeError("The empty discovery status moved the refresh button")
 find("检查更新 · ", tap=True, match="contains")

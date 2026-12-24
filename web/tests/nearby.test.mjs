@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchesNearbyCode } from "../../pkg/pairpanel/panel.js";
+import { matchesNearbyCode, personalMethod, samePersonalHub } from "../../pkg/pairpanel/panel.js";
 
 test("a selected Hub accepts only its own direct pairing code and port", () => {
   const lan = "https://192.168.1.8:32160";
@@ -19,4 +19,22 @@ test("ongoing Tailscale visibility does not authorize a label, a LAN code, or an
   assert.equal(matchesNearbyCode("G008803NQK8N", origin), false);
   assert.equal(matchesNearbyCode(code, origin), true);
   assert.equal(matchesNearbyCode(code, "https://100.64.12.2:32167"), false);
+});
+
+test("a personal Hub requires a local method and the same fresh target", () => {
+  const row = { ID: "key", Address: "https://100.64.12.1:32167", Path: "tailscale",
+    Display: "书房", Machine: "Mac", Device: "a".repeat(64), Pin: "1".repeat(64), Method: "personal" };
+  assert.ok(personalMethod(row) && samePersonalHub({ ...row }, row));
+  assert.equal(samePersonalHub(row, null), false);
+  for (const [key, value] of Object.entries({ ID: "new", Address: row.Address + "0", Path: "lan",
+    Display: "another", Machine: "laptop", Device: "b".repeat(64), Pin: "2".repeat(64), Method: "personal-legacy" })) {
+    assert.equal(samePersonalHub({ ...row, [key]: value }, row), false, key);
+  }
+  for (const changed of [{ Method: "" }, { Device: "" }, { Path: "relay" }, { Path: "lan" },
+    { Pin: "" }, { Pin: "broken" }, { Method: "personal-legacy" }]) {
+    assert.equal(personalMethod({ ...row, ...changed }), false);
+  }
+  const legacy = { ...row, Method: "personal-legacy", Pin: undefined };
+  assert.ok(personalMethod(legacy));
+  assert.equal(samePersonalHub(legacy, row), false);
 });

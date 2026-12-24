@@ -26,6 +26,7 @@ typedef struct {
  uint32_t iface;
  int port, ready, count;
  char ip[INET_ADDRSTRLEN];
+ char display[193];
  MokiEvent events[64];
 } MokiService;
 
@@ -48,6 +49,8 @@ static void resolveResult(DNSServiceRef ref, DNSServiceFlags flags, uint32_t ifa
  const void *ip = TXTRecordGetValuePtr(len, txt, "ip", &size);
  if (!ip || size == 0 || size >= sizeof(s->ip) || memchr(ip, 0, size)) return;
  memcpy(s->ip, ip, size);
+ const void *display = TXTRecordGetValuePtr(len, txt, "name", &size);
+ if (display && size > 0 && size < sizeof(s->display) && !memchr(display, 0, size)) memcpy(s->display, display, size);
  s->port = ntohs(port);
  s->ready = 1;
 }
@@ -163,7 +166,9 @@ func resolveBonjour(ctx context.Context, id string, iface C.uint32_t) (pairing.N
 			if err != nil {
 				break
 			}
-			return pairing.Candidate(id, netip.AddrPortFrom(ip, uint16(s.port)), pairing.LAN)
+			row, ok := pairing.Candidate(id, netip.AddrPortFrom(ip, uint16(s.port)), pairing.LAN)
+			row.Display = pairing.DisplayName(C.GoString(&s.display[0]))
+			return row, ok
 		}
 	}
 	return pairing.Nearby{}, false

@@ -26,12 +26,15 @@ type Peer struct {
 	Online              bool `json:",omitempty"`
 }
 type Request struct {
+	Personal string `json:",omitempty"` // verified name shown only during confirmation
+	binding  personalBinding
 	Peer
 	Key, Verify string
 	Limited     bool `json:",omitempty"`
 	Until       time.Time
 }
 type book struct {
+	Display                       string `json:",omitempty"` // explicit public nickname, never the system hostname
 	TailAccount                   uint64 `json:",omitempty"` // explicit, local-only Tailscale visibility setting
 	Hidden                        bool   `json:",omitempty"` // local owner opted out of nearby discovery
 	Managed                       bool   `json:",omitempty"`
@@ -45,6 +48,7 @@ type book struct {
 	Peers                         map[string]Peer
 }
 type state struct {
+	lookup personalLookup
 	sync.Mutex
 	file           string
 	defaultAddress string
@@ -57,7 +61,7 @@ func open(dir, role string) (*state, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	s := &state{defaultAddress: defaultRelay(), file: filepath.Join(dir, role+"-pairing.json"), pending: map[string]Request{}}
+	s := &state{lookup: lookupPersonal, defaultAddress: defaultRelay(), file: filepath.Join(dir, role+"-pairing.json"), pending: map[string]Request{}}
 	b, err := os.ReadFile(s.file)
 	if os.IsNotExist(err) {
 		err = s.save(book{Seed: pairing.NewSeed(), Code: pairing.Code(), Peers: map[string]Peer{}})
@@ -112,6 +116,7 @@ func (s *state) request(p Peer, verify string) Request {
 }
 
 type Action struct {
+	Display, Device, Pin          string
 	Target                        string // selected private listener, never an override for a typed code
 	Discover                      bool
 	UseDefault                    bool
@@ -122,6 +127,7 @@ type Action struct {
 	Relay                         bool
 }
 type View struct {
+	PersonalNode                              bool             `json:",omitempty"`
 	Nearby                                    []pairing.Nearby `json:",omitempty"`
 	DefaultRelay                              string           `json:",omitempty"`
 	Managed                                   bool             `json:",omitempty"`
@@ -163,6 +169,7 @@ func management(c controller, workbench bool) http.HandlerFunc {
 		routes.IOSGuide = "https://github.com/yintamaa/moki-xiaoci/blob/main/docs/ios.md"
 	}
 	panel := pairpanel.Page(routes)
+	var labels deviceLabels
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -191,6 +198,9 @@ func management(c controller, workbench bool) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		v := c.view()
+		if !workbench && !v.Embedded {
+			labels.show(r.Context(), &v, nil)
+		}
 		if ids := r.Header.Values(ownBeaconHeader); !workbench && len(ids) != 0 {
 			v.Nearby = slices.DeleteFunc(v.Nearby, func(n pairing.Nearby) bool { return slices.Contains(ids, n.ID) })
 		}

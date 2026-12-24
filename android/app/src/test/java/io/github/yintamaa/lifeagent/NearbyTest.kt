@@ -23,6 +23,25 @@ class NearbyTest {
         assertFalse(NearbyHub.tail(packet, "100.64.12.2")!!.accepts(Invite.parse("H230173NQK8N")!!))
     }
 
+    @Test fun directedPinOnlyRequestsPersonalPairingOnOneVpnRoute() {
+        val id = "moki-abcdef123456abcdef123456"
+        val pin = "a".repeat(64)
+        val packet = "MOKI2 $id 32167 $pin 书房 Mac mini"
+        val item = NearbyHub.tail(packet, "100.64.12.1")!!
+        assertEquals("书房 Mac mini", item.display)
+        assertEquals(pin, item.noteKey)
+        val invite = item.personalInvite()!!
+        assertTrue(invite.personal)
+        assertEquals(pin, invite.pin)
+        assertEquals(Routes(tailscale = item.origin), invite.routes)
+        assertNull(Invite.parse(packet))
+        assertNull(NearbyHub.tail("MOKI1 $id 32167", "100.64.12.1")!!.personalInvite())
+        assertNull(NearbyHub.tail(packet, "192.168.1.3"))
+        assertNull(NearbyHub.restore(id, "https://192.168.1.3:32167", "name", pin))
+        for (bad in listOf(packet + "\n", packet + "\u202e", packet.replace(pin, "bad"), packet + "a".repeat(48)))
+            assertNull(NearbyHub.tail(bad, "100.64.12.1"))
+    }
+
     @Test fun onlyLocalTypedCandidatesCanRequestEnrollment() {
         val id = "moki-abcdef123456abcdef123456"
         val lan = NearbyHub.from(id, "192.168.1.8", 32160, Link.LAN)!!

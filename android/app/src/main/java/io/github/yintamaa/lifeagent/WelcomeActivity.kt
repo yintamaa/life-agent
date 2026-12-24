@@ -48,6 +48,9 @@ class WelcomeActivity : Activity() {
     private lateinit var nearby: LinearLayout
     private var manual = false
     private var selected: NearbyHub? = null
+    private var preferCode = false
+    private val notes by lazy { getSharedPreferences("local-hub-notes", MODE_PRIVATE) }
+    private fun hubTitle(row: NearbyHub) = notes.getString(row.noteKey, null)?.takeIf { it.isNotBlank() } ?: row.title
     private var entry = ""
     private var relay = ""
     private val defaultRelay = Routes.relayRoot(BuildConfig.DEFAULT_RELAY)
@@ -69,7 +72,9 @@ class WelcomeActivity : Activity() {
         manual = state?.getBoolean("manual") ?: false
         entry = state?.getString("entry") ?: ""
         if (state?.containsKey("discoveryId") == true) {
-            selected = NearbyHub.restore(state.getString("discoveryId").orEmpty(), state.getString("origin").orEmpty())
+            selected = NearbyHub.restore(state.getString("discoveryId").orEmpty(), state.getString("origin").orEmpty(),
+                state.getString("display").orEmpty(), state.getString("pin").orEmpty())
+            preferCode = state.getBoolean("preferCode")
             if (selected == null) { manual = false; entry = "" }
         }
         relay = state?.getString("relay") ?: ""
@@ -104,8 +109,12 @@ class WelcomeActivity : Activity() {
                 }, MATCH_PARENT, WRAP_CONTENT)
             }
             rows.forEach { row ->
-                action("连接 · 小刺 ${row.label} · ${row.path.title}", parent = nearby) {
+                val title = hubTitle(row)
+                val suffix = if (rows.count { hubTitle(it) == title } > 1) " · " + row.origin.removePrefix("https://") else ""
+                val method = if (row.pin.isEmpty()) "配对" else "申请免输码"
+                action("$title\n${row.path.title} · $method$suffix", parent = nearby) {
                     retryInvite = null
+                    preferCode = false
                     selected = row
                     entry = ""
                     manual = true
@@ -154,7 +163,7 @@ class WelcomeActivity : Activity() {
             return
         }
         label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
-        label("同一局域网的 Hub 会自动出现。选择要连接的电脑，再输入配对码。", 15)
+        label("选择附近的电脑。同账号 Tailscale 设备可申请免输码配对。", 15)
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
         if (error.isNotEmpty()) feedback(error)
         space(16)
@@ -187,11 +196,44 @@ class WelcomeActivity : Activity() {
         })
     }
 
+    private fun note(row: NearbyHub) {
+        val field = EditText(this).apply {
+            isSingleLine = true
+            hint = "本机备注"
+            setText(notes.getString(row.noteKey, ""))
+            filters = arrayOf(InputFilter.LengthFilter(48))
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        android.app.AlertDialog.Builder(this).setTitle("本机备注")
+            .setMessage(if (row.pin.isEmpty()) "仅保存在本机，临时标记变化后请重新备注。" else "仅保存在本机，留空可清除。")
+            .setView(field).setNegativeButton("取消", null).setPositiveButton("保存") { _, _ ->
+                val name = NearbyHub.clean(field.text.toString())
+                if (name.isEmpty() && field.text.isNotBlank()) {
+                    render("请使用 48 个字以内的单行备注。")
+                } else {
+                    notes.edit().putString(row.noteKey, name.ifEmpty { null }).apply()
+                    render()
+                }
+            }.show()
+    }
+
     private fun manualEntry(error: String) {
         val row = selected
         if (row != null) {
-            label("连接小刺 ${row.label}", 24, true)
-            label("${row.path.title} · ${row.origin.removePrefix("https://")}", 14)
+            label("连接 " + hubTitle(row), 24, true)
+            label("${row.path.title} · ${row.origin.removePrefix("https://")} · 标记 ${row.label}", 14)
+            if (hubTitle(row) != row.title) label(row.title, 14)
+            action("本机备注", plain = true) { note(row) }
+            val personal = row.personalInvite()
+            if (personal != null && !preferCode) {
+                label("电脑会核实同一 Tailscale 账号。请只在自己的电脑上允许配对，允许后手机可查看消息和会话、派发任务并审批，不含管理权限。", 15)
+                if (previous.configured) label("成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
+                if (error.isNotEmpty()) feedback(error)
+                action("确认申请免输码配对", true) { start(personal) }
+                action("改用配对码") { preferCode = true; render() }
+                action("返回选择 Hub", plain = true) { leaveEntry() }
+                return
+            }
             label("在这台电脑的「设备配对」中生成配对码，输入 ${row.path.title} 的 12 位直连码。", 15)
         } else {
             label("输入配对码", 24, true)
@@ -430,6 +472,7 @@ class WelcomeActivity : Activity() {
                     if (!manual && e is java.io.IOException && !identity) retryInvite = invite
                     fail(when {
                         e is PairError -> e.message.orEmpty()
+                        invite.personal -> "无法核实这台电脑。请检查 Tailscale 后重新选择，或改用配对码。"
                         identity -> "无法核实工作台身份，请在电脑重新生成配对码。"
                         else -> if (invite.code.length == 9) "未连上电脑。请确认电脑的中继在线、邀请未过期，再试一次。"
                             else "未连上电脑。请连接同一网络，或在电脑选「跨网连接」重新扫码。"
@@ -446,18 +489,22 @@ class WelcomeActivity : Activity() {
         if (seconds > 0) countdown?.postDelayed({ tick(attempt, end) }, 1000)
     }
 
-    private fun progress(title: String, digits: String = "") {
+    private fun progress(title: String, digits: String? = null) {
         layout(false)
         label(title, 25, true)
-        if (digits.isNotEmpty()) {
+        if (digits != null) {
             enrollment?.let { label(listOfNotNull(it.name.takeIf(String::isNotBlank), it.selected?.title).joinToString(" · "), 14) }
-            label("在自己的电脑上输入下方数字，点「允许配对」。", 16)
-            space(12)
-            label(digits.chunked(4).joinToString("  "), 30, true).apply {
-                contentDescription = digits.toList().joinToString(" ")
-                typeface = Typeface.MONOSPACE
-                setSingleLine()
-                setAutoSizeTextTypeUniformWithConfiguration(16, 30, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            if (digits.isEmpty()) {
+                label("无需输码。请到这台电脑的「设备配对」核对手机名称，点「允许配对」。", 16)
+            } else {
+                label("在自己的电脑上输入下方数字，点「允许配对」。", 16)
+                space(12)
+                label(digits.chunked(4).joinToString("  "), 30, true).apply {
+                    contentDescription = digits.toList().joinToString(" ")
+                    typeface = Typeface.MONOSPACE
+                    setSingleLine()
+                    setAutoSizeTextTypeUniformWithConfiguration(16, 30, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }
             }
             countdown = label("", 14)
             waiting = label("等待电脑允许配对", 14).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -524,6 +571,9 @@ class WelcomeActivity : Activity() {
         selected?.let {
             out.putString("discoveryId", it.id)
             out.putString("origin", it.origin)
+            out.putString("display", it.display)
+            out.putString("pin", it.pin)
+            out.putBoolean("preferCode", preferCode)
         }
         out.putBoolean("manual", manual)
         out.putString("relay", relay.take(512))
@@ -555,7 +605,11 @@ class WelcomeActivity : Activity() {
 
     private fun action(title: String, primary: Boolean = false, plain: Boolean = false, parent: LinearLayout = column, run: () -> Unit) {
         parent.addView(Button(this).apply {
-            text = title
+            text = if ('\n' in title) android.text.SpannableString(title).apply {
+                val end = title.indexOf('\n')
+                setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, end, 0)
+                setSpan(android.text.style.RelativeSizeSpan(0.85f), end + 1, title.length, 0)
+            } else title
             isAllCaps = false
             textSize = 16f
             setTextColor(if (primary) paper else ink)

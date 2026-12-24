@@ -13,10 +13,10 @@ import (
 // A public locator follows a private listener, never an authorization.
 // Its lifetime is independent of pairing codes, requests and approvals.
 type publication struct {
-	id, address string
-	account     uint64
-	cancel      context.CancelFunc
-	failed      bool
+	id, address, display string
+	account              uint64
+	cancel               context.CancelFunc
+	failed               bool
 }
 
 func stopPublication(p **publication) {
@@ -27,12 +27,21 @@ func stopPublication(p **publication) {
 }
 
 func (h *Hub) hide() {
+	h.clearPersonalRequests()
 	stopPublication(&h.lan.beacon)
 	stopPublication(&h.lan.tailBeacon)
 }
 
 // Called under the Hub lock. Never open a listener or change network policy
 // to advertise. VPN hints require a saved opt-in or a current invitation.
+func (h *Hub) clearPersonalRequests() {
+	for key, q := range h.pending {
+		if q.Personal != "" {
+			delete(h.pending, key)
+		}
+	}
+}
+
 func (h *Hub) syncDiscovery() {
 	if h.data.Hidden || h.ctx.Err() != nil {
 		h.hide()
@@ -46,7 +55,11 @@ func (h *Hub) syncDiscovery() {
 	if h.tailAvailable() && (h.data.TailAccount != 0 || temporary) {
 		tail = routes.Tailscale
 	}
+	before := h.lan.tailBeacon
 	h.advertise(&h.lan.tailBeacon, tail, pairing.Tailscale, h.data.TailAccount)
+	if before != h.lan.tailBeacon {
+		h.clearPersonalRequests()
+	}
 }
 
 func (h *Hub) tailAvailable() bool {
@@ -55,7 +68,7 @@ func (h *Hub) tailAvailable() bool {
 
 func (h *Hub) advertise(slot **publication, address string, path pairing.Path, account uint64) {
 	var id string
-	if d := *slot; d != nil && d.address == address && !d.failed {
+	if d := *slot; d != nil && d.address == address && d.display == h.data.Display && !d.failed {
 		if d.account == account {
 			return
 		}
@@ -71,13 +84,14 @@ func (h *Hub) advertise(slot **publication, address string, path pairing.Path, a
 	if id == "" {
 		id = pairing.NewBeacon()
 	}
-	d := &publication{id: id, cancel: cancel, address: address, account: account}
+	pin := h.lan.pin
+	d := &publication{id: id, cancel: cancel, address: address, account: account, display: h.data.Display}
 	*slot = d
 	go func() {
 		if path == pairing.LAN {
-			_ = advertiseLAN(ctx, d.id, ap)
+			_ = advertiseLAN(ctx, d.id, ap, d.display)
 		} else {
-			_ = advertiseTail(ctx, d.id, ap, account)
+			_ = advertiseTail(ctx, d.id, ap, account, pin, d.display)
 		}
 		// A failed registration is retried by the network loop, without
 		// restarting the other path or generating an invitation.
@@ -95,16 +109,10 @@ func tailAudience(ctx context.Context, ip netip.Addr, expected uint64) (uint64, 
 	if pairing.IPPath(ip.String()) != pairing.Tailscale {
 		return 0, nil
 	}
-	c, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	raw, err := tailCommand(c, "status", "--json").Output()
-	if err != nil {
-		return 0, nil
-	}
-	return pairing.TailscaleAudience(raw, ip, expected)
+	return pairing.TailscaleAudience(tailStatus(ctx), ip, expected)
 }
 
-func advertiseTail(ctx context.Context, id string, ap netip.AddrPort, account uint64) error {
+func advertiseTail(ctx context.Context, id string, ap netip.AddrPort, account uint64, pin, display string) error {
 	n, ok := pairing.Candidate(id, ap, pairing.Tailscale)
 	if !ok {
 		return net.ErrClosed
@@ -118,19 +126,34 @@ func advertiseTail(ctx context.Context, id string, ap netip.AddrPort, account ui
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	var peers []netip.Addr
+	var details []byte
 	for i := 0; ctx.Err() == nil; i++ {
 		if i%4 == 0 {
-			current, targets := tailAudience(ctx, ap.Addr(), account)
+			raw := tailStatus(ctx)
+			current, targets := pairing.TailscaleAudience(raw, ap.Addr(), account)
 			if current == 0 {
 				return net.ErrClosed
 			}
 			peers = targets
+			// Only persistent opt-in publishes a pinned personal route.
+			// A temporary invitation stays compatible with the code flow.
+			if account != 0 {
+				label := display
+				if label == "" {
+					label = pairing.TailscaleName(raw, ap.Addr(), account)
+				}
+				details = []byte(n.PersonalDatagram(pin, label))
+			}
 		}
 		for _, ip := range peers {
 			if ctx.Err() != nil {
 				return nil
 			}
-			_, _ = conn.WriteToUDPAddrPort(data, netip.AddrPortFrom(ip, pairing.BeaconPort))
+			dst := netip.AddrPortFrom(ip, pairing.BeaconPort)
+			if len(details) != 0 {
+				_, _ = conn.WriteToUDPAddrPort(details, dst)
+			}
+			_, _ = conn.WriteToUDPAddrPort(data, dst)
 		}
 		select {
 		case <-ctx.Done():

@@ -298,5 +298,5 @@ func localPanel(tr *http.Transport, hub *pairlink.Hub) http.HandlerFunc {
 			r.Out.Header.Set(k, r.In.Header.Get(k))
 		}
 	}}
-	return proxy.ServeHTTP
+	return pairlink.LocalNodePanel(proxy)
 }
