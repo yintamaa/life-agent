@@ -97,7 +97,12 @@ try {
       } else {
         await notice.getByText("暂时连不上工作台").waitFor();
         assert.equal(await notice.locator("a").count(), Number(mobile));
-        if (mobile) assert.equal(await notice.locator("a").getAttribute("href"), "life-agent://phone/settings");
+        if (mobile) {
+          const settings = notice.locator("a");
+          assert.equal(await settings.getAttribute("href"), "life-agent://phone/settings");
+          // Verify that a finger can reach the link without opening a system URL.
+          await settings.tap({trial:true});
+        }
         const back = await page.locator(".session-back").boundingBox();
         const box = await notice.boundingBox();
         assert.ok(back.y >= box.y + box.height - 1, "recovery must not cover Back");

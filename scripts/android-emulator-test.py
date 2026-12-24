@@ -17,7 +17,7 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45):
+def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + timeout
     labels = []
@@ -47,6 +47,13 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
                 if target != previous:
                     previous = target
                     break
+                # Check both native actions in the snapshot used for the tap.
+                # A later dump might already show the connected workspace.
+                if alongside:
+                    if not can_tap(node, label):
+                        raise RuntimeError(f"{label!r} is not enabled for taps")
+                    if not any(can_tap(n, alongside) for n in nodes.iter("node")):
+                        raise RuntimeError(f"{alongside!r} is unavailable while tapping {label!r}")
                 shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
             print("Checked", label, flush=True)
             return node.get("bounds" if bounds else "text")
@@ -56,6 +63,13 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
     # Include the editor and any inline errors above the navigation bar.
     visible = [value for value in labels if not value.startswith("android.widget.") and value != "android.view.View"]
     raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {visible[-24:]}")
+
+
+def can_tap(node, name):
+    if node.get("text") != name or node.get("enabled") != "true" or node.get("clickable") != "true":
+        return False
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", node.attrib["bounds"]))
+    return left < right and top < bottom
 
 
 def new_session_in_notes():
@@ -135,10 +149,10 @@ def reopen_and_keep_hub(*, retry=False):
         before = find("切换 Hub", bounds=True)
         find("重试", tap=True)
         find("正在重试…")
-        if find("切换 Hub", tap=True, bounds=True) != before:
+        if find("切换 Hub", tap=True, bounds=True, alongside="查看连接状态") != before:
             raise RuntimeError("Retry moved the Hub switch")
     else:
-        find("切换 Hub", tap=True)
+        find("切换 Hub", tap=True, alongside="手机设置")
     find("保留当前连接", tap=True)
 
 

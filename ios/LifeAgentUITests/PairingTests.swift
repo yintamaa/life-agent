@@ -76,7 +76,9 @@ final class PairingTests: XCTestCase {
         closeNotice.tap()
         XCTAssertTrue(notice.waitForNonExistence(timeout: 10), app.debugDescription)
         let overview = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "运行概览")).firstMatch
-        XCTAssertTrue(overview.waitForExistence(timeout: 20), web.debugDescription)
+        // If the document stalls, include the native connection controls
+        // and any error above the WebView in the failure report.
+        XCTAssertTrue(overview.waitForExistence(timeout: 20), app.debugDescription)
         overview.tap()
         let closeOverview = web.buttons["关闭概览"].firstMatch
         XCTAssertTrue(closeOverview.waitForExistence(timeout: 10), web.debugDescription)
@@ -349,6 +351,7 @@ final class PairingTests: XCTestCase {
         let switchHub = app.buttons["切换 Hub"]
         XCTAssertTrue(switchHub.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.buttons["手机设置"].isHittable, app.debugDescription)
+        XCTAssertTrue(switchHub.isHittable, app.debugDescription)
         switchHub.tap()
         let keepHub = app.buttons["保留当前连接"]
         XCTAssertTrue(keepHub.waitForExistence(timeout: 10), app.debugDescription)
@@ -375,7 +378,8 @@ final class PairingTests: XCTestCase {
         retry.tap()
         XCTAssertTrue(app.buttons["正在重试…"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(switchHub.frame, switchFrame)
-        XCTAssertTrue(app.buttons["查看连接状态"].isHittable)
+        XCTAssertTrue(app.buttons["查看连接状态"].isHittable, app.debugDescription)
+        XCTAssertTrue(switchHub.isHittable, app.debugDescription)
         switchHub.tap()
         XCTAssertTrue(keepHub.waitForExistence(timeout: 10), app.debugDescription)
         if !keepHub.isHittable { app.swipeUp() }
