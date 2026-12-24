@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 func outsideControlFixture(t *testing.T) *Node {
@@ -156,7 +158,7 @@ func TestOutsideCodexTargetValidation(t *testing.T) {
 }
 
 func TestOutsideWriterProbe(t *testing.T) {
-	if _, err := exec.LookPath(systemTool("lsof")); err != nil {
+	if _, err := exec.LookPath("lsof"); err != nil {
 		t.Skip("requires lsof")
 	}
 	lock := filepath.Join(t.TempDir(), tidLive+".lock")
@@ -165,7 +167,7 @@ func TestOutsideWriterProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pid := range []int{0, os.Getpid()} {
-		holders, err := lsofHeld(t.Context(), []string{lock}, pid)
+		holders, err := localproc.FileOwners(t.Context(), []string{lock}, pid)
 		if err != nil || holders[filepath.Base(lock)] != os.Getpid() {
 			writer.Close()
 			t.Fatalf("missing live writer for pid %d: %v %v", pid, err, holders)
@@ -174,7 +176,7 @@ func TestOutsideWriterProbe(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if holders, _ := lsofHeld(t.Context(), []string{lock}, os.Getpid()); len(holders) != 0 {
+	if holders, _ := localproc.FileOwners(t.Context(), []string{lock}, os.Getpid()); len(holders) != 0 {
 		t.Fatal("writer survived closing its lock")
 	}
 }

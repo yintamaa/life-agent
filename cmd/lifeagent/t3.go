@@ -8,14 +8,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
+
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/yintamaa/life-agent/pkg/localpath"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 	"github.com/yintamaa/life-agent/pkg/t3read"
 	_ "modernc.org/sqlite"
 )
@@ -154,8 +155,8 @@ func t3Snapshot(project, thread string, diag io.Writer) (t3read.History, error) 
 		return empty, err
 	}
 	fmt.Fprintln(diag, "只读本地快照，不代表在线状态。最多显示最近 20 条文本。")
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&immutable=1&_pragma=query_only(1)&_pragma=temp_store(2)"}
-	db, err := sql.Open("sqlite", uri.String())
+	uri := localpath.URI(path, "mode=ro&immutable=1&_pragma=query_only(1)&_pragma=temp_store(2)")
+	db, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return empty, t3read.ErrSnapshot
 	}
@@ -212,18 +213,12 @@ func t3ServiceState(path string) string {
 	if err != nil || len(data) > 16384 || json.Unmarshal(data, &state) != nil || state.PID <= 0 {
 		return unknown
 	}
-	proc, err := os.FindProcess(int(state.PID))
+	running, err := localproc.ProcessRunning(int(state.PID))
 	if err != nil {
 		return unknown
 	}
-	defer proc.Release()
-	// Signal zero checks PID existence without delivering a signal, like T3.
-	err = proc.Signal(syscall.Signal(0))
-	if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
+	if !running {
 		return offline
-	}
-	if err != nil {
-		return unknown
 	}
 	return "发现运行进程，服务可达性未验证。"
 }

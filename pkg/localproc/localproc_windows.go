@@ -52,7 +52,9 @@ func allowed(sd *windows.SECURITY_DESCRIPTOR, private, systemOwner bool) bool {
 			return false
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if sid.Equals(me) || system(sid) {
+		// OWNER RIGHTS means the file owner already checked above. Python
+		// 3.13+ uses this inheritable ACE for private temporary directories.
+		if sid.Equals(me) || system(sid) || sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) {
 			continue
 		}
 		if private || ace.Mask&modify != 0 {

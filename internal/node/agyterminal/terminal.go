@@ -15,15 +15,15 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/localproc"
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 const Channel = "agy-terminal"
@@ -43,17 +43,14 @@ func Run(args []string) error {
 		dir = filepath.Join(home, ".gemini", "antigravity-cli")
 	}
 	root := filepath.Join(dir, "life-agent")
-	if err := os.MkdirAll(root, 0700); err != nil {
+	if err := localproc.PrivateDir(root, true); err != nil {
 		return err
-	}
-	if fi, err := os.Lstat(root); err != nil || !fi.IsDir() || fi.Mode().Perm()&0077 != 0 {
-		return errors.New("agy 连接目录必须仅本人可用")
 	}
 	// Only this launcher and its own child share this ephemeral local credential.
 	var b [32]byte
 	rand.Read(b[:])
 	key := hex.EncodeToString(b[:])
-	cmd := exec.Command("agy", args...)
+	cmd := toolcmd.CommandContext(context.Background(), "agy", args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), "ANTIGRAVITY_SERVER_CSRF_TOKEN="+key)
 	if err := cmd.Start(); err != nil {
@@ -82,7 +79,7 @@ func Run(args []string) error {
 	ln, err := net.Listen("unix", path)
 	if err == nil {
 		defer ln.Close()
-		err = os.Chmod(path, 0600)
+		err = localproc.ProtectSocket(path)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "小刺无法建立本机连接，保留普通终端模式")
@@ -129,38 +126,18 @@ func Holder(ctx context.Context, dir, id string) int {
 			return 0
 		}
 	}
-	out, err := lsof(ctx, "-Fpn", "--", lock, db)
+	held, err := localproc.FileOwners(ctx, []string{lock, db}, 0)
 	if err != nil {
 		return 0
 	}
-	pid := 0
-	locked := false
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.HasPrefix(line, "p") {
-			n, err := strconv.Atoi(line[1:])
-			if err != nil || n <= 0 || pid != 0 && pid != n {
-				return 0
-			}
-			pid = n
-		}
-		if strings.HasPrefix(line, "n") && filepath.Base(line[1:]) == id+".lock" {
-			locked = true
-		}
+	pid := held[filepath.Base(lock)]
+	if pid <= 0 {
+		return 0
 	}
-	if !locked {
+	if other := held[filepath.Base(db)]; other != 0 && other != pid {
 		return 0
 	}
 	return pid
-}
-
-func lsof(ctx context.Context, args ...string) ([]byte, error) {
-	path, err := exec.LookPath("lsof")
-	if err != nil {
-		path = "/usr/sbin/lsof"
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	return exec.CommandContext(ctx, path, args...).Output()
 }
 
 func dispatch(ctx context.Context, dir string, pid int, key string, r request) error {
@@ -172,14 +149,13 @@ func dispatch(ctx context.Context, dir string, pid int, key string, r request) e
 	}
 	// Only consider loopback listeners of our own child. Never send a token on
 	// a health check, to a redirect, a configured proxy or a caller-provided URL.
-	out, err := lsof(ctx, "-nP", "-a", "-p", strconv.Itoa(pid), "-iTCP", "-sTCP:LISTEN", "-Fn")
+	addresses, err := childListeners(ctx, pid)
 	if err != nil {
 		return unavailable
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		addr, ok := strings.CutPrefix(line, "n")
+	for _, addr := range addresses {
 		host, _, err := net.SplitHostPort(addr)
-		if !ok || err != nil || !net.ParseIP(host).IsLoopback() {
+		if err != nil || !net.ParseIP(host).IsLoopback() {
 			continue
 		}
 		client := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

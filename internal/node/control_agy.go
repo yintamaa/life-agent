@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/node/agyacp"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 const agyChannel = "agy-acp"
@@ -36,26 +35,22 @@ func (s *outsideScanner) checkAgyWriter(ctx context.Context, id string, own int)
 	if fi, err := os.Lstat(db); err != nil || !fi.Mode().IsRegular() {
 		return conflict
 	}
-	args := []string{"-t", "--", db}
+	files := []string{db}
 	path := filepath.Join(s.agyDir, "presence", id+".lock")
 	if fi, err := os.Lstat(path); err == nil {
 		if !fi.Mode().IsRegular() {
 			return conflict
 		}
-		args = append(args, path)
+		files = append(files, path)
 	} else if !os.IsNotExist(err) {
 		return conflict
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	data, err := exec.CommandContext(ctx, systemTool("lsof"), args...).Output()
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || len(exit.Stderr) != 0 || ctx.Err() != nil) {
+	holders, err := localproc.FileOwners(ctx, files, 0)
+	if err != nil {
 		return conflict
 	}
-	for _, raw := range strings.Fields(string(data)) {
-		pid, err := strconv.Atoi(raw)
-		if err != nil || pid <= 0 || pid != own {
+	for _, pid := range holders {
+		if pid <= 0 || pid != own {
 			return conflict
 		}
 	}

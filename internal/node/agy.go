@@ -14,6 +14,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/localpath"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 // agy maintains its own persistent index. Never open its OAuth files or the
@@ -116,7 +117,7 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			default:
 			}
 		}
-		active := ours || held[id+".lock"] > 0 || held[id+".db"] > 0
+		active := ours || held[id+".lock"] != 0 || held[id+".db"] != 0
 		if !active && s.history == nil {
 			continue
 		}
@@ -200,7 +201,7 @@ func (s *outsideScanner) validateAgyResume(ctx context.Context, id, workdir stri
 
 func (s *outsideScanner) agyTerminal(ctx context.Context, id string) (int, string) {
 	dir := filepath.Join(s.agyDir, "life-agent")
-	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || fi.Mode().Perm()&0077 != 0 {
+	if localproc.PrivateDir(dir, false) != nil {
 		return 0, ""
 	}
 	pid := agyterminal.Holder(ctx, s.agyDir, id)

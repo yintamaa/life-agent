@@ -23,7 +23,7 @@ jobs:
         run: go test -timeout 4m -count=1 -v ./pkg/localpath ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate ./pkg/workspace
       - name: Start a desktop, connect the local executor and verify pairing
         if: success() || failure()
-        run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/pairlink ./internal/node ./internal/work -run 'TestDesktopSupervisor|TestPhoneEnrollment|TestLANCertificateKeepsPhoneIdentity|TestAgentEntryParity|TestHookFailsClosed'
+        run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/pairlink ./internal/node ./internal/node/agyterminal ./internal/work -run 'TestWindowsOwners|TestWindowsPeer|TestWindowsChildListeners|TestDesktopSupervisor|TestPhoneEnrollment|TestLANCertificateKeepsPhoneIdentity|TestAgentEntryParity|TestHookFailsClosed'
       - name: Check tool discovery and argument handling
         if: success() || failure()
         run: go test -count=1 -v ./pkg/toolcmd ./pkg/desktop ./pkg/agent ./pkg/firststart -run 'TestWindowsArguments|TestLocalActions|TestVerifyNativeTools|TestWindowsProjectGrant'

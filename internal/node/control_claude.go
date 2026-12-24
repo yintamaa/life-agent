@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 func sendPeer(ctx context.Context, o OutsideSession, r ControlRequest, path, dir string) error {
@@ -156,7 +158,7 @@ func RunOutsideHook(stdin io.Reader, stdout io.Writer) {
 
 func (j *joinedSession) listenClaude(dir, id string) error {
 	path := approvalPath(dir, id)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := localproc.PrivateDir(filepath.Dir(path), true); err != nil {
 		return err
 	}
 	if privateSocket(path) {
@@ -173,7 +175,7 @@ func (j *joinedSession) listenClaude(dir, id string) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Chmod(path, 0600); err != nil {
+	if err = localproc.ProtectSocket(path); err != nil {
 		ln.Close()
 		return err
 	}

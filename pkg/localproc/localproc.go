@@ -10,6 +10,10 @@ import (
 	"path/filepath"
 )
 
+// Shared means several processes hold the file. Report it as busy without
+// designating any of them as the sole owner.
+const Shared = -1
+
 // Snapshot copies an open, checked executable into a private directory.
 // Callers own the returned file until all running users have exited.
 func Snapshot(dir, source, pattern string) (string, string, error) {

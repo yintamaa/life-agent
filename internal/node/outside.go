@@ -11,7 +11,7 @@ package node
 //     runs (entrypoint sdk-…, our own `claude -p` too) are left out.
 //   - Codex has none: a live thread holds a lock on
 //     <codex home>/thread-writer-locks/<thread>.lock (held by its app-server,
-//     seen through lsof); its rollout file says the cwd and turns.
+//     checked by the local OS); its rollout file says the cwd and turns.
 //
 // Both formats are the CLIs' internals and change between versions, so every
 // read is lenient: a file that does not parse is skipped, never an error.
@@ -26,7 +26,6 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -37,6 +36,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 // OutsideConfig: outside-session discovery (on unless disabled).
@@ -275,10 +275,10 @@ func (s *outsideScanner) init() {
 		}
 	}
 	if s.procs == nil {
-		s.procs = psAlive
+		s.procs = sessionProcesses
 	}
 	if s.held == nil {
-		s.held = lsofHeld
+		s.held = localproc.FileOwners
 	}
 	s.files, s.sums, s.paths = map[string]outsideFile{}, map[string]*outsideSum{}, map[string]string{}
 }
@@ -887,87 +887,7 @@ func eachLineFrom(r io.Reader, base int64, skipFirst bool, fn func(off int64, li
 // lstartLayout is ps's lstart format (also Claude Code's procStart).
 const lstartLayout = "Mon Jan 2 15:04:05 2006"
 
-// psAlive asks ps which of pids are running, with their names and start times.
-func psAlive(ctx context.Context, pids []int) map[int]procInfo {
-	out := map[int]procInfo{}
-	if len(pids) == 0 {
-		return out
-	}
-	list := make([]string, len(pids))
-	for i, p := range pids {
-		list[i] = strconv.Itoa(p)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	// ps exits 1 when some pids are gone; the rows it printed still count.
-	cmd := exec.CommandContext(ctx, systemTool("ps"), "-o", "pid=,lstart=,comm=", "-p", strings.Join(list, ","))
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month and day names
-	b, _ := cmd.Output()
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 7 { // pid, 5 lstart fields, comm
-			continue
-		}
-		pid, err := strconv.Atoi(f[0])
-		if err != nil {
-			continue
-		}
-		p := procInfo{comm: strings.Join(f[6:], " ")}
-		if t, err := time.ParseInLocation(lstartLayout, strings.Join(f[1:6], " "), time.Local); err == nil {
-			p.start = t
-		}
-		out[pid] = p
-	}
-	return out
-}
-
-// systemTool finds ps / lsof even when PATH lacks the system directories
-// (a LaunchAgent's PATH often does: lsof is in /usr/sbin on macOS).
-func systemTool(name string) string {
-	if p, err := exec.LookPath(name); err == nil {
-		return p
-	}
-	for _, dir := range []string{"/usr/sbin", "/usr/bin", "/bin", "/sbin"} {
-		if p := filepath.Join(dir, name); fileExists(p) {
-			return p
-		}
-	}
-	return name
-}
-
 func fileExists(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && !fi.IsDir()
-}
-
-// lsofHeld asks lsof which of files some process has open, by base name (lsof
-// may print a resolved path). It only reads; nothing is locked here. lsof
-// exits 1 when some of the files are not open: that is an answer, not a
-// failure; not being able to run it is.
-func lsofHeld(ctx context.Context, files []string, pid int) (map[string]int, error) {
-	out := map[string]int{}
-	if len(files) == 0 {
-		return out, nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	args := []string{"-nP", "-F", "pn"}
-	if pid > 0 {
-		args = append(args, "-a", "-p", strconv.Itoa(pid))
-	}
-	args = append(args, "--")
-	b, err := exec.CommandContext(ctx, systemTool("lsof"), append(args, files...)...).Output()
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || ctx.Err() != nil || pid > 0) {
-		return nil, err
-	}
-	var holder int
-	for _, line := range strings.Split(string(b), "\n") {
-		if raw, ok := strings.CutPrefix(line, "p"); ok {
-			holder, _ = strconv.Atoi(raw)
-		} else if strings.HasPrefix(line, "n") && holder > 0 && (pid == 0 || pid == holder) {
-			out[filepath.Base(line[1:])] = holder
-		}
-	}
-	return out, nil
 }

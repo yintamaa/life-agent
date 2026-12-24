@@ -20,6 +20,7 @@ func TestWindowsPermissions(t *testing.T) {
 		{"(A;;FA;;;" + id + ")(A;;FR;;;BU)", false, true},
 		{"(A;;FA;;;" + id + ")(A;;FW;;;BU)", false, false},
 		{"(A;;FA;;;WD)", false, false},
+		{"(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)", true, true},
 	} {
 		sd, err := windows.SecurityDescriptorFromString("O:" + id + "D:P" + tc.acl)
 		if err != nil {
