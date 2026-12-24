@@ -18,7 +18,7 @@ export function supports(control: Control | undefined, feature: string) {
 
 // Older nodes omit the reason. A missing control object alone does not tell
 // us whether the user disabled control, or whether this terminal was paired.
-export function readOnlyHint(session: OutsideSession): string | undefined {
+export function readOnlyHint(session: OutsideSession, lastChannel = ""): string | undefined {
   if (session.control || session.state === "stopped") return;
   if (session.control_reason === "disabled") return tr("这台电脑已关闭会话控制。请在原窗口继续。");
   if (session.runtime !== "agy") return;
@@ -27,7 +27,9 @@ export function readOnlyHint(session: OutsideSession): string | undefined {
     case "workspace": return tr("无法确定这条 agy 会话的工作目录，请在原窗口继续。");
     case "occupied": return tr("这条 agy 会话正由其他进程使用，请在原窗口继续。");
     case "unpaired": return tr("会话控制已开启，但这个 agy 终端未配对。当前只能查看。");
-    default: return tr("当前只读。小刺未连接到这个 agy 终端，请在原窗口继续。");
+    default: return lastChannel === "agy-terminal"
+      ? tr("与 agy 原终端的连接已断开。若刚发送过消息，请先在原终端核对，避免重复发送。")
+      : tr("当前只读。小刺未连接到这个 agy 终端，请在原窗口继续。");
   }
 }
 

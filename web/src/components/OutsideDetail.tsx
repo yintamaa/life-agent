@@ -133,7 +133,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const control = session?.control;
   const showControls = control && (!stopped || agyACP) &&
     (!owner || !session.mirrored || control.lease || control.reconnect);
-  const readOnly = session && readOnlyHint(session);
+  const readOnly = session && readOnlyHint(session, opened.current.channel);
   const recoveryCommand = session && agyRecoveryCommand(session);
   const item = o ? outsideItem(o) : undefined;
   const now = useNow(live && !!o?.turn_at);
@@ -206,7 +206,8 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
         {recoveryCommand && (
           <details className="outside-help">
             <summary>{tr("如何接入")}</summary>
-            {tr("等本轮结束，在原终端退出 agy。打开已接入小刺的新终端，进入原目录，再用下方命令继续同一会话。")}
+            {!session?.control_reason && <div>{tr("如果空闲后才断开，可能是旧版节点。等所有任务结束后完整重启小刺，保留原终端，再打开这条会话。")}</div>}
+            {tr("如果终端尚未配对，等本轮结束后退出 agy。在已接入小刺的新终端进入原目录，用下方命令继续同一会话。")}
             <ResumeLine key={recoveryCommand} command={recoveryCommand} />
             {tr("首次设置终端时，在小刺安装目录运行 bin/lifeagent agy-shell --help 查看步骤。")}
           </details>

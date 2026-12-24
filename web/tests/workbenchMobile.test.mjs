@@ -355,12 +355,16 @@ test("原终端未配对、控制已关闭和旧节点分开提示，续聊命�
   const live = { runtime: "agy", state: "idle", session_id: id, cwd: "/app" };
   assert.match(readOnlyHint(live), /当前只读/);
   assert.doesNotMatch(readOnlyHint(live), /开启|关闭|未配对/);
+  assert.match(readOnlyHint(live, "agy-terminal"), /连接已断开.*核对.*重复发送/);
+  assert.equal(readOnlyHint(live, "agy-acp"), readOnlyHint(live));
+  assert.match(readOnlyHint({ ...live, state: "needs" }, "agy-terminal"), /确认请求/);
   const unpaired = { ...live, control_reason: "unpaired" };
   assert.match(readOnlyHint(unpaired), /控制已开启.*未配对/);
   for (const row of [live, unpaired]) assert.equal(agyRecoveryCommand(row), "agy --conversation " + id);
   for (const [reason, text] of [["disabled", /已关闭/], ["workspace", /工作目录/], ["occupied", /其他进程/]]) {
     const row = { ...live, control_reason: reason };
     assert.match(readOnlyHint(row), text);
+    assert.match(readOnlyHint(row, "agy-terminal"), text);
     assert.equal(agyRecoveryCommand(row), undefined);
   }
   const paired = { ...live, control: { channel: "agy-terminal", features: ["terminal"] } };

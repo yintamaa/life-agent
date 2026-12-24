@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +17,12 @@ import (
 	"github.com/yintamaa/life-agent/internal/api"
 	"github.com/yintamaa/life-agent/internal/config"
 	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/firststart"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 func TestFirstStartFindsLiveAgy(t *testing.T) {
@@ -27,14 +31,20 @@ func TestFirstStartFindsLiveAgy(t *testing.T) {
 			t.Skip("requires lsof for live detection")
 		}
 	}
-	t.Run("default", func(t *testing.T) { checkAgyWindows(t, false) })
-	t.Run("explicit live only and read only", func(t *testing.T) { checkAgyWindows(t, true) })
+	t.Run("unpaired", func(t *testing.T) { checkAgyWindows(t, false, false) })
+	t.Run("default with paired idle terminal", func(t *testing.T) { checkAgyWindows(t, true, false) })
+	t.Run("explicit live only and read only", func(t *testing.T) { checkAgyWindows(t, true, true) })
 }
 
 // A stale presence file is history, never a controllable terminal. Even with
 // control enabled an ordinary agy window has no paired input channel.
-func checkAgyWindows(t *testing.T, restricted bool) {
-	root := t.TempDir()
+func checkAgyWindows(t *testing.T, paired, restricted bool) {
+	// Keep the socket path short enough for the macOS limit.
+	root, err := os.MkdirTemp("", "agy-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("ANTIGRAVITY_CLI_CONFIG_DIR", root)
@@ -81,6 +91,17 @@ func checkAgyWindows(t *testing.T, restricted bool) {
 	lock, err := os.Open(filepath.Join(root, "presence", current+".lock"))
 	check(err)
 	defer lock.Close()
+	// The idle CLI has already released its database. Only the presence
+	// lock is open. A valid socket still cannot override a read-only choice.
+	if paired {
+		dir := filepath.Join(root, "life-agent")
+		check(localproc.PrivateDir(dir, true))
+		socket := filepath.Join(dir, strconv.Itoa(os.Getpid())+"-test.sock")
+		listener, err := net.Listen("unix", socket)
+		check(err)
+		defer listener.Close()
+		check(localproc.ProtectSocket(socket))
+	}
 	tri, err := triage.New(cfg.Triage)
 	check(err)
 	db, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), tri)
@@ -133,12 +154,21 @@ func checkAgyWindows(t *testing.T, restricted bool) {
 			byID[window.SessionID] = window
 		}
 		active, found := byID[current]
-		if reply.Code != 200 || !found || active.Control != nil || active.State == node.OutsideStopped {
-			t.Fatalf("%s: missing unpaired live terminal, got %+v", client, windows)
+		if reply.Code != 200 || !found || active.State == node.OutsideStopped {
+			t.Fatalf("%s: missing live terminal, got %+v", client, windows)
 		}
 		reason := "unpaired"
 		if restricted {
 			reason = "disabled"
+		} else if paired {
+			reason = ""
+		}
+		if reason == "" {
+			if active.Control == nil || active.Control.Channel != agyterminal.Channel || active.Control.Lease != "" || active.PID != os.Getpid() {
+				t.Fatalf("%s: expected the paired terminal before attach, got %+v", client, active)
+			}
+		} else if active.Control != nil {
+			t.Fatalf("%s: unexpected control in %s window", client, reason)
 		}
 		if active.ControlReason != reason {
 			t.Fatalf("%s: control_reason = %q, want %q", client, active.ControlReason, reason)
@@ -157,12 +187,14 @@ func checkAgyWindows(t *testing.T, restricted bool) {
 			t.Fatalf("%s: expected read-only history, got %+v", client, windows)
 		}
 	}
-	want := "缺少本机控制通道"
-	if restricted {
-		want = "未开启外部会话控制"
-	}
-	if err := n.ControlOutside(ctx, node.ControlRequest{ID: "agy:" + current, Action: "attach"}); err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatal("unpaired control should fail", err)
+	if !paired || restricted {
+		want := "缺少本机控制通道"
+		if restricted {
+			want = "未开启外部会话控制"
+		}
+		if err := n.ControlOutside(ctx, node.ControlRequest{ID: "agy:" + current, Action: "attach"}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatal("read-only control should fail", err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Node.DataDir, "outside-index.json")); restricted && !os.IsNotExist(err) {
 		t.Fatal("live_only created a history index", err)

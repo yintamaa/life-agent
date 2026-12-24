@@ -19,7 +19,7 @@
 | TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 已核对公开构建、正式 Hub 和手机模拟器，待本人授权工作项正例 |
 | TASK-166 | 新建会话选择工作区，在当前工作台添加项目 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-166.md) | 新建会话工具栏已恢复单行，本机 Web 和两端模拟器已验，待真机与正式执行器添加项目 |
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
-| TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-164.md) | 本机控制已开，排查普通 agy 未配对及工作台只读误导，验证默认直连与恢复 |
+| TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-164.md) | 已启用新 zsh 直接运行 agy 配对，正式工作台同会话续聊通过。旧节点空闲断开待完整重启复验，保留平台缺口 |
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对热点用量、独立测试目录重复取包、清理后重下和应用商店续传，明细仅留本机 |
 | TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-162.md) | Hub c7b59c1、Android 0.6.5 覆盖升级与 iOS 0.4.3 模拟器断线恢复已验。独立窗口仍只读，无手机配对，待真机跨网核对 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
