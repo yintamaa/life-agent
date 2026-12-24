@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-171 | Claude Code 项目工作流与小刺现状对照 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-171.md) | [12 条做法和使用示例](../docs/knowledge/project-workflow.md)。核对在用 Hub、两版源码和隔离复验，区分可用、未配置及未实现的部分 |
-| TASK-170 | GitHub 置顶简介、README 演示和项目主页 | in_progress | P1 | agent | 2026-12-24 | [context](context/TASK-170.md) | 置顶简介已回读，中英 README、五步演示、视频和兼容下载的主页已完成预览，待正式发布回读 |
+| TASK-170 | GitHub 置顶简介、README 演示和项目主页 | in_progress | P1 | agent | 2026-12-24 | [context](context/TASK-170.md) | 官网与演示已发布，验证公开下载、旧二维码和断图重试。复查窄屏 README，待最后回读与持续集成 |
 | TASK-168 | Node 配置热加载与代码平滑更新 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-168.md) | 节点更新及 AGENTS.md 默认推送条款已在远端 main 回读。旧节点待空闲首次重启，手机整机与两工具待验 |
 | TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 已核对公开构建、正式 Hub 和手机模拟器，待本人授权工作项正例 |
 | TASK-166 | 新建会话选择工作区，在当前工作台添加项目 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-166.md) | 新建会话工具栏已恢复单行，本机 Web 和两端模拟器已验，待真机与正式执行器添加项目 |

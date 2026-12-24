@@ -4,7 +4,7 @@
 
 Turn messages into tasks for **Codex** or **Claude Code** on your computer. Track progress, approve commands, and pick up the same conversation on your phone.
 
-[简体中文](README.md) · [Interactive demo](https://yintamaa.github.io/moki-xiaoci/#demo) · [Quick start](#quick-start) · [Download for Android](https://github.com/yintamaa/moki-xiaoci/releases/latest/download/life-agent.apk) · [iOS source](docs/ios.md)
+[简体中文](README.md)&nbsp;·&nbsp;[Interactive demo](https://yintamaa.github.io/moki-xiaoci/#demo)&nbsp;·&nbsp;[Quick start](#quick-start)　　[Android&nbsp;APK](https://github.com/yintamaa/moki-xiaoci/releases/latest/download/life-agent.apk)&nbsp;·&nbsp;[iOS&nbsp;source](docs/ios.md)
 
 <a href="https://yintamaa.github.io/moki-xiaoci/#demo">
   <picture>

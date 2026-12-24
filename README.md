@@ -2,9 +2,9 @@
 
 # Moki · 小刺
 
-把消息交给电脑上的 **Codex** 或 **Claude Code**，在手机上看进度、处理审批、接着追问。
+把消息交给电脑上的 **Codex** 或 **Claude&nbsp;Code**，用手机看进度、审批和追问。
 
-[项目主页](https://yintamaa.github.io/moki-xiaoci/) · [交互演示](https://yintamaa.github.io/moki-xiaoci/#demo) · [快速开始](#快速开始) · [Android 下载](https://github.com/yintamaa/moki-xiaoci/releases/latest/download/life-agent.apk) · [iOS 源码](docs/ios.md) · [English](README.en.md)
+[项目主页](https://yintamaa.github.io/moki-xiaoci/)&nbsp;·&nbsp;[交互演示](https://yintamaa.github.io/moki-xiaoci/#demo)&nbsp;·&nbsp;[快速开始](#快速开始)　　[Android&nbsp;下载](https://github.com/yintamaa/moki-xiaoci/releases/latest/download/life-agent.apk)&nbsp;·&nbsp;[iOS&nbsp;源码](docs/ios.md)&nbsp;·&nbsp;[English](README.en.md)
 
 <a href="https://yintamaa.github.io/moki-xiaoci/#demo">
   <picture>
@@ -13,7 +13,7 @@
   </picture>
 </a>
 
-<sub>工作台截图使用虚构的相册项目和对话。<a href="https://yintamaa.github.io/moki-xiaoci/moki-tour.mp4">看 26 秒视频</a> · <a href="https://yintamaa.github.io/moki-xiaoci/#demo">分步查看原图</a></sub>
+<sub>截图使用示例数据。<a href="https://yintamaa.github.io/moki-xiaoci/moki-tour.mp4">26 秒视频</a> · <a href="https://yintamaa.github.io/moki-xiaoci/#demo">分步演示</a></sub>
 
 </div>
 
