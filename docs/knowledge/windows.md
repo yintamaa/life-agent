@@ -8,6 +8,8 @@
 
 保留同一份 Web 和 Hub 协议。让应用决定「谁有权操作、何时切换、失败后怎么恢复」，由小型 Go 包负责本机操作。只在一个调用点出现的 Windows 特有逻辑，例如把监听套接字交给新 Hub，留在负责该功能的包中。以后扩展平台时，先为下表接口增加对应系统的实现和原生测试。
 
+在 2a996d88 上固定 amd64、关闭 cgo，分别对 darwin、linux、windows 执行 `go list -f '{{.ImportPath}} {{join .Imports " "}}' ./pkg/...`。三个系统的 30 个能力包都有相同的 6 条仓内直接依赖。agent、firststart、meegle、traediag 引用 toolcmd，hubupdate 和 nodeupdate 引用 localproc。没有包反向引用 internal、cmd 或 web。这个核对能说明依赖方向。每个平台的权限、窗口控制和安装体验仍要分别验证。
+
 ## 三个电脑系统各做什么
 
 下表描述代码路径。每次验证的系统、版本与未通过项目见[任务记录](../../tasks/context/TASK-175.md)。
@@ -45,6 +47,7 @@ Windows 上，Claude Code [命令钩子](https://code.claude.com/docs/en/hooks#e
 - ZIP 的模板与工作流样本都从 Git 读取，解压验收共用一个脚本。Unix 和 Windows 仍各自组装启动器，Windows 还要处理 CRLF、UTF-8 文件与摘要。新增打包文件时，同步核对 [Unix 打包](../../scripts/local-bundle.sh)、[Windows 打包](../../scripts/windows/bundle.py) 和[解压白名单](../../scripts/test-local-bundle.py)。
 - 操作系统提供的能力不代表第三方工具也提供对应接口。插件按 `windows-amd64` 等平台标识选择可执行文件。仅提供 Unix 命令的插件、依赖 `sh` 的自定义命令仍需单独适配。新增 CLI 应沿用启动、授权和验证入口，逐项补[工具接入表](agent-coverage.md)。
 - 部分历史测试仍依赖 Unix shell、符号链接和固定路径。Windows 验证脚本选择可在该平台运行的测试，不能据此宣称整库测试原生通过。优先把仍需跨端复用的子进程样例改为真实测试二进制或 CLI 专项测试。
+- 三个系统的生产构建都使用 [web/scripts/build.mjs](../../web/scripts/build.mjs)。源码路径带 `#` 或 `?` 时，Vite 会把路径的一部分当作网址参数。此时在同一卷的临时目录构建，离线复用 pnpm 已安装的依赖，输出仍放在原来的 web/dist。前端还需要 pkg/pairpanel 的资源。新增跨目录资源时同步核对这条构建路径。
 
 ## 还缺哪些验证
 

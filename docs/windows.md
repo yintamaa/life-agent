@@ -45,6 +45,8 @@ $expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
 
 需要 Git、Go 1.26+（默认工具链 1.27.2）、Node.js 22、pnpm 9 和 Python 3.11+。在仓库根目录运行以下命令。构建目录按当前工作树确定，使用已提交的公开配置模板和说明。已有开发者工具的 macOS 或 Linux 也可以执行 make windows。
 
+源码目录名包含井号时，前端会在同一磁盘临时构建。如果提示找不到可写位置，请为本次终端选择同一磁盘上不含井号的可写临时目录，或把源码放到不含井号的目录再试。已解压的程序和登记的项目无需移动。
+
 ```powershell
 python scripts/windows/bundle.py
 Get-FileHash .\bin\moki-windows-x64.zip -Algorithm SHA256
