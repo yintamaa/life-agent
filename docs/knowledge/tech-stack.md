@@ -324,3 +324,11 @@ ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，�
 飞书卡片使用同包的 `<CalendarCard text={text} fallback={card}/>`，传入相同的 `links` 与 `cards` 选项。没有日程数据时交回原卡片处理，避免把操作字段作为正文。列表、搜索和引用标签用 `richPreview(text) ?? text` 提取图名、列名或日程摘要。配图和比较表前的简短说明随摘要显示，截断的图片地址无需补全。工作台动态把可读文字放在可选字段 `preview`，保留原 `summary` 供检索。
 
 独立检查在 web 目录运行 `pnpm exec tsc --strict --noEmit --target ES2020 --module ESNext --moduleResolution bundler --jsx react-jsx --skipLibCheck src/packages/richtext/index.tsx`。集成测试为 `node --experimental-strip-types --test tests/richtext.test.mjs`。只读摘要协议见[插件说明](../extensions.md)。
+
+## 开发存储
+
+项目和大体积测试环境优先外置。按设备、系统和架构分开构建缓存与可写测试数据，跨机器只复用兼容的项目文件。Codex 运行环境、包管理器、Go 模块和日常依赖默认保留在本机，确保外置盘离线时仍能在本地项目工作。
+
+Windows 选择目标卷时用 PowerShell 的 `Get-Volume` 核对卷标、盘符、文件系统与剩余空间，在实际运行账户下试写。为新部署分别确认程序、测试实例数据、虚拟磁盘和输出的实际落点。若挂载盘不兼容或工具要求系统盘，记录限制，保留可迁移的大文件在可用外置卷。不要为了复用磁盘格式化已有卷或改变权限。
+
+Go 可在构建入口按次选择 `GOCACHE`。外置盘缺失时保留本机默认值，避免把外置路径写死到全局 Go 配置。用 `go env GOCACHE GOMODCACHE` 核对编译缓存和依赖目录，分别在有盘、缺盘、重新挂载时从本地项目构建。直接调用 SDK 的工具可能绕过命令行入口，应单独核对。
