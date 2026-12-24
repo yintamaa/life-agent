@@ -196,9 +196,12 @@ final class PairingTests: XCTestCase {
         let memory = web.buttons["记忆"].firstMatch
         XCTAssertTrue(memory.waitForExistence(timeout: 10))
         memory.tap()
+        // The page shell can still be showing the initial query spinner. Wait
+        // for a real result before evaluating the contents of the memory.
+        let undo = web.buttons["撤销记忆"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 45), web.debugDescription)
         XCTAssertTrue(control("以后周报写两段").waitForExistence(timeout: 10))
         XCTAssertTrue(control("项目 sample").exists)
-        let undo = web.buttons["撤销记忆"].firstMatch
         undo.tap()
         XCTAssertTrue(control("模拟记忆服务中断").waitForExistence(timeout: 10))
         XCTAssertTrue(undo.waitForExistence(timeout: 10))
