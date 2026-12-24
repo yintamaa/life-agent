@@ -84,7 +84,20 @@ func (n *Node) connectAgy(ctx context.Context, o OutsideSession) (*joinedSession
 	}
 	n.agyConnected[o.SessionID] = true
 	n.mu.Unlock()
-	release := func() { n.mu.Lock(); delete(n.agyConnected, o.SessionID); n.mu.Unlock(); s.notify() }
+	clearLocal := func() { n.mu.Lock(); delete(n.agyConnected, o.SessionID); n.mu.Unlock(); s.notify() }
+	release := clearLocal
+	if c, ok := n.hub.(*Client); ok && c.parent != nil {
+		reservation := ACPReservation{Session: o.SessionID}
+		if err := c.parent.Call("Host.ACP", reservation, &struct{}{}); err != nil {
+			clearLocal()
+			return nil, err
+		}
+		release = func() {
+			reservation.Release = true
+			_ = c.parent.Call("Host.ACP", reservation, &struct{}{})
+			clearLocal()
+		}
+	}
 	if err := s.validateAgyResume(ctx, o.SessionID, o.Cwd); err != nil {
 		release()
 		return nil, err

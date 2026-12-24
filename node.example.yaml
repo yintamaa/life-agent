@@ -15,6 +15,7 @@ workspaces:
   - name: client
     path: ~/Project/client
     worktree: true
+# 保存后自动重读并发、approval.timeout、工具 path 和 model 及外部会话开关。用 ./bin/lifeagent node status 核对。
 max_concurrent: 20               # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
 approval:                       # 只设超时沿用工具原生权限，配置规则列表将启用 Claude Code 节点审批策略
   timeout: 30m

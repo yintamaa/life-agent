@@ -147,6 +147,10 @@ func LoadNode(path string) (*NodeFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeNode(b, path)
+}
+
+func decodeNode(b []byte, path string) (*NodeFile, error) {
 	var c NodeFile
 	c.Outside.Control = true // YAML may explicitly opt out of live session control.
 	if err := yaml.Unmarshal(b, &c); err != nil {

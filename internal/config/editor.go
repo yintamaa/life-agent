@@ -206,6 +206,14 @@ func patch(data []byte, c *Config, updates map[string]string) ([]byte, *Config, 
 type Live struct {
 	Triage    func(*triage.Engine)
 	Reasoning func(reasoning.Defaults)
+	// A nil result identifies an older node that needs a complete restart.
+	Node func(reload bool) *NodeValues
+}
+
+type NodeValues struct {
+	MaxConcurrent   int
+	ApprovalTimeout time.Duration
+	Ready           bool
 }
 
 func Editor(path string, initial *Config, apply Live) func(*configedit.Change) (configedit.Snapshot, error) {
@@ -266,12 +274,30 @@ func Editor(path string, initial *Config, apply Live) func(*configedit.Change) (
 		}
 		result.Version = configedit.Version(data)
 		result.Fields = fields(c)
+		var actual *NodeValues
+		if apply.Node != nil && c.Node.Enabled {
+			reload := false
+			if change != nil {
+				for key := range change.Values {
+					reload = reload || strings.HasPrefix(key, "node.")
+				}
+			}
+			actual = apply.Node(reload)
+			if actual != nil && actual.Ready {
+				running.Node.MaxConcurrent = actual.MaxConcurrent
+				running.Node.Approval.Timeout = actual.ApprovalTimeout
+			}
+		}
 		active := map[string]string{}
 		for _, f := range fields(&running) {
 			active[f.Key] = f.Value
 		}
 		for i, f := range result.Fields {
 			result.Fields[i].Pending = active[f.Key] != f.Value
+			if f.Group == "node" && actual != nil {
+				result.Fields[i].Live = true
+				result.Fields[i].Pending = !actual.Ready || result.Fields[i].Pending
+			}
 		}
 		return result, nil
 	}

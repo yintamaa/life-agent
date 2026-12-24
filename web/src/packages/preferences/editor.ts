@@ -2,7 +2,7 @@ import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 
 export type Field = {
-  key: string; label: string; hint: string; group: string; value: string; pending?: boolean;
+  key: string; label: string; hint: string; group: string; value: string; pending?: boolean; live?: boolean;
   options?: string[];
   kind: "choice" | "bool" | "list" | "patterns" | "duration" | "number" | "limit";
 };
@@ -120,7 +120,9 @@ export function useConfigEditor({ load, save, active = true, authorized = true }
       if (current !== session.current) return;
       setSnapshot(next);
       clearGroup(group);
-      setFeedback({ group, message: tr("已保存") });
+      const submitted = next.fields.filter(f => f.key in change.values);
+      const confirmed = submitted.length === Object.keys(change.values).length && submitted.every(f => f.live && !f.pending);
+      setFeedback({ group, message: confirmed ? tr("已保存并生效") : tr("已保存") });
     } catch (e) {
       if (current === session.current) setFeedback({ group, error: reason(e) });
     } finally {

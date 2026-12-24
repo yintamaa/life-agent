@@ -134,3 +134,59 @@ func TestExamplePatch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEditorConfirmsNodeSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("node: {enabled: true, max_concurrent: 2}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	startup, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := &NodeValues{MaxConcurrent: 2, ApprovalTimeout: 30 * time.Minute, Ready: true}
+	reloads := 0
+	edit := Editor(path, startup, Live{Node: func(reload bool) *NodeValues {
+		if reload {
+			reloads++
+		}
+		return actual
+	}})
+	var snapshot configedit.Snapshot
+	check := func(change map[string]string, live, pending bool) {
+		t.Helper()
+		var request *configedit.Change
+		if change != nil {
+			request = &configedit.Change{Version: snapshot.Version, Values: change}
+		}
+		snapshot, err = edit(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, f := range snapshot.Fields {
+			if f.Group == "node" {
+				n++
+				if f.Live != live || f.Pending != pending {
+					t.Fatal(f)
+				}
+			} else if f.Live {
+				t.Fatal("node state leaked into another group")
+			}
+		}
+		if n != 2 {
+			t.Fatal(n)
+		}
+	}
+	check(nil, true, false)
+	check(map[string]string{"node.max_concurrent": "4", "node.approval.timeout": "5m"}, true, true)
+	actual.MaxConcurrent, actual.ApprovalTimeout = 4, 5*time.Minute
+	check(nil, true, false)
+	actual.Ready = false
+	check(nil, true, true)
+	actual = nil
+	check(map[string]string{"team.max_rounds": "2"}, false, false)
+	if reloads != 1 {
+		t.Fatal("only a node edit can request a reload", reloads)
+	}
+}

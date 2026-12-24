@@ -1,4 +1,7 @@
 export const settings = {
+  "保存后会调整后台并发数，正在运行的任务继续。新的审批等待时长适用于之后接收的任务。": "Saving adjusts the background task limit. Running tasks continue. The new approval timeout applies to tasks accepted after the change.",
+  "设置已保存，节点尚未确认生效。请核对电脑上的节点配置，再重新读取。": "Settings saved. The node hasn't confirmed the change yet. Check its configuration on the computer, then reload.",
+  "已保存并生效": "Saved and applied",
   // AssistantModels
   "小刺运行时": "Moki runtime",
   "本轮结束后可以切换运行时": "Switch runtimes after this turn",

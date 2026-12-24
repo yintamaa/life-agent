@@ -55,7 +55,7 @@ function Control({ field: f, editor, match, optionLabel }: { field: Field; edito
   return <div ref={row} className={"cfg-row cfg-" + f.kind + (match ? " cfg-match" : "")}>
     <div>
       <label htmlFor={id}>{tr(f.label)}</label>
-      {f.pending && <small className="cfg-pending">{tr("待重启")}</small>}
+      {f.pending && <small className="cfg-pending">{f.live ? tr("待应用") : tr("待重启")}</small>}
       <div id={id + "-hint"}>
         {f.hint && <small>{tr(f.hint)}</small>}
         {review && <small className="cfg-review">{tr("其他地方已改成「{0}」", latest || tr("未设置"))}</small>}
@@ -80,7 +80,8 @@ function Section({ group, fields, editor }: { group: Group; fields: Field[]; edi
   const count = fields.filter(f => f.key in editor.draft).length;
   const info = feedback?.group === group.id ? feedback : null;
   const busy = !!saving || loading;
-  const pending = fields.some(f => f.pending);
+  const pending = fields.some(f => f.pending && !f.live);
+  const unconfirmed = fields.some(f => f.pending && f.live);
   const term = group.search?.trim().toLowerCase();
   const match = term && fields.find(f => tr(f.label).toLowerCase().includes(term));
   return <form className="cfg-form" aria-label={group.title} onSubmit={e => {
@@ -101,7 +102,11 @@ function Section({ group, fields, editor }: { group: Group; fields: Field[]; edi
       <button type="button" disabled={busy} onClick={() => editor.clearGroup(group.id)}>{tr("撤销")}</button>
       <button type="submit" disabled={busy}>{tr("保存更改")}</button>
     </footer>}
-    {!count && (info?.message || pending) && <p className={info?.message ? "cfg-result cfg-saved" : "cfg-result"} role="status">
+    {!count && unconfirmed && <div className="cfg-result" role={info?.error ? "alert" : "status"}>
+      {info?.error || tr("设置已保存，节点尚未确认生效。请核对电脑上的节点配置，再重新读取。")}
+      <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => editor.compare(group.id)}>{loading ? tr("正在读取…") : tr("重新读取")}</button>
+    </div>}
+    {!count && !unconfirmed && (info?.message || pending) && <p className={info?.message ? "cfg-result cfg-saved" : "cfg-result"} role="status">
       {info?.message}{pending && (info?.message ? "，" : "") + tr("重启工作台后生效")}
     </p>}
   </form>;

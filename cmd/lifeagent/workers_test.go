@@ -17,10 +17,11 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/hubupdate"
+	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && os.Args[1] == hubupdate.WorkerArg {
+	if len(os.Args) == 2 && (os.Args[1] == hubupdate.WorkerArg || os.Args[1] == nodeupdate.WorkerArg) {
 		main()
 		return
 	}

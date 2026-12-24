@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,10 +41,18 @@ import (
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/hubupdate"
+	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 	"github.com/yintamaa/life-agent/web"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == nodeupdate.WorkerArg {
+		if err := node.RunExecutor(); err != nil {
+			slog.Error("节点执行器", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == hubupdate.WorkerArg || os.Args[1] == "hub") {
 		var err error
 		if os.Args[1] == hubupdate.WorkerArg {
@@ -133,7 +142,18 @@ func main() {
 	}
 	// `lifeagent node -config node.yaml`: standalone node dialing a remote hub.
 	if len(os.Args) > 1 && os.Args[1] == "node" {
+		if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+			if err := nodeCommand(os.Args[2:], false); err != nil {
+				slog.Error("节点", "err", err)
+				os.Exit(1)
+			}
+			return
+		}
 		fs := flag.NewFlagSet("node", flag.ExitOnError)
+		fs.Usage = func() {
+			fmt.Println("lifeagent node [status|reload|upgrade|rollback] [-config node.yaml]")
+			fs.PrintDefaults()
+		}
 		path := fs.String("config", "node.yaml", "path to node config")
 		port := fs.Int("panel-port", 7789, "local node management port (0 for auto)")
 		_ = fs.Parse(os.Args[2:])
@@ -306,7 +326,9 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 		return err
 	}
 	srv.Work.SetReasoning(cfg.Reasoning)
-	srv.EditSettings = config.Editor(cfgPath, cfg, config.Live{Triage: st.SetTriage, Reasoning: srv.Work.SetReasoning})
+	srv.EditSettings = config.Editor(cfgPath, cfg, config.Live{
+		Triage: st.SetTriage, Reasoning: srv.Work.SetReasoning, Node: nodeSettings(ctx, cfg),
+	})
 	if err := srv.Work.RecoverWorkflowReplies(ctx); err != nil {
 		return fmt.Errorf("recover workflow replies: %w", err)
 	}
@@ -490,17 +512,24 @@ func runNode(path string, port int) error {
 	defer ln.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	base := *cfg
 	if cfg.HubURL == "" {
 		if cfg.Token != "" {
 			return errors.New("配置 token 时必须同时指定 hub_url")
 		}
 		cfg.HubURL = pairlink.LocalHub
 	}
-	n, err := pairlink.NewNode(ctx, cfg.Config, exe, cfg.HubURL, cfg.Token)
+	updates, err := nodeupdate.Open(cfg.DataDir, path, exe, exe)
+	if err != nil {
+		return err
+	}
+	defer updates.Close()
+	n, err := pairlink.NewNode(ctx, cfg.Config, exe, cfg.HubURL, cfg.Token, updates.Initial())
 	if err != nil {
 		return err
 	}
 	defer n.Close()
+	defer serveUpdates(ctx, updates, executorTarget{n, base.ReloadNode})()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/pairing", api.LocalPanel(n.Panel()))
 	mux.HandleFunc("/api/pairing", api.LocalPanel(n.Panel()))

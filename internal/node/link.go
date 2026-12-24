@@ -78,7 +78,10 @@ type CancelParams struct {
 
 // Client connects a Node to a remote hub. It implements Hub for the node.
 type Client struct {
-	local bool
+	// The persistent link owns one outbox. An executor only has a return pipe.
+	fleet  *Fleet
+	parent *returnPipe
+	local  bool
 	// Tunnel is set before Run for paired links. The returned connection is
 	// already encrypted and peer-authenticated. Never send a legacy token on it.
 	Tunnel  func(context.Context) (net.Conn, error)
@@ -92,10 +95,11 @@ type Client struct {
 	kick          chan struct{}
 	reconnect     chan struct{}
 
-	mu      sync.Mutex
-	conn    *wsConn          // the live link, nil while down
-	outside []OutsideSession // latest snapshot, resent on reconnect
-	hasOut  bool
+	mu           sync.Mutex
+	conn         *wsConn          // the live link, nil while down
+	outside      []OutsideSession // latest snapshot, resent on reconnect
+	hasOut       bool
+	infoRevision uint64
 
 	quotas          map[string]localQuota
 	quotaGeneration uint64
@@ -150,6 +154,9 @@ func wsURL(u string) string {
 }
 
 func (c *Client) enqueue(ctx context.Context, f Frame) error {
+	if c.parent != nil {
+		return c.parent.report(f)
+	}
 	b, err := json.Marshal(f)
 	if err != nil {
 		return err
@@ -177,6 +184,9 @@ func (c *Client) ApprovalRequest(ctx context.Context, req ApprovalReq) error {
 // OutsideSessions implements outsideReporter: keep the latest snapshot and
 // send it now if the link is up (otherwise on the next connect).
 func (c *Client) OutsideSessions(_ context.Context, _ string, list []OutsideSession) error {
+	if c.parent != nil {
+		return c.parent.report(outsideFrame(list))
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock() // held while sending: snapshots go out in order
 	c.outside, c.hasOut = list, true
@@ -269,10 +279,16 @@ func (c *Client) session(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	info := c.node.Info(ctx)
+	c.mu.Lock()
+	revision := c.infoRevision
+	c.mu.Unlock()
+	info, readings, err := c.describe(ctx)
+	if err != nil {
+		return err
+	}
 	hello := Frame{Type: "hello", Node: c.node.Name(), Info: &info, Recovery: true, OutboxID: c.outboxID}
 	if c.local {
-		hello.LocalQuotas = c.localReadings(ctx)
+		hello.LocalQuotas = readings
 	}
 	if err := conn.send(hello); err != nil {
 		return err
@@ -289,6 +305,10 @@ func (c *Client) session(ctx context.Context) error {
 	// Send the latest snapshot and publish the connection in one step, so a
 	// newer snapshot can't go out first and then be overwritten by this one.
 	c.mu.Lock()
+	if revision != c.infoRevision {
+		c.mu.Unlock()
+		return errors.New("执行器在连接期间发生变化，重新登记最新能力")
+	}
 	if c.hasOut {
 		if err := conn.send(outsideFrame(c.outside)); err != nil {
 			c.mu.Unlock()
@@ -335,12 +355,17 @@ func (c *Client) writer(ctx context.Context, conn *wsConn, after int64) error {
 	// Snapshot BEFORE reading the outbox. A turn leaves sessions only after
 	// its terminal event is enqueued. Therefore even one finishing during
 	// replay is covered by either the snapshot or the ordered event stream.
-	c.node.mu.Lock()
-	active := make([]string, 0, len(c.node.sessions))
-	for id := range c.node.sessions {
-		active = append(active, id)
+	var active []string
+	if c.fleet != nil {
+		active = c.fleet.inventory()
+	} else {
+		c.node.mu.Lock()
+		active = make([]string, 0, len(c.node.sessions))
+		for id := range c.node.sessions {
+			active = append(active, id)
+		}
+		c.node.mu.Unlock()
 	}
-	c.node.mu.Unlock()
 	// Bound catch-up even when busy runtimes continuously append progress.
 	var watermark int64
 	if err := c.db.QueryRowContext(ctx, `SELECT IFNULL(MAX(seq),0) FROM outbox`).Scan(&watermark); err != nil {
@@ -450,6 +475,13 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 	if c.retired {
 		return nil, errors.New("节点正在切换 Hub")
 	}
+	if c.fleet != nil {
+		return c.fleet.dispatch(f)
+	}
+	return c.dispatch(ctx, f, nil)
+}
+
+func (c *Client) dispatch(ctx context.Context, f Frame, slot *sharedSlot) (any, error) {
 	switch f.Method {
 	case "run_turn":
 		if c.local {
@@ -462,13 +494,13 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 			if params.Preview {
 				r.Preview = func(text string) { c.preview(r.TaskID, text) }
 			}
-			return nil, c.node.RunTurn(ctx, r)
+			return nil, c.node.runTurn(ctx, r, slot)
 		}
 		var r TurnReq
 		if err := json.Unmarshal(f.Params, &r); err != nil {
 			return nil, err
 		}
-		return nil, c.node.RunTurn(ctx, r)
+		return nil, c.node.runTurn(ctx, r, slot)
 	case "cancel":
 		var p CancelParams
 		if err := json.Unmarshal(f.Params, &p); err != nil {
@@ -550,7 +582,11 @@ func (c *Client) Retire(commit func() error) error {
 		return errors.New("正在处理请求，请稍后切换")
 	}
 	defer c.gate.Unlock()
-	if err := c.node.PauseForHubChange(commit); err != nil {
+	guard := c.node.PauseForHubChange
+	if c.fleet != nil {
+		guard = c.fleet.guard
+	}
+	if err := guard(commit); err != nil {
 		return err
 	}
 	c.retired = true

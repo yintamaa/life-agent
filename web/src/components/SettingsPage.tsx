@@ -101,6 +101,8 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
   const preferences = section === "general" || section === "notifications";
   // The old device link opens local phone settings. Keep it separate from the Hub receiver.
   const restart = tr("重启工作台后生效。请先等运行中的任务结束。");
+  const nodeHint = editor.snapshot?.fields.some(f => f.group === "node" && f.live)
+    ? tr("保存后会调整后台并发数，正在运行的任务继续。新的审批等待时长适用于之后接收的任务。") : restart;
   const groups = [
     { id:"reasoning", title:tr("默认思考等级"), icon:<Gauge/>,
       hint:tr("保存后，选择「跟随默认」的新消息会使用这里的等级。已发送和排队中的消息保持原样。模型不支持时跟随工具默认。T3、TRAE CLI 和原窗口使用各自的设置。"),
@@ -110,7 +112,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
       summary:tr("接收安卓手机上传的短信和通知"), keywords:"Android 设备上报 采集 接入" },
     { id:"triage", title:tr("消息规则"), icon:<Inbox/>, hint:tr("只影响新收到的消息，已有分类保持不变。"),
       summary:tr("重要联系人、静音会话和未读提醒"), keywords:"分拣 通知 @我 正则" },
-    { id:"node", title:tr("任务与审批"), icon:<Clock3/>, hint:restart, summary:tr("并发任务和审批等待时间"), keywords:"后台 并发 上限 超时 node" },
+    { id:"node", title:tr("任务与审批"), icon:<Clock3/>, hint:nodeHint, summary:tr("并发任务和审批等待时间"), keywords:"后台 并发 上限 超时 node" },
     { id:"team", title:tr("团队协作"), icon:<Users/>, hint:restart, summary:tr("子任务数量和协作轮数"), keywords:"团队任务上限" },
     { id:"assistant", title:tr("小刺跟进"), icon:<Sparkles/>, hint:restart, summary:tr("便签、返工和对话交接"), keywords:"督办 换代" },
   ];
@@ -160,7 +162,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
     if (!current.length) continue;
     rules.push({ ...item, href:sectionLink(item.id === "device" ? "receiver" : item.id), hint:summaries[item.id] || item.summary,
       fields:current.map(f => tr(f.label)), badge:current.some(f => f.key in editor.draft) ? tr("未保存") :
-        current.some(f => f.pending) ? tr("待重启") : undefined });
+        current.some(f => f.pending && !f.live) ? tr("待重启") : current.some(f => f.pending) ? tr("待应用") : undefined });
   }
   const categories: Category[] = [
     { title:tr("常用设置"), links:[

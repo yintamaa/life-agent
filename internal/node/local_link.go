@@ -86,6 +86,10 @@ func (c *Client) handleLocal(ctx context.Context, f Frame) (any, error) {
 
 // Previews are ephemeral. Do not store text fragments in the durable outbox.
 func (c *Client) preview(id, text string) {
+	if c.parent != nil {
+		_ = c.parent.report(Frame{Type: "preview", TaskID: id, Event: &agent.Event{Text: text}})
+		return
+	}
 	c.mu.Lock()
 	conn := c.conn
 	c.mu.Unlock()
@@ -99,6 +103,9 @@ func (c *Client) preview(id, text string) {
 func (c *Client) PauseLocal(ctx context.Context) error {
 	if !c.local {
 		return errors.New("仅本机执行器可保存重启记录")
+	}
+	if c.fleet != nil {
+		return c.fleet.pause(ctx)
 	}
 	return c.node.StopForRestart(ctx, func(req TurnReq, dir string) error {
 		if req.Runtime == "t3" || req.DeliveryDir != "" || dir == "" {

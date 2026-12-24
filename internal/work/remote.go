@@ -129,6 +129,18 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 					m.preview(f.TaskID, f.Event.Text)
 				}
 			}
+		case "info":
+			// An executor change preserves the connection identity and receipt cursor.
+			if f.Info != nil && f.Info.Name == link.name {
+				m.mu.Lock()
+				if m.nodes[link.name] == link {
+					link.mu.Lock()
+					link.info = *f.Info
+					link.mu.Unlock()
+					m.clearQuotaLocked(link.name)
+				}
+				m.mu.Unlock()
+			}
 		case "outside":
 			m.SetOutside(hello.Node, link, f.Outside)
 		case "synced", "event":

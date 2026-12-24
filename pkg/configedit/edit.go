@@ -58,6 +58,7 @@ type Field struct {
 	Kind    string   `json:"kind"`
 	Value   string   `json:"value"`
 	Options []string `json:"options,omitempty"`
+	Live    bool     `json:"live,omitempty"`
 	Pending bool     `json:"pending,omitempty"`
 }
 type Snapshot struct {

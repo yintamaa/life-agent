@@ -234,6 +234,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	if cfg.DataDir == "" {
 		cfg.DataDir = "data"
 	}
+	cfg.Workspaces = slices.Clone(cfg.Workspaces)
 	cfg.DataDir = expandHome(cfg.DataDir)
 	cfg.Approval.Timeout = cfg.Approval.WithDefaults().Timeout
 	cfg.Claude.Path, cfg.Codex.Path = expandHome(cfg.Claude.Path), expandHome(cfg.Codex.Path)
@@ -373,12 +374,25 @@ func (n *Node) Info(ctx context.Context) Info {
 
 // Serve runs the local hook server until ctx is done.
 func (n *Node) Serve(ctx context.Context) error {
+	ln, err := n.listenHooks()
+	if err != nil {
+		return err
+	}
+	return n.serveHooks(ctx, ln)
+}
+func (n *Node) listenHooks() (net.Listener, error) {
 	_ = os.Remove(n.sock)
 	ln, err := net.Listen("unix", n.sock)
 	if err != nil {
-		return fmt.Errorf("hook socket: %w", err)
+		return nil, fmt.Errorf("hook socket: %w", err)
 	}
-	_ = os.Chmod(n.sock, 0o600)
+	if err := os.Chmod(n.sock, 0o600); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+func (n *Node) serveHooks(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: http.HandlerFunc(n.handleHook), ReadHeaderTimeout: 10 * time.Second}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()
@@ -425,6 +439,10 @@ func (n *Node) prepareWorkdir(ctx context.Context, ws Workspace, taskID string) 
 // RunTurn starts one turn asynchronously. Events (including EvState
 // running → idle/failed/cancelled) are reported through the hub.
 func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
+	return n.runTurn(ctx, req, nil)
+}
+
+func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) error {
 	if !taskIDRe.MatchString(req.TaskID) {
 		return fmt.Errorf("bad task id %q", req.TaskID)
 	}
@@ -623,7 +641,16 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	if req.Main {
 		pool = n.foreground
 	}
-	ticket, started := pool.Reserve()
+	var ticket interface {
+		Wait(context.Context) error
+		Release()
+	}
+	var started bool
+	if shared != nil {
+		ticket, started = shared, shared.started
+	} else {
+		ticket, started = pool.Reserve()
+	}
 	if started {
 		emit(agent.Event{Type: EvState, Text: StateRunning, Input: workdir})
 	}
@@ -633,8 +660,12 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 		defer release()
 		defer ticket.Release()
 		if !started {
-			if ticket.Wait(runCtx) != nil {
-				finish(agent.Event{Type: EvState, Text: StateCancelled})
+			if err := ticket.Wait(runCtx); err != nil {
+				if runCtx.Err() != nil || errors.Is(err, context.Canceled) {
+					finish(agent.Event{Type: EvState, Text: StateCancelled})
+				} else {
+					finish(agent.Event{Type: EvState, Text: StateFailed, IsError: true, Input: err.Error()})
+				}
 				return
 			}
 			if err := ws.checkAdded(runCtx); err != nil {

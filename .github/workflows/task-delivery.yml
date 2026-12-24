@@ -37,6 +37,11 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/meegle" --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund @lark-project/meegle@1.0.30
           TEST_MEEGLE_BIN="$RUNNER_TEMP/meegle/node_modules/.bin/meegle" go test ./pkg/meegle ./pkg/githubpr
           go test ./internal/work ./internal/config ./internal/api ./internal/delivery -run 'TestPublicIntegrationExamples|TestMeegoDelivery|TestMeeglePack|TestDeliveryLocalOnly|TestForgeReadiness|TestParseItem'
+      - name: Check Node updates and configuration handover
+        run: |
+          go test -race ./pkg/nodeupdate
+          go test -race ./pkg/scheduler ./internal/config ./internal/node -run 'TestResize|TestEditorConfirmsNode|TestReload|TestFleet|TestHandoverWaits|TestOriginalWindowHandover|TestLiveConfig'
+          make test-node-update GOTOOLCHAIN=local
       - name: Check agent entry points
         run: go test ./internal/work ./internal/api ./internal/node ./pkg/agent ./cmd/lifeagent ./pkg/hubupdate -run 'TestAgentEntryParity|TestUpgradeProtectsSubmissions|TestQuota|TestReadQuota|TestNativeAssistantSwitchAndRecovery|TestNativeFailureDoesNotResubmit|TestHotUpgrade|TestSwapKeepsNodeAndSocket|TestLocalLinkUpgrade|TestLocalInputAtHandover|TestHubOnlyStepsBlockPlannedSwap|TestPackExampleCancelDuringRead'
 

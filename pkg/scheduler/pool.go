@@ -74,11 +74,28 @@ func (ticket *Ticket) Release() {
 		close(ticket.ready)
 		return
 	}
-	if front := pool.queue.Front(); front != nil {
+	pool.active--
+	pool.dispatch()
+}
+
+// Resize does not preempt holders. A smaller limit blocks new starts until
+// enough tickets have been returned. Zero releases all waiting tickets.
+func (pool *Pool) Resize(limit int) {
+	if limit < 0 {
+		panic("scheduler: negative concurrency limit")
+	}
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.limit = limit
+	pool.dispatch()
+}
+
+func (pool *Pool) dispatch() {
+	for pool.queue.Len() > 0 && (pool.limit == 0 || pool.active < pool.limit) {
+		front := pool.queue.Front()
 		next := pool.queue.Remove(front).(*Ticket)
 		next.waiting = nil
+		pool.active++
 		close(next.ready)
-		return
 	}
-	pool.active--
 }

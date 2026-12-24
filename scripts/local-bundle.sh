@@ -38,7 +38,7 @@ cat > "$dir/README.txt" <<TXT
 工作台网页默认只监听本机。首次运行会创建 config.yaml，后续沿用配置。
 在「会话」中按标题或工具名查找本机的 agy、Claude Code 和 Codex 原窗口及历史。
 支持直连的窗口默认可以从工作台和已授权手机操作，沿用原进程权限。普通 agy 终端仍只能查看。
-仅查看请设 node.outside.control 为 false，关闭外部会话发现请设 node.outside.disabled 为 true。修改后需完整重启。
+仅查看请设 node.outside.control 为 false，关闭发现请设 node.outside.disabled 为 true。新版会自动重读，首次迁移见下方说明。
 手机和电脑节点使用单独的加密直连端口。局域网默认可以发现本机的随机标记。要停止公告，打开「设备配对」点「隐藏本机」。
 对照电脑「设备配对」中的标记，手机点「连接」，再输入这台电脑生成的 12 位码，回电脑核对数字。
 也可点「生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码。
@@ -53,8 +53,11 @@ Android 安装包见设备配对页。iPhone 需从 Xcode 安装，步骤见 htt
 默认工作台想用 AI？Mac 双击「连接项目.command」，选择已登录的工具和已有提交的 Git 项目文件夹。
 也可以从本目录运行 ./bin/lifeagent -open -agent codex -project "/项目根目录"
 项目会在 7791 端口另开工作台，和原来的待办、消息分开保存。下次用同一工具和文件夹继续。
-已有配置可参考「设置 → 配置说明」。首次从旧版迁移或更新 Node 前，等任务、待发、审批和配对结束，正常停机并备份 config.yaml 和 data。
-之后只更新 Hub 时，先运行 ./bin/lifeagent hub status 核对进程。保留旧程序，将新包的 bin/lifeagent 原子替换到原安装目录，再在原目录运行 ./bin/lifeagent hub upgrade。
+已有配置可参考「设置 → 配置说明」。首次从不支持节点热加载的旧版迁移前，等任务、待发、审批和配对结束，正常停机并备份 config.yaml 和 data。
+之后在原安装目录执行 ./bin/lifeagent hub status-node，查看接单版本 current、仍在收尾的版本 draining 和配置错误 config_error。
+保存并发数、审批等待时长、工具路径、模型、外部会话的发现、历史和直连开关会自动重读。也可运行 ./bin/lifeagent hub reload。
+更新程序先保留旧文件，把新程序原子替换到原安装路径，再运行 ./bin/lifeagent hub upgrade-node。新任务使用新版本，旧任务和审批继续。用 ./bin/lifeagent hub rollback-node 回退执行器。
+只更新 Hub 时，先运行 ./bin/lifeagent hub status 核对进程。保留旧程序，将新包的 bin/lifeagent 原子替换到原安装目录，再在原目录运行 ./bin/lifeagent hub upgrade。
 本机执行任务继续，页面和手机连接会短暂重连。本次运行可用 ./bin/lifeagent hub rollback 回退 Hub。回退不改磁盘文件，完整启动前要核对安装版本。
 本机测试包，未经公证。只运行自己信任的构建。不要分享已经启动过的目录。
 TXT

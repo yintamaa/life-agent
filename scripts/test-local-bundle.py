@@ -96,9 +96,27 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
         before = control("status")
         assert before["supervisor"] == proc.pid and before["hub"]["entry"].endswith(".js")
         assert before["node"]["pid"] != before["hub"]["pid"]
+        node = control("status-node")
+        assert node["host_pid"] == before["node"]["pid"]
+        assert before["executor"]["current"] == node["current"]
+        assert node["discovery"] and node["control"] and node["history"]
+        assert not node.get("config_error") and node["max_concurrent"] == 20
+        assert control("reload")["current"] == node["current"]
+        changed = saved.replace("control: true", "control: false", 1)
+        assert changed != saved
+        cfg.write_text(changed)
+        deadline = time.monotonic() + 12
+        while control("status-node")["control"]:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Node did not reload the saved control setting")
+            time.sleep(.15)
+        cfg.write_text(saved)
+        restored = control("reload")
+        assert restored["control"] and restored["host_pid"] == node["host_pid"]
         for op in ("upgrade", "rollback"):
             after = control(op)
             assert after["node"] == before["node"] and after["supervisor"] == proc.pid
+            assert after["executor"]["current"] == restored["current"]
             assert after["hub"]["pid"] != before["hub"]["pid"] and after["rollback_available"]
             with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=3) as response:
                 assert json.load(response)[0]["local"]

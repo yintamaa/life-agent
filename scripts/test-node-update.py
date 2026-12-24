@@ -1,0 +1,245 @@
+"""Exercise the installed Hub and both kinds of Node via their normal CLIs.
+
+The only CLI is a local test double. Its approval uses the real hook from
+the assigned worker. All program/config replacements are atomic in a fresh
+private directory. No account, external service or user data is needed.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+
+def save(path, text, mode=0o600):
+    temp = path.with_suffix(".new")
+    temp.write_text(text)
+    temp.chmod(mode)
+    temp.replace(path)
+
+
+def wait(label, check):
+    end = time.monotonic() + 40
+    while time.monotonic() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(.08)
+    raise AssertionError(label)
+
+
+# The fixture never executes a proposed tool call. It only records the
+# decision returned by the actual PreToolUse hook.
+CLI = r'''
+import json, os, shlex, subprocess, sys
+from pathlib import Path
+if sys.argv[1] == "--version":
+    print("2.1.322 (Claude Code)")
+elif sys.argv[1] == "auth":
+    print('{"loggedIn":true}')
+else:
+    with open(os.environ["TEST_CALLS"], "a") as calls:
+        print(os.environ["LIFEAGENT_TASK_ID"], file=calls)
+    path = Path(sys.argv[sys.argv.index("--settings") + 1])
+    command = json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    req = dict(tool_name="Bash", tool_input=dict(command="echo sample"), tool_use_id="check", cwd=str(Path.cwd()))
+    reply = subprocess.check_output(shlex.split(command), input=json.dumps(req), text=True, timeout=60)
+    decision = json.loads(reply)["hookSpecificOutput"]["permissionDecision"]
+    generation = os.environ.get("TEST_EXECUTOR", "A")
+    print(json.dumps(dict(type="result", subtype="success", is_error=False, result=generation+":"+decision)))
+'''
+
+
+def check(source, root):
+    root = root.resolve()
+    exe, config = root / "moki", root / "config.yaml"
+    cli, node_cfg = root / "claude", root / "node.yaml"
+    repo, added, calls = root / "repo", root / "local-only", root / "calls"
+    repo.mkdir()
+    added.mkdir()
+    shutil.copyfile(source, exe)
+    exe.chmod(0o700)
+    # Keep a known-good CLI to recover even when the installed program is bad.
+    admin = root / "control"
+    os.link(exe, admin)
+    candidate = "#!/bin/sh\nexport TEST_EXECUTOR=B\nexec " + shlex.quote(str(admin)) + ' "$@"\n'
+    save(cli, "#!" + sys.executable + "\n" + CLI, 0o700)
+    env = dict(HOME=str(root), PATH=str(root), TEST_CALLS=str(calls), LIFEAGENT_NO_OPEN="1")
+    data = root / "data"
+    data.mkdir()
+    save(data / "hub-pairing.json", json.dumps(dict(
+        Seed=base64.b64encode(os.urandom(32)).decode(), Peers={}, LANHost="192.0.2.1")))
+    # JSON strings are also valid YAML scalars.
+    fields = f"""name: desktop
+claude_code: {{enabled: true, path: {json.dumps(str(cli))}}}
+max_concurrent: 1
+approval: {{auto_allow_tools: [], auto_allow_bash: [], timeout: 2m}}
+outside: {{disabled: false, live_only: true, control: false, local_only: true}}
+workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
+"""
+    initial = ("listen: 127.0.0.1:0\ndata_dir: data\npush: {disabled: true}\nnode:\n  enabled: true\n"
+               + "".join("  " + line for line in fields.splitlines(keepends=True)))
+    save(config, initial)
+    processes = []
+
+    def start(*args):
+        processes.append(subprocess.Popen([exe, *args], cwd=root, env=env))
+
+    def command(op, *args, kind="hub", reject=False):
+        result = subprocess.run([admin, kind, op, *args], cwd=root, env=env,
+                                capture_output=True, text=True, timeout=80)
+        assert (result.returncode != 0) == reject, (op, result.stderr)
+        return json.loads(result.stdout) if result.stdout else {}
+
+    def api(path, body=None):
+        request = urllib.request.Request(url + "/api/" + path,
+                json.dumps(body).encode() if body is not None else None,
+                headers={"X-Lifeagent-Admin": "1", "Origin": url,
+                         "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"})
+        with opener.open(request, timeout=15) as response:
+            raw = response.read()
+        return json.loads(raw) if raw else None
+
+    def workspaces(name):
+        for row in api("nodes"):
+            if row["name"] == name and row.get("online"):
+                return {w["name"] for w in row["info"]["workspaces"]}
+        return set()
+
+    def submit(name="desktop", workspace="repo"):
+        return api("tasks", dict(node=name, workspace=workspace, runtime="claude-code",
+                                 instruction="approval test"))["id"]
+
+    def approval(task):
+        items = wait("waiting for approval", lambda: api("approvals?pending=1&task_id=" + task))
+        assert len(items) == 1
+        return items[0]["id"]
+
+    def decide(task, allow, generation):
+        api("approvals/" + approval(task), {"allow": allow})
+        wait("result", lambda: api("tasks/" + task)["status"] == "idle")
+        assert api("tasks/" + task)["result"] == generation + (":allow" if allow else ":deny")
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        start("-config", config)
+        wait("starting hub", lambda: (data / ".hub-update/control").is_file())
+        before = command("status")
+        url = "http://" + before["address"]
+        node = before["executor"]
+        assert node["host_pid"] == before["node"]["pid"]
+        assert not node["control"] and not node["history"]
+        api("nodes/workspaces", dict(node="desktop", action="add", name="added", path=str(added), worktree=False))
+        assert workspaces("desktop") == {"repo", "added"}
+        one = submit()
+        pending = approval(one)
+        two = submit(workspace="added")
+        cancelled = submit()
+        assert api("tasks/" + two)["status"] == "queued"
+
+        # Different executable with a visible marker, same private protocol.
+        save(exe, candidate, 0o700)
+        after = command("upgrade-node")
+        assert after["current"]["sha256"] != node["current"]["sha256"]
+        assert after["host_pid"] == node["host_pid"] and after["draining"][0]["tasks"] == 3
+        api("tasks/" + cancelled + "/cancel", {})
+        wait("cancelled", lambda: api("tasks/" + cancelled)["status"] == "cancelled")
+        three = submit(workspace="added")
+        assert api("tasks/" + three)["status"] == "queued"
+        new = initial.replace("control: false", "control: true").replace("live_only: true", "live_only: false")
+        save(config, new.replace("max_concurrent: 1", "max_concurrent: 2"))
+        wait("saved configuration", lambda: command("status-node")["max_concurrent"] == 2)
+        assert command("status-node")["control"] and command("status-node")["history"]
+        approval(two)
+        assert api("tasks/" + three)["status"] == "queued"
+        hub = command("upgrade")
+        assert hub["node"] == before["node"] and hub["hub"]["pid"] != before["hub"]["pid"]
+        assert approval(one) == pending
+        decide(one, False, "A")
+        approval(three)
+        rollback = command("rollback-node")
+        assert rollback["current"]["sha256"] == node["current"]["sha256"]
+        decide(two, True, "A")
+        decide(three, False, "B")
+        wait("worker retirement", lambda: not command("status-node").get("draining"))
+        assert calls.read_text().splitlines() == [one, two, three]
+        assert workspaces("desktop") == {"repo", "added"}
+
+        settings = api("settings")
+        keys = {"node.max_concurrent": "3", "node.approval.timeout": "3m"}
+        current = api("settings", dict(version=settings["version"], values=keys))
+        live = [f for f in current["fields"] if f["key"] in keys]
+        assert len(live) == 2 and all(f["live"] and not f.get("pending") for f in live)
+        active = command("status-node")
+        assert active["max_concurrent"] == 3 and active["approval_timeout"] == "3m0s"
+        keep = active["current"]
+        for invalid in (new.replace("name: desktop", "name: changed"), new.replace("max_concurrent: 1", "max_concurrent: -1"),
+                        new + "  unknown: value", new + "  outside: [", new.replace(str(cli), str(root / "missing"))):
+            save(config, invalid)
+            assert command("reload", "-node-data", "data/node", reject=True)["current"] == keep
+        save(config, new)
+        assert not command("reload").get("config_error")
+        save(exe, "broken", 0o700)
+        assert command("upgrade-node", reject=True)["current"]["sha256"] == keep["sha256"]
+        save(exe, candidate, 0o700)
+        command("upgrade-node")
+        assert workspaces("desktop") == {"repo", "added"}
+
+        standalone = "hub_url: " + url + "\n" + fields.replace("desktop", "remote").replace("control: false", "control: true")
+        save(node_cfg, standalone)
+        exe.unlink()
+        os.link(admin, exe)
+        start("node", "-config", node_cfg, "-panel-port", "0")
+        wait("standalone link", lambda: workspaces("remote") == {"repo"})
+        st = command("status", kind="node")
+        assert not st["discovery"] and not st["control"]
+        four = submit("remote")
+        approval(four)
+        save(node_cfg, standalone.replace("max_concurrent: 1", "max_concurrent: 3"))
+        assert command("reload", kind="node")["max_concurrent"] == 3
+        save(exe, candidate, 0o700)
+        active = command("upgrade", kind="node")
+        assert active["host_pid"] == st["host_pid"] and active["current"]["sha256"] != st["current"]["sha256"]
+        decide(four, True, "A")
+        five = submit("remote")
+        pending = approval(five)
+        fresh = command("rollback", kind="node")
+        # Simulate a crash of the idle replacement while the previous worker
+        # still owns the approval. Only stop a child of our temporary Node.
+        pid = fresh["current"]["pid"]
+        host = processes[-1]
+        parent = int(subprocess.check_output(["ps", "-p", str(pid), "-o", "ppid="]))
+        if (host.poll() is not None or parent != host.pid or parent != fresh["host_pid"]
+                or pid == active["current"]["pid"] or fresh["current"]["tasks"]):
+            raise AssertionError("expected an idle child of the test Node")
+        os.kill(pid, signal.SIGTERM)
+        wait("worker exit", lambda: subprocess.run(
+            [admin, "node", "status"], cwd=root, env=env, capture_output=True, timeout=10,
+        ).returncode != 0)
+        failed = command("status", kind="node", reject=True)
+        assert failed["error"] and failed["rollback_available"] and approval(five) == pending
+        decide(five, False, "B")
+        restored = command("rollback", kind="node")
+        assert restored["current"]["sha256"] == active["current"]["sha256"]
+        six = submit("remote")
+        decide(six, True, "B")
+        assert calls.read_text().splitlines() == [one, two, three, four, five, six]
+        print("PASS: configuration, upgrades, rollback, queue, approvals, grants, standalone node, worker exit")
+    finally:
+        for p in reversed(processes):
+            if p.poll() is None:
+                p.terminate()
+            p.wait(timeout=45)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as directory:
+        check(Path(sys.argv[1] if len(sys.argv) > 1 else "bin/lifeagent"), Path(directory))

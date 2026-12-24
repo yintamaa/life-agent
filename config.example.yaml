@@ -103,6 +103,7 @@ node:                         # 初次启动连接本机 Hub。在工作台右�
     # - { name: life-agent, path: ~/Project/life-agent, worktree: true }
     # 从空闲会话创建分支时可以另配和原会话目录相同的工作区，两个会话共享文件
     # - { name: local-app, path: ~/Project/life-agent, worktree: false }
+  # 新版保存后重读并发、approval.timeout、工具 path 和 model、outside 下的 disabled、live_only 和 control。用 make node-status 核对。
   max_concurrent: 20          # 后台任务并发数，0 或不填表示不限。小刺主会话另有一个专用名额
   outside:                    # 在界面上列出你在这台机器上自己开的 Claude Code / Codex / agy 会话（见 docs/design-agents.md 3.7）
     control: true              # 支持直连的窗口沿用原进程权限。仅查看请设为 false

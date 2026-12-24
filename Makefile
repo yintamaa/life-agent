@@ -8,7 +8,7 @@ endif
 endif
 GO ?= go
 
-.PHONY: bundle start build hub-status upgrade rollback web test test-packages run dev clean android android-test ios-test ios-source
+.PHONY: bundle start build hub-status upgrade rollback node-status reload upgrade-node rollback-node upgrade-all web test test-node-update test-packages run dev clean android android-test ios-test ios-source
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
@@ -25,12 +25,33 @@ upgrade: hub-status   ## update the running Hub, keep all Node processes
 rollback:             ## switch this running Hub back to the previous image
 	./bin/lifeagent hub rollback -config "$(HUB_CONFIG)"
 
+node-status:          ## actual executor version, config and draining workers
+	./bin/lifeagent hub status-node -config "$(HUB_CONFIG)"
+
+reload:               ## apply the saved node config immediately
+	./bin/lifeagent hub reload -config "$(HUB_CONFIG)"
+
+upgrade-node: node-status  ## build once and switch new turns to this executor
+	$(MAKE) build
+	./bin/lifeagent hub upgrade-node -config "$(HUB_CONFIG)"
+
+rollback-node:        ## keep existing turns on their original executor
+	./bin/lifeagent hub rollback-node -config "$(HUB_CONFIG)"
+
+upgrade-all: upgrade-node  ## update both, leaving the launcher and link intact
+	./bin/lifeagent hub upgrade -config "$(HUB_CONFIG)"
+
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm build
 	touch web/dist/.gitkeep   # vite empties dist/; keep the embed dir in git
 
 test:
 	$(GO) vet ./... && $(GO) test ./...
+
+test-node-update:     ## real local processes, fixture tool, temporary installation
+	@set -eu; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \
+	$(GO) build -o "$$root/lifeagent" ./cmd/lifeagent; \
+	python3 scripts/test-node-update.py "$$root/lifeagent"
 
 test-packages:
 	@set -eu; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \

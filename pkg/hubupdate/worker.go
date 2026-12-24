@@ -30,6 +30,7 @@ const (
 // never use a public HTTP endpoint or a credential in the command line.
 type Worker struct {
 	Role, Config, SocketDir  string
+	Installed                string `json:",omitempty"`
 	NodeEnabled, Open, Debug bool
 	Protocol                 int
 	HTTP, Link               net.Listener `json:"-"`
@@ -197,6 +198,9 @@ func (c *child) stop() error {
 
 func (s *supervisor) start(role, image string, open bool) (*child, error) {
 	w := Worker{Protocol: protocol, Role: role, Config: s.Config, SocketDir: s.sockets, NodeEnabled: s.NodeEnabled, Open: open, Debug: s.Debug}
+	if role == Node {
+		w.Installed = s.Executable
+	}
 	r, ready, err := os.Pipe()
 	if err != nil {
 		return nil, err

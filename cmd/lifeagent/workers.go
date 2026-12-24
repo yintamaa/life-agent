@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -27,16 +26,21 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/hubupdate"
+	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 	"github.com/yintamaa/life-agent/web"
 )
 
 func hubCommand(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
-		fmt.Fprintln(os.Stdout, "lifeagent hub status|upgrade|rollback [-config config.yaml]\nstatus    查看当前启动器、Hub 和本机 Node\nupgrade   从启动时的安装路径热换 Hub，执行任务继续\nrollback  切回本次运行保留的上一版 Hub，磁盘文件保持不变")
+		fmt.Fprintln(os.Stdout, "lifeagent hub status|upgrade|rollback|status-node|reload|upgrade-node|rollback-node [-config config.yaml]\nstatus    查看当前启动器、Hub 和本机 Node\nupgrade   从启动时的安装路径热换 Hub，执行任务继续\nrollback  切回本次运行保留的上一版 Hub，磁盘文件保持不变\nstatus-node  查看实际执行器、配置与仍在执行旧任务的版本\nreload  立即重读节点配置\nupgrade-node / rollback-node  平滑切换或回退执行器，新任务使用切换后的版本")
 		return nil
 	}
 	if len(args) == 0 {
-		return errors.New("lifeagent hub status|upgrade|rollback [-config config.yaml]")
+		return errors.New("lifeagent hub status|upgrade|rollback|status-node|reload|upgrade-node|rollback-node [-config config.yaml]")
+	}
+	switch args[0] {
+	case "status-node", "reload", "upgrade-node", "rollback-node":
+		return nodeCommand(args, true)
 	}
 	flags := flag.NewFlagSet("hub", flag.ContinueOnError)
 	path := flags.String("config", "config.yaml", "工作台配置文件")
@@ -54,7 +58,21 @@ func hubCommand(args []string) error {
 	defer cancel()
 	status, err := hubupdate.Command(ctx, cfg.DataDir, args[0])
 	if status.Supervisor != 0 {
-		_ = json.NewEncoder(os.Stdout).Encode(status)
+		// Keep the existing "node" identity for clients that track the
+		// resident process. Its version can differ from the active executor.
+		out := struct {
+			hubupdate.Status
+			Executor *nodeupdate.Status `json:"executor,omitempty"`
+		}{Status: status}
+		if status.Node != nil {
+			probe, stop := context.WithTimeout(ctx, 3*time.Second)
+			executor, _ := nodeupdate.Command(probe, nodeDir(cfg), "status")
+			stop()
+			if executor.HostPID == status.Node.PID {
+				out.Executor = &executor
+			}
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(out)
 		if status.Hub != nil && status.Hub.Preview {
 			fmt.Fprintln(os.Stderr, "工作台已启用 LIFEAGENT_UX_PREVIEW，本机预览文件会覆盖程序内的页面。请核对实际页面资源。")
 		}
@@ -100,10 +118,7 @@ func launch(ctx context.Context, cfgPath string, openPage, projectMode, debug bo
 			if err != nil {
 				return err
 			}
-			if cfg.Listen != next.Listen || cfg.DataDir != next.DataDir || !reflect.DeepEqual(cfg.Node, next.Node) {
-				return errors.New("监听地址、数据目录或执行器配置已变化，请在任务结束后完整重启工作台")
-			}
-			return nil
+			return checkHostConfig(cfg, next)
 		},
 	})
 }
@@ -178,11 +193,17 @@ func runLocalNode(ctx context.Context, w *hubupdate.Worker, cfg *config.Config) 
 		return err
 	}
 	defer client.Close()
-	embedded, err := pairlink.NewLocalNode(ctx, cfg.DataDir, cfg.Node.Config, exe, n, client)
+	updates, err := nodeupdate.Open(nodeDir(cfg), w.Config, exe, w.Installed)
+	if err != nil {
+		return err
+	}
+	defer updates.Close()
+	embedded, err := pairlink.NewLocalNode(ctx, cfg.DataDir, cfg.Node.Config, exe, n, client, updates.Initial())
 	if err != nil {
 		return err
 	}
 	defer embedded.Close()
+	defer serveUpdates(ctx, updates, executorTarget{embedded, cfg.ReloadNode})()
 	panel := filepath.Join(w.SocketDir, "panel")
 	_ = os.Remove(panel)
 	ln, err := net.Listen("unix", panel)
@@ -193,7 +214,12 @@ func runLocalNode(ctx context.Context, w *hubupdate.Worker, cfg *config.Config) 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/this-node", embedded.Panel())
 	mux.HandleFunc("GET /status", func(rw http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(rw).Encode(localStatus{Active: embedded.LocalActive(), Info: n.Info(r.Context())})
+		active, info, err := embedded.LocalInfo(r.Context())
+		if err != nil {
+			http.Error(rw, "执行器未就绪", http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(rw).Encode(localStatus{Active: active, Info: info})
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	defer srv.Close()

@@ -14,17 +14,21 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
 const LocalHub = "http://127.0.0.1:7788"
 
 type Node struct {
-	browser *browser
-	host    *Hub
-	local   *node.Node
-	attach  func(bool)
-	self    string
+	image       *nodeupdate.Image
+	localClient *node.Client
+	base        node.Config
+	browser     *browser
+	host        *Hub
+	local       *node.Node
+	attach      func(bool)
+	self        string
 	*state
 	ctx                context.Context
 	cfg                node.Config
@@ -33,6 +37,7 @@ type Node struct {
 	dial               func(context.Context, string, string, string, string, bool) (*websocket.Conn, error)
 }
 type runtime struct {
+	fleet *node.Fleet
 	paths *nodePaths
 	*node.Client
 	n      *node.Node
@@ -40,22 +45,23 @@ type runtime struct {
 	wg     sync.WaitGroup
 }
 
-func NewNode(ctx context.Context, cfg node.Config, exe, url, token string) (*Node, error) {
-	return newNode(ctx, cfg, exe, url, token, nil, nil, "")
+func NewNode(ctx context.Context, cfg node.Config, exe, url, token string, image ...*nodeupdate.Image) (*Node, error) {
+	return newNode(ctx, cfg, exe, url, token, nil, nil, "", nil, image...)
 }
 
 // NewEmbedded retains the in-process node and all its native capabilities
 // until an explicit switch. Remote work uses an isolated node and outbox.
 func (h *Hub) NewEmbedded(cfg node.Config, exe string, local *node.Node, attach func(bool)) (*Node, error) {
 	h.ReserveLocal(local.Name())
-	n, err := newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID)
+	n, err := newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID, nil)
 	if err == nil {
 		n.host = h
 	}
 	return n, err
 }
 
-func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local *node.Node, attach func(bool), self string) (*Node, error) {
+func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local *node.Node, attach func(bool), self string, client *node.Client, image ...*nodeupdate.Image) (*Node, error) {
+	base := cfg
 	role := "node"
 	if local != nil {
 		role = "embedded"
@@ -73,7 +79,10 @@ func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local
 	if local != nil && cfg.Name == "local" {
 		cfg.Name = "node-" + s.id.ID[:8]
 	}
-	n := &Node{dial: dialTransport, state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach, self: self}
+	n := &Node{base: base, localClient: client, dial: dialTransport, state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach, self: self}
+	if len(image) > 0 {
+		n.image = image[0]
+	}
 	if local != nil {
 		if n.data.Active == "" {
 			n.data.Active = "local"
@@ -93,7 +102,9 @@ func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local
 		if err != nil {
 			return nil, err
 		}
-		n.start(rt)
+		if err := n.start(rt); err != nil {
+			return nil, err
+		}
 	}
 	return n, nil
 }
@@ -332,7 +343,9 @@ func (n *Node) act(a Action) error {
 		commit := func() error { return n.save(next) }
 		var err error
 		if n.running != nil {
-			if n.running.Client == nil {
+			if n.running.Client == nil && n.running.fleet != nil {
+				err = n.localClient.Retire(commit)
+			} else if n.running.Client == nil {
 				err = n.local.PauseForHubChange(commit)
 			} else {
 				err = n.running.Retire(commit)
@@ -341,14 +354,14 @@ func (n *Node) act(a Action) error {
 			err = commit()
 		}
 		if err != nil {
-			if candidate != nil && candidate.Client != nil {
-				candidate.Close()
+			if candidate != nil {
+				candidate.dispose()
 			}
 			return err
 		}
 		n.stop()
 		if candidate != nil {
-			n.start(candidate)
+			return n.start(candidate)
 		}
 		return nil
 	}
@@ -356,7 +369,7 @@ func (n *Node) act(a Action) error {
 }
 func (n *Node) prepare(p Peer) (*runtime, error) {
 	if p.ID == "local" && n.local != nil {
-		return &runtime{n: n.local}, nil
+		return n.prepareWorker(&runtime{n: n.local}, n.localClient, n.base)
 	}
 	cfg := n.cfg
 	cfg.Workspaces = slices.Clone(cfg.Workspaces)
@@ -383,18 +396,48 @@ func (n *Node) prepare(p Peer) (*runtime, error) {
 		rt.paths = newNodePaths(n, p)
 		cl.Tunnel = rt.paths.dial
 	}
+	return n.prepareWorker(rt, cl, cfg)
+}
+func (r *runtime) dispose() {
+	if r.fleet != nil {
+		r.fleet.Close()
+	}
+	if r.Client != nil {
+		r.Close()
+	}
+}
+
+func (n *Node) prepareWorker(rt *runtime, client *node.Client, cfg node.Config) (*runtime, error) {
+	if n.image != nil {
+		f, err := client.PrepareFleet(n.image, cfg)
+		if err != nil {
+			rt.dispose()
+			return nil, err
+		}
+		rt.fleet = f
+	}
 	return rt, nil
 }
-func (n *Node) start(rt *runtime) {
+
+func (n *Node) start(rt *runtime) error {
 	ctx, cancel := context.WithCancel(n.ctx)
 	rt.cancel = cancel
 	n.running = rt
-	rt.wg.Go(func() {
-		if err := rt.n.Serve(ctx); err != nil {
-			slog.Error("node hook server", "err", err)
+	if rt.fleet != nil {
+		if err := rt.fleet.Activate(); err != nil {
+			n.running = nil
 			cancel()
+			rt.dispose()
+			return err
 		}
-	})
+	} else {
+		rt.wg.Go(func() {
+			if err := rt.n.Serve(ctx); err != nil {
+				slog.Error("node hook server", "err", err)
+				cancel()
+			}
+		})
+	}
 	if rt.Client == nil {
 		n.local.ResumeLocal()
 		n.attach(true)
@@ -406,7 +449,10 @@ func (n *Node) start(rt *runtime) {
 	}
 	// Register the local link before its first snapshot. Otherwise a fast
 	// scan can be discarded and only reappear on the next heartbeat.
-	rt.wg.Go(func() { rt.n.WatchOutside(ctx) })
+	if rt.fleet == nil {
+		rt.wg.Go(func() { rt.n.WatchOutside(ctx) })
+	}
+	return nil
 }
 func (n *Node) stop() {
 	if r := n.running; r != nil {
@@ -415,9 +461,7 @@ func (n *Node) stop() {
 		}
 		r.cancel()
 		r.wg.Wait()
-		if r.Client != nil {
-			r.Close()
-		}
+		r.dispose()
 		n.running = nil
 	}
 }
@@ -434,7 +478,7 @@ func (n *Node) Close() {
 // NewLocalNode runs the local selector in the independent execution process.
 // The local client and its outbox stay separate from every paired remote Hub.
 // Selecting a different Hub still passes through PauseForHubChange.
-func NewLocalNode(ctx context.Context, hubDir string, cfg node.Config, exe string, local *node.Node, client *node.Client) (*Node, error) {
+func NewLocalNode(ctx context.Context, hubDir string, cfg node.Config, exe string, local *node.Node, client *node.Client, image ...*nodeupdate.Image) (*Node, error) {
 	h, err := open(hubDir, "hub")
 	if err != nil {
 		return nil, err
@@ -450,7 +494,7 @@ func NewLocalNode(ctx context.Context, hubDir string, cfg node.Config, exe strin
 		var linkCtx context.Context
 		linkCtx, cancel = context.WithCancel(ctx)
 		wg.Go(func() { _ = client.Run(linkCtx) })
-	}, h.id.ID)
+	}, h.id.ID, client, image...)
 }
 
 func (n *Node) LocalActive() bool {

@@ -16,9 +16,9 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [工作台默认思考等级](../../tasks/context/TASK-138.md) 在「设置 → 工作台规则」里按工具保存，会话单独选择优先，空值恢复工具默认。生效顺序、排队与原窗口边界见[协同设计](../design-agents.md#工作台默认思考等级)。
 
-本机改动通过验证后及时更新工作台。Hub 默认把 `web/dist` 嵌入程序，替换 `bin/lifeagent` 后已启动的进程仍会提供旧页面和旧接口。发布前将运行版本、磁盘版本和待发功能逐项核对，保留实际运行版供回退。从单进程首次迁移或更换 Node 时，先清空在跑任务、排队、待发、审批和临时配对。分离后按[更新工作台](../guide.md#更新工作台)只热换 Hub，可保留在跑任务。用 `make hub-status` 对照切换前后 Hub 与 Node 的进程号、版本及页面入口，再在原入口复查资源、接口、节点和会话。进程交接和失败恢复见 [TASK-161](../../tasks/context/TASK-161.md)。仅替换文件或刷新浏览器不能证明上线。若启动器继承 `LIFEAGENT_UX_PREVIEW`，热更新后仍可能看到旧页面。升级前校验的是候选内嵌资源，`hub status` 中的 `entry` 记录 Hub 启动时的实际入口。可用预览目录时显示 `preview: true`。本机执行器不继承该环境变量。各次切换脚本只适用于对应的前后版本，见[合并上线记录](../../tasks/context/TASK-132.md)。
+本机改动通过验证后及时更新工作台。Hub 默认把 `web/dist` 嵌入程序，替换 `bin/lifeagent` 后已启动的进程仍会提供旧页面和旧接口。发布前将运行版本、磁盘版本和待发功能逐项核对，保留实际运行版供回退。从单进程或旧常驻节点首次迁移，先等运行、排队、待发、审批和临时配对结束。支持 [Node 交接](../guide.md#node-配置热加载与代码更新) 后可用 `make upgrade-all` 在任务执行时依次更新执行器和 Hub。`make node-status` 的 `current`、`draining` 与 `outside_owner` 分别指向接单、收尾和原窗口归属。运行版本与磁盘版本分开核对。见 [TASK-168](../../tasks/context/TASK-168.md)。用 `make hub-status` 对照切换前后 Hub 与 Node 的进程号、版本及页面入口，再在原入口复查资源、接口、节点和会话。进程交接和失败恢复见 [TASK-161](../../tasks/context/TASK-161.md)。仅替换文件或刷新浏览器不能证明上线。若启动器继承 `LIFEAGENT_UX_PREVIEW`，热更新后仍可能看到旧页面。升级前校验的是候选内嵌资源，`hub status` 中的 `entry` 记录 Hub 启动时的实际入口。可用预览目录时显示 `preview: true`。本机执行器不继承该环境变量。各次切换脚本只适用于对应的前后版本，见[合并上线记录](../../tasks/context/TASK-132.md)。
 
-后台同步按同名分支备份，无法保证任务分支的运行版本进入主线。先核对运行进程映射的文件，再用 `go version -m bin/lifeagent` 查构建提交及工作区是否干净。执行 `git fetch origin main` 后用 `git merge-base --is-ancestor <构建提交> FETCH_HEAD` 检查远端是否包含该提交。若构建时有未提交改动，还需独立重建并比对实际资源。见 [TASK-139](../../tasks/context/TASK-139.md)。
+交付按 [AGENTS.md 的远端主线规则](../../AGENTS.md#默认推送远端-main)执行。后台同步按同名分支备份，无法保证任务分支的运行版本进入主线。先核对运行进程映射的文件，再用 `go version -m bin/lifeagent` 查构建提交及工作区是否干净。执行 `git fetch origin main` 后用 `git merge-base --is-ancestor <构建提交> FETCH_HEAD` 检查远端是否包含该提交。若构建时有未提交改动，还需独立重建并比对实际资源。见 [TASK-139](../../tasks/context/TASK-139.md)。
 
 [原窗口的默认能力](../../tasks/context/TASK-164.md)沿用 [TASK-026](../../tasks/context/TASK-026.md) 的要求。工作台默认发现会话、显示历史并允许直连支持的在线窗口。明确只读、关闭发现和跨 Hub 隔离仍生效。排查时核对运行节点、实际 YAML 和首启模板。配置读取器允许直连，生成器仍可能显式覆盖它。见[外部会话](../guide.md#外部会话)和[模板回归](tech-stack.md)。
 

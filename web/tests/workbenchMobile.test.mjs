@@ -313,3 +313,37 @@ test("手机会话首屏直接浏览，按当前状态展示动态摘要，不�
   assert.match(empty, /没有匹配的会话/);
   assert.doesNotMatch(empty, /没有可选会话/);
 });
+
+test("任务与审批按实际节点能力显示生效状态和恢复入口", async t => {
+  const v=await server(t);
+  const { ConfigForm }=await v.ssrLoadModule("/src/packages/preferences/index.tsx");
+  const render=(live,pending)=>{
+    const field={key:"node.max_concurrent", group:"node", kind:"limit", label:"同时运行的任务数", value:"2",live,pending};
+    return renderToStaticMarkup(createElement(ConfigForm,{
+      editor:{snapshot:{version:"1",fields:[field]},draft:{},review:[]},
+      groups:[{id:"node",title:"任务与审批",hint:""}]}));
+  };
+  assert.doesNotMatch(render(true,false),/待重启|待应用|重新读取/);
+  const pending=render(true,true);
+  assert.match(pending,/待应用/);
+  assert.match(pending,/节点尚未确认生效/);
+  assert.match(pending,/重新读取/);
+  assert.doesNotMatch(pending,/重启/);
+  const legacy=render(undefined,true);
+  assert.match(legacy,/待重启/);
+  assert.doesNotMatch(legacy,/待应用/);
+});
+
+test("两端保存节点设置均使用工作台管理接口，不暴露本机升级命令",async()=>{
+  for(const ios of [true,false]) {
+    const calls=[];
+    const port={ios,postMessage(raw){const m=JSON.parse(raw);calls.push(m);
+      port.onmessage({data:JSON.stringify({id:m.id,status:200,body:"{}"})});}};
+    const send=phoneTransport(port);
+    const body=JSON.stringify({version:"v1",values:{"node.max_concurrent":"2","node.approval.timeout":"5m"}});
+    await send("/api/settings",{method:"POST",body,headers:{"X-Lifeagent-Admin":"1"}});
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].headers["x-lifeagent-admin"],"1");
+    assert.equal(calls[0].body,body);
+  }
+});
