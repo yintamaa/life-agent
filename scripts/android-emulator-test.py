@@ -129,10 +129,25 @@ def new_session_in_notes():
 
 def check_new_session_row(project):
     toolbar = [f"节点 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
+    # The IME moves the whole toolbar. Compare controls from one frame only.
+    deadline = time.monotonic() + 45
+    while True:
+        nodes = snapshot(reader)
+        row = {}
+        for node in nodes:
+            values = (node.get("text", ""), node.get("content-desc", ""))
+            for label in toolbar:
+                if any(label == v if label == "发送" else label in v for v in values):
+                    row.setdefault(label, node["bounds"])
+        if len(row) == len(toolbar):
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Missing new session controls: {set(toolbar) - row.keys()}")
+        time.sleep(0.12)
     centers = []
     end = 0
     for label in toolbar:
-        bounds = find(label, match="exact" if label == "发送" else "contains", bounds=True)
+        bounds = row[label]
         left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
         if left < end - 1 or left >= right or top >= bottom:
             raise RuntimeError(f"Overlapping or empty new session control: {label} {bounds}, previous end {end}")
