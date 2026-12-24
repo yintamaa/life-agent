@@ -6,7 +6,8 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-175 | Windows 原生工作台与平台复用核查 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-175.md) | 已通过原生启动和端口交接，验证解压包、会话归属和升级中的审批 |
+| TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |
+| TASK-175 | Windows 原生工作台与平台复用核查 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-175.md) | Windows 解压包、五种工具检测、审批与回退通过，复核配对和官方工具续聊 |
 | TASK-174 | 缩短交付检查与 iOS 启动恢复 | completed | P0 | agent | 2026-12-24 | [context](context/TASK-174.md) | [主线复用](https://github.com/yintamaa/moki-xiaoci/actions/runs/51604446953) 实测 3 分 01 秒，iOS 启动与界面测试分开计时 |
 | TASK-173 | 历史会话的单轮耗时与优化顺序 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-173.md) | [排查方法](../docs/knowledge/task-latency.md)。核对首轮、追问、主机睡眠、上游重连和交付检查，逐轮报告仅留本机，未改产品 |
 | TASK-172 | 拉取远端主线并部署本机小刺 | completed | P0 | agent | 2026-12-24 | [context](context/TASK-172.md) | Hub、常驻 Node、执行器及页面 5bbe1e5 均已上线，原 33 条任务的会话关联及两份配对文件已核对 |

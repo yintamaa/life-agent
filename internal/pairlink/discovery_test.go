@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -404,13 +406,33 @@ func TestDiscoveryOptOutPersists(t *testing.T) {
 	}
 }
 
+// Run the same isolated status fixture on Windows and Unix. Never invoke
+// or modify the computer's real Tailscale client during this test.
+func TestMain(m *testing.M) {
+	if os.Getenv("MOKI_TEST_TAILSCALE") == "status" {
+		if len(os.Args) != 3 || os.Args[1] != "status" || os.Args[2] != "--json" {
+			os.Exit(1)
+		}
+		fmt.Println(`{"BackendState":"Running","Self":{"Online":true,"UserID":17,"TailscaleIPs":["100.64.10.2"]}}`)
+		return
+	}
+	os.Exit(m.Run())
+}
+
 func TestTailVisibilityPersistsWithoutExtendingInvitations(t *testing.T) {
 	// A local status fixture avoids making a network request or changing a
 	// real account. A registered fake publication records its lifetime.
 	dir := t.TempDir()
 	const ip = "100.64.10.2"
-	status := "#!/bin/sh\n" + `echo '{"BackendState":"Running","Self":{"Online":true,"UserID":17,"TailscaleIPs":["100.64.10.2"]}}'` + "\n"
-	must(t, os.WriteFile(dir+"/tailscale", []byte(status), 0700))
+	exe, err := os.Executable()
+	must(t, err)
+	bin := "tailscale"
+	if goruntime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	must(t, os.Link(exe, filepath.Join(dir, bin)))
+	t.Setenv("MOKI_TEST_TAILSCALE", "status")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	t.Setenv("PATH", dir)
 	h, err := NewHub(t.Context(), dir, "test", nil)
 	must(t, err)

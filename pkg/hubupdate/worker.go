@@ -145,28 +145,45 @@ func RunWorker(run func(context.Context, *Worker) error) error {
 
 type child struct {
 	Identity
-	image  string
-	cmd    *exec.Cmd
-	in     io.WriteCloser
-	out    *os.File
-	exited chan struct{}
-	err    error // published by close(exited)
+	image     string
+	cmd       *exec.Cmd
+	in        io.WriteCloser
+	out       *os.File
+	preparing <-chan error
+	exited    chan struct{}
+	err       error // published by close(exited)
 }
 
 // The preflight process has already exited. Ask the serving Hub to
 // atomically check and suspend work which cannot leave that process.
-func (c *child) prepare() error {
-	if err := json.NewEncoder(c.in).Encode("prepare"); err != nil {
+func (c *child) prepare() error { return c.prepareWithin(20 * time.Second) }
+
+func (c *child) prepareWithin(timeout time.Duration) error {
+	// A Windows pipe cannot be given a read deadline. If the supervisor
+	// times out, the serving Hub may still be checking pending work. Keep
+	// that one outstanding reply so a retry cannot start a competing read.
+	if c.preparing == nil {
+		if err := json.NewEncoder(c.in).Encode("prepare"); err != nil {
+			return err
+		}
+		done := make(chan error, 1)
+		c.preparing = done
+		go func() {
+			var reason string
+			err := json.NewDecoder(c.out).Decode(&reason)
+			if err == nil && reason != "" {
+				err = errors.New(reason)
+			}
+			done <- err
+		}()
+	}
+	select {
+	case err := <-c.preparing:
+		c.preparing = nil
 		return err
+	case <-time.After(timeout):
+		return os.ErrDeadlineExceeded
 	}
-	var reason string
-	if err := readReply(c.out, &reason, 20*time.Second); err != nil {
-		return err
-	}
-	if reason != "" {
-		return errors.New(reason)
-	}
-	return nil
 }
 
 func (c *child) stop() error {
@@ -232,8 +249,15 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 		return abort(err)
 	}
 	var reply startupReply
-	if err = readReply(r, &reply, 60*time.Second); err != nil {
-		return abort(err)
+	done := make(chan error, 1)
+	go func() { done <- json.NewDecoder(r).Decode(&reply) }()
+	select {
+	case err = <-done:
+		if err != nil {
+			return abort(err)
+		}
+	case <-time.After(60 * time.Second):
+		return abort(os.ErrDeadlineExceeded)
 	}
 	if reply.Error != "" {
 		return abort(errors.New(reply.Error))
@@ -247,19 +271,4 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 		go func() { <-c.exited; r.Close() }()
 	}
 	return c, nil
-}
-
-// Windows anonymous pipes do not support SetReadDeadline. Decode into a
-// private value and only publish a complete reply, even on timeout.
-func readReply[T any](f *os.File, dst *T, timeout time.Duration) error {
-	var value T
-	done := make(chan error, 1)
-	go func() { done <- json.NewDecoder(f).Decode(&value) }()
-	select {
-	case err := <-done:
-		*dst = value
-		return err
-	case <-time.After(timeout):
-		return os.ErrDeadlineExceeded
-	}
 }

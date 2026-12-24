@@ -53,9 +53,9 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
         assert not (root / "data").exists()
     saved = cfg.read_text()
     cfg.write_text(saved)
-    proc = subprocess.Popen([root / launch], cwd=temp, env=env)
-    try:
-        http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def ready(proc):
         # The launcher reserves the port before either worker is ready.
         # A connection can succeed while the first HTTP read still times out.
         deadline = time.monotonic() + 60
@@ -65,14 +65,24 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                 with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=1) as response:
                     nodes = json.load(response)
                     assert len(nodes) == 1 and nodes[0]["name"] == "local" and nodes[0]["online"]
-                    assert nodes[0]["info"]["workspaces"] == [] and nodes[0]["info"]["runtimes"] == []
-                break
+                    return nodes
             except urllib.error.HTTPError:
                 raise
             except (urllib.error.URLError, TimeoutError):
                 time.sleep(.1)
+        raise RuntimeError("Hub did not start")
+
+    def stop(proc):
+        if windows and proc.poll() is None:
+            subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(proc.pid)], check=True)
         else:
-            raise RuntimeError("Hub did not start")
+            proc.terminate()
+        proc.wait(timeout=10)
+
+    proc = subprocess.Popen([root / launch], cwd=temp, env=env)
+    try:
+        nodes = ready(proc)
+        assert nodes[0]["info"]["workspaces"] == [] and nodes[0]["info"]["runtimes"] == []
         for panel in ("pairing", "this-node"):
             request = urllib.request.Request(f"http://127.0.0.1:{port}/api/{panel}", headers={"X-Lifeagent-Admin": "1"})
             with http.open(request, timeout=2) as response:
@@ -176,8 +186,18 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
             before = after
         assert cfg.read_text() == saved
     finally:
-        if windows and proc.poll() is None:
-            subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(proc.pid)], check=True)
-        else:
-            proc.terminate()
-        proc.wait(timeout=10)
+        stop(proc)
+
+    # Start.cmd must reopen the saved data after the entire process tree
+    # has exited, including an abrupt console close on Windows.
+    proc = subprocess.Popen([root / launch], cwd=temp, env=env)
+    try:
+        restored_node = ready(proc)[0]
+        assert restored_node["local"] and cfg.read_text() == saved
+        projects = restored_node["info"]["workspaces"]
+        assert len(projects) == 1 and projects[0]["name"] == repo.name and repo.samefile(projects[0]["path"])
+        current = control("status")
+        assert current["hub"]["entry"] == before["hub"]["entry"] and current["node"]["pid"] != before["node"]["pid"]
+    finally:
+        stop(proc)
+    print("PASS: startup, port recovery, pairing panels, Git workspace, upgrade, rollback, restart")

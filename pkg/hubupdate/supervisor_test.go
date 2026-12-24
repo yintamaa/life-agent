@@ -1,6 +1,7 @@
 package hubupdate
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -206,3 +207,34 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 		t.Fatal("retained control socket")
 	}
 }
+
+// The worker checks the request once. A late refusal must survive a retry.
+func TestPendingPrepare(t *testing.T) {
+	in, out, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer out.Close()
+	requests := new(bytes.Buffer)
+	c := &child{in: nopCloser{requests}, out: in}
+	if !errors.Is(c.prepareWithin(time.Millisecond), os.ErrDeadlineExceeded) {
+		t.Fatal("missing timeout")
+	}
+	if _, err := fmt.Fprintln(out, `"busy"`); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.prepareWithin(3 * time.Second); err == nil || err.Error() != "busy" || strings.Count(requests.String(), "prepare") != 1 {
+		t.Fatal("lost refusal or repeated prepare", err, requests)
+	}
+	if _, err := fmt.Fprintln(out, `""`); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.prepareWithin(3 * time.Second); err != nil || strings.Count(requests.String(), "prepare") != 2 {
+		t.Fatal("retry after refusal", err, requests)
+	}
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }

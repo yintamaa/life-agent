@@ -16,6 +16,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify the actual build and test volumes
+        run: |
+          foreach ($path in @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP)) {
+            $volume = Get-Volume -DriveLetter (Get-Item $path).PSDrive.Name -ErrorAction Stop
+            $volume | Format-Table DriveLetter,FileSystemLabel,FileSystem,SizeRemaining
+            if ($volume.FileSystem -ne 'NTFS') { throw 'Use an NTFS workspace' }
+            $probe = Join-Path $path ([guid]::NewGuid().ToString())
+            [IO.File]::WriteAllText($probe, 'test')
+            Remove-Item -LiteralPath $probe
+          }
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -29,10 +39,10 @@ jobs:
         with:
           python-version: '3.13'
       - name: Windows process handover, locks and local IPC
-        run: go test -timeout 4m -count=1 -v ./pkg/localpath ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate ./pkg/workspace
+        run: go test -timeout 4m -count=1 -v ./pkg/localpath ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate ./pkg/workspace ./pkg/sessionproject ./pkg/pairing ./pkg/mobilelink ./internal/pairlink
       - name: Start a desktop, connect the local executor and verify pairing
         if: success() || failure()
-        run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/pairlink ./internal/node ./internal/node/agyterminal ./internal/work -run 'TestWindowsOwners|TestWindowsPeer|TestWindowsChildListeners|TestDesktopSupervisor|TestPhoneEnrollment|TestLANCertificateKeepsPhoneIdentity|TestAgentEntryParity|TestHookFailsClosed'
+        run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/api ./internal/node ./internal/node/agyterminal ./internal/work -run 'TestPhoneHandlerPrivileges|TestPhoneReasoningRequiresManagement|TestPhoneConnect|TestWorkspaceRegistrationIsLocal|TestWindowsOwners|TestWindowsPeer|TestWindowsChildListeners|TestDesktopSupervisor|TestAgentEntryParity|TestHookFailsClosed'
       - name: Check tool discovery and argument handling
         if: success() || failure()
         run: go test -count=1 -v ./pkg/toolcmd ./pkg/desktop ./pkg/agent ./pkg/firststart ./pkg/traediag -run 'TestWindowsPublicLauncher|TestWindowsTraeHints|TestWindowsArguments|TestLocalActions|TestVerifyNativeTools|TestWindowsProjectGrant'
@@ -50,7 +60,9 @@ jobs:
           npm install --prefix "$prefix" --registry=https://registry.npmjs.org --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.322 t3@0.1.17
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:MOKI_TEST_CLI_BIN = Join-Path $prefix 'node_modules\.bin'
-          go test -count=1 -v ./pkg/agent -run TestWindowsInstalledCLI
+          $env:MOKI_TEST_CODEX = Join-Path $env:MOKI_TEST_CLI_BIN 'codex.cmd'
+          $env:MOKI_TEST_CLAUDE = Join-Path $env:MOKI_TEST_CLI_BIN 'claude.cmd'
+          go test -timeout 4m -count=1 -v ./pkg/agent -run 'TestWindowsInstalledCLI|TestOfficialCLITurns'
 
       - name: Build the Windows x64 zip and start it in a clean directory
         if: success() || failure()
