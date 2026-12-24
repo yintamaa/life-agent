@@ -12,12 +12,18 @@ import (
 
 // SIO_AF_UNIX_GETPEERPID from afunix.h. Unsupported peers remain read-only.
 func socketPID(fd int) int {
-	const peerPID = windows.IOC_OUT | windows.IOC_VENDOR | 256
-	var pid, n uint32
-	if err := windows.WSAIoctl(windows.Handle(fd), peerPID, nil, 0, (*byte)(unsafe.Pointer(&pid)), 4, &n, nil, 0); err != nil || n != 4 {
+	pid, err := peerProcessID(windows.Handle(fd))
+	if err != nil {
 		return 0
 	}
 	return int(pid)
+}
+
+func peerProcessID(fd windows.Handle) (uint32, error) {
+	const peerPID = windows.IOC_OUT | windows.IOC_VENDOR | 256
+	var pid, n uint32
+	err := windows.WSAIoctl(fd, peerPID, nil, 0, (*byte)(unsafe.Pointer(&pid)), uint32(unsafe.Sizeof(pid)), &n, nil, 0)
+	return pid, err
 }
 
 // Query only the process IDs published by the CLI's session registry.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/localproc"
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsPeer(t *testing.T) {
@@ -36,6 +37,15 @@ func TestWindowsPeer(t *testing.T) {
 	}
 	defer conn.Close()
 	if pid := ownerContext(t.Context(), conn).Value(ownerPIDKey{}); pid != os.Getpid() {
+		for _, end := range []net.Conn{conn, c} {
+			raw, err := end.(*net.UnixConn).SyscallConn()
+			if err == nil {
+				raw.Control(func(fd uintptr) {
+					got, err := peerProcessID(windows.Handle(fd))
+					t.Logf("peer PID: %d, error: %v", got, err)
+				})
+			}
+		}
 		t.Fatalf("expected a verified peer, got %v", pid)
 	}
 }

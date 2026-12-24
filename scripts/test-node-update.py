@@ -17,10 +17,15 @@ import tempfile
 import time
 import urllib.request
 
+WINDOWS = os.name == "nt"
+
 
 def save(path, text, mode=0o600):
     temp = path.with_suffix(".new")
-    temp.write_text(text)
+    if isinstance(text, bytes):
+        temp.write_bytes(text)
+    else:
+        temp.write_text(text, encoding="utf-8")
     temp.chmod(mode)
     temp.replace(path)
 
@@ -53,25 +58,51 @@ else:
     reply = subprocess.check_output(shlex.split(command), input=json.dumps(req), text=True, timeout=60)
     decision = json.loads(reply)["hookSpecificOutput"]["permissionDecision"]
     generation = os.environ.get("TEST_EXECUTOR", "A")
+    if os.name == "nt":
+        with open(shlex.split(command)[0], "rb") as image:
+            image.seek(-7, 2)
+            if image.read() == b"MOKI-B!":
+                generation = "B"
     print(json.dumps(dict(type="result", subtype="success", is_error=False, result=generation+":"+decision)))
 '''
 
 
 def check(source, root):
     root = root.resolve()
-    exe, config = root / "moki", root / "config.yaml"
-    cli, node_cfg = root / "claude", root / "node.yaml"
+    exe, config = root / ("moki.exe" if WINDOWS else "moki"), root / "config.yaml"
+    cli, node_cfg = root / ("claude.cmd" if WINDOWS else "claude"), root / "node.yaml"
     repo, added, calls = root / "repo", root / "local-only", root / "calls"
     repo.mkdir()
     added.mkdir()
     shutil.copyfile(source, exe)
     exe.chmod(0o700)
     # Keep a known-good CLI to recover even when the installed program is bad.
-    admin = root / "control"
+    admin = root / ("control.exe" if WINDOWS else "control")
     os.link(exe, admin)
-    candidate = "#!/bin/sh\nexport TEST_EXECUTOR=B\nexec " + shlex.quote(str(admin)) + ' "$@"\n'
-    save(cli, "#!" + sys.executable + "\n" + CLI, 0o700)
     env = dict(HOME=str(root), PATH=str(root), TEST_CALLS=str(calls), LIFEAGENT_NO_OPEN="1")
+    if WINDOWS:
+        # A distinct PE image, observable through the actual executor hook.
+        candidate = source.read_bytes() + b"MOKI-B!"
+        env.update({key: os.environ[key] for key in ("SystemRoot", "COMSPEC", "PATHEXT", "TEMP", "TMP")})
+        env.update(USERPROFILE=str(root), PYTHONUTF8="1", PATH=str(Path(shutil.which("node.exe")).parent))
+        entry = root / "node_modules" / "fixture" / "cli.js"
+        entry.parent.mkdir(parents=True)
+        save(root / "fixture.py", CLI)
+        save(entry, "const cp = require('node:child_process');\n"
+             f"const p = cp.spawnSync({json.dumps(sys.executable)}, [{json.dumps(str(root / 'fixture.py'))}, "
+             "...process.argv.slice(2)], {stdio:'inherit'}); process.exit(p.status ?? 1);")
+        save(cli, 'SET "_prog=node"\n' + r'"%_prog%" "%dp0%\node_modules\fixture\cli.js" %*')
+    else:
+        candidate = "#!/bin/sh\nexport TEST_EXECUTOR=B\nexec " + shlex.quote(str(admin)) + ' "$@"\n'
+        save(cli, "#!" + sys.executable + "\n" + CLI, 0o700)
+
+    def install_candidate():
+        # Windows maps running images. Preserve the previous file by renaming
+        # it within the install directory before moving in the replacement.
+        if WINDOWS:
+            exe.rename(root / f"previous-{len(list(root.glob('previous-*')))}.exe")
+        save(exe, candidate, 0o700)
+
     data = root / "data"
     data.mkdir()
     save(data / "hub-pairing.json", json.dumps(dict(
@@ -94,7 +125,7 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
 
     def command(op, *args, kind="hub", reject=False):
         result = subprocess.run([admin, kind, op, *args], cwd=root, env=env,
-                                capture_output=True, text=True, timeout=80)
+                                capture_output=True, text=True, encoding="utf-8", timeout=80)
         assert (result.returncode != 0) == reject, (op, result.stderr)
         return json.loads(result.stdout) if result.stdout else {}
 
@@ -145,7 +176,7 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         assert api("tasks/" + two)["status"] == "queued"
 
         # Different executable with a visible marker, same private protocol.
-        save(exe, candidate, 0o700)
+        install_candidate()
         after = command("upgrade-node")
         assert after["current"]["sha256"] != node["current"]["sha256"]
         assert after["host_pid"] == node["host_pid"] and after["draining"][0]["tasks"] == 3
@@ -181,7 +212,7 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         assert active["max_concurrent"] == 3 and active["approval_timeout"] == "3m0s"
         keep = active["current"]
         for invalid in (new.replace("name: desktop", "name: changed"), new.replace("max_concurrent: 1", "max_concurrent: -1"),
-                        new + "  unknown: value", new + "  outside: [", new.replace(str(cli), str(root / "missing"))):
+                        new + "  unknown: value", new + "  outside: [", new.replace(json.dumps(str(cli)), json.dumps(str(root / "missing")))):
             save(config, invalid)
             assert command("reload", "-node-data", "data/node", reject=True)["current"] == keep
         save(config, new)
@@ -204,7 +235,7 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         approval(four)
         save(node_cfg, standalone.replace("max_concurrent: 1", "max_concurrent: 3"))
         assert command("reload", kind="node")["max_concurrent"] == 3
-        save(exe, candidate, 0o700)
+        install_candidate()
         active = command("upgrade", kind="node")
         assert active["host_pid"] == st["host_pid"] and active["current"]["sha256"] != st["current"]["sha256"]
         decide(four, True, "A")
@@ -215,7 +246,11 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         # still owns the approval. Only stop a child of our temporary Node.
         pid = fresh["current"]["pid"]
         host = processes[-1]
-        parent = int(subprocess.check_output(["ps", "-p", str(pid), "-o", "ppid="]))
+        if WINDOWS:
+            parent = int(subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                        f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}').ParentProcessId"]))
+        else:
+            parent = int(subprocess.check_output(["ps", "-p", str(pid), "-o", "ppid="]))
         if (host.poll() is not None or parent != host.pid or parent != fresh["host_pid"]
                 or pid == active["current"]["pid"] or fresh["current"]["tasks"]):
             raise AssertionError("expected an idle child of the test Node")
@@ -235,7 +270,10 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
     finally:
         for p in reversed(processes):
             if p.poll() is None:
-                p.terminate()
+                if WINDOWS:
+                    subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(p.pid)], check=True)
+                else:
+                    p.terminate()
             p.wait(timeout=45)
 
 

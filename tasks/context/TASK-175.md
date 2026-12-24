@@ -28,3 +28,4 @@ Hub 与 Node 重复管理程序快照、目录所有者、单实例和子进程�
 - 增加无 WSL 的 Windows x64 解压包、Start.cmd、来源清单与 SHA-256。复用 Mac/Linux 的空目录启动脚本验收，补测端口冲突。存储、消息只读库、私有事件队列、工作区及 agy 元数据共享 pkg/localpath，避免盘符变主机名或路径中的井号、百分号改变数据库位置。macOS 已复测路径、启动与升级。
 - [解压包首测](https://github.com/yintamaa/moki-xiaoci/actions/runs/51616452343) 实际发现 Windows 初始化后程序被权限校验拦截。Python 3.13 临时目录继承的 Windows OWNER RIGHTS 表示文件当前所有者。先严格核实所有者，再接受该权限项，仍拒绝普通用户组写入。增加对应 ACL 测试。
 - 外部会话改为按系统查询登记的 PID、启动时间、指定会话文件持有者和原窗口本机连接。Windows 不调用 ps 或 lsof。多进程同时占用按忙碌处理，不选择任意进程重接。在短临时目录复测 Mac 的 agy ACP、终端、Codex 发现、只读与原窗口控制。首测同时占用时会丢连接，改为标注多持有者后旧连接保留且阻断写入。Windows 另测子进程持有、关闭、PID 过滤及套接字对端。
+- [第五轮 Windows](https://github.com/yintamaa/moki-xiaoci/actions/runs/51617389369) 文件持有者、同用户子进程监听、进程退出与目录权限通过，套接字对端进程未识别。增加系统返回值诊断和相互独立的打包检查。将已有任务排队、审批、配置、更新与故障恢复脚本接入 Windows，使用同一套测试 CLI 代替模型。macOS 下重新运行该脚本通过。

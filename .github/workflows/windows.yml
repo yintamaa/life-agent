@@ -19,6 +19,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - name: Windows process handover, locks and local IPC
         run: go test -timeout 4m -count=1 -v ./pkg/localpath ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate ./pkg/workspace
       - name: Start a desktop, connect the local executor and verify pairing
@@ -36,22 +45,21 @@ jobs:
           $env:MOKI_TEST_CLI_BIN = Join-Path $prefix 'node_modules\.bin'
           go test -count=1 -v ./pkg/agent -run TestWindowsInstalledCLI
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
       - name: Build the Windows x64 zip and start it in a clean directory
+        if: success() || failure()
         env:
           PYTHONUTF8: '1'
         run: |
           python scripts/windows/bundle.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/test-local-bundle.py bin/moki-windows-x64.zip
+      - name: Exercise pending approvals, upgrades and a standalone Node
+        if: success() || failure()
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          Expand-Archive -LiteralPath bin/moki-windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\moki-package"
+          python scripts/test-node-update.py "$env:RUNNER_TEMP\moki-package\moki-windows-x64\bin\lifeagent.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: moki-windows-x64
