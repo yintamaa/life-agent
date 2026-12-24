@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -30,7 +31,8 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     env = {"HOME": temp, "LIFEAGENT_NO_OPEN": "1", "PATH": "/usr/bin:/bin"}
     if windows:
         env.update({key: os.environ[key] for key in ("SystemRoot", "COMSPEC", "PATHEXT", "TEMP", "TMP")})
-        env.update(USERPROFILE=temp, PATH=str(Path(env["SystemRoot"]) / "System32"))
+        env.update(USERPROFILE=temp, PATH=os.pathsep.join((
+            str(Path(env["SystemRoot"]) / "System32"), str(Path(shutil.which("git.exe")).parent))))
     sample = json.loads((root / "docs/workflow-meego.json").read_text())
     assert sample["providers"] == {"meegle.cli@1": ["issue.read@1"]}
     exe = root / program
@@ -99,6 +101,40 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                         assert "本机接入状态" in panel_html and "仅用于电脑节点" not in panel_html
                 else:
                     assert state["Active"] == "local" and state["Status"] == "已连接"
+        assert nodes[0]["workspace_access"] == ("picker" if windows or sys.platform == "darwin" else "path")
+        base = f"http://127.0.0.1:{port}"
+        repo = Path(temp) / "演示 #100% Git"
+        nested = repo / "sub"
+        nested.mkdir(parents=True)
+
+        def git(*args):
+            subprocess.run(["git", "-C", repo, *args], env=env, check=True, timeout=15)
+
+        def workspace(action, path, expected=200, same_origin=True, name=repo.name):
+            headers = {"X-Lifeagent-Admin": "1", "Origin": base, "Content-Type": "application/json"}
+            if same_origin:
+                headers["Sec-Fetch-Site"] = "same-origin"
+            body = dict(node="local", action=action, path=str(path), name=name, worktree=True)
+            request = urllib.request.Request(base + "/api/nodes/workspaces", json.dumps(body).encode(), headers)
+            try:
+                with http.open(request, timeout=15) as answer:
+                    assert answer.status == expected
+                    return json.load(answer)
+            except urllib.error.HTTPError as error:
+                assert error.code == expected, error
+                return None
+
+        git("init", "-q")
+        workspace("add", repo, 403, same_origin=False)
+        workspace("inspect", repo, 400)
+        git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "init")
+        workspace("inspect", nested, 400)
+        project = workspace("inspect", repo)
+        assert project["worktree"] and project["name"] == repo.name and repo.samefile(project["path"])
+        workspace("add", project["path"])
+        workspace("add", project["path"])  # A retry of the same registration is idempotent.
+        workspace("add", project["path"], 409, name="alias")
+
         def control(op):
             raw = subprocess.check_output([exe, "hub", op], cwd=root, env=env, timeout=30)
             return json.loads(raw)
@@ -131,7 +167,10 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
             assert after["executor"]["current"] == restored["current"]
             assert after["hub"]["pid"] != before["hub"]["pid"] and after["rollback_available"]
             with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=3) as response:
-                assert json.load(response)[0]["local"]
+                restored_node = json.load(response)[0]
+                saved_projects = restored_node["info"]["workspaces"]
+                assert restored_node["local"] and len(saved_projects) == 1
+                assert saved_projects[0]["name"] == repo.name and repo.samefile(saved_projects[0]["path"])
             with http.open(f"http://127.0.0.1:{port}/", timeout=3) as response:
                 assert after["hub"]["entry"] in response.read().decode()
             before = after

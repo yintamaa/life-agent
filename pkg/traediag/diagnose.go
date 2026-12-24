@@ -4,7 +4,12 @@ package traediag
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 type Report struct {
@@ -49,7 +54,7 @@ func DiagnoseWithFilter(path string, accept func(string) bool, appDirs ...string
 		}
 		return f
 	}
-	executable := func(f os.FileInfo) bool { return f != nil && f.Mode().IsRegular() && f.Mode().Perm()&0111 != 0 }
+	executable := toolcmd.Native
 	var launchers []os.FileInfo
 	for _, dir := range appDirs {
 		if !filepath.IsAbs(dir) {
@@ -81,11 +86,20 @@ func DiagnoseWithFilter(path string, accept func(string) bool, appDirs ...string
 			if !filepath.IsAbs(dir) {
 				continue
 			}
-			f := stat(filepath.Join(dir, name))
+			path := filepath.Join(dir, name)
+			if runtime.GOOS == "windows" {
+				if found, err := exec.LookPath(path); err == nil {
+					path = found
+				}
+			}
+			f := stat(path)
 			if f == nil {
 				continue
 			}
-			if !executable(f) {
+			// Diagnostics stay metadata-only. The launcher is validated
+			// separately before use, never executed during discovery.
+			shim := runtime.GOOS == "windows" && f.Mode().IsRegular() && strings.EqualFold(filepath.Ext(path), ".cmd")
+			if !executable(f) && !shim {
 				blocked = true
 				r.Hits = append(r.Hits, Hit{name, "not_executable"})
 				continue
@@ -97,7 +111,7 @@ func DiagnoseWithFilter(path string, accept func(string) bool, appDirs ...string
 					break
 				}
 			}
-			real, err := filepath.EvalSymlinks(filepath.Join(dir, name))
+			real, err := filepath.EvalSymlinks(path)
 			if kind == "unverified_candidate" && (name != "traecli" || err != nil || accept != nil && !accept(real)) {
 				kind = "other_program"
 			}

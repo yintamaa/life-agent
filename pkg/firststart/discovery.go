@@ -26,6 +26,14 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 			paths = append(paths, filepath.Join(home, ".local", "bin", command))
 		}
 		if runtime.GOOS == "windows" {
+			if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+				switch tool.Runtime {
+				case "agy":
+					paths = append(paths, filepath.Join(local, "agy", "bin", command))
+				case "traecli":
+					paths = append(paths, filepath.Join(local, "Programs", "TraeCLI", "bin", command))
+				}
+			}
 			if app := os.Getenv("APPDATA"); filepath.IsAbs(app) {
 				paths = append(paths, filepath.Join(app, "npm", command))
 			}
@@ -56,20 +64,33 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 // OutsideExecutable checks the command and its symlink target against a
 // canonical checkout. Also account for aliases of the command's parent.
 func OutsideExecutable(root, path string) (string, error) {
-	real, err := outside(root, path)
+	paths, err := resolvedInputs(root, path)
 	if err != nil {
 		return "", err
+	}
+	return paths[0], nil
+}
+
+// Resolve the launcher once, including the interpreter and module used by
+// Windows npm launchers. Inspection and subsequent grants use the same checks.
+func resolvedInputs(root, path string) ([]string, error) {
+	real, err := outside(root, path)
+	if err != nil {
+		return nil, err
 	}
 	deps, err := toolcmd.Inputs(path)
 	if err != nil {
-		return "", err
+		return nil, errors.New("工具不可执行，请重新检测")
 	}
+	paths := []string{real}
 	for _, dep := range deps {
-		if _, err := outside(root, dep); err != nil {
-			return "", err
+		resolved, err := outside(root, dep)
+		if err != nil {
+			return nil, err
 		}
+		paths = append(paths, resolved)
 	}
-	return real, nil
+	return paths, nil
 }
 
 func outside(root, path string) (string, error) {
@@ -107,28 +128,23 @@ func (grant Grant) Key() (string, error) {
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return "", errors.New("工作区目录不可用")
 	}
-	real, err := outside(root, grant.Executable)
+	paths, err := resolvedInputs(root, grant.Executable)
 	if err != nil {
 		return "", err
 	}
-	deps, err := toolcmd.Inputs(grant.Executable)
-	if err != nil {
-		return "", errors.New("工具不可执行，请重新检测")
-	}
 	// Keep existing direct executable keys byte-for-byte compatible.
 	fields := []any{grant, root}
-	for _, path := range append([]string{real}, deps...) {
-		canonical, err := outside(root, path)
-		if err != nil {
-			return "", err
-		}
+	for _, canonical := range paths {
 		info, err := os.Stat(canonical)
 		if err != nil || !info.Mode().IsRegular() {
 			return "", errors.New("工具不可执行，请重新检测")
 		}
 		fields = append(fields, canonical, info.Size(), info.ModTime().UnixNano())
 	}
-	data, _ := json.Marshal(fields)
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return "", err
+	}
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 

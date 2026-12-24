@@ -61,7 +61,7 @@ test-packages:
 		cp -R "$$dir" "$$root/$$name/pkg/$$name"; \
 		case "$$name" in \
 			hubupdate|nodeupdate) cp -R pkg/localproc "$$root/$$name/pkg/" ;; \
-			agent|firststart|meegle) cp -R pkg/toolcmd "$$root/$$name/pkg/" ;; \
+			agent|firststart|meegle|traediag) cp -R pkg/toolcmd "$$root/$$name/pkg/" ;; \
 		esac; \
 		(cd "$$root/$$name" && export GOWORK=off GOPROXY=off && \
 			$(GO) mod init github.com/yintamaa/life-agent && $(GO) test -race ./...); \

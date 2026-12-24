@@ -19,7 +19,7 @@ func runTrae(args []string) error {
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(traediag.DiagnoseWithFilter(os.Getenv("PATH"), agent.PublicTraeCandidate, dirs...))
+		return enc.Encode(traediag.DiagnoseWithFilter(os.Getenv("PATH"), agent.PublicTraeName, dirs...))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

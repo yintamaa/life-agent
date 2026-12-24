@@ -49,7 +49,7 @@ def build():
         digest = sha256(archive.read_bytes()).hexdigest()
         archive.replace(output / archive.name)
         line = digest + "  " + archive.name
-        (output / (archive.name + ".sha256")).write_text(line + "\n", encoding="ascii")
+        (output / (archive.name + ".sha256")).write_bytes((line + "\n").encode("ascii"))
         print(line)
 
 

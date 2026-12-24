@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -25,8 +27,39 @@ func (t *Trae) path() string {
 
 func PublicTraeCandidate(path string) bool {
 	base := strings.ToLower(filepath.Base(path))
+	if runtime.GOOS == "windows" && base == "traecli.cmd" {
+		// The public Windows installer also uses the shared binary name.
+		// Only accept that specific wrapper with a public channel marker.
+		inputs, err := toolcmd.Inputs(path)
+		if err != nil || len(inputs) == 0 {
+			return false
+		}
+		target := inputs[len(inputs)-1]
+		if strings.EqualFold(filepath.Base(target), "traex.exe") {
+			if !strings.EqualFold(filepath.Dir(target), filepath.Dir(path)) {
+				return false
+			}
+			marker := filepath.Join(filepath.Dir(path), "trae-installation.json")
+			st, err := os.Lstat(marker)
+			if err != nil || !st.Mode().IsRegular() || st.Size() > 4096 {
+				return false
+			}
+			raw, err := os.ReadFile(marker)
+			var install struct {
+				Channel string `json:"channel"`
+			}
+			return err == nil && json.Unmarshal(raw, &install) == nil && install.Channel == "public"
+		}
+		return PublicTraeName(target)
+	}
+	return PublicTraeName(path)
+}
+
+// PublicTraeName is the metadata-only check for offline diagnostics.
+func PublicTraeName(path string) bool {
+	base := strings.ToLower(filepath.Base(path))
 	switch filepath.Ext(base) {
-	case ".exe", ".cmd", ".bat":
+	case ".exe", ".cmd", ".bat", ".js", ".mjs", ".cjs":
 		base = strings.TrimSuffix(base, filepath.Ext(base))
 	}
 	switch base {

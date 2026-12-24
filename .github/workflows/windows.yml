@@ -35,12 +35,19 @@ jobs:
         run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/pairlink ./internal/node ./internal/node/agyterminal ./internal/work -run 'TestWindowsOwners|TestWindowsPeer|TestWindowsChildListeners|TestDesktopSupervisor|TestPhoneEnrollment|TestLANCertificateKeepsPhoneIdentity|TestAgentEntryParity|TestHookFailsClosed'
       - name: Check tool discovery and argument handling
         if: success() || failure()
-        run: go test -count=1 -v ./pkg/toolcmd ./pkg/desktop ./pkg/agent ./pkg/firststart -run 'TestWindowsArguments|TestLocalActions|TestVerifyNativeTools|TestWindowsProjectGrant'
+        run: go test -count=1 -v ./pkg/toolcmd ./pkg/desktop ./pkg/agent ./pkg/firststart ./pkg/traediag -run 'TestWindowsPublicLauncher|TestWindowsTraeHints|TestWindowsArguments|TestLocalActions|TestVerifyNativeTools|TestWindowsProjectGrant'
+      - name: Check additional vendor releases on Windows branches or manual runs
+        if: (success() || failure()) && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/life-agent/windows-'))
+        run: |
+          $native = Join-Path $env:RUNNER_TEMP 'native test'
+          python scripts/windows/test-tools.py "$native"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "MOKI_TEST_NATIVE_CLIS=$native" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Check official CLIs in an empty profile
         if: success() || failure()
         run: |
           $prefix = Join-Path $env:RUNNER_TEMP 'CLI test'
-          npm install --prefix "$prefix" --registry=https://registry.npmjs.org --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.322
+          npm install --prefix "$prefix" --registry=https://registry.npmjs.org --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.322 t3@0.1.17
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:MOKI_TEST_CLI_BIN = Join-Path $prefix 'node_modules\.bin'
           go test -count=1 -v ./pkg/agent -run TestWindowsInstalledCLI

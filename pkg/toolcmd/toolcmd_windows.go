@@ -21,6 +21,10 @@ var errLauncher = errors.New("请使用原生 .exe 或标准 npm 启动器，并
 // Never run cmd.exe, expand variables, or interpolate user arguments.
 var npmTarget = regexp.MustCompile(`(?im)(?:"%_prog%"[ \t]+|^@?)"%dp0%\\([^"%\r\n:]+)"[ \t]+%\*[ \t]*\r?$`)
 
+// Some official installers use a two-line launcher for an adjacent native
+// binary. Accept a single literal filename only, never a path or a command.
+var adjacentTarget = regexp.MustCompile(`(?i)^@echo off\r?\n"%~dp0([a-z0-9_-]+\.exe)" %\*(?:\r?\n)?$`)
+
 func Inputs(path string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -40,6 +44,13 @@ func Inputs(path string) ([]string, error) {
 	raw, err := io.ReadAll(io.LimitReader(f, 8193))
 	if err != nil || len(raw) > 8192 {
 		return nil, errLauncher
+	}
+	if match := adjacentTarget.FindSubmatch(raw); match != nil {
+		exe := filepath.Join(filepath.Dir(path), string(match[1]))
+		if stat, err := os.Lstat(exe); err != nil || !Native(stat) {
+			return nil, errLauncher
+		}
+		return []string{exe}, nil
 	}
 	matches := npmTarget.FindAllSubmatch(raw, -1)
 	if len(matches) != 1 {
