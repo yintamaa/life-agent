@@ -14,7 +14,7 @@
 
 「更多」顶部显示小刺 Moki。已配对的工作台可直接[查看回复配图](guide.md#查看回复里的图片)，点图片放大，点右上角关闭回到原会话。图片沿用已配对的工作台连接，无需授予照片权限。
 
-[主线检查](../.github/workflows/task-delivery.yml) 默认用 Apple Silicon。若托管执行机未分配，可单独重试 iOS 作业。第二次尝试用 Intel 的 macOS 15，第三次回到 Apple Silicon。两者运行同一份构建、单测和模拟器验收。排查架构相关问题时应在原架构复验，记录运行环境。参见 [GitHub 托管执行机](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
+在本机外置工作树执行 [本地测试](knowledge/task-latency.md#主线交付如何减少重复等待)。先完成 Xcode 首次初始化，安装 iOS 模拟器运行时。
 
 在「会话 → 新建会话」点发送键同一行最左边的工作区或项目名，核对电脑、目录和执行方式，再选工具。关闭选择面板保留草稿。只有一个项目时，在电脑工作台[添加工作区](guide.md#新建会话选择工作区)，生效后回来点「刷新列表」，无需重新配对。
 

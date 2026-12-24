@@ -1,4 +1,4 @@
-"""Watch the CI simulator startup separately from an already running XCTest."""
+"""Watch the isolated simulator startup separately from an already running XCTest."""
 import json
 import os
 from pathlib import Path
@@ -136,8 +136,8 @@ def run(device, args, directory):
 
 
 if __name__ == "__main__":
-    if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("MOBILE_TEST_PLATFORM") != "ios":
-        sys.exit("CI simulator only")
+    if not os.getenv("MOKI_LOCAL_DEVICE") or os.getenv("MOBILE_TEST_PLATFORM") != "ios":
+        sys.exit("Disposable local simulator only")
     directory = Path(os.environ["RUNNER_TEMP"]) / "ios-diagnostics"
     directory.mkdir(exist_ok=True)
     run(sys.argv[1], sys.argv[2:], directory)
