@@ -53,22 +53,6 @@ func TestDiscoveryAnnouncement(t *testing.T) {
 	readAnnouncements(data[:20], ap.Addr(), unexpected)
 }
 
-func TestOnlyOwnOnlineTailscaleDevices(t *testing.T) {
-	raw := []byte(`{"BackendState":"Running","Self":{"Online":true,"UserID":1,"TailscaleIPs":["100.65.0.1"]},"Peer":{
- "allowed":{"Online":true,"UserID":1,"TailscaleIPs":["fd00::1","100.65.0.2"]},
- "tagged":{"Online":true,"UserID":1,"Tags":["tag:device"],"TailscaleIPs":["100.65.0.3"]},
- "other":{"Online":true,"UserID":2,"TailscaleIPs":["100.65.0.4"]},
- "offline":{"UserID":1,"TailscaleIPs":["100.65.0.5"]},
- "bad":{"Online":true,"UserID":1,"TailscaleIPs":["127.0.0.1","192.168.1.2"]}}}`)
-	local := netip.MustParseAddr("100.65.0.1")
-	if got := ownPeers(raw, local); len(got) != 1 || got[0].String() != "100.65.0.2" {
-		t.Fatal(got)
-	}
-	if ownPeers(raw, local.Next()) != nil || ownPeers(bytes.ReplaceAll(raw, []byte("Running"), []byte("Stopped")), local) != nil {
-		t.Fatal("unverified Tailscale client")
-	}
-}
-
 func TestDiscoveryRequiresCodeAndApproval(t *testing.T) {
 	h, err := NewHub(t.Context(), t.TempDir(), "test", nil)
 	must(t, err)
@@ -417,5 +401,93 @@ func TestDiscoveryOptOutPersists(t *testing.T) {
 	must(t, reopened.act(Action{Op: "show-nearby"}))
 	if reopened.data.Hidden || reopened.lan.code != "" || len(reopened.lan.links) > 0 {
 		t.Fatal("unhiding changed network or invitation")
+	}
+}
+
+func TestTailVisibilityPersistsWithoutExtendingInvitations(t *testing.T) {
+	// A local status fixture avoids making a network request or changing a
+	// real account. A registered fake publication records its lifetime.
+	dir := t.TempDir()
+	const ip = "100.64.10.2"
+	status := "#!/bin/sh\n" + `echo '{"BackendState":"Running","Self":{"Online":true,"UserID":17,"TailscaleIPs":["100.64.10.2"]}}'` + "\n"
+	must(t, os.WriteFile(dir+"/tailscale", []byte(status), 0700))
+	t.Setenv("PATH", dir)
+	h, err := NewHub(t.Context(), dir, "test", nil)
+	must(t, err)
+	h.lan.app = func(bool, http.ResponseWriter, *http.Request) {}
+	h.lan.tail = ip
+	enable := Action{Op: "show-tail", Address: ip}
+	if h.act(enable) == nil || h.data.TailAccount != 0 || len(h.lan.links) != 0 {
+		t.Fatal("visibility may not start a listener")
+	}
+	h.data.Auto = true
+	h.lan.standby = true
+	ln := advertisedListener{nil, &net.TCPAddr{IP: net.ParseIP(ip), Port: 32160}}
+	h.lan.links = map[pairing.Path]net.Listener{pairing.Tailscale: ln}
+	h.syncDiscovery()
+	if h.lan.tailBeacon != nil || h.view().Network.TailVisible {
+		t.Fatal("VPN opt-in required")
+	}
+	if h.act(Action{Op: "show-tail", Address: "100.64.10.3"}) == nil {
+		t.Fatal("accepted another source address")
+	}
+	watch := func(h *Hub) context.Context {
+		ctx, stop := context.WithCancel(t.Context())
+		t.Cleanup(stop)
+		h.lan.tailBeacon = &publication{id: pairing.NewBeacon(), address: h.routes().Tailscale, account: 17, cancel: stop}
+		return ctx
+	}
+	live := watch(h)
+	must(t, h.act(enable))
+	n := h.view().Network
+	if !n.TailVisible || !n.TailAvailable || n.TailBeacon == "" || n.Ready || n.Code != "" || h.data.TailAccount != 17 || len(h.data.Peers) != 0 || len(h.pending) != 0 || live.Err() != nil {
+		t.Fatal("visibility and invitations were conflated")
+	}
+	h.lan.code = "H230173NQK8N"
+	h.lan.until = time.Now().Add(time.Minute)
+	must(t, h.act(Action{Op: "cancel-invite"}))
+	if h.lan.code != "" || h.view().Network.TailBeacon != n.TailBeacon || live.Err() != nil {
+		t.Fatal("cancelling an invitation changed the persistent label")
+	}
+	h.hide()
+	reopened, err := NewHub(t.Context(), dir, "test", nil)
+	must(t, err)
+	if reopened.data.TailAccount != 17 || !reopened.data.Auto || len(reopened.data.Peers) != 0 || reopened.lan.code != "" {
+		t.Fatal("lost visibility preference or silently paired")
+	}
+	reopened.lan.tail = ip
+	reopened.lan.links = h.lan.links
+	live = watch(reopened)
+	reopened.syncDiscovery()
+	if live.Err() != nil {
+		t.Fatal("did not resume on the original route")
+	}
+	reopened.lan.tail = ""
+	reopened.syncDiscovery()
+	if live.Err() == nil || reopened.data.TailAccount != 17 {
+		t.Fatal("disconnect must pause, not forget")
+	}
+	reopened.lan.tail = ip
+	live = watch(reopened)
+	reopened.lan.code = "H230173NQK8N"
+	reopened.lan.until = time.Now().Add(time.Minute)
+	must(t, reopened.act(Action{Op: "hide-tail"}))
+	if live.Err() == nil || reopened.lan.tailBeacon != nil || !reopened.validInvite("H230173NQK8N") || reopened.data.Hidden || reopened.data.TailAccount != 0 {
+		t.Fatal("disabling account visibility changed other discovery or cancelled the code")
+	}
+	live = watch(reopened)
+	must(t, reopened.act(enable))
+	must(t, reopened.act(Action{Op: "hide-nearby"}))
+	if live.Err() == nil || reopened.data.TailAccount != 0 || reopened.lan.tailBeacon != nil || reopened.act(enable) == nil {
+		t.Fatal("global hide did not win")
+	}
+	must(t, reopened.act(Action{Op: "show-nearby"}))
+	if reopened.lan.tailBeacon != nil {
+		t.Fatal("showing on LAN re-enabled Tailscale")
+	}
+	closed, err := NewHub(t.Context(), dir, "test", nil)
+	must(t, err)
+	if closed.data.TailAccount != 0 {
+		t.Fatal("lost opt-out on restart")
 	}
 }

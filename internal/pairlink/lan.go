@@ -53,6 +53,7 @@ type localNetwork struct {
 }
 
 type Network struct {
+	TailVisible, TailAvailable        bool
 	Beacon, TailBeacon                string `json:",omitempty"`
 	Hidden                            bool
 	DiscoveryFailed                   bool `json:",omitempty"`
@@ -182,12 +183,15 @@ func (h *Hub) networkView() *Network {
 		n.Host = listenerHost(h.lan.listener)
 	}
 	n.Hidden = h.data.Hidden
+	n.TailVisible, n.TailAvailable = h.data.TailAccount != 0, h.tailAvailable()
 	if d := h.lan.beacon; d != nil {
 		n.Beacon = pairing.BeaconLabel(d.id)
 		n.DiscoveryFailed = d.failed
 	}
 	if d := h.lan.tailBeacon; d != nil {
-		n.TailBeacon = pairing.BeaconLabel(d.id)
+		if !d.failed {
+			n.TailBeacon = pairing.BeaconLabel(d.id)
+		}
 		n.DiscoveryFailed = n.DiscoveryFailed || d.failed
 	}
 	if time.Now().Before(h.lan.until) && (h.lan.listener != nil || h.relayOnly()) {
@@ -368,7 +372,9 @@ func (h *Hub) listen(host string, auto bool) error {
 
 func (h *Hub) clearInvite() {
 	h.lan.shareTail = false
-	stopPublication(&h.lan.tailBeacon)
+	if h.data.TailAccount == 0 {
+		stopPublication(&h.lan.tailBeacon)
+	}
 	if h.lan.cancelAliases != nil {
 		h.lan.cancelAliases()
 		h.lan.cancelAliases = nil

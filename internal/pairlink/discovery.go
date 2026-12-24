@@ -2,10 +2,8 @@ package pairlink
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +14,7 @@ import (
 // Its lifetime is independent of pairing codes, requests and approvals.
 type publication struct {
 	id, address string
+	account     uint64
 	cancel      context.CancelFunc
 	failed      bool
 }
@@ -33,25 +32,35 @@ func (h *Hub) hide() {
 }
 
 // Called under the Hub lock. Never open a listener or change network policy
-// to advertise. Only a deliberate Tailscale invitation can send VPN hints.
+// to advertise. VPN hints require a saved opt-in or a current invitation.
 func (h *Hub) syncDiscovery() {
 	if h.data.Hidden || h.ctx.Err() != nil {
 		h.hide()
 		return
 	}
 	routes := h.routes()
-	h.advertise(&h.lan.beacon, routes.LAN, pairing.LAN)
+	h.advertise(&h.lan.beacon, routes.LAN, pairing.LAN, 0)
 	tail := ""
-	if h.lan.shareTail && h.validInvite(h.lan.code) && !h.relayOnly() &&
-		pairing.IPPath(listenerHost(h.lan.listener)) == pairing.Tailscale {
+	temporary := h.lan.shareTail && h.validInvite(h.lan.code) && !h.relayOnly() &&
+		listenerHost(h.lan.listener) == h.lan.tail
+	if h.tailAvailable() && (h.data.TailAccount != 0 || temporary) {
 		tail = routes.Tailscale
 	}
-	h.advertise(&h.lan.tailBeacon, tail, pairing.Tailscale)
+	h.advertise(&h.lan.tailBeacon, tail, pairing.Tailscale, h.data.TailAccount)
 }
 
-func (h *Hub) advertise(slot **publication, address string, path pairing.Path) {
+func (h *Hub) tailAvailable() bool {
+	return h.lan.tail != "" && listenerHost(h.lan.links[pairing.Tailscale]) == h.lan.tail
+}
+
+func (h *Hub) advertise(slot **publication, address string, path pairing.Path, account uint64) {
+	var id string
 	if d := *slot; d != nil && d.address == address && !d.failed {
-		return
+		if d.account == account {
+			return
+		}
+		// Upgrading a temporary hint must not invalidate the selected row.
+		id = d.id
 	}
 	stopPublication(slot)
 	if address == "" || pairing.PrivatePath(address) != path {
@@ -59,13 +68,16 @@ func (h *Hub) advertise(slot **publication, address string, path pairing.Path) {
 	}
 	ap, _ := netip.ParseAddrPort(strings.TrimPrefix(address, "https://"))
 	ctx, cancel := context.WithCancel(h.ctx)
-	d := &publication{id: pairing.NewBeacon(), cancel: cancel, address: address}
+	if id == "" {
+		id = pairing.NewBeacon()
+	}
+	d := &publication{id: id, cancel: cancel, address: address, account: account}
 	*slot = d
 	go func() {
 		if path == pairing.LAN {
 			_ = advertiseLAN(ctx, d.id, ap)
 		} else {
-			_ = advertiseTail(ctx, d.id, ap)
+			_ = advertiseTail(ctx, d.id, ap, account)
 		}
 		// A failed registration is retried by the network loop, without
 		// restarting the other path or generating an invitation.
@@ -77,43 +89,22 @@ func (h *Hub) advertise(slot **publication, address string, path pairing.Path) {
 	}()
 }
 
-// Tailscale has no LAN multicast. Unicast a temporary service record to
-// the local user's online devices only, without scanning or querying peers.
-func ownPeers(raw []byte, local netip.Addr) []netip.Addr {
-	type peer struct {
-		UserID       uint64
-		Online       bool
-		Tags         []string
-		TailscaleIPs []netip.Addr
+// Read only the local client. A saved decision belongs to the personal
+// account that made it, never to the next account to use this computer.
+func tailAudience(ctx context.Context, ip netip.Addr, expected uint64) (uint64, []netip.Addr) {
+	if pairing.IPPath(ip.String()) != pairing.Tailscale {
+		return 0, nil
 	}
-	var s struct {
-		BackendState string
-		Self         peer
-		Peer         map[string]peer
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	raw, err := tailCommand(c, "status", "--json").Output()
+	if err != nil {
+		return 0, nil
 	}
-	if json.Unmarshal(raw, &s) != nil || s.BackendState != "Running" || !s.Self.Online || s.Self.UserID == 0 || len(s.Self.Tags) > 0 ||
-		!slices.Contains(s.Self.TailscaleIPs, local) || pairing.IPPath(local.String()) != pairing.Tailscale {
-		return nil
-	}
-	var out []netip.Addr
-	for _, p := range s.Peer {
-		if !p.Online || len(p.Tags) > 0 || p.UserID != s.Self.UserID {
-			continue
-		}
-		for _, ip := range p.TailscaleIPs {
-			if ip != local && pairing.IPPath(ip.String()) == pairing.Tailscale {
-				out = append(out, ip)
-				break
-			}
-		}
-		if len(out) == 64 {
-			break
-		}
-	}
-	return out
+	return pairing.TailscaleAudience(raw, ip, expected)
 }
 
-func advertiseTail(ctx context.Context, id string, ap netip.AddrPort) error {
+func advertiseTail(ctx context.Context, id string, ap netip.AddrPort, account uint64) error {
 	n, ok := pairing.Candidate(id, ap, pairing.Tailscale)
 	if !ok {
 		return net.ErrClosed
@@ -129,13 +120,11 @@ func advertiseTail(ctx context.Context, id string, ap netip.AddrPort) error {
 	var peers []netip.Addr
 	for i := 0; ctx.Err() == nil; i++ {
 		if i%4 == 0 {
-			c, cancel := context.WithTimeout(ctx, 2*time.Second)
-			raw, err := tailCommand(c, "status", "--json").Output()
-			cancel()
-			if err != nil {
-				return err
+			current, targets := tailAudience(ctx, ap.Addr(), account)
+			if current == 0 {
+				return net.ErrClosed
 			}
-			peers = ownPeers(raw, ap.Addr())
+			peers = targets
 		}
 		for _, ip := range peers {
 			if ctx.Err() != nil {

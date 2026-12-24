@@ -209,6 +209,7 @@ export function mountPairPanel(root, routes) {
       '配对码与所选 Hub 或线路不符，请核对电脑和网络':'This code is for another Hub or network. Check the computer and network.',
       '请刷新页面，选择 Hub 后输入配对码':'Refresh the page, choose a Hub, then enter its pairing code.',
       '请先处理待确认的设备，或重新生成直连码':'Review pending requests or generate a new direct code.',
+      '请先显示本机，确认个人 Tailscale 账号和直连可用后重试':'Show this Hub and check your personal Tailscale account and direct connection before trying again.',
       '网络已变化，请重新生成配对码。':'Network changed. Create a new code.',
     }
     return Object.prototype.hasOwnProperty.call(captions, status) ? captions[status] : status
@@ -320,7 +321,7 @@ export function mountPairPanel(root, routes) {
     el('directHint').textContent = tail && el('network').value === tail
       ? ui('已选 Tailscale。两端接入同一 Tailscale 网络后，即使不在同一 Wi-Fi 也可扫码或输入 12 位码。', 'On the same Tailscale network, scan the QR code or enter 12 characters even on different Wi-Fi networks.')
       : ui('选择这台电脑后，在这里生成局域网配对码。也可以直接扫码。', 'After selecting this computer, generate its LAN code here. You can also scan the QR code.')
-    el('tailOption').hidden = across || !direct || !tail || el('network').value !== tail || v.Network.Hidden
+    el('tailOption').hidden = across || !direct || !tail || el('network').value !== tail || v.Network.Hidden || v.Network.TailVisible
     if (el('tailOption').hidden) el('shareTail').checked = false
     el('crossIntro').hidden = !across
     el('autoLabel').hidden = !direct
@@ -382,7 +383,15 @@ export function mountPairPanel(root, routes) {
     el('networkPanel').toggleAttribute('data-cross', across)
     el('before').hidden = !!n.Code
     el('invite').hidden = !n.Code
-    el('discovery').hidden = across && !n.Beacon
+    const hasTailSetting = !n.Hidden && (n.TailVisible || n.TailAvailable)
+    el('discovery').hidden = across && !n.Beacon && !n.TailBeacon && !hasTailSetting
+    el('tailVisibility').hidden = el('tailVisibilityHint').hidden = !hasTailSetting
+    el('keepTail').checked = !!n.TailVisible
+    el('tailVisibilityHint').textContent = n.TailVisible && !n.TailAvailable
+      ? ui('已暂停。原账号的 Tailscale 直连恢复后会继续显示。', 'Paused until the original Tailscale account and direct connection are available.')
+      : n.TailVisible && !n.TailBeacon
+        ? ui('暂时无法显示。请检查原账号是否在线。换账号后需关闭再开启。', 'Not visible. Check the original account, or turn this off and on again after switching accounts.')
+        : ui('显示随机标记和直连地址，重启后保留设置。配对仍需输码和确认。', 'Shares a random label and the direct address across restarts. Pairing still requires a code and confirmation.')
     const marker = label => ui('小刺 ', 'Moki ') + label
     const labels = [n.Beacon && ui('局域网 · ', 'LAN · ') + marker(n.Beacon),
       n.TailBeacon && 'Tailscale · ' + marker(n.TailBeacon)].filter(Boolean)
@@ -390,9 +399,10 @@ export function mountPairPanel(root, routes) {
       labels.join(' / ') || ui('局域网暂不可见', 'Not visible on the LAN')
     el('discoveryState').textContent = n.Hidden ? ui('已配对设备仍可连接，也可扫码或输码。', 'Paired devices can still connect. Scanning and manual entry still work.')
       : n.DiscoveryFailed ? ui('部分网络公告失败。请检查网络，或直接扫码。', 'Some announcements failed. Check the network or scan instead.')
-      : labels.length && across ? ui('手机上选了局域网？请回到「同一网络」生成 12 位码。', 'Selected a LAN Hub? Use Same network for a 12-character code.')
+      : labels.length && across ? ui('选了局域网或 Tailscale 标记？请回到「同一网络」生成 12 位码。', 'Selected a LAN or Tailscale label? Use Same network for a 12-character code.')
+      : n.TailBeacon && select.value !== n.Tailscale ? ui('通过 Tailscale 配对时，先在「选择网络」选 Tailscale，再生成 12 位码。', 'To pair over Tailscale, choose Tailscale under Select network before generating the 12-character code.')
       : n.Beacon && n.Tailscale && select.value === n.Tailscale ? ui('当前选择了 Tailscale。要用局域网标记，请先在「选择网络」改选局域网，再生成码。', 'Tailscale is selected. For the LAN label, select LAN under Choose network before generating a code.')
-      : labels.length ? ui('在手机上选择相同标记，点「连接」后输入这台电脑的 12 位码。', 'Choose the matching label on your phone, tap Connect and enter this computer’s 12-character code.')
+      : labels.length ? ui('在另一台设备上选择相同标记，点「连接」后输入这台电脑的 12 位码。', 'Choose the matching label on the other device, select Connect and enter this computer’s 12-character code.')
       : ui('请检查局域网直连，也可直接扫码或输码。', 'Check the LAN connection or use a QR code or a pairing code.')
     el('toggleDiscovery').textContent = n.Hidden ? ui('显示本机', 'Show Hub') : ui('隐藏本机', 'Hide Hub')
     if (n.Code !== invitation) {
@@ -453,6 +463,13 @@ export function mountPairPanel(root, routes) {
     el('expires').textContent = left ? ui('仅限一台设备 · ' + left + '后失效', 'One device · Expires in ' + left) : ui('配对码已失效，请重新生成', 'Code expired. Generate a new one.')
   }
   const clock = setInterval(countdown, 1000)
+  el('keepTail').onchange = () => {
+    // Show only the preference acknowledged by the local Hub, including
+    // when the account or interface changes between rendering and saving.
+    const enabled = el('keepTail').checked
+    el('keepTail').checked = !!lastView?.Network?.TailVisible
+    update(enabled ? {Op:'show-tail', Address:tailAddress(lastView)} : {Op:'hide-tail'})
+  }
   el('toggleDiscovery').onclick = () => update({ Op:lastView.Network.Hidden ? 'show-nearby' : 'hide-nearby' })
   el('generate').onclick = el('refreshCode').onclick = () => {
     if (across) return update({ Op:'invite', Relay:true })
@@ -685,6 +702,7 @@ export function mountPairPanel(root, routes) {
   function nearbyHubs(v) {
     const rows = v.Nearby || []
     const waiting = Date.now() - searchStarted < 5000
+    el('findTailHelp').hidden = waiting || rows.some(row => row.Path === 'tailscale')
     const key = JSON.stringify([english, rows, waiting && !rows.length])
     if (foundKey === key) return
     foundKey = key
@@ -813,6 +831,8 @@ export function mountPairPanel(root, routes) {
       el('server').value = v.Managed ? '' : v.Address
     }
     notice({
+      'show-tail':message('已保存同账号持续显示设置。', 'Saved ongoing visibility for your Tailscale account.'),
+      'hide-tail':message('已停止在 Tailscale 上显示。已配对设备仍可连接。', 'No longer visible on Tailscale. Paired devices can still connect.'),
       approve:reminder ? message(`已允许，请在对方电脑输入 ${reminder} 确认保存。`, `Approved. Enter ${reminder} on the other computer to confirm and save.`) : message('已允许这台手机连接。请在手机上查看工作台。', 'Phone paired. Open the workspace on your phone.'),
       relay:v.Address ? message('中继已启用。检测通过后可生成跨网邀请。', 'Relay enabled. Create an invitation once the connection check passes.') : message('已停用中继，保留已配对设备。', 'Relay disabled. Paired devices are saved.'),
       paths:v.Auto ? message('已启用局域网和 Tailscale，后台会自动检测。', 'LAN and Tailscale enabled. Checks run in the background.') : message('已保留所选直连。', 'Kept the selected direct connection.'),

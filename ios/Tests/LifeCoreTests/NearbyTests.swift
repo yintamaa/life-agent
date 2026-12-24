@@ -13,6 +13,18 @@ final class NearbyTests: XCTestCase {
         XCTAssertTrue(report(.online).guidance.contains("已就绪"))
     }
 
+    func testStandingTailscaleLabelStillRequiresAMatchingCode() throws {
+        let packet = Data("MOKI1 moki-abcdef123456abcdef123456 32167".utf8)
+        let hub = try XCTUnwrap(NearbyHub.tail(packet, host: "100.64.12.1"))
+        XCTAssertEqual(hub, NearbyHub.tail(packet, host: "100.64.12.1"))
+        XCTAssertThrowsError(try Invite(hub.label))
+        let code = try Invite("H230173NQK8N")
+        XCTAssertTrue(hub.accepts(code))
+        XCTAssertFalse(hub.accepts(try Invite("G008803NQK8N")))
+        let other = try XCTUnwrap(NearbyHub.tail(packet, host: "100.64.12.2"))
+        XCTAssertFalse(other.accepts(code))
+    }
+
     func testPublicLabelsCannotBecomeTrustedInvites() throws {
         let id = "moki-abcdef123456abcdef123456"
         let lan = try XCTUnwrap(NearbyHub(name: id, host: "192.168.1.8", port: 32160, path: .lan))

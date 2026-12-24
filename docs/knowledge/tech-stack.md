@@ -258,6 +258,8 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 手机手输 9 位匹配码时用 `pairing.PhoneRoute(code)` 查找手机配对通道，首次核对请求取得身份后，查询、取消和工作台连接都改用已固定的手机服务公钥指纹。中继在登记和会合后只转发二进制帧。手机侧桥接仅绑定临时回环地址，系统 HTTPS 客户端核验隧道内的 Hub 证书与指纹，外层 WSS 验证中继域名。Hub 只在用户开启的私网接口接收连接，自动添加 Tailscale 时需核实本机客户端或接口，不能仅凭共享地址段判断。macOS 上只给探测子进程传入 [`TAILSCALE_BE_CLI=1`](https://tailscale.com/docs/reference/tailscale-cli?tab=macos)，使没有终端的后台进程也能调用内置命令行。旧配置保留单接口，前往「设备配对」启用其他直连。参见[配对与恢复](../pairing.md)。
 
+[跨网发现](../pairing.md#在-tailscale-上发现另一台电脑)沿用标准库包 `pkg/pairing`。宿主运行本机 Tailscale 客户端，再调用 `account, peers := pairing.TailscaleAudience(statusJSON, localIPv4, expected)`。首次明确开启时传零，将非零返回值保存在本机私有配置，后续按原账号刷新，未核实、账号不符或设备带标签时不发送。零个对端不等于账号失效。仅通过已有直连地址调用 `Candidate` 和 `Datagram`，与 Android、iOS、Node 共用原 41 字节消息。接收方从来源地址恢复候选，仍需核对所选目标的配对码和双方数字。旧 Hub 不提供 `Network.TailAvailable` 与 `Network.TailVisible` 时只显示临时选项。由 Hub 管理本机可见性，接收端不能代开。用 `go test -race ./pkg/pairing ./internal/pairlink ./pkg/pairpanel`、`web/tests/nearby.test.mjs` 和两端 Nearby 用例复核。
+
 电脑配对页的 `View.ShortID` 取该端证书指纹前 10 个十六进制字符，便于用户对照同名目标。授权和切换仍使用完整身份，九位匹配码只用于首次找路。两个 Hub 可使用同一中继地址。切换前先探测已授权的目标，探测失败时保留当前连接。中继可部署在支持 WebSocket 的 HTTPS 隧道后，仅转发 `/link/wait` 和 `/link/join`。公网试用范围见 [TASK-109](../../tasks/context/TASK-109.md)。
 
 可选的 [Linux 中继部署](../../deploy/relay/README.md) 使用独立的 systemd 服务和 Caddy。中继只监听回环，代理绑定指定网卡，用 TLS-ALPN-01 在 TCP 443 验证域名。检查端口占用要看具体绑定地址，已有程序监听回环时仍可在另一网卡绑定同一端口。云平台地址转换、DNS 指向和入站规则由宿主负责。隔离网络中的测试 CA 可验证签发流程和证书复用，正式域名仍需从外网验证。

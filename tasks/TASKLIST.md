@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-172 | 拉取远端主线并部署本机小刺 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-172.md) | 本地主线已同步。Hub 和共享页面 5bbe1e5 已上线，原会话继续执行。旧节点 40be168 仍需空闲后首次重启 |
+| TASK-172 | 拉取远端主线并部署本机小刺 | completed | P0 | agent | 2026-12-24 | [context](context/TASK-172.md) | Hub、常驻 Node、执行器及页面 5bbe1e5 均已上线，原 33 条任务的会话关联及两份配对文件已核对 |
 | TASK-171 | Claude Code 项目工作流与小刺现状对照 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-171.md) | [12 条做法和使用示例](../docs/knowledge/project-workflow.md)。核对在用 Hub、两版源码和隔离复验，区分可用、未配置及未实现的部分 |
 | TASK-170 | GitHub 置顶简介、README 演示和项目主页 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-170.md) | [主页与演示](https://yintamaa.github.io/moki-xiaoci/#demo)已上线。匿名核对置顶、中英 README、正式包和历史版，浏览器及两端模拟器检查通过 |
 | TASK-169 | 同路径工具升级自动保留授权 | in_progress | P1 | agent | 2026-12-24 | [context](context/TASK-169.md) | 根据本机旧历史补录，保留隔离候选。公开主线未合入，需另行核对授权边界和迁移 |
@@ -18,7 +18,7 @@
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对热点用量、独立测试目录重复取包、清理后重下和应用商店续传，明细仅留本机 |
 | TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-162.md) | Hub c7b59c1、Android 0.6.5 覆盖升级与 iOS 0.4.3 模拟器断线恢复已验。独立窗口仍只读，无手机配对，待真机跨网核对 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
-| TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-160.md) | 本机已热更新，Android 0.6.5 正式覆盖升级通过，双实例先选后输已验证，待两台实体电脑与真机复验 |
+| TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-160.md) | 两台实体 Mac 经 Tailscale 发现已验证，继续核对临时邀请与长期保存。Android 0.6.5 和 iOS 0.4.3 仍缺手机真机复验 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 已在主内容区打开，正式服务 DOM 与三端 CI 通过，保留 Chrome 实屏核对项 |
 | TASK-157 | 手机会话列表让出首屏空间，沿用原工作台动态样式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-157.md) | 本机页面已生效。360 × 680 多项目样例首屏 3 条增至 5 条，Android、iOS 模拟器通过，待真机复验 |
 | TASK-156 | 小刺品牌区与会话图片预览 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-156.md) | 保留现有形象与首页，先改品牌区，再解决图片只显示路径的问题 |

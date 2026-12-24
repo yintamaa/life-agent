@@ -13,6 +13,16 @@ class NearbyTest {
         assertTrue(report(Reach.ONLINE).guidance().contains("已就绪"))
     }
 
+    @Test fun aStandingTailLabelStillRequiresAMatchingCode() {
+        val packet = "MOKI1 moki-abcdef123456abcdef123456 32167"
+        val hub = NearbyHub.tail(packet, "100.64.12.1")!!
+        assertEquals(hub, NearbyHub.tail(packet, "100.64.12.1"))
+        assertNull(Invite.parse(hub.label))
+        assertTrue(hub.accepts(Invite.parse("H230173NQK8N")!!))
+        assertFalse(hub.accepts(Invite.parse("G008803NQK8N")!!))
+        assertFalse(NearbyHub.tail(packet, "100.64.12.2")!!.accepts(Invite.parse("H230173NQK8N")!!))
+    }
+
     @Test fun onlyLocalTypedCandidatesCanRequestEnrollment() {
         val id = "moki-abcdef123456abcdef123456"
         val lan = NearbyHub.from(id, "192.168.1.8", 32160, Link.LAN)!!

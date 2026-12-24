@@ -32,10 +32,11 @@ type Request struct {
 	Until       time.Time
 }
 type book struct {
-	Hidden                        bool `json:",omitempty"` // local owner opted out of nearby discovery
-	Managed                       bool `json:",omitempty"`
-	Private                       bool `json:",omitempty"` // explicitly selected for existing relay-only peers
-	Auto                          bool `json:",omitempty"`
+	TailAccount                   uint64 `json:",omitempty"` // explicit, local-only Tailscale visibility setting
+	Hidden                        bool   `json:",omitempty"` // local owner opted out of nearby discovery
+	Managed                       bool   `json:",omitempty"`
+	Private                       bool   `json:",omitempty"` // explicitly selected for existing relay-only peers
+	Auto                          bool   `json:",omitempty"`
 	LANHost                       string
 	LANPort                       int
 	LANKey                        []byte

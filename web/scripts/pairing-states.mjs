@@ -36,6 +36,13 @@ export async function checkPairingStates(context, origin, original) {
           connection(false);
           break;
         case "check": connection(true); break;
+        case "show-tail":
+          if (!network.TailAvailable) return route.fulfill({status:400, body:"Tailscale unavailable"});
+          Object.assign(network, {TailVisible:true, TailBeacon:"ABCDEF"});
+          break;
+        case "hide-tail":
+          Object.assign(network, {TailVisible:false, TailBeacon:""});
+          break;
         case "invite":
           Object.assign(network, {RelayOnly:true, Ready:false, Code:"012345678", Share:share,
             Until:new Date(Date.now() + 90000).toISOString()});
@@ -135,6 +142,23 @@ export async function checkPairingStates(context, origin, original) {
     await wait("这台 Hub 还没有配对手机");
     assert(await page.locator("#generate").evaluate(e => e === document.activeElement));
     assert.deepEqual(posts, [{Op:"check"}]);
+    assert(await page.locator("#tailVisibility").isHidden());
+    network.TailAvailable = true;
+    await wait("在同账号 Tailscale 设备上持续显示");
+    await click("keepTail");
+    await wait("Tailscale · 小刺 ABCDEF");
+    assert.deepEqual(posts.pop(), {Op:"show-tail", Address:network.Tailscale});
+    assert(await page.locator("#keepTail").isChecked());
+    assert(await page.locator("#tailOption").isHidden());
+    assert(!network.Code);
+    network.TailAvailable = false;
+    network.TailBeacon = "";
+    await wait("已暂停");
+    await click("keepTail");
+    await wait("已停止在 Tailscale 上显示");
+    assert.deepEqual(posts.pop(), {Op:"hide-tail"});
+    assert(!(await page.locator("#keepTail").isChecked()));
+    assert(!network.Code);
     const phone = {ID:"phone", Mobile:true, Path:"lan", Name:"Phone", Verified:["lan"]};
     state.Peers = [phone];
     state.Auto = true;
@@ -151,6 +175,8 @@ export async function checkPairingStates(context, origin, original) {
     state.Role = "node";
     state.Network = undefined;
     await page.reload();
+    // The empty-state help follows a five-second search and a two-second poll.
+    await page.locator("#findTailHelp").waitFor({timeout:10000});
     await page.locator("#digits").fill("012 345 678");
     await wait("请粘贴完整跨网邀请");
     await page.locator("#nearby button").click();
