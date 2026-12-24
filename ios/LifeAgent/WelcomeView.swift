@@ -185,7 +185,9 @@ struct WelcomeView: View {
         let parsed = envelope ? (try? Invite(entry)) : nil
         HStack(spacing: 8) {
             if let parsed {
-                Text(String(parsed.code.prefix(3)) + " " + String(parsed.code.dropFirst(3).prefix(3)) + " " + String(parsed.code.suffix(3)))
+                let code = parsed.code
+                let groups = [code.prefix(3), code.dropFirst(3).prefix(3), code.suffix(3)]
+                Text(groups.joined(separator: " "))
                     .font(.system(size: 19, design: .monospaced)).foregroundStyle(ink)
                     .frame(maxWidth: .infinity, minHeight: 56).privacySensitive()
                     .accessibilityLabel(parsed.code.map(String.init).joined(separator: " "))
