@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-168 | Node 配置热加载与代码平滑更新 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-168.md) | Hub 和新程序已更新，内置与独立节点换版、审批和回退已测。旧节点待空闲首次重启，手机整机与两工具待验 |
+| TASK-168 | Node 配置热加载与代码平滑更新 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-168.md) | 节点更新及 AGENTS.md 默认推送条款已在远端 main 回读。旧节点待空闲首次重启，手机整机与两工具待验 |
 | TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 已核对公开构建、正式 Hub 和手机模拟器，待本人授权工作项正例 |
 | TASK-166 | 新建会话选择工作区，在当前工作台添加项目 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-166.md) | 新建会话工具栏已恢复单行，本机 Web 和两端模拟器已验，待真机与正式执行器添加项目 |
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
