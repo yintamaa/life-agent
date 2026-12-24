@@ -180,9 +180,9 @@ jobs:
   ios:
     needs: mobile-scope
     if: github.event_name != 'workflow_dispatch' && needs.mobile-scope.outputs.reuse != 'true'
-    # A second attempt can use the Intel pool when the hosted arm64 job
-    # was never assigned. The original pool is available again on attempt 3.
-    runs-on: ${{ github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
+    # Keep the simulator native on retries. The two hosted images can
+    # share capacity, so a different image does not guarantee assignment.
+    runs-on: ${{ github.run_attempt == '2' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4

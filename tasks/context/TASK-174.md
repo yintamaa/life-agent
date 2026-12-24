@@ -23,3 +23,9 @@
 [实现提交](https://github.com/yintamaa/moki-xiaoci/actions/runs/51572245159) 的范围判断用时 3 秒，Web、仓库检查和 Android 模拟器通过。首次 iOS 没有分到 ARM 运行器。第二次 Intel 上同时启动构建和模拟器，日志确认签名完成后进入用例，打开记忆后第 199 行的内容断言失败，未触发启动重试。下载失败作业保存的 xcresult，界面快照显示「长期记忆」和「正在查找…」。先等真实数据行的撤销按钮出现，最多 45 秒，与 Android 列表查找上限一致，保留示例内容、项目及后续撤销恢复断言。普通本地入口用替身命令核对仍运行 xcodebuild test，CI 入口执行两段构建，退出 65 正确传递为失败。
 
 [并发记录提交](https://github.com/yintamaa/moki-xiaoci/actions/runs/51577408119) 的父提交尚未通过，等待 5 分钟后回退到双端实测。未把尚未完成的结果标为通过。
+
+## 模拟器镜像
+
+[记忆加载检查](https://github.com/yintamaa/moki-xiaoci/actions/runs/51581035530) 的 Android、Web 和仓库检查通过。Intel 再次实际用时超过 30 分钟，早在收起搜索后就报界面层级读取错误，未到记忆检查，不能据此判断前一处修正效果。此前 37 次通过的 iOS 作业中，Intel 仅 4 个，UI 用例中位约 11 分钟，ARM 33 个中位约 5 分半。重试样本有选择偏差。
+
+按 [GitHub 标准运行器说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 使用 macos-26，第二次尝试用 macos-15，均为标准 ARM。取消固定切向 Intel 的策略，不购买运行器、不改变权限，镜像可能共享容量，仍可能排队。保留现有断言与失败现场。
