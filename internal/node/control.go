@@ -5,18 +5,17 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/node/agyacp"
 	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/internal/node/persona"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 // Control is the node's view of one explicitly joined live session. Lease
@@ -91,12 +90,7 @@ func nonce() string {
 }
 
 func privateSocket(path string) bool {
-	f, err := os.Stat(path)
-	if err != nil || f.Mode()&os.ModeSocket == 0 || f.Mode().Perm()&0022 != 0 {
-		return false
-	}
-	owner, ok := f.Sys().(*syscall.Stat_t)
-	return ok && int(owner.Uid) == os.Getuid()
+	return localproc.PrivateSocket(path)
 }
 
 func (s *outsideScanner) notify() {

@@ -7,6 +7,7 @@ import (
 	"net/rpc"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -297,12 +298,15 @@ func TestPrivateDirectoryAndProgram(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "program")
 	save(t, exe, "test")
-	for _, mode := range []os.FileMode{0600, 0770, 0702} {
-		if err := os.Chmod(exe, mode); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := snapshot(dir, exe); err == nil {
-			t.Errorf("accepted %o", mode)
+	// POSIX mode checks have a separate Windows ACL counterpart in localproc.
+	if runtime.GOOS != "windows" {
+		for _, mode := range []os.FileMode{0600, 0770, 0702} {
+			if err := os.Chmod(exe, mode); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := snapshot(dir, exe); err == nil {
+				t.Errorf("accepted %o", mode)
+			}
 		}
 	}
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, ".node-update")); err != nil {

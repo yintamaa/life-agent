@@ -1,5 +1,5 @@
 // Package hubupdate manages a stable listening socket and independently
-// replaceable child processes on macOS and Linux. It has no application or
+// replaceable child processes on macOS, Linux and Windows. It has no application or
 // database dependencies. Only a local CLI can request a handover.
 package hubupdate
 
@@ -16,6 +16,8 @@ import (
 	"runtime/debug"
 	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 const (
@@ -29,6 +31,7 @@ const (
 // Worker receives all handles from the original launcher. Control messages
 // never use a public HTTP endpoint or a credential in the command line.
 type Worker struct {
+	listeners
 	Role, Config, SocketDir  string
 	Installed                string `json:",omitempty"`
 	NodeEnabled, Open, Debug bool
@@ -79,15 +82,6 @@ func (w *Worker) Ready() error {
 	return json.NewEncoder(w.ready).Encode(id)
 }
 
-func inherit(fd uintptr) (net.Listener, error) {
-	f := os.NewFile(fd, "inherited listener")
-	if f == nil {
-		return nil, errors.New("listener missing")
-	}
-	defer f.Close()
-	return net.FileListener(f)
-}
-
 // RunWorker ties the child to the launcher's lifetime. EOF on the control
 // pipe also handles an unexpectedly lost parent without polling its PID.
 func RunWorker(run func(context.Context, *Worker) error) error {
@@ -97,24 +91,18 @@ func RunWorker(run func(context.Context, *Worker) error) error {
 		(w.Role != Hub && w.Role != Node && w.Role != Check) || w.SocketDir == "" {
 		return errors.New("无效的工作进程启动参数")
 	}
-	syscall.CloseOnExec(3)
-	w.ready = os.NewFile(3, "ready")
-	if w.ready == nil {
-		return errors.New("missing readiness pipe")
+	var err error
+	w.ready, err = localproc.InheritedPipe(0)
+	if err != nil {
+		return err
 	}
 	defer w.ready.Close()
 	if w.Role == Hub {
-		var err error
-		w.HTTP, err = inherit(4)
-		if err != nil {
+		if err = w.receiveListeners(); err != nil {
 			return err
 		}
 		defer w.HTTP.Close()
 		if w.NodeEnabled {
-			w.Link, err = inherit(5)
-			if err != nil {
-				return err
-			}
 			defer w.Link.Close()
 		}
 	}
@@ -143,7 +131,7 @@ func RunWorker(run func(context.Context, *Worker) error) error {
 			}
 		}
 	}()
-	err := run(ctx, &w)
+	err = run(ctx, &w)
 	if err != nil {
 		select {
 		case <-w.initialized:
@@ -167,14 +155,11 @@ type child struct {
 // The preflight process has already exited. Ask the serving Hub to
 // atomically check and suspend work which cannot leave that process.
 func (c *child) prepare() error {
-	if err := c.out.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
-		return err
-	}
 	if err := json.NewEncoder(c.in).Encode("prepare"); err != nil {
 		return err
 	}
 	var reason string
-	if err := json.NewDecoder(c.out).Decode(&reason); err != nil {
+	if err := readReply(c.out, &reason, 20*time.Second); err != nil {
 		return err
 	}
 	if reason != "" {
@@ -214,15 +199,7 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 	}()
 	c := &child{image: image, cmd: exec.Command(image, WorkerArg), exited: make(chan struct{})}
 	cmd := c.cmd
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.ExtraFiles = []*os.File{ready}
-	if role == Hub {
-		cmd.ExtraFiles = append(cmd.ExtraFiles, s.httpFile)
-		if w.NodeEnabled {
-			cmd.ExtraFiles = append(cmd.ExtraFiles, s.linkFile)
-		}
-	}
 	if role == Node && s.NodeEnv != nil {
 		cmd.Env = s.NodeEnv
 	}
@@ -230,7 +207,7 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = cmd.Start(); err != nil {
+	if err = s.startChild(cmd, ready, &w); err != nil {
 		c.in.Close()
 		return nil, err
 	}
@@ -247,14 +224,14 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 		}
 		return nil, fmt.Errorf("%s 启动失败，请检查日志: %w", role, err)
 	}
+	if err = w.sendListeners(s, cmd.Process.Pid); err != nil {
+		return abort(err)
+	}
 	if err = json.NewEncoder(c.in).Encode(w); err != nil {
 		return abort(err)
 	}
-	if err = r.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-		return abort(err)
-	}
 	var reply startupReply
-	if err = json.NewDecoder(r).Decode(&reply); err != nil {
+	if err = readReply(r, &reply, 60*time.Second); err != nil {
 		return abort(err)
 	}
 	if reply.Error != "" {
@@ -269,4 +246,19 @@ func (s *supervisor) start(role, image string, open bool) (*child, error) {
 		go func() { <-c.exited; r.Close() }()
 	}
 	return c, nil
+}
+
+// Windows anonymous pipes do not support SetReadDeadline. Decode into a
+// private value and only publish a complete reply, even on timeout.
+func readReply[T any](f *os.File, dst *T, timeout time.Duration) error {
+	var value T
+	done := make(chan error, 1)
+	go func() { done <- json.NewDecoder(f).Decode(&value) }()
+	select {
+	case err := <-done:
+		*dst = value
+		return err
+	case <-time.After(timeout):
+		return os.ErrDeadlineExceeded
+	}
 }

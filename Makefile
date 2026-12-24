@@ -57,9 +57,11 @@ test-packages:
 	@set -eu; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \
 	for dir in pkg/*/; do \
 		name=$$(basename "$$dir"); \
-		cp -R "$$dir" "$$root/$$name"; \
+		mkdir -p "$$root/$$name/pkg"; \
+		cp -R "$$dir" "$$root/$$name/pkg/$$name"; \
+		case "$$name" in hubupdate|nodeupdate) cp -R pkg/localproc "$$root/$$name/pkg/" ;; esac; \
 		(cd "$$root/$$name" && export GOWORK=off GOPROXY=off && \
-			$(GO) mod init "example.com/$$name" && $(GO) test -race ./...); \
+			$(GO) mod init github.com/yintamaa/life-agent && $(GO) test -race ./...); \
 	done
 
 # Ignore generic AGENT and PROJECT inherited from an unrelated shell.

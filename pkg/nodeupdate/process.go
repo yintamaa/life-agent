@@ -13,8 +13,9 @@ import (
 	"os/exec"
 	"runtime/debug"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 const WorkerArg = "internal-executor"
@@ -73,14 +74,13 @@ func Start(image *Image, callbacks any) (*Process, error) {
 		ends = append(ends, r, w)
 	}
 	cmd := exec.Command(image.path, WorkerArg)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.ExtraFiles = []*os.File{ends[0], ends[3], ends[4], ends[7]}
-	if err := cmd.Start(); err != nil {
+	childEnds := []*os.File{ends[0], ends[3], ends[4], ends[7]}
+	if err := localproc.Start(cmd, childEnds...); err != nil {
 		return nil, err
 	}
 	down, up := pipe{ends[2], ends[1]}, pipe{ends[6], ends[5]}
-	ends = cmd.ExtraFiles
+	ends = childEnds
 	p := &Process{Client: jsonrpc.NewClient(down), PID: cmd.Process.Pid, cmd: cmd, exited: make(chan struct{})}
 	image.retain()
 	go srv.ServeCodec(jsonrpc.NewServerCodec(up))
@@ -115,11 +115,10 @@ func (p *Process) Check(ctx context.Context, request, reply any) error {
 func Serve(build func(*rpc.Client) (any, func())) error {
 	var f [4]*os.File
 	for i := range f {
-		fd := uintptr(i + 3)
-		syscall.CloseOnExec(int(fd))
-		f[i] = os.NewFile(fd, "executor pipe")
-		if f[i] == nil {
-			return errors.New("缺少执行器通信管道")
+		var err error
+		f[i], err = localproc.InheritedPipe(i)
+		if err != nil {
+			return err
 		}
 		defer f[i].Close()
 		if st, err := f[i].Stat(); err != nil || st.Mode()&os.ModeNamedPipe == 0 {

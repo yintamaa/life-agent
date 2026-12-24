@@ -12,8 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 type WorkerStatus struct {
@@ -65,13 +66,9 @@ func Open(dataDir, config, initial, installed string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := localproc.Lock(filepath.Join(dir, "lock"))
 	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		lock.Close()
-		return nil, errors.New("节点数据目录已在使用或无法加锁")
+		return nil, fmt.Errorf("节点数据目录已在使用或无法加锁: %w", err)
 	}
 	s := &Service{lock: lock, config: config, installed: installed}
 	ok := false
@@ -88,7 +85,7 @@ func Open(dataDir, config, initial, installed string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.sockets, err = os.MkdirTemp("/tmp", "moki-node-")
+	s.sockets, err = localproc.SocketDir("moki-node-")
 	if err != nil {
 		return nil, err
 	}

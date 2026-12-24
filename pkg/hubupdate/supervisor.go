@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 // Options describes a single installed application. Only the original
@@ -34,38 +34,8 @@ type supervisor struct {
 // Snapshot before launch so an atomic replacement of bin/lifeagent never
 // invalidates a rollback or changes the hook executable of the active Node.
 func (s *supervisor) snapshot() (string, error) {
-	src, err := os.Open(s.Executable)
-	if err != nil {
-		return "", err
-	}
-	defer src.Close()
-	info, err := src.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 || info.Mode().Perm()&0022 != 0 {
-		return "", errors.New("更新文件须可执行且不可由组或其他用户修改")
-	}
-	dst, err := os.CreateTemp(s.dir, "release-")
-	if err != nil {
-		return "", err
-	}
-	defer dst.Close()
-	_, err = io.Copy(dst, src)
-	if err == nil {
-		err = dst.Chmod(0700)
-	}
-	if err == nil {
-		err = dst.Sync()
-	}
-	if e := dst.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		os.Remove(dst.Name())
-		return "", err
-	}
-	return dst.Name(), nil
+	path, _, err := localproc.Snapshot(s.dir, s.Executable, "release-")
+	return path, err
 }
 
 func (s *supervisor) status() Status {
@@ -169,14 +139,11 @@ func Supervise(ctx context.Context, tcp *net.TCPListener, opts Options) error {
 	if err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := localproc.Lock(filepath.Join(dir, "lock"))
 	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("工作台数据目录已在使用或不能加锁: %w", err)
 	}
+	defer lock.Close()
 	s.dir, err = os.MkdirTemp(dir, "run-")
 	if err != nil {
 		return err
@@ -184,7 +151,7 @@ func Supervise(ctx context.Context, tcp *net.TCPListener, opts Options) error {
 	defer os.RemoveAll(s.dir)
 	// macOS AF_UNIX names are limited to 104 bytes. mkdtemp creates a
 	// private directory; no agent or control port is opened on the network.
-	s.sockets, err = os.MkdirTemp("/tmp", "moki-")
+	s.sockets, err = localproc.SocketDir("moki-")
 	if err != nil {
 		return err
 	}

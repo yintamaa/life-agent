@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -160,7 +159,12 @@ func TestSwapKeepsNodeAndSocket(t *testing.T) {
 	// rollback image and the third waits for an explicit repair.
 	crash := func(st Status) Status {
 		t.Helper()
-		if err := syscall.Kill(st.Hub.PID, syscall.SIGKILL); err != nil {
+		proc, err := os.FindProcess(st.Hub.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.Release()
+		if err := proc.Kill(); err != nil {
 			t.Fatal(err)
 		}
 		for end := time.Now().Add(12 * time.Second); time.Now().Before(end); {

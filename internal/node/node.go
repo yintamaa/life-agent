@@ -30,6 +30,7 @@ import (
 
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/approval"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 	"github.com/yintamaa/life-agent/pkg/scheduler"
 	"github.com/yintamaa/life-agent/pkg/sessionproject"
 	"github.com/yintamaa/life-agent/pkg/workspace"
@@ -298,8 +299,6 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		}
 	}
 	n.hookCmd = shellQuote(selfExe) + " hook"
-	// Short path: macOS limits unix socket paths to ~104 bytes.
-	n.sock = filepath.Join("/tmp", fmt.Sprintf("lifeagent-%s-%d.sock", safeName(cfg.Name), os.Getpid()))
 	return n, nil
 }
 
@@ -381,18 +380,20 @@ func (n *Node) Serve(ctx context.Context) error {
 	return n.serveHooks(ctx, ln)
 }
 func (n *Node) listenHooks() (net.Listener, error) {
-	_ = os.Remove(n.sock)
+	dir, err := localproc.SocketDir("moki-hook-")
+	if err != nil {
+		return nil, err
+	}
+	n.sock = filepath.Join(dir, "hook")
 	ln, err := net.Listen("unix", n.sock)
 	if err != nil {
+		os.RemoveAll(dir)
 		return nil, fmt.Errorf("hook socket: %w", err)
-	}
-	if err := os.Chmod(n.sock, 0o600); err != nil {
-		ln.Close()
-		return nil, err
 	}
 	return ln, nil
 }
 func (n *Node) serveHooks(ctx context.Context, ln net.Listener) error {
+	defer os.RemoveAll(filepath.Dir(n.sock))
 	srv := &http.Server{Handler: http.HandlerFunc(n.handleHook), ReadHeaderTimeout: 10 * time.Second}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()

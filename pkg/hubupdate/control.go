@@ -8,8 +8,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 type Status struct {
@@ -28,15 +29,8 @@ type request struct {
 
 func privateDir(dir string) (string, error) {
 	dir = filepath.Join(dir, ".hub-update")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := localproc.PrivateDir(dir, true); err != nil {
 		return "", err
-	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return "", errors.New("工作台更新目录须为本人所有且仅本人可访问")
 	}
 	return dir, nil
 }

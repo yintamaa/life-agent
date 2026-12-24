@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -241,7 +240,12 @@ node:
 		}
 		first = after
 	}
-	if err := syscall.Kill(first.Hub.PID, syscall.SIGKILL); err != nil {
+	proc, err := os.FindProcess(first.Hub.PID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Release()
+	if err := proc.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	write("release", "")
