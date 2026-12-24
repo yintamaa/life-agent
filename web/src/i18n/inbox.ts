@@ -12,7 +12,7 @@ export const inbox = {
   "已配置渠道": "Configured channels",
   "已停用": "Disabled",
   "待登录": "Sign-in required",
-  "Persona 插件 · v": "Persona plugin · v",
+  "插件版本 {0}": "Plugin version {0}",
   "· 上次同步": "· Last sync",
   "请使用手机飞书扫码登录。": "Scan with Feishu on your phone.",
   "请先登录以接收新消息。": "Sign in to receive new messages.",

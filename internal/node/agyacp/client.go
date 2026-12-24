@@ -1,4 +1,4 @@
-// Package agyacp runs Persona's native Antigravity ACP client for one session.
+// Package agyacp runs the Moki Antigravity ACP client for one session.
 package agyacp
 
 import (
@@ -14,7 +14,7 @@ import (
 	"sync"
 )
 
-//go:embed persona.mjs bridge.mjs LICENSE
+//go:embed acp.mjs bridge.mjs LICENSE
 var assets embed.FS
 
 type Question struct {
@@ -67,7 +67,7 @@ func Start(ctx context.Context, bin, dir, cwd, id string, event func(Event)) (*C
 	if err != nil {
 		return nil, errors.New("agy ACP 需要 Node.js 22.13 或更新版本")
 	}
-	tmp, err := os.MkdirTemp("", "life-agent-acp-")
+	tmp, err := os.MkdirTemp("", "moki-acp-")
 	if err != nil {
 		return nil, err
 	}

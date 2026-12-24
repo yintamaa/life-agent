@@ -2,7 +2,7 @@
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { AgyAcpClient, PromptSession, mapPermissionToolCall, mapElicitationRequest, mapElicitationAnswer } from "./persona.mjs";
+import { AgyAcpClient, PromptSession, mapPermissionToolCall, mapElicitationRequest, mapElicitationAnswer } from "./acp.mjs";
 
 const emit = event => process.stdout.write(JSON.stringify(event) + "\n");
 const cancelled = { outcome: { outcome: "cancelled" } };
@@ -76,11 +76,13 @@ async function close() {
 async function open(cfg) {
   id = cfg.session;
   client = new AgyAcpClient({
-    // agy records the process cwd as an additional workspace. Keep Persona's
+    // agy records the process cwd as an additional workspace. Keep the client's
     // temporary log directory out of the original session. No shell interpolation.
-    sandbox: ["/bin/sh", "-c", 'cd "$1" && shift && exec "$@"', "life-agent", cfg.cwd],
+    sandbox: ["/bin/sh", "-c", 'cd "$1" && shift && exec "$@"', "moki", cfg.cwd],
     bin: cfg.bin, args: ["acp", "--disable-telemetry"],
-    env: { ANTIGRAVITY_CLI_CONFIG_DIR: cfg.dir }, onPermissionRequest: permission, onElicitationRequest: elicit,
+    // Use the node's PATH without prepending another host's assistant tools.
+    env: { PATH: process.env.PATH, ANTIGRAVITY_CLI_CONFIG_DIR: cfg.dir },
+    onPermissionRequest: permission, onElicitationRequest: elicit,
     initTimeoutMs: 10000,
   });
   client.on("update", ({sessionId, update: u}) => {

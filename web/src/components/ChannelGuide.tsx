@@ -131,7 +131,7 @@ function Connections({ sources, sourceState, refresh, close, loginID, showSource
             <strong>{c.name}</strong>
             <span className="task-pill">{!c.enabled ? tr("已停用") : c.login === "available" ? tr("待登录") : STATE_LABEL[c.state]}</span>
           </div>
-          <p className="connection-meta">{tr("Persona 插件 · v")}{c.version}
+          <p className="connection-meta">{tr("插件版本 {0}", c.version)}
             {c.account && <span> · {c.account}</span>}
             {c.last_sync_at && <span> {tr("· 上次同步")} {new Date(c.last_sync_at).toLocaleString()}</span>}
           </p>

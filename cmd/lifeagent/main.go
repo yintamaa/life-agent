@@ -265,7 +265,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 		}
 		conns = append(conns, personal)
 	} else if cfg.Feishu.Enabled {
-		slog.Warn("未启用旧版飞书消息源，请使用 extensions 配置 Persona 连接器")
+		slog.Warn("未启用旧版飞书消息源，请在 extensions 中配置飞书连接器")
 	}
 	if cfg.QQ.Enabled {
 		conns = append(conns, qq.New(cfg.QQ))

@@ -67,6 +67,7 @@
 
 ## 证据与缺口
 
+- [TASK-128](../../tasks/context/TASK-128.md) 的原会话客户端身份只影响 agy ACP。发送 `clientInfo.name=moki`、`title=Moki`，传入节点原有 PATH，避免引入其他宿主的工具目录。真实 agy 1.6.4 初始化通过。拒绝、单次授权和重连在模拟 CLI 上验证。Codex 沿用已有协议名，Claude Code、T3 和 TRAE CLI 不使用这条握手，未改能力或授权。
 - [TASK-175](../../tasks/context/TASK-175.md) 覆盖 Windows Server 2025 x64。实际检测 Codex 0.179.0、Claude Code 2.1.322、agy 1.6.4、T3 v0.1.17、TRAE CLI 0.226.0。前两者用官方 CLI 和本地测试模型验证首轮与恢复。T3 核对 thread start 参数，其余四项覆盖未登录提示。真实模型账号、原窗口及用户项目执行仍待验，见[平台验证范围](windows.md)。
 
 - [TASK-168](../../tasks/context/TASK-168.md) 在隔离工作台实测 Codex、Claude Code、agy 的普通任务、「今天」和小刺原会话、团队派发与汇总。前两者完成只读复核，agy 保留原有拒绝。Codex 原窗口实测直连、断开和换版后立即重连。临时 CLI 经过真实节点审批、排队与回退。T3、TRAE CLI 本机未检出，不能代跑。旧常驻节点与设备验收分别记录。

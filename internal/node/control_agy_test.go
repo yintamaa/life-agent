@@ -14,10 +14,14 @@ import (
 // credentials, a model request, or a user's session.
 const fakeAgy = `#!/usr/bin/env node
 const fs=require("node:fs"), assert=require("node:assert/strict")
+const path=require("node:path")
 const dir=process.env.ANTIGRAVITY_CLI_CONFIG_DIR
 assert.equal(process.cwd(),fs.realpathSync(dir))
 assert.deepEqual(process.argv.slice(2,4),["acp","--disable-telemetry"])
 assert.ok(!process.argv.includes("--sandbox"))
+const logFile=process.argv[process.argv.indexOf("--log-file")+1]
+assert.match(path.basename(path.dirname(logFile)), /^moki-agy-/)
+assert.ok(!process.env.PATH.split(path.delimiter).includes(process.env.HOME+"/.persona/assistant/.bin"))
 let sid,active,answer
 function send(msg){console.log(JSON.stringify({jsonrpc:"2.0",...msg}))}
 function text(text,sessionId=sid,sessionUpdate="agent_message_chunk"){
@@ -26,7 +30,11 @@ function text(text,sessionId=sid,sessionUpdate="agent_message_chunk"){
 function end(stopReason="end_turn"){send({id:active,result:{stopReason}});active=null}
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
  const {method,id,params:p,result}=JSON.parse(line)
- if(method==="initialize")return send({id,result:{protocolVersion:1,agentCapabilities:{}}})
+ if(method==="initialize"){
+  assert.equal(p.clientInfo.name,"moki")
+  assert.equal(p.clientInfo.title,"Moki")
+  return send({id,result:{protocolVersion:1,agentCapabilities:{}}})
+ }
  if(method==="session/resume"){
   assert.equal(p.cwd,dir);assert.deepEqual(p.mcpServers,[])
   sid=p.sessionId
@@ -78,6 +86,7 @@ func TestAgyACP(t *testing.T) {
 		t.Skip("requires Node.js 22.13+")
 	}
 	d := t.TempDir()
+	t.Setenv("HOME", d)
 	bin := filepath.Join(d, "agy")
 	writeFile(t, bin, fakeAgy)
 	if err := os.Chmod(bin, 0700); err != nil {

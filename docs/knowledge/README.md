@@ -2,6 +2,8 @@
 
 项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)为「小刺 Moki」（英文为「Moki」），与「小刺」助理会话区分。公开仓库名为 `moki-xiaoci`（原名 `life-agent`）。[命名比较](../../tasks/context/TASK-156.md#github-命名建议)与[迁移记录](../../tasks/context/TASK-165.md)分开留存。
 
+小刺发起的 [Antigravity ACP 连接](../../internal/node/agyacp/README.md)使用自己的客户端名。渠道管理显示插件的实际名称和版本。更新第三方代码时保留来源、许可与协议标识，核对初始化请求及工具搜索路径。macOS 系统弹窗应按请求进程排查，独立应用的权限不随工作台更名而改变。
+
 仅迁移仓库和下载入口。原 Go 模块、`lifeagent` 命令、`LifeAgent` 工程、应用标识、签名、存储路径、工作区名和配对协议保留。已克隆的目录无需改名。不要复用旧仓库名，否则旧 Git 地址的重定向会失效。[GitHub 改名规则](https://docs.github.com/zh/repositories/creating-and-managing-repositories/renaming-a-repository)不保证 Pages 项目站点跳转，发布时应回读下载页并解码下载二维码。
 
 Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新器](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)要求同一版本的清单与安装包来自同一仓库，校验软件包、证书、摘要和版本。[下载站](../../site/downloads/__init__.py)按发布来源核对附件。旧版若无法检查更新，按 [Android 覆盖升级](../android.md#检查更新) 或 [iOS 源码安装](../ios.md#检查更新)保留原配对。

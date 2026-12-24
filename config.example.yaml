@@ -13,7 +13,7 @@ data_dir: data              # SQLite 数据库位置
 #     executable: /absolute/path/to/meegle-linux-x64
 #     sha256: "替换为已审核二进制的 SHA256"
 
-# 只启动显式启用且已审核的本地 Persona 扩展，详见 docs/extensions.md
+# 只启动显式启用且已审核的本地扩展，详见 docs/extensions.md
 # extensions:
 #   - enabled: false
 #     managed: true              # 允许在本机页面启用，启停状态会保留
@@ -37,7 +37,7 @@ triage:
     sender_patterns: []
     text_patterns: ['\[FIRING\]', '\bP[01]\b', "告警"]   # 仅对机器人消息生效
 
-# 飞书消息通过已审核的 Persona 扩展登记。具体登录限制见 docs/extensions.md。
+# 飞书消息通过已审核的扩展登记。具体登录限制见 docs/extensions.md。
 # 仅有独立 Messaging v1 服务时，另可显式配置以下来源。
 # feishu:
 #   enabled: true

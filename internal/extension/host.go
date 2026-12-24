@@ -95,7 +95,7 @@ func Inspect(cfg Config) (*Package, error) {
 	b, err := io.ReadAll(io.LimitReader(f, 2<<20+1))
 	var m manifest
 	if err != nil || len(b) > 2<<20 || json.Unmarshal(b, &m) != nil || !validID.MatchString(m.ID) || m.Version == "" || m.ManifestVersion != 1 {
-		return nil, errors.New("Persona 扩展清单无效或版本不支持")
+		return nil, errors.New("扩展清单无效或版本不支持")
 	}
 	for _, v := range []int{m.Engines.PluginProtocol, m.Engines.ExtensionProtocol} {
 		if v != 0 && v != protocol {

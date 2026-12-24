@@ -54,7 +54,7 @@
 | TASK-131 | 会话去重与单一停止入口 | in_progress | P1 | agent | 2026-12-24 | [context](context/TASK-131.md) | 发送键原位停止已上线，三种工具续聊与两端配对模拟器通过，补真机和原窗口实连 |
 | TASK-130 | 共享 Codex 提示和会话中断入口排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-130.md) | 核对 3 条平台任务和原窗口索引，三端离线复现提示与停止入口，未改产品 |
 | TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-129.md) | 项目下拉排除直显项，173c90d 已自动重启并核对资源，待三端点选 |
-| TASK-128 | 小刺 Moki 品牌更名 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-128.md) | 英文名确定为 Moki，待正式环境和设备升级验证 |
+| TASK-128 | 小刺 Moki 品牌更名 | in_progress | P1 | agent | 2026-12-25 | [context](context/TASK-128.md) | 清理对外客户端名和渠道提示中的上游产品名，保留兼容协议 |
 | TASK-127 | 默认发现运行工具与 Orca 支持清单对照 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-127.md) | 候选包已测 T3 项目启停与公网 TRAE 同名拦截，Orca 对照完成，待正式 Hub、CLI 回复和真机验收 |
 | TASK-126 | 会话查找、紧凑显示、子代理折叠与 Orca 对照 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-126.md) | 列表显示按钮、正文检索和子代理折叠已打包，三端模拟及本机记录只读复验通过，待正式切换和真机验收 |
 | TASK-125 | Orca 源码对照与商业模式 | blocked | P1 | agent | 2026-12-21 | [context](context/TASK-125.md) | 已核对 fd496e6 源码与商业边界，独立克隆受父目录写入与 GitHub 网络限制 |

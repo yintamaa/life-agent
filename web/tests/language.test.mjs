@@ -65,6 +65,7 @@ test("English covers explicit UI labels and keeps every interpolation slot", asy
     optimizeDeps: { noDiscovery: true } });
   t.after(() => vite.close());
   const { english } = await vite.ssrLoadModule("/src/i18n/en.ts");
+  assert.equal(english["插件版本 {0}"], "Plugin version {0}");
   const slots = text => (text.match(/\{\d+\}/g) ?? []).sort();
   for (const [key, value] of Object.entries(english)) {
     assert.ok(value.trim(), key);

@@ -585,7 +585,7 @@ var Ce = class extends Se {
   }
   async usageCli({ timeoutMs: e = 15e3, signal: t } = {}) {
     if (t?.aborted || (this.proxy && await M(this._checkProxy(), t), t?.aborted)) throw v(t);
-    const s = ["usage", "--json"], i = this._childEnv(), r = this.proxy ? this.proxy.command(this.bin, s, i) : { bin: this.bin, args: s, env: i }, c = Z(S2(B(), "persona-usage-agy-")), n = process.platform !== "win32";
+    const s = ["usage", "--json"], i = this._childEnv(), r = this.proxy ? this.proxy.command(this.bin, s, i) : { bin: this.bin, args: s, env: i }, c = Z(S2(B(), "moki-usage-agy-")), n = process.platform !== "win32";
     try {
       return await new Promise((l, u) => {
         let o, p, m = false;
@@ -670,7 +670,7 @@ var Ce = class extends Se {
     };
     let d;
     try {
-      d = await this._rawCall("initialize", { protocolVersion: 1, clientCapabilities: this.onElicitationRequest ? { elicitation: { form: {}, url: {} } } : {}, clientInfo: { name: "persona", version: "0.1.0" } }, this.initTimeoutMs, e), m(), this.authMethods = Array.isArray(d?.authMethods) ? d.authMethods.filter((a) => typeof a?.id == "string").map((a) => ({ id: a.id })) : [], this.authMethod && Array.isArray(d?.authMethods) && d.authMethods.some((a) => a?.id === this.authMethod) && await this._rawCall("authenticate", { methodId: this.authMethod }, this.initTimeoutMs, e), m();
+      d = await this._rawCall("initialize", { protocolVersion: 1, clientCapabilities: this.onElicitationRequest ? { elicitation: { form: {}, url: {} } } : {}, clientInfo: { name: "moki", title: "Moki", version: "0.1.0" } }, this.initTimeoutMs, e), m(), this.authMethods = Array.isArray(d?.authMethods) ? d.authMethods.filter((a) => typeof a?.id == "string").map((a) => ({ id: a.id })) : [], this.authMethod && Array.isArray(d?.authMethods) && d.authMethods.some((a) => a?.id === this.authMethod) && await this._rawCall("authenticate", { methodId: this.authMethod }, this.initTimeoutMs, e), m();
     } catch (a) {
       throw this._forget(o, a) && this._kill(o, e?.aborted ? "start_aborted" : "error"), a;
     }
@@ -1043,7 +1043,7 @@ var Ce = class extends Se {
     return c?.opSeq > s ? this.loadedSessions.set(e, { ...r, ...c, loadedAt: l }) : (c?.mcpReceipt !== r.mcpReceipt && T(c?.mcpReceipt), this.loadedSessions.set(e, { ...c, ...r, loadedAt: l, opSeq: s })), true;
   }
   _mcpUnavailable(e, t) {
-    return this.log(JSON.stringify({ event: "agy_mcp_preload", method: e, outcome: "failed", reason: t })), new RpcError("Antigravity could not load Persona tools. Try again.", "agy_mcp_unavailable", { delivered: "none", retryable: true });
+    return this.log(JSON.stringify({ event: "agy_mcp_preload", method: e, outcome: "failed", reason: t })), new RpcError("Antigravity could not load MCP tools. Try again.", "agy_mcp_unavailable", { delivered: "none", retryable: true });
   }
   _prepareMcp(e, t, s) {
     T(s.receipt), s.receipt = void 0, s.child = t, s.offset = e.mcpServers.length ? this._nativeLogOffset(t) : -1;
@@ -1210,8 +1210,8 @@ var Ce = class extends Se {
 function C2() {
   return new Error("agy acp client stopped");
 }
-var ne = "persona-agy-";
-var G = ".persona-owner";
+var ne = "moki-agy-";
+var G = ".moki-owner";
 var ke = 7 * 864e5;
 var Oe = 256;
 var N = /* @__PURE__ */ new Map();
