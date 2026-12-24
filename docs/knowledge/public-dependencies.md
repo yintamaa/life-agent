@@ -7,6 +7,7 @@
 | 范围 | 公开来源 | 核对方法 |
 | --- | --- | --- |
 | 桌面与 Hub | [Go](https://go.dev/dl/)、[Git](https://git-scm.com/downloads)、Make、[Node.js 22](https://nodejs.org/)、[pnpm 9](https://pnpm.io/installation) | [go.mod](../../go.mod) 与 [go.sum](../../go.sum) 锁定 Go 模块。运行 `go mod download && go mod verify`，再运行 `make build`。打包还需 zip |
+| [Windows x64 包](../windows.md) | Git、Go、Node.js 22、pnpm 9、[Python 3.11+](https://www.python.org/downloads/windows/) | 构建用 `python scripts/windows/bundle.py`，无需 Make。解压包的运行环境只需 Windows 及用户选装的工具。工作树模式需 Git，TRAE 离线历史需 Python。 |
 | Web | [npm 公共仓库](https://registry.npmjs.org/)、[依赖声明](../../web/package.json)、[锁文件](../../web/pnpm-lock.yaml) | 在 web 下运行 `pnpm install --frozen-lockfile && pnpm build`。语言包的 link 指向仓库自带源码 |
 | Android | [JDK 17](https://adoptium.net/)、[Android SDK](https://developer.android.com/studio)、[Gradle](https://gradle.org/)、Google Maven 与 Maven Central | [仓库配置](../../android/settings.gradle.kts)和[构建说明](../android.md)。调试构建无需正式签名 |
 | iOS | [Xcode](https://developer.apple.com/xcode/)、Apple SDK 与 [LifeCore 源码](../../ios/Package.swift) | [源码安装](../ios.md)。模拟器需要可用运行时，设备签名由安装者本人处理 |

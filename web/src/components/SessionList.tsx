@@ -3,7 +3,7 @@ import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { AGENT_STATE, dirName, isLiveAgent, outsideKey, parseOutsideKey } from "../lib/agents";
+import { AGENT_STATE, isLiveAgent, outsideKey, parseOutsideKey } from "../lib/agents";
 import { relTime } from "../lib/time";
 import { api } from "../api";
 import { useStableCursor } from "../packages/controls/useStableCursor";
@@ -12,7 +12,7 @@ import { byOrigin, OriginSwitch, originLabels, sessionBranches } from "../packag
 import { SessionDisplay, SessionDisplayOptions } from "../packages/preferences";
 import { ProjectTabs, projectShortcuts, type ProjectChoice } from "../packages/project-tabs";
 import { DialogueSearch, type DialoguePosition, type DialogueRequest } from "../packages/session-search";
-import { canHide, filters, filterSessions, groupSessions, sessionProjects, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
+import { canHide, dirName, filters, filterSessions, groupSessions, sessionProjects, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
 import { AgentRow } from "./AgentRow";
@@ -73,7 +73,7 @@ function SessionRow({ sessions, item, selected, open, compact, feed }: ListProps
     };
   }, [actions]);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
-  const project = dirName((item.projectRoot || item.workspace || item.path || "").replace(/\\/g, "/"));
+  const project = dirName(item.projectRoot || item.workspace || item.path || "");
   const location = [project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
   const meta = [...new Set([...(item.meta?.split(" · ") ?? []), item.path].filter(Boolean))].join(" · ");

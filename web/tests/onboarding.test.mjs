@@ -78,6 +78,7 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.doesNotMatch(first, /HTTPS|访问令牌|离线体验|工作台地址/);
     assert.doesNotMatch(screen("phone"), /T3 Code|连接项目.command|节点/);
     assert.match(screen("history"), /T3 Code/);
+    assert.match(screen("history"), /PowerShell.*\.\\bin\\lifeagent\.exe/);
   } finally {
     await server.close();
   }

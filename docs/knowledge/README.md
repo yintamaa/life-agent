@@ -8,7 +8,9 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [项目主页](https://yintamaa.github.io/moki-xiaoci/)沿用下载二维码的地址。GitHub 置顶卡片使用仓库 About 的 Description，修改 README 不会同步它。保留 `#demo`、`#start`、`#download`、`#update`、`#verify` 和 `#versions`。静态素材按 [build.py](../../site/build.py) 的清单发布，正式版和历史版本仍由[发布校验](../../site/downloads/__init__.py)生成。工作台改版后用隔离的示例数据复核中英文 README、截图、动图和视频。见 [TASK-170](../../tasks/context/TASK-170.md)。
 
-最近整理：2026-12-24
+最近整理：2026-12-25
+
+[Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。用户操作见 [Windows 指南](../windows.md)。
 
 [发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-24 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。同账号个人设备可在持续显示的 Tailscale 直连上[免输码申请](../pairing.md#首次免输码配对)。电脑工作台、Android 0.6.6 和 iOS 0.4.4 支持名称、备注和明确确认。列表为空先检查线路、显示开关和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
 

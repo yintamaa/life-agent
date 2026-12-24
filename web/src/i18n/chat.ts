@@ -26,6 +26,7 @@ export const chat = {
   "工具可以直接修改原文件。电脑全局启用 agy 时，此目录的历史会话也可能在原目录续聊。": "Tools can edit the original files. With agy enabled across this computer, past sessions may also resume in this folder.",
   "确认后，已配对设备可以选择此目录。电脑上全局启用的工具可直接使用，其他工具需在此项目单独启用。": "Paired devices can select this folder after confirmation. Tools enabled across this computer apply here. Other tools require separate approval for this project.",
   "项目文件夹": "Project folder",
+  "输入或粘贴文件夹的完整路径": "Enter or paste the full folder path",
   "选择文件夹…": "Choose folder…",
   "执行方式": "Working directory",
   "从 Git 项目当前提交创建工作树，不含未提交的改动。": "Use a separate Git worktree based on the current commit. Uncommitted changes are excluded.",

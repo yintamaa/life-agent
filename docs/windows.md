@@ -1,29 +1,48 @@
 # 小刺 Moki · Windows x64
 
+小刺在 Windows 上原生运行。使用解压包无需 WSL、Go 或 Make。当前是未签名的测试包，在 Windows Server 2025 x64 上做原生自动化验证。尚未完成 Windows 10、11 桌面手工验收。
+
 ## 第一次使用
 
-1. 下载 Windows 构建的 moki-windows-x64.zip。右键「全部解压」，把完整文件夹放在自己有写入权限的本地 NTFS 目录，如个人用户目录下的 Moki。测试包没有代码签名。请先核对来源和 SHA-256，保留系统安全设置。
-2. 双击 Start.cmd，保留命令窗口。首次运行会创建 config.yaml，以后沿用。浏览器未自动打开时，在这台电脑访问 http://127.0.0.1:7788/#/today 。端口改过时看 listening 行的地址。
-3. 到「设置 → AI 工具与项目」添加工作区。可以点「选择文件夹…」，也可以输入 C:\Projects\demo 一类的绝对路径。使用「独立副本」需要 Git for Windows 和已有提交的仓库根目录。「原目录」会直接修改该文件夹。
-4. 在电脑上安装并登录所需的命令行工具。在工作台重新检测，确认项目后启用。打开「新建会话」，选择刚才的项目和工具。新增 PATH 后要让启动器重新读取环境，请在任务结束后重启小刺。无需安装 WSL。
-5. 连接手机时，在电脑打开「设备配对」，在手机上选择这台电脑或扫码。按两端提示核对。电脑工作台只监听本机。跨设备连接走单独的配对通道。小刺不会替你修改 Windows 防火墙或开放公网访问。列表为空时检查当前网络、电脑显示开关和系统网络权限。
-6. 退出前确认任务、待发、配对和审批均已结束，在命令窗口按 Ctrl+C。下次仍双击原目录的 Start.cmd。不要把已经用过的文件夹分享出去，里面有历史和配对信息。
+1. 登录 GitHub，打开 [Windows 构建](https://github.com/yintamaa/moki-xiaoci/actions/workflows/windows.yml?query=branch%3Amain)，选主线最近一次成功的运行，在 Artifacts 下载 moki-windows-x64。先解开 GitHub 的外层压缩包，得到 moki-windows-x64.zip 和同名 .sha256 文件。已经拿到这两个文件的用户从下一步开始。
+2. 在下载目录打开 PowerShell，运行下方校验命令。结果应为 True。核对仓库、来源提交和校验结果，发现不一致就停止，重新从同一次成功构建下载。保留系统的安全检查。
+
+```powershell
+$expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
+(Get-FileHash .\moki-windows-x64.zip -Algorithm SHA256).Hash -eq $expected
+```
+
+3. 在 PowerShell 用 `Get-Volume | Format-Table DriveLetter, FileSystemLabel, FileSystem, SizeRemaining` 核对实际可用卷。优先在已授权的外置 NTFS 卷选本人专用的可写目录，确认能创建文件。右键 moki-windows-x64.zip →「全部解压」。不要在压缩包、共享目录或网络盘里启动。程序、配置、数据库和独立工作树默认在解压目录内。缺盘时请先重新挂载，确认盘符和原数据目录。
+4. 双击 Start.cmd，保留命令窗口。首次运行会创建 config.yaml，以后沿用。浏览器未自动打开时，在本机访问 http://127.0.0.1:7788/#/today 。端口改过时看 listening 行的地址。
+5. 在「设置 → AI 工具与项目 → 添加工作区」点「选择文件夹…」，也可粘贴本机完整路径。「独立副本」需要 [Git for Windows](https://git-scm.com/downloads/win) 和已有提交的仓库根目录。「原目录」会直接修改所选文件夹。
+6. 在同一个 Windows 用户下安装并登录所需的[命令行工具](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md#按功能选装)。回到工作台点「重新检查」，核对项目路径后启用。进入「新建会话」，选项目和工具，试着问“怎样运行这个项目？请只读说明”，看到回复后再追问。需要新 PATH 时，先等任务结束再重新打开 Start.cmd。
+7. 连接手机时在电脑点「设备配对」，按两端提示扫码或输入配对码并确认。工作台默认只监听本机，跨设备连接走单独的配对通道。小刺不会代改防火墙或开放公网。发现失败时核对网络、可见性、系统网络权限，参见[配对与恢复](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/pairing.md)。
+8. 退出前确认任务、待发、配对和审批均已结束，在命令窗口按 Ctrl+C。下次仍双击原目录的 Start.cmd。用过的文件夹包含历史和配对信息，请勿分享。
 
 ## 排查与更新
 
-- 地址已被占用时，先检查原工作台是否仍在运行。不要停止来源不明的进程。桌面选择器被策略禁用时直接粘贴文件夹路径。
-- 如果工具无法启动，请在同一个 Windows 用户的终端检查工具版本、登录状态和 PATH。支持原生 .exe 以及指向原生程序或 Node.js 入口的标准 npm 启动器。不会将对话内容交给 cmd.exe 解释。工具入口或授权变化后，请重新检测并确认项目。
-- 已有对话按原设置发现。外部窗口能否控制取决于工具提供的本机通道和身份核验。无法核验的窗口保留只读，不能用一个新进程冒充原窗口。只读查看可在 config.yaml 把 node.outside.control 设为 false，关闭发现用 node.outside.disabled。
-- 首次升级建议在空闲后正常退出，备份 config.yaml、data 和原程序，再替换 bin\lifeagent.exe 和 Start.cmd。不要覆盖自己的 config.yaml 或 data。启动后在原目录的 PowerShell 执行 .\bin\lifeagent.exe hub status，核对 Hub、节点和执行器。异常时先退出，再放回备份的原程序。
-- 首次配置后在本机访问 http://127.0.0.1:7788/#/today 。项目主页 https://github.com/yintamaa/moki-xiaoci ，完整指南 https://github.com/yintamaa/moki-xiaoci/blob/main/docs/guide.md 。
+- 地址已被占用时先检查已有工作台。不要停止来源不明的程序。文件夹选择器被策略禁用时直接粘贴路径。程序拒绝文件权限时，核对目录是否本人独用，检查系统设置中的 TEMP 是否过长。不要放宽权限。
+- 支持原生 .exe、标准 npm 产生的 Node.js 或原生程序启动器，以及公网 TRAE CLI 的固定入口。不会将对话内容交给 cmd.exe 解释。工具、入口或项目变化后重新检查授权。Claude Code 使用命令钩子时需要本机具有它支持的命令解释器。T3 还需启动自己的服务并配置模型。
+- 外部会话沿用用户的发现和控制设置。窗口缺少原生控制通道或无法核实身份时不能接管。仅查看可设 node.outside.control 为 false，关闭发现可设 node.outside.disabled 为 true。文件被多个进程占用时请回原工具确认。
+- 在安装目录打开 PowerShell。运行 `.\bin\lifeagent.exe hub status` 核对版本、地址和进程号。运行 `.\bin\lifeagent.exe hub status-node` 查看执行器与尚在完成旧任务的进程。保存配置后如需立即重读，运行 `.\bin\lifeagent.exe hub reload`。
+- 首次升级建议空闲后正常退出，备份原目录，替换 bin\lifeagent.exe、Start.cmd 和随包说明。**保留原 config.yaml 和 data**。再次启动后核对项目、设备和历史。失败时退出并恢复原程序。更换磁盘后检查项目和工具的绝对路径。
+- 支持热更新的实例可让原任务留在旧执行器。先将核验过的新版程序放在同一 bin 目录，命名 lifeagent.next.exe。确认 lifeagent.previous.exe 不存在，先把 lifeagent.exe 改名为 lifeagent.previous.exe，再把新文件改名为 lifeagent.exe。第二步未成功时立即恢复原名。保持工作台窗口开启，在原安装目录执行下列命令，逐条检查结果。
+
+```powershell
+.\bin\lifeagent.exe hub upgrade-node
+.\bin\lifeagent.exe hub upgrade
+.\bin\lifeagent.exe hub status
+```
+
+- 配对、提交或其他操作占用时，按错误提示处理后再试。需要撤回时，分别用已核实的旧程序执行 `hub rollback` 和 `hub rollback-node`，只撤回刚才成功切换的部分。查看状态并在空闲退出后恢复原安装文件。热切换只影响当前运行进程，启动器与常驻节点本身要完整重启后才换版。不要删除运行中或尚需回退的程序。
 
 ## 从源码构建
 
-需要 Git、Go 1.27.2 或兼容版本、Node.js 22、pnpm 9 和 Python 3.11+。在仓库根目录运行以下命令。解压包的用户无需安装这组构建工具。
+需要 Git、Go 1.26+（默认工具链 1.27.2）、Node.js 22、pnpm 9 和 Python 3.11+。在仓库根目录运行以下命令。构建目录按当前工作树确定，使用已提交的公开配置模板和说明。已有开发者工具的 macOS 或 Linux 也可以执行 make windows。
 
 ```powershell
 python scripts/windows/bundle.py
 Get-FileHash .\bin\moki-windows-x64.zip -Algorithm SHA256
 ```
 
-程序、内嵌工作台、公开配置模板和使用说明在 bin\moki-windows-x64.zip。校验文件为 bin\moki-windows-x64.zip.sha256。
+产物为 bin\moki-windows-x64.zip 与 bin\moki-windows-x64.zip.sha256。更多操作见[完整指南](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/guide.md)。

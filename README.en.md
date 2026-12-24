@@ -25,7 +25,9 @@ Moki is a self-hosted workspace for your AI tools. Start from a chat, open a pro
 
 ## Quick start
 
-On your computer, install Git, Make, Go 1.26+ (the build uses Go 1.27.2 by default), Node.js 22 and pnpm 9. Make sure you can already use at least one [AI tool](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md#按功能选装) in your terminal. You can try Moki without a chat integration or a phone.
+**Windows x64** users can sign in to GitHub and download the artifact from a successful [main branch Windows build](https://github.com/yintamaa/moki-xiaoci/actions/workflows/windows.yml?query=branch%3Amain). Extract the outer archive, verify the SHA-256 checksum, extract the inner zip to a private NTFS folder and double-click `Start.cmd`. Choose **EN** and add a folder under **Settings → AI tools and projects**. The portable test build is unsigned. See the [Windows guide](docs/windows.md).
+
+**On macOS and Linux**, install Git, Make, Go 1.26+ (the build uses Go 1.27.2 by default), Node.js 22 and pnpm 9. Make sure you can already use at least one [AI tool](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md#按功能选装) in your terminal. You can try Moki without a chat integration or a phone.
 
 ```sh
 git clone https://github.com/yintamaa/moki-xiaoci.git

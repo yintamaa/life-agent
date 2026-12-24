@@ -2,6 +2,12 @@ import type { AgentItem } from "../components/AgentRow";
 import type { SessionOrigin } from "../packages/origin";
 import type { OutsideChild } from "../types";
 
+/** Display the originating computer's last folder, regardless of the viewing device. */
+export function dirName(path: string) {
+  const display = /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? path.replace(/\\/g, "/") : path;
+  return display.replace(/\/+$/, "").split("/").pop() || path;
+}
+
 export interface SessionEntry extends AgentItem, SessionOrigin {
   reply?: string;
   node: string;
@@ -92,7 +98,7 @@ function projectOf(item: SessionEntry, label: ProjectLabel = original) {
   }
   const root = item.projectRoot || item.path || "";
   const path = root.replace(/[\\/]+$/, "") || root;
-  const name = path.split(/[\\/]/).pop() || path || label("无工作目录");
+  const name = dirName(root) || label("无工作目录");
   return { key: JSON.stringify([item.node, path]), name, detail: [item.node, path].filter(Boolean).join(" · ") || name };
 }
 

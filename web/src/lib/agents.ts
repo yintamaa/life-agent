@@ -33,9 +33,6 @@ export function parseOutsideKey(key: string): { node: string; id: string } | nul
   try { return { node: decodeURIComponent(rest.slice(0, i)), id: rest.slice(i + 1) }; } catch { return null; }
 }
 
-/** Last path segment, for showing a cwd in a row. */
-export const dirName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
-
 export function taskAgentState(status: TaskStatus | "", pendingApprovals = 0): AgentState {
   if (pendingApprovals > 0 || status === "waiting_approval") return "needs";
   switch (status) {

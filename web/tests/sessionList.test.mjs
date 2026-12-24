@@ -1,12 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byPriority, canHide, filterSessions, groupSessions, organize, sessionProjects, sessionView } from "../src/lib/sessionList.ts";
+import { byPriority, canHide, dirName, filterSessions, groupSessions, organize, sessionProjects, sessionView } from "../src/lib/sessionList.ts";
 
 function entry(id, state, prefs, path = "/work/app", node = "dev", updatedAt = "2026-01-01T00:00:00Z") {
   return organize({ id, state, title: "原名 " + id, updatedAt, meta: "Claude Code" },
     node, path, "claude-code", "thread-" + id, prefs);
 }
 const ids = rows => rows.map(a => a.id);
+
+test("Windows session labels show the last folder on any viewer and preserve the full key", () => {
+  const path = "E:\\团队 1\\项目 A";
+  assert.equal(dirName(path + "\\"), "项目 A");
+  assert.equal(dirName("//server/share/repo/"), "repo");
+  assert.equal(dirName("\\\\server\\share\\repo"), "repo");
+  assert.equal(dirName("/work/with\\backslash"), "with\\backslash");
+  const { choices } = sessionProjects([entry("win", "working", {}, path)], false, Date.now());
+  assert.equal(choices[0].name, "项目 A");
+  assert.ok(choices[0].detail.includes(path));
+  assert.deepEqual(JSON.parse(choices[0].key), ["dev", path]);
+});
 
 test("project labels localize the fallback without renaming a workspace or changing its key", () => {
   const rows = [

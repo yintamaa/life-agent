@@ -156,7 +156,7 @@ export function AddWorkspace({Dialog, computer, actions, onClose, onAdded}: {
       <p>{tr("确认后，已配对设备可以选择此目录。电脑上全局启用的工具可直接使用，其他工具需在此项目单独启用。")}</p>
     </> : <>
       <label>{tr("项目文件夹")}
-        <input ref={pathRef} data-initial-focus placeholder="~/projects/example" autoComplete="off" spellCheck={false}
+        <input ref={pathRef} data-initial-focus placeholder={tr("输入或粘贴文件夹的完整路径")} autoComplete="off" spellCheck={false}
           readOnly={pending} value={path} onChange={e => {setPath(e.target.value); setError("");}}
           onKeyDown={e => {if (e.key === "Enter" && path && !e.nativeEvent.isComposing) next();}}/>
       </label>

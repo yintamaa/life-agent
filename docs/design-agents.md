@@ -65,6 +65,8 @@ life-agent 是**个人工作平台**，由两块能力组成：
 
 ### 3.2 运行时适配
 
+[Windows 与跨平台复用](knowledge/windows.md)记录了桌面接入边界。所有工具通过 `pkg/toolcmd` 保留参数边界，项目授权绑定实际启动依赖。工作台、独立 Node、审批和会话事件沿用同一套协议。Windows 进程只经私有管道接收启动信息，Hub 切换复用原监听端口。运行和排队中的任务归原执行器，新任务使用切换后的版本。
+
 新增工具和新增功能均须更新[全功能接入与验收表](knowledge/agent-coverage.md)。每个内置 CLI 在 `pkg/agent` 实现 `Runtime`，由节点创建，宿主保存事件、原生线程和权限状态。以 `pkg/agent/agent.go` 为准。
 
 ```go
@@ -278,7 +280,7 @@ Hub 每 5 分钟后台查询已授权工具的账号周期。普通任务、小�
 
 - **只读发现，不装 hook**：node 每 5 秒读一次 CLI 自己的文件（`node/outside.go`），不改 `~/.claude/settings.json`，也不往会话里输入任何东西。
   - Claude Code：`~/.claude/sessions/<pid>.json` 是它自己维护的会话登记，有会话 ID、目录、状态。`busy` 显示为“在做”，`waiting`（它自己弹的权限确认或提问）显示为“等你”，`idle` / `shell` 显示为“空闲”。`entrypoint` 为 `sdk-*` 的无头会话不列出，包括我们 node 自己起的 `claude -p`。pid 已退出的登记跳过；pid 被别的程序复用的，用登记里的 `procStart`（UTC，ps 的 lstart 格式）和 `ps -o lstart` 对比识别出来，也跳过。标题取会话记录里的 `ai-title`。
-  - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有，用 `lsof` 只读地查。macOS 的 `lsof` 在 `/usr/sbin`，LaunchAgent 的 PATH 里常常没有，所以找不到时会回退到系统目录（`deploy/` 两份 plist 也已补上）；`lsof` 跑不起来时不列 Codex 会话并记一条警告，不会当成“没有会话”。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
+  - Codex：没有会话登记。活着的会话会在 `~/.codex/thread-writer-locks/<thread>.lock` 上被 app-server 持有。Windows 只查询指定文件的持有进程，多个进程同时占用时不能发起新的写入。Unix 用 `lsof` 只读查询。macOS 的 `lsof` 在 `/usr/sbin`，LaunchAgent 的 PATH 里常常没有，所以找不到时会回退到系统目录（`deploy/` 两份 plist 也已补上）；`lsof` 跑不起来时不列 Codex 会话并记一条警告，不会当成“没有会话”。记录在 `~/.codex/sessions/…/rollout-*-<thread>.jsonl`，`originator` 含 `exec` 的（`codex exec`，包括我们自己的）不列出；标题取 `session_index.jsonl` 的 `thread_name`，轮次看 `task_started` / `task_complete`。
   - 两种格式都是 CLI 的内部实现，随版本可能变；解析一律宽松，读不懂的行直接跳过。
 - **切换时的等待**（[TASK-124](../tasks/context/TASK-124.md)）。工作台不知道外部工具何时开关窗口，锁文件在退出后还可能留在磁盘上。后台继续定期核对进程和文件占用。扫描期间用上次发布的路径表定位文件，按需读最新内容，原生状态从当前连接取得。普通工作台任务从自身数据库读取。
 - **Codex 连接和调整思考等级**。只根据节点已经发现的路径和进程重新检查目标写锁、记录标识和新增事件。连接成功后可先上报连接编号，后台扫描随后更新列表。连接或持锁进程变化、待审批或轮次不符时阻止旧页面改档。后续轮次更新后回读，本轮调整必须核对活动轮次并收到 `applied`。发送、审批和创建分支等操作仍沿用原校验路径。

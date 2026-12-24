@@ -4,19 +4,21 @@
 
 ## 能力包的移植与验收
 
+[Windows 与跨平台复用](windows.md) 列出平台差异、公开调用与验证方法。工作台页面、授权、调度和数据协议三端共用。操作系统的文件、进程和本机桌面交互分别由 `pkg/localproc`、`pkg/localpath`、`pkg/toolcmd` 与 `pkg/desktop` 处理。Windows 版使用现有模块 `golang.org/x/sys/windows`，随程序静态编译。
+
 **飞书项目与代码托管**见 [TASK-167](../../tasks/context/TASK-167.md)。[pkg/meegle](../../pkg/meegle) 与 [pkg/githubpr](../../pkg/githubpr) 只用 Go 标准库，可分别运行单包测试。前者用 `meegle.Resolve(ctx, exe, project, slug, input)` 核对链接，`meegle.Read(ctx, exe, project, id, false)` 查询后调用 `item.Fields()` 给只读流程使用。交付入口显式请求描述。后者构造 `githubpr.Request`，由宿主传入执行 `gh api --hostname github.com` 的函数，按阶段调用 Create、Check、Merge、MergedCommit。宿主控制授权、项目、源分支独占、命令执行、审批、去重、持久化及 Git 回读。上游命令和恢复路径见[交付说明](meego-delivery.md)。
 
 **项目目录与首发目标**使用 [pkg/workspace](../../pkg/workspace)。调用 `p, err := workspace.Inspect(ctx, absolutePath, worktree)` 后展示返回的真实路径和模式。用户确认后再调用 `p.Check(ctx)`。只依赖 Go 标准库，独立副本需要 Git。可选的 `(*workspace.Location).Matches(path, worktree)` 仅核对目标，实际执行位置始终从节点读取。宿主负责权限、路径选择、持久化、工具确认和热更新兼容，见[工作区接入](session-workspace.md)。
 
 **工作区选择**由 [workspace-picker](../../web/src/packages/workspace-picker) 提供。调用 `workspaceChoices(nodes)` 枚举可选项，`onlyWorkspace(nodes)` 仅在初次读取成功且目标唯一时预选。React 组件 `WorkspacePicker` 和 `AddWorkspace` 使用局部 CSS、lucide-react 与语言包。宿主注入菜单、确认框和选择、检查、添加目录的操作，处理刷新、草稿和发送。用 `make test-packages`、前端 `tests/capabilities.test.mjs` 和 `tests/workspaces.test.mjs` 独立验证。
 
-**Node 执行器交接**使用 [pkg/nodeupdate](../../pkg/nodeupdate)，仅依赖 Go 标准库，适用于 macOS 和 Linux。宿主调用 `s, err := nodeupdate.Open(dir, config, initial, installed)`，用 `s.Initial()` 启动首个执行器，再调用 `s.Serve(ctx, target)`。`Target.Apply` 校验已读取的配置并切换执行器，`Target.Status` 返回实际状态。`Start` 和 `Process.Check` 负责启动与预检，子进程在 `WorkerArg` 下用 `Serve` 接入私有管道。控制端用 `nodeupdate.Command(ctx, dir, "status")`。宿主负责授权、协议版本、任务归属、事件写入、退役和退出顺序，先释放执行器再关闭服务。调度由 [pkg/scheduler](../../pkg/scheduler) 的 `Pool.Resize` 统一调整。见[执行器宿主](../../internal/node/fleet.go)和[入口](../../cmd/lifeagent/node_update.go)。独立验证用 `make test-packages`，集成验证用 `make test-node-update`。
+**Node 执行器交接**使用 [pkg/nodeupdate](../../pkg/nodeupdate)，依赖共享的 [pkg/localproc](../../pkg/localproc)，适用于 macOS、Linux 与 Windows。宿主调用 `s, err := nodeupdate.Open(dir, config, initial, installed)`，用 `s.Initial()` 启动首个执行器，再调用 `s.Serve(ctx, target)`。`Target.Apply` 校验已读取的配置并切换执行器，`Target.Status` 返回实际状态。`Start` 和 `Process.Check` 负责启动与预检，子进程在 `WorkerArg` 下用 `Serve` 接入私有管道。控制端用 `nodeupdate.Command(ctx, dir, "status")`。宿主负责授权、协议版本、任务归属、事件写入、退役和退出顺序，先释放执行器再关闭服务。调度由 [pkg/scheduler](../../pkg/scheduler) 的 `Pool.Resize` 统一调整。见[执行器宿主](../../internal/node/fleet.go)和[入口](../../cmd/lifeagent/node_update.go)。独立验证用 `make test-packages`，集成验证用 `make test-node-update`。
 
-**Hub 进程交接**由 [pkg/hubupdate](../../pkg/hubupdate) 提供，仅需 Go 标准库，适用于 macOS 和 Linux。宿主主程序遇到 `hubupdate.WorkerArg` 时调用 `hubupdate.RunWorker(runWorker)`，正常启动调用 `hubupdate.Supervise(ctx, tcp, hubupdate.Options{DataDir: dir, Config: cfg, Executable: exe, NodeEnabled: true})`。本机管理端调用 `hubupdate.Command(ctx, dir, "status")` 或传入 `upgrade`、`rollback`。包负责监听句柄、私有控制通道、程序快照、就绪握手、单实例和失败回退。宿主提供配置检查和子进程环境，分别实现 Check、Node、Hub，接入 `Worker.HTTP`、`Worker.Link`，设置页面标识 `Entry`、交接前检查 `BeforeUpgrade`，对账完成后调用 `Ready()`。跨版本须兼容已有存储和节点协议。见 [宿主入口](../../cmd/lifeagent/workers.go) 和 [交接约束](../design-agents.md#运行中热更新-hub)。独立验证用 `make test-packages`，集成验证用 `go test ./cmd/lifeagent -run TestHotUpgrade`。
+**Hub 进程交接**由 [pkg/hubupdate](../../pkg/hubupdate) 提供，依赖共享的 [pkg/localproc](../../pkg/localproc)，适用于 macOS、Linux 与 Windows。宿主主程序遇到 `hubupdate.WorkerArg` 时调用 `hubupdate.RunWorker(runWorker)`，正常启动调用 `hubupdate.Supervise(ctx, tcp, hubupdate.Options{DataDir: dir, Config: cfg, Executable: exe, NodeEnabled: true})`。本机管理端调用 `hubupdate.Command(ctx, dir, "status")` 或传入 `upgrade`、`rollback`。包负责监听句柄、私有控制通道、程序快照、就绪握手、单实例和失败回退。宿主提供配置检查和子进程环境，分别实现 Check、Node、Hub，接入 `Worker.HTTP`、`Worker.Link`，设置页面标识 `Entry`、交接前检查 `BeforeUpgrade`，对账完成后调用 `Ready()`。跨版本须兼容已有存储和节点协议。见 [宿主入口](../../cmd/lifeagent/workers.go) 和 [交接约束](../design-agents.md#运行中热更新-hub)。独立验证用 `make test-packages`，集成验证用 `go test ./cmd/lifeagent -run TestHotUpgrade`。
 
 **界面语言**由 [@life-agent/language](../../web/src/packages/language/index.tsx) 提供。React 18 及以上和 lucide-react 沿用宿主依赖。宿主启动前调用 `initLanguage({ "今天": "Today" })`，根组件订阅 `useLanguage()` 并设置文档语言和标题，标题栏放 `<LanguageButton/>`，全局放一次 `<LanguageNotice/>`。文案通过 `tr("今天")` 或 `tr("剩余 {0}", value)` 在渲染时取值。无 React 的入口为 `@life-agent/language/locale`。宿主注入 [英文文案](../../web/src/i18n/en.ts)，传入的消息、设备名等值不作翻译。无脚本框架的 `pkg/pairpanel` 用显式标记维护自己的界面文字。两者共享同源本地存储键 `life-agent.language.v1`，取值 `zh-CN` 或 `en`。无需外部翻译服务。在 `web/` 运行 `node --experimental-strip-types --test tests/language.test.mjs tests/capabilities.test.mjs` 检查本地存储、文案参数和独立打包。
 
-**用量统计**沿用标准库包 `pkg/agent`。调用 `report := agent.NewUsageReport(now)`，在 `[report.Since(), now]` 内对每条已去重的 `result` 或 `usage` 调用 `report.Add(at, node, workspace, agent.ReadUsage(payload, runtime))`。宿主负责鉴权、回执持久化、远端重放去重和选择时区。只读 `GET /api/usage` 按 Hub 自然日、小时、工具、模型、工作区和节点合并，不返回正文、路径或会话 ID。旧小刺可切换运行时，无法确认的归属留空。新节点记录本轮运行时及可获知的模型，缺少工具回传时采用本轮配置。
+**用量统计**沿用共享包 `pkg/agent`。调用 `report := agent.NewUsageReport(now)`，在 `[report.Since(), now]` 内对每条已去重的 `result` 或 `usage` 调用 `report.Add(at, node, workspace, agent.ReadUsage(payload, runtime))`。宿主负责鉴权、回执持久化、远端重放去重和选择时区。只读 `GET /api/usage` 按 Hub 自然日、小时、工具、模型、工作区和节点合并，不返回正文、路径或会话 ID。旧小刺可切换运行时，无法确认的归属留空。新节点记录本轮运行时及可获知的模型，缺少工具回传时采用本轮配置。
 
 `usage.input_tokens` 包含缓存读写，`output_tokens` 包含推理。Codex 交互通知仅在当前回合累计值增长时加 `last`，不用跨轮 `total` 求和。轻量升级和中断前已观测的消耗单独记 `usage`，不产生回复。顶层 `input_tokens` 保留首请求语义。完整的旧 `result.input` 按原格式读取。费用覆盖数与用量覆盖数分开统计。
 
@@ -32,9 +34,9 @@
 
 **编排副本**用 `plan.Compose(spec)` 从同一绑定的 `workflow.Composition` 重建执行计划，执行和恢复时均按原指纹校验。前端为 `PackLauncher` 注入 `storage={() => window.localStorage}` 开启本机副本，存储键按绑定分开。正式流程需显式启用 `compose`。
 
-以下 Go 包位于 `github.com/yintamaa/life-agent/pkg/`，可分别移植。它们的 Go 依赖只有标准库。将单个目录连同测试复制到临时目录，运行 `go mod init example.com/check` 和 `GOPROXY=off go test -race ./...` 即可验证独立性。使用项目指定的 Go 工具链。
+以下 Go 包位于 `github.com/yintamaa/life-agent/pkg/`。移植时把能力包、测试与直接依赖的同级包一并复制。保留模块导入路径或按宿主改写。Windows 的本机接口另需 go.mod 锁定的 x/sys 版本，在目标系统上运行 `go test ./...` 即可验证独立性。使用项目指定的 Go 工具链。
 
-运行 `make test-packages` 会将每个 Go 能力包分别复制到临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
+在 macOS 或 Linux 运行 `make test-packages`，按每个包及其必要同级依赖创建临时模块，关闭工作区和依赖下载后跑竞态测试。新增目录自动纳入。
 
 **历史飞书消息**从 `web/src/packages/message-display` 导入 `messageText(text, type)`、`messageSummary(text)` 和 `calendarEvent(text)`。仅依赖 TypeScript 标准环境。宿主按平台选择入口，旧日程把可见字段交给 `richtext` 的 `Agenda`，不传原始回调。其他日程和表格保留富文本解析。`channel.CalendarPreview(text)` 在截断前生成主题，旧预览由存储层按会话、来源、时间、原文前缀查回，原文不变。验证用 `go test ./pkg/channel ./internal/store` 和 web 下的 `node --test tests/feishuCard.test.mjs tests/richtext.test.mjs`。
 
@@ -96,7 +98,7 @@ patch, changed := current.AfterTurn("idle", "")
 
 宿主保留任务和便签之间的关联、锁、权限检查、通知与持久化。回合结束先写督办再保存变更，取消运行中的任务先确认节点已接收停止请求。`Decision.User` 只由已验证的用户操作设置，角色验收传入 `RequireEvidence` 和真实的 `Successful`，返工上限通过 `MaxRework` 传入。`internal/store/notes.go` 保留类型别名和原有 JSON、SQLite 字段。
 
-**原窗口默认值**由标准库包 `pkg/firststart` 的 `SourceConfig(root, find)`、`ConfigWithModel` 和 `ProfileWithModel` 共用。宿主加载配置、处理切换 Hub 和扫描。旧项目用 `MatchesProfile` 精确校验，旧纯任务配置通过 `UpgradeProfile(name, current, generated)` 取得保留原可见范围的助手模板。同步核对 `config.example.yaml` 与 `node.example.yaml`，独立节点以已选择的 Hub 为目标。启动配置要通过实际读取器验证发现、历史、直连及分享范围。用 `go test ./internal/config -run TestOutside` 同时覆盖缺省配置和生成的 13 种配置。修改示例需同步检查 `CheckBlank` 对旧版空白包的识别。验证见 [TASK-164](../../tasks/context/TASK-164.md)。
+**原窗口默认值**由共享包 `pkg/firststart` 的 `SourceConfig(root, find)`、`ConfigWithModel` 和 `ProfileWithModel` 共用。宿主加载配置、处理切换 Hub 和扫描。旧项目用 `MatchesProfile` 精确校验，旧纯任务配置通过 `UpgradeProfile(name, current, generated)` 取得保留原可见范围的助手模板。同步核对 `config.example.yaml` 与 `node.example.yaml`，独立节点以已选择的 Hub 为目标。启动配置要通过实际读取器验证发现、历史、直连及分享范围。用 `go test ./internal/config -run TestOutside` 同时覆盖缺省配置和生成的 13 种配置。修改示例需同步检查 `CheckBlank` 对旧版空白包的识别。验证见 [TASK-164](../../tasks/context/TASK-164.md)。
 
 **任务调度**用 `scheduler.NewPool(limit)` 创建共享并发池，零表示无限制。节点主会话独占一个容量为 1 的池，后台使用 `max_concurrent`。新安装模板、独立节点示例和 `firststart.ConfigWithModel`、`firststart.ProfileWithModel` 默认 20。手写 YAML 省略该字段仍不限。调整模板时要核对 `firststart.CheckBlank` 对原版模板的识别和 `firststart.MatchesProfile` 对旧项目的逐字节校验，保留已有配置。排队顺序以 `Reserve` 为准，在启动等待协程之前申请。每张票都要释放，取消等待和重复释放不会多让出名额。
 

@@ -125,6 +125,8 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
             <p>{tr("先在这里添加可信的项目文件夹，再选择要启用的工具。")}</p>
           </> : agent.state === "empty" || agent.state === "workspace" ? <>
             <p>{tr("先在电脑上选一个项目，AI 才知道要处理哪些文件。")}</p>
+            <p>{tr("使用 Windows 解压包时，请在运行小刺的电脑上打开工作台，点「添加工作区」。找不到入口时，先检查启动窗口里的本机地址。")}</p>
+            <a href={links.guide} target="_blank" rel="noreferrer">{tr("查看电脑设置步骤 ↗")}</a>
             <h3>{tr("用新版 Mac 测试包？")}</h3>
             <ol><li>{tr("在 Mac 上安装并登录一个 AI 工具，例如")} <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">{tr("Codex 命令行版")}</a>。</li>
               <li>{tr("打开解压后的文件夹，双击")} <strong>连接项目.command</strong>。</li>
@@ -149,12 +151,13 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
       </>}
       {selected === "history" && <>
       <p>{tr("只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。")}</p>
+      <p>{tr("在 Windows 上，请在解压目录打开 PowerShell，把命令中的")} <code>./bin/lifeagent</code> {tr("换成")} <code>.\bin\lifeagent.exe</code>{tr("，并使用本机的完整路径。")}</p>
       <p><strong>T3 Code</strong> {tr("· 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。")}</p>
       <code>{tr("./bin/lifeagent t3 --project \"/项目根目录\"")}</code>
       <p>{tr("在命令末尾加")} <code>{tr("--thread 线程ID")}</code> {tr("查看最近消息。")}</p>
       <p><strong>TRAE CLI</strong> {tr("· 先检查安装。编辑器启动器和独立 CLI 是两种工具。")}</p>
       <code>./bin/lifeagent trae doctor</code>
-      <p>{tr("在 macOS 或 Linux 安装 Python 3.11+ 后，可试读离线副本。把")} <code>list</code> {tr("换为")} <code>{tr("show 会话ID")}</code> {tr("查看详情。")}</p>
+      <p>{tr("安装 Python 3.11+ 后，可试读本机离线副本。把")} <code>list</code> {tr("换为")} <code>{tr("show 会话ID")}</code> {tr("查看详情。")}</p>
       <code>{tr("./bin/lifeagent trae --root \"/离线副本目录\" list")}</code>
       </>}
       {selected === "phone" && <>
