@@ -33,7 +33,7 @@ class Problem(Exception):
 
 
 @contextmanager
-def opened(parent, name, directory=False):
+def posix_open(parent, name, directory):
     # Every component is a single name. Pin the parent and reject link traversal
     # at open time, even if another process replaces a directory entry.
     if name != "/" and ("/" in name or name in ("", ".", "..")):
@@ -49,15 +49,36 @@ def opened(parent, name, directory=False):
         actual = os.fstat(fd)
         if not safe(actual, directory) or not os.path.samestat(info, actual):
             raise Problem("unsafe_path")
-        if not directory and actual.st_size > LIMIT:
-            raise Problem("too_large")
         yield fd
-        if not directory:
-            end = os.fstat(fd)
-            if (end.st_size, end.st_mtime_ns) != (actual.st_size, actual.st_mtime_ns):
-                raise Problem("read_failed")
     finally:
         os.close(fd)
+
+
+if os.name == "nt":
+    # The packaged CLI embeds the module ahead of this script in isolated
+    # mode. The standalone reader loads the same implementation locally.
+    if "windows_open" not in globals():
+        from windows_files import windows_open
+    open_component = windows_open
+else:
+    open_component = posix_open
+
+
+@contextmanager
+def opened(parent, name, directory=False):
+    with open_component(parent, name, directory) as fd:
+        if directory:
+            yield fd
+            return
+        actual = os.fstat(fd)
+        if not safe(actual, False):
+            raise Problem("unsafe_path")
+        if actual.st_size > LIMIT:
+            raise Problem("too_large")
+        yield fd
+        end = os.fstat(fd)
+        if not safe(end, False) or (end.st_size, end.st_mtime_ns) != (actual.st_size, actual.st_mtime_ns):
+            raise Problem("read_failed")
 
 
 def safe(info, directory):
@@ -308,6 +329,12 @@ def sql_history(root, names, state, history, target):
 
 def read_sessions(root, session_id=None):
     """Return local JSON-compatible data. Never use untrusted paths from clients."""
+    anchor = "/"
+    if os.name == "nt":
+        root = root.replace("\\", "/")
+        if not re.match(r"^[A-Za-z]:/", root):
+            raise Problem("root_required")
+        anchor, root = root[:2] + os.sep, root[2:]
     parts = [p for p in root.split("/") if p]
     if not root.startswith("/") or not parts or len(parts) > 128 or any(
             p in (".", "..") or "\0" in p for p in parts):
@@ -315,7 +342,7 @@ def read_sessions(root, session_id=None):
     if session_id is not None and not valid_id(session_id):
         raise Problem("not_found")
     try:
-        with descend(None, ["/"] + parts) as directory:
+        with descend(None, [anchor] + parts) as directory:
             names = set(os.listdir(directory))
             state = database_name(names, "state")
             history = database_name(names, "thread_history")

@@ -7,18 +7,26 @@ import (
 	"io"
 	"os/exec"
 	"runtime"
+	"strings"
 )
 
 //go:embed trae_sessions.py
 var reader string
 
+//go:embed windows_files.py
+var windowsFiles string
+
 // Read runs the packaged offline reader for an explicit local command only.
 // The caller supplies a trusted Python interpreter and a deadline.
 func Read(ctx context.Context, python string, args []string, out, diag io.Writer) error {
+	source := reader
 	if runtime.GOOS == "windows" {
-		return errors.New("TRAE 离线读取需要支持目录文件描述符的 macOS 或 Linux")
+		source = windowsFiles + "\n" + reader
 	}
-	cmd := exec.CommandContext(ctx, python, append([]string{"-I", "-B", "-S", "-c", reader}, args...)...)
+	// stdin keeps the embedded source out of a Windows command line, whose
+	// length is limited even for a direct process invocation.
+	cmd := exec.CommandContext(ctx, python, append([]string{"-I", "-B", "-S", "-X", "utf8", "-"}, args...)...)
+	cmd.Stdin = strings.NewReader(source)
 	cmd.Stdout, cmd.Stderr = out, diag
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {

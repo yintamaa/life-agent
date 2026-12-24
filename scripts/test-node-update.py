@@ -17,6 +17,8 @@ import tempfile
 import time
 import urllib.request
 
+from local_process import LocalProcess
+
 WINDOWS = os.name == "nt"
 
 
@@ -121,7 +123,7 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
     processes = []
 
     def start(*args):
-        processes.append(subprocess.Popen([exe, *args], cwd=root, env=env))
+        processes.append(LocalProcess([exe, *args], cwd=root, env=env))
 
     def command(op, *args, kind="hub", reject=False):
         result = subprocess.run([admin, kind, op, *args], cwd=root, env=env,
@@ -269,12 +271,7 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         print("PASS: configuration, upgrades, rollback, queue, approvals, grants, standalone node, worker exit")
     finally:
         for p in reversed(processes):
-            if p.poll() is None:
-                if WINDOWS:
-                    subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(p.pid)], check=True)
-                else:
-                    p.terminate()
-            p.wait(timeout=45)
+            p.stop()
 
 
 if __name__ == "__main__":

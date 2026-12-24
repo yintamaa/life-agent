@@ -42,10 +42,15 @@ jobs:
         run: go test -timeout 4m -count=1 -v ./pkg/localpath ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate ./pkg/workspace ./pkg/sessionproject ./pkg/pairing ./pkg/mobilelink ./internal/pairlink
       - name: Start a desktop, connect the local executor and verify pairing
         if: success() || failure()
-        run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/api ./internal/node ./internal/node/agyterminal ./internal/work -run 'TestPhoneHandlerPrivileges|TestPhoneReasoningRequiresManagement|TestPhoneConnect|TestWorkspaceRegistrationIsLocal|TestWindowsOwners|TestWindowsPeer|TestWindowsChildListeners|TestDesktopSupervisor|TestAgentEntryParity|TestHookFailsClosed'
+        run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/api ./internal/node ./internal/node/agyterminal ./internal/work -run 'TestPhoneHandlerPrivileges|TestPhoneReasoningRequiresManagement|TestPhoneConnect|TestWorkspaceRegistrationIsLocal|TestWindowsOwners|TestWindowsPeer|TestWindowsChildListeners|TestDesktopSupervisor|TestT3|TestAgentEntryParity|TestHookFailsClosed'
       - name: Check tool discovery and argument handling
         if: success() || failure()
         run: go test -count=1 -v ./pkg/toolcmd ./pkg/desktop ./pkg/agent ./pkg/firststart ./pkg/traediag -run 'TestWindowsPublicLauncher|TestWindowsTraeHints|TestWindowsArguments|TestLocalActions|TestVerifyNativeTools|TestWindowsProjectGrant'
+      - name: Verify offline history, links and SQLite snapshot handling
+        if: success() || failure()
+        env:
+          PYTHONUTF8: '1'
+        run: python -B -m unittest discover -s pkg/traediag
       - name: Check additional vendor releases on Windows branches or manual runs
         if: (success() || failure()) && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/life-agent/windows-'))
         run: |

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
@@ -23,5 +25,11 @@ func runTrae(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return traediag.Read(ctx, "python3", args, os.Stdout, os.Stderr)
+	python := "python3"
+	if runtime.GOOS == "windows" {
+		if path, err := exec.LookPath("python.exe"); err == nil {
+			python = path
+		}
+	}
+	return traediag.Read(ctx, python, args, os.Stdout, os.Stderr)
 }

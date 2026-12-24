@@ -110,7 +110,7 @@ class ReaderTests(unittest.TestCase):
         (self.root / "unrelated").symlink_to(outside)
         self.cli("list")
         alias = self.base / "alias"
-        alias.symlink_to(self.root)
+        alias.symlink_to(self.root, target_is_directory=True)
         self.cli("list", root=alias, error="unsafe_path")
         self.log.unlink()
         self.log.symlink_to(outside)
@@ -119,11 +119,26 @@ class ReaderTests(unittest.TestCase):
         os.link(outside, self.log)
         self.cli("list", error="unsafe_path")
         self.log.unlink()
-        os.mkfifo(self.log)
-        self.cli("list", error="unsafe_path")
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(self.log)
+            self.cli("list", error="unsafe_path")
         self.log.parent.rename(self.base / "day")
-        self.log.parent.symlink_to(self.base / "day")
+        self.log.parent.symlink_to(self.base / "day", target_is_directory=True)
         self.cli("list", error="unsafe_path")
+
+    @unittest.skipUnless(os.name == "nt", "Windows paths")
+    def test_windows_paths(self):
+        for invalid in ("C:", "C:relative", "C:/", r"\\server\share", r"\\?\C:\temp"):
+            self.cli("list", root=invalid, error="root_required")
+        for invalid in ("name:stream", "nul.txt", "bad."):
+            self.cli("list", root=self.root / invalid, error="unsafe_path")
+        self.cli("list", root=self.root.as_posix())
+        with reader.descend(None, [self.root.anchor, *self.root.parts[1:]]) as directory:
+            with self.assertRaises(PermissionError):
+                self.root.rename(self.base / "moved")
+            with reader.opened(directory, self.index.name):
+                with self.assertRaises(PermissionError):
+                    self.index.write_text("do not write")
 
     def test_duplicate_and_line_limit(self):
         with patch.object(reader, "LINE", 8):

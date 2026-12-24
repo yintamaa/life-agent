@@ -97,10 +97,31 @@ func TestWorkspaceRegistrationIsLocal(t *testing.T) {
 	if raw := call("web", "", 200); !strings.Contains(raw, `"workspace_restart":true`) || !strings.Contains(raw, `"pending_workspaces":[{"name":"later"`) {
 		t.Fatal("pending registration missing", raw)
 	}
-	if len(n.Info(t.Context()).Workspaces) != 1 || strings.Contains(call("ios", "", 200), saved) ||
-		strings.Contains(call("android", "", 200), "pending_workspaces") {
+	// Compare decoded paths. In JSON a Windows separator takes two bytes.
+	checkMobile := func(active bool) {
+		t.Helper()
+		for _, client := range []string{"android", "ios", "phone-read"} {
+			var nodes []work.NodeStatus
+			raw := call(client, "", 200)
+			if err := json.Unmarshal([]byte(raw), &nodes); err != nil || len(nodes) != 1 || nodes[0].Info == nil ||
+				strings.Contains(raw, "pending_workspaces") || strings.Contains(raw, "workspace_access") {
+				t.Fatalf("%s: unexpected mobile response %s", client, raw)
+			}
+			found := false
+			for _, project := range nodes[0].Info.Workspaces {
+				if project.Name == "later" && project.Path == saved {
+					found = true
+				}
+			}
+			if found != active {
+				t.Fatalf("%s: active folder %v, expected %v", client, found, active)
+			}
+		}
+	}
+	if len(n.Info(t.Context()).Workspaces) != 1 {
 		t.Fatal("unavailable registration advertised")
 	}
+	checkMobile(false)
 	c, err := node.NewLocalClient(n, filepath.Join(cfg.DataDir, "private"), func(context.Context) (net.Conn, error) { return nil, errors.New("offline") })
 	if err != nil {
 		t.Fatal(err)
@@ -110,9 +131,7 @@ func TestWorkspaceRegistrationIsLocal(t *testing.T) {
 		t.Fatal("registration not activated")
 	}
 	call("web", next, 409)
-	if !strings.Contains(call("ios", "", 200), saved) {
-		t.Fatal("phone did not receive the active folder")
-	}
+	checkMobile(true)
 	for _, client := range []string{"android", "ios", "phone-read", "anonymous", "cross", "proxy", "no-origin"} {
 		for _, op := range []string{"add", "inspect", "pick"} {
 			want := 403

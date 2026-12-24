@@ -11,6 +11,8 @@ import time
 import urllib.request
 import zipfile
 
+from local_process import LocalProcess
+
 archive = Path(sys.argv[1]).resolve()
 name = archive.stem
 windows = os.name == "nt"
@@ -36,6 +38,19 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
     sample = json.loads((root / "docs/workflow-meego.json").read_text())
     assert sample["providers"] == {"meegle.cli@1": ["issue.read@1"]}
     exe = root / program
+    if windows:
+        # Exercise the embedded Python source and Windows interpreter selection
+        # in the actual zip. Read only the tracked, synthetic offline fixture.
+        sample_dir = Path(__file__).resolve().parents[1] / "pkg/traediag/testdata"
+        history = Path(temp) / "历史 #1"
+        shutil.copytree(sample_dir, history)
+        history_env = dict(env, PATH=str(Path(sys.executable).parent) + os.pathsep + env["PATH"])
+        def offline(*args):
+            data = subprocess.check_output([exe, "trae", "--root", history, *args],
+                                           cwd=root, env=history_env, timeout=15)
+            return json.loads(data)
+        assert offline("list")["sessions"][0]["id"] == "demo-1"
+        assert offline("show", "demo-1")["messages"]
     cfg = root / "config.yaml"
     subprocess.run([exe, "init"], cwd=root, env=env, check=True)
     assert cfg.read_bytes() == (root / "config.example.yaml").read_bytes()
@@ -72,14 +87,7 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                 time.sleep(.1)
         raise RuntimeError("Hub did not start")
 
-    def stop(proc):
-        if windows and proc.poll() is None:
-            subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(proc.pid)], check=True)
-        else:
-            proc.terminate()
-        proc.wait(timeout=10)
-
-    proc = subprocess.Popen([root / launch], cwd=temp, env=env)
+    proc = LocalProcess([root / launch], cwd=temp, env=env)
     try:
         nodes = ready(proc)
         assert nodes[0]["info"]["workspaces"] == [] and nodes[0]["info"]["runtimes"] == []
@@ -186,11 +194,11 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
             before = after
         assert cfg.read_text() == saved
     finally:
-        stop(proc)
+        proc.stop()
 
     # Start.cmd must reopen the saved data after the entire process tree
     # has exited, including an abrupt console close on Windows.
-    proc = subprocess.Popen([root / launch], cwd=temp, env=env)
+    proc = LocalProcess([root / launch], cwd=temp, env=env)
     try:
         restored_node = ready(proc)[0]
         assert restored_node["local"] and cfg.read_text() == saved
@@ -199,5 +207,5 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
         current = control("status")
         assert current["hub"]["entry"] == before["hub"]["entry"] and current["node"]["pid"] != before["node"]["pid"]
     finally:
-        stop(proc)
+        proc.stop()
     print("PASS: startup, port recovery, pairing panels, Git workspace, upgrade, rollback, restart")
