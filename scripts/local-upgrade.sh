@@ -1,6 +1,6 @@
 # Sourced by test-local.sh for local signed-APK upgrade tests only.
 PREVIOUS=${PREVIOUS:-}
-GITHUB_REPOSITORY=yintamaa/moki-xiaoci
+export GITHUB_REPOSITORY=yintamaa/moki-xiaoci
 export BUILD_TOOLS_VERSION=34.0.0
 set -euo pipefail
 current=$(awk -F '"' '/versionName = / {print $2}' android/app/build.gradle.kts)
