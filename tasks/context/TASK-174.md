@@ -29,3 +29,9 @@
 [记忆加载检查](https://github.com/yintamaa/moki-xiaoci/actions/runs/51581035530) 的 Android、Web 和仓库检查通过。Intel 再次实际用时超过 30 分钟，早在收起搜索后就报界面层级读取错误，未到记忆检查，不能据此判断前一处修正效果。此前 37 次通过的 iOS 作业中，Intel 仅 4 个，UI 用例中位约 11 分钟，ARM 33 个中位约 5 分半。重试样本有选择偏差。
 
 按 [GitHub 标准运行器说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 使用 macos-26，第二次尝试用 macos-15，均为标准 ARM。取消固定切向 Intel 的策略，不购买运行器、不改变权限，镜像可能共享容量，仍可能排队。保留现有断言与失败现场。
+
+## 代码主线结果
+
+[1282fd3 的第三次 iOS](https://github.com/yintamaa/moki-xiaoci/actions/runs/51581035530/job/159452119874) 保留全部断言，构建到首用例间隔 44 秒，配对、记忆与重启场景通过。[004de5e](https://github.com/yintamaa/moki-xiaoci/actions/runs/51589961275) 首次及第三次 macOS 26 未获分配，第二次 macOS 15 在会话动态断言失败。保留该历史失败。[包含全部改动的 5569179](https://github.com/yintamaa/moki-xiaoci/actions/runs/51590346058) 已通过。Web 用时 40 秒、Android 模拟器作业 20 分 36 秒、iOS 作业 14 分 51 秒，首个 UI 用例在签名完成 60 秒后开始，记忆检查、模拟配对、三段故障场景全部通过。新规则不能保证运行器容量，也不消除所有 WebKit 时序波动。macOS 26 尚无成功启动证据。
+
+此次只追加验收记录，验证正常推送的复用路径。未修改应用发布版本。并发 TASK-160 已发布 Android 0.6.6。
