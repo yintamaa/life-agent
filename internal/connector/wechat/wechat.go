@@ -34,6 +34,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	connector "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/localpath"
 )
 
 // Config for the WeChat connector.
@@ -92,7 +93,7 @@ func openRO(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
-	return sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(3000)")
+	return sql.Open("sqlite", localpath.URI(path, "mode=ro&_pragma=busy_timeout(3000)"))
 }
 
 var msgDBRe = regexp.MustCompile(`^message_\d+\.db$`)

@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 
+	"github.com/yintamaa/life-agent/pkg/localpath"
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
@@ -55,8 +55,7 @@ func (r *WorkspaceRegistry) open() (*sql.DB, error) {
 	if info, err := os.Lstat(file); !errors.Is(err, os.ErrNotExist) && (err != nil || !info.Mode().IsRegular()) {
 		return nil, errors.New("本机工作区授权记录不可用")
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(file), RawQuery: "_pragma=busy_timeout(5000)"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", localpath.URI(file, "_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return nil, err
 	}

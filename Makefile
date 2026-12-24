@@ -8,7 +8,7 @@ endif
 endif
 GO ?= go
 
-.PHONY: bundle start build hub-status upgrade rollback node-status reload upgrade-node rollback-node upgrade-all web test test-node-update test-packages run dev clean android android-test ios-test ios-source
+.PHONY: bundle windows start build hub-status upgrade rollback node-status reload upgrade-node rollback-node upgrade-all web test test-node-update test-packages run dev clean android android-test ios-test ios-source
 
 build: web            ## build frontend + single binary bin/lifeagent
 	$(GO) build -o bin/lifeagent ./cmd/lifeagent
@@ -73,6 +73,9 @@ start: export LIFEAGENT_FIRST_PROJECT := $(if $(findstring command line,$(origin
 start: build        ## first run, optionally AGENT=codex PROJECT=/absolute/git/root
 	./bin/lifeagent init -source -agent "$$LIFEAGENT_FIRST_TOOL" -project "$$LIFEAGENT_FIRST_PROJECT"
 	./bin/lifeagent -config config.yaml
+
+windows:              ## portable Windows x64 zip from any build host
+	python3 scripts/windows/bundle.py
 
 bundle: build       ## zip for this OS and architecture
 	sh scripts/local-bundle.sh

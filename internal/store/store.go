@@ -17,6 +17,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/triage"
 	model "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/localpath"
 )
 
 const schema = `
@@ -125,7 +126,7 @@ var ErrStale = errors.New("会话在你查看之后有新消息")
 
 // Open opens (and migrates) the database at path.
 func Open(path string, tri *triage.Engine) (*Store, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", path)
+	dsn := localpath.URI(path, "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

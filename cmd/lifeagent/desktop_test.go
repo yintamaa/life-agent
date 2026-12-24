@@ -17,7 +17,7 @@ import (
 // Exercise the actual host, private link, SQLite, executor and browser API
 // without a POSIX shell, installed agent or access to a user's credentials.
 func TestDesktopSupervisor(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "小刺 Moki")
+	dir := filepath.Join(t.TempDir(), "小刺 Moki #1 %25")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

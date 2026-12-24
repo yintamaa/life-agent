@@ -24,3 +24,5 @@ Hub 与 Node 重复管理程序快照、目录所有者、单实例和子进程�
 - [首轮 Windows 实测](https://github.com/yintamaa/moki-xiaoci/actions/runs/51614568173) 已成功启动工作台、私有本机连接、SQLite 和执行器，Node 更新、回退及手机配对回环通过。Hub 第二次接管端口时系统报参数无效，另有 AF_UNIX 文件权限查询失败。调整重复接管前的完成端口解绑和重解析点访问，新增 Windows 文件夹 Git 根目录核对。
 - [第二轮 Windows](https://github.com/yintamaa/moki-xiaoci/actions/runs/51615095197) 验证同一目录的 Git 根路径、空提交、嵌套目录和链接变化。初次监听尚未关联完成端口，调整为保留该状态并交给 Go 绑定。提权环境套接字可能由管理员组所有，仍校验私有 ACL，只有父目录也由本人私有时才允许该所有者。
 - 新增 pkg/desktop 处理本机浏览器和文件夹选择，沿用本机授权和手工输入。新增 pkg/toolcmd，五种 Agent 的版本、登录、用量、执行和其他调用共享直接 argv。仅识别静态 npm 入口，不经批处理解释用户内容。初次项目授权同时绑定启动器、实际入口及 Node.js 路径，原生直启指纹保持兼容。补充无登录的官方工具检查和五运行时测试程序。macOS 定向测试及 Windows 测试包交叉编译通过。
+- [第三轮 Windows](https://github.com/yintamaa/moki-xiaoci/actions/runs/51615746606) 原生进程交接、崩溃恢复、两个私有更新器与执行器、配对回环、项目授权、含特殊字符的多行参数和入口一致性全部通过。实际安装 Codex 0.179.0、Claude Code 2.1.322，均能检测版本并在未登录时要求恢复登录。五工具检测正例为测试替身，未以此认定真实回复通过。
+- 增加无 WSL 的 Windows x64 解压包、Start.cmd、来源清单与 SHA-256。复用 Mac/Linux 的空目录启动脚本验收，补测端口冲突。存储、消息只读库、私有事件队列、工作区及 agy 元数据共享 pkg/localpath，避免盘符变主机名或路径中的井号、百分号改变数据库位置。macOS 已复测路径、启动与升级。

@@ -4,7 +4,6 @@ package imessage
 import (
 	"context"
 	"database/sql"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	connector "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/localpath"
 	_ "modernc.org/sqlite"
 )
 
@@ -47,8 +47,7 @@ func (r *Reader) Run(ctx context.Context, sink connector.Sink, st *connector.Sta
 	if err != nil {
 		return err
 	}
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=query_only(1)"}
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := sql.Open("sqlite", localpath.URI(path, "mode=ro&_pragma=query_only(1)"))
 	if err != nil {
 		return err
 	}

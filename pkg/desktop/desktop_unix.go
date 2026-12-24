@@ -4,9 +4,11 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 const HasPicker = runtime.GOOS == "darwin"
@@ -27,3 +29,5 @@ func pick(ctx context.Context) (string, error) {
 	end try`).Output()
 	return strings.TrimSuffix(string(out), "\n"), err
 }
+
+func AddressInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }

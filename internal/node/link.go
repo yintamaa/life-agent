@@ -20,6 +20,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/localpath"
 )
 
 // Node link protocol (JSON text frames over one WebSocket, node dials hub):
@@ -110,7 +111,7 @@ func NewClient(hubURL, token string, n *Node, dataDir string) (*Client, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, "outbox.db")+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", localpath.URI(filepath.Join(dataDir, "outbox.db"), "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return nil, err
 	}

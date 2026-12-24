@@ -12,31 +12,41 @@ import zipfile
 
 archive = Path(sys.argv[1]).resolve()
 name = archive.stem
-launch = "Start.command" if sys.platform == "darwin" else "start.sh"
+windows = os.name == "nt"
+launch = "Start.cmd" if windows else "Start.command" if sys.platform == "darwin" else "start.sh"
+program = "bin/lifeagent.exe" if windows else "bin/lifeagent"
 with zipfile.ZipFile(archive, metadata_encoding="utf-8") as bundle:
     files = [i.filename for i in bundle.infolist() if not i.is_dir()]
     assert sorted(files) == sorted(name + "/" + f for f in (
-        launch, *(["连接项目.command"] if sys.platform == "darwin" else []), "config.example.yaml", "docs/workflow-meego.json", "bin/lifeagent", "README.txt"
+        launch, *(["连接项目.command"] if sys.platform == "darwin" else []), "config.example.yaml", "docs/workflow-meego.json", program, "README.txt"
     ))
 with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
-    subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)
+    if windows:
+        with zipfile.ZipFile(archive) as bundle:
+            bundle.extractall(temp)
+    else:
+        subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)
     root = Path(temp) / name
     env = {"HOME": temp, "LIFEAGENT_NO_OPEN": "1", "PATH": "/usr/bin:/bin"}
+    if windows:
+        env.update({key: os.environ[key] for key in ("SystemRoot", "COMSPEC", "PATHEXT", "TEMP", "TMP")})
+        env.update(USERPROFILE=temp, PATH=str(Path(env["SystemRoot"]) / "System32"))
     sample = json.loads((root / "docs/workflow-meego.json").read_text())
     assert sample["providers"] == {"meegle.cli@1": ["issue.read@1"]}
-    exe = root / "bin/lifeagent"
+    exe = root / program
     cfg = root / "config.yaml"
     subprocess.run([exe, "init"], cwd=root, env=env, check=True)
     assert cfg.read_bytes() == (root / "config.example.yaml").read_bytes()
     # Check the actual archive against the sample exercised by TestOutsideStartupDefaults.
-    assert cfg.read_bytes() == (Path(__file__).resolve().parents[1] / "config.example.yaml").read_bytes()
-    assert cfg.stat().st_mode & 0o077 == 0
+    assert cfg.read_bytes() == subprocess.check_output(["git", "show", "HEAD:config.example.yaml"], cwd=Path(__file__).resolve().parents[1])
+    if not windows:
+        assert cfg.stat().st_mode & 0o077 == 0
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
         cfg.write_text(cfg.read_text().replace("127.0.0.1:7788", "127.0.0.1:" + str(port)))
         s.listen(1)
-        attempt = subprocess.run([root / launch], cwd=temp, env=env, capture_output=True, timeout=5)
+        attempt = subprocess.run([root / launch], cwd=temp, env=env, capture_output=True, timeout=30)
         assert attempt.returncode and "已被占用" in attempt.stderr.decode()
         assert not (root / "data").exists()
     saved = cfg.read_text()
@@ -46,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         # The launcher reserves the port before either worker is ready.
         # A connection can succeed while the first HTTP read still times out.
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             assert proc.poll() is None
             try:
@@ -94,7 +104,9 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
             return json.loads(raw)
 
         before = control("status")
-        assert before["supervisor"] == proc.pid and before["hub"]["entry"].endswith(".js")
+        assert before["hub"]["entry"].endswith(".js")
+        if not windows:  # cmd.exe owns the Windows batch process.
+            assert before["supervisor"] == proc.pid
         assert before["node"]["pid"] != before["hub"]["pid"]
         node = control("status-node")
         assert node["host_pid"] == before["node"]["pid"]
@@ -115,7 +127,7 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
         assert restored["control"] and restored["host_pid"] == node["host_pid"]
         for op in ("upgrade", "rollback"):
             after = control(op)
-            assert after["node"] == before["node"] and after["supervisor"] == proc.pid
+            assert after["node"] == before["node"] and after["supervisor"] == before["supervisor"]
             assert after["executor"]["current"] == restored["current"]
             assert after["hub"]["pid"] != before["hub"]["pid"] and after["rollback_available"]
             with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=3) as response:
@@ -125,5 +137,8 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
             before = after
         assert cfg.read_text() == saved
     finally:
-        proc.terminate()
+        if windows and proc.poll() is None:
+            subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(proc.pid)], check=True)
+        else:
+            proc.terminate()
         proc.wait(timeout=10)

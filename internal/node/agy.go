@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/node/agyterminal"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/localpath"
 )
 
 // agy maintains its own persistent index. Never open its OAuth files or the
@@ -28,11 +28,7 @@ func agyWorkspace(raw string) string {
 	if json.Unmarshal([]byte(raw), &paths) != nil || len(paths) != 1 {
 		return ""
 	}
-	u, err := url.Parse(paths[0])
-	if err != nil || u.Scheme != "file" || u.Host != "" || !filepath.IsAbs(u.Path) {
-		return ""
-	}
-	return filepath.Clean(u.Path)
+	return localpath.FromURI(paths[0])
 }
 
 func agyMetadata(ctx context.Context, dir string) map[string]agyMeta {
@@ -41,8 +37,7 @@ func agyMetadata(ctx context.Context, dir string) map[string]agyMeta {
 	if !fileExists(path) {
 		return out
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", localpath.URI(path, "mode=ro"))
 	if err != nil {
 		return out
 	}

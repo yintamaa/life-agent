@@ -211,7 +211,7 @@ func main() {
 }
 
 func listenError(err error, address, cfgPath string, projectMode bool) error {
-	if !errors.Is(err, syscall.EADDRINUSE) {
+	if !desktop.AddressInUse(err) {
 		return err
 	}
 	advice := "若确认是自己的原工作台，请等任务结束后在原终端按 Ctrl+C 停止，再重试。若是其他程序或来源不明，不要停止它，也不要改默认 config.yaml。"
