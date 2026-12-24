@@ -84,6 +84,7 @@ class DownloadTest(unittest.TestCase):
                 page = (out / "index.html").read_text()
                 self.assertIn(f"https://github.com/{repo}/releases/download/android-v0.10.0/life-agent.apk", page)
                 self.assertIn(f"https://github.com/{repo}/blob/main/docs/ios.md", page)
+                self.assertIn(f"git clone https://github.com/{repo}.git\ncd {repo.split('/')[-1]}\nmake start", page)
                 self.assertNotIn("{{", page)
             fetch.reset_mock()
             for repo in ("yintamaa/life-agent", "other/moki-xiaoci"):

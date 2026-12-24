@@ -6,6 +6,8 @@
 
 Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新器](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt)要求同一版本的清单与安装包来自同一仓库，校验软件包、证书、摘要和版本。[下载站](../../site/downloads/__init__.py)按发布来源核对附件。旧版若无法检查更新，按 [Android 覆盖升级](../android.md#检查更新) 或 [iOS 源码安装](../ios.md#检查更新)保留原配对。
 
+[项目主页](https://yintamaa.github.io/moki-xiaoci/)沿用下载二维码的地址。GitHub 置顶卡片使用仓库 About 的 Description，修改 README 不会同步它。保留 `#demo`、`#start`、`#download`、`#update`、`#verify` 和 `#versions`。静态素材按 [build.py](../../site/build.py) 的清单发布，正式版和历史版本仍由[发布校验](../../site/downloads/__init__.py)生成。工作台改版后用隔离的示例数据复核中英文 README、截图、动图和视频。见 [TASK-170](../../tasks/context/TASK-170.md)。
+
 最近整理：2026-12-24
 
 [局域网发现](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-24 核对）。先更新每台电脑的 Hub，再用 Android 0.6.5 或 iOS 0.4.3 及以上版本。启用局域网直连的 Hub 默认可见，无需生成配对码。手机点「连接」选目标后才输入 12 位码。列表为空先看电脑「设备配对」的局域网标记和本地网络权限。协议入口见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。

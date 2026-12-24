@@ -1,62 +1,182 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<title>下载小刺 Moki · Android</title>
-<meta name="description" content="下载小刺 Moki（原 Life Agent）官方 Android 安装包，查看更新、安装步骤和签名校验。">
-<link rel="icon" href="xiaoci.svg">
-<style>
-*{box-sizing:border-box}body{--ink:#34261e;--quiet:#746355;--brand:#85401e;--rule:#e1d9cc;--paper:#fffcf7;--hero:#f6ebdb;margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 system-ui,sans-serif}
-main,header,footer{width:min(930px,91%);margin:auto}header,footer,.brand,.links,.meta,li,.download{display:flex;align-items:center;gap:16px}
-header,footer,li{justify-content:space-between}header{padding:28px 0 22px}.brand{font-size:21px;font-weight:760;letter-spacing:-.7px;gap:9px;color:var(--ink)}.brand img{width:40px}
-a{color:var(--brand);text-underline-offset:4px}header a,footer a,.download{text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:3px solid #368974;outline-offset:5px}
-.links,footer{font-size:14px}.links{gap:24px}.hero{position:relative;isolation:isolate;overflow:hidden;background:var(--hero);border-radius:26px;padding:44px 5% 98px;display:flex;justify-content:space-between;align-items:center;gap:26px}
-.land{position:absolute;bottom:0;left:0;width:100%;height:142px;z-index:-1}.pet{position:absolute;bottom:15px;left:57%;width:105px;image-rendering:pixelated}
-h1,h2,p{margin:0}h1{font-size:clamp(32px,5vw,47px);letter-spacing:-.055em;line-height:1.24;margin:12px 0}.eyebrow{font-size:14px;font-weight:650;color:var(--brand);display:flex;gap:8px;align-items:center}.eyebrow:before{content:'';width:9px;height:9px;border-radius:50%;background:#38775c}
-.download{width:max-content;max-width:100%;font-size:17px;font-weight:700;background:#80401f;color:#fff;padding:14px 25px;border-radius:13px;margin:25px 0 10px;justify-content:center;gap:10px}.download:hover{background:#683216;text-decoration:none}
-.meta,small,.qr p,footer,time{color:var(--quiet);font-size:14px}.meta{gap:9px;flex-wrap:wrap}.qr{text-align:center;flex-shrink:0}.qr img{display:block;width:171px;border-radius:15px;margin:auto auto 11px;image-rendering:pixelated}.qr p{margin-top:2px;font-size:13px}
-section{padding:30px 2% 27px}h2{font-size:21px;letter-spacing:-.04em;margin-bottom:15px}.steps{display:grid;grid-template-columns:1fr 1fr;gap:36px}.steps p{margin-top:5px;color:var(--quiet);font-size:15px}
-details{border-top:1px solid var(--rule);padding:0 2%}summary{padding:18px 0;cursor:pointer;font-weight:650}details p,li{font-size:14px;margin-bottom:12px}code{display:block;overflow-wrap:anywhere;margin:6px 0 14px;font:14px/1.6 monospace;color:var(--quiet)}
-ul{list-style:none;margin:0;padding:0}li{flex-wrap:wrap;gap:10px}li a:first-child{margin-right:auto}footer{border-top:1px solid var(--rule);padding:22px 2% 34px;flex-wrap:wrap}
-@media(max-width:680px){header{padding:18px 2%}.brand{font-size:18px}.links{gap:12px;font-size:13px}.brand img{width:32px}.hero{display:block;padding:28px 6% 105px;border-radius:20px}.hero p{font-size:15px}.download{width:100%}.meta{justify-content:center;font-size:13px;gap:6px}.land{height:91px}.pet{left:62%;width:72px;bottom:9px}.qr{display:none}.steps{grid-template-columns:1fr;gap:20px}section{padding:22px 3%}h2{font-size:19px}time{display:none}}
-@media(prefers-color-scheme:dark){body{--ink:#ffeedc;--quiet:#d6c4b3;--brand:#ffbd8c;--rule:#544538;--paper:#211c19;--hero:#352920}.download{background:#ffbd8c;color:#38200d}.download:hover{background:#ffcfaa}.land{opacity:.7}.eyebrow:before{background:#86ce9f}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>小刺 Moki · 电脑上的 Agent，手机上接着聊</title>
+  <meta name="description" content="小刺是自托管的个人 AI 工作台。把一条消息交给电脑上的 Codex 或 Claude Code，在手机上看进度、审批命令、继续追问。看演示、从源码启动或下载 Android 正式版。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://yintamaa.github.io/moki-xiaoci/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="小刺 Moki · 电脑上的 Agent，手机上接着聊">
+  <meta property="og:description" content="从一条群消息到一次修复，看看小刺如何把电脑和手机上的工作接起来。">
+  <meta property="og:image" content="https://yintamaa.github.io/moki-xiaoci/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="小刺工作台在电脑和手机上显示同一个相册任务">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://yintamaa.github.io/moki-xiaoci/">
+  <link rel="icon" href="xiaoci.svg">
+  <link rel="stylesheet" href="home.css">
+  <script src="home.js" defer></script>
 </head>
 <body>
-<header><a class="brand" href="https://github.com/{{repository}}"><img src="xiaoci.svg" alt="">小刺 Moki</a><nav class="links"><a href="#start">安装指南</a><a href="https://github.com/{{repository}}/releases">GitHub ↗</a></nav></header>
-<main>
-<div class="hero">
-<div>
-<div class="eyebrow">Android {{version}} · 正式版</div>
-<h1>有事，交给小刺。</h1>
-<p>连上电脑，在手机上派任务、看进度、处理审批。旧版应用名为 Life Agent。</p>
-<a class="download" href="{{url}}" download><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载 Android 安装包</a>
-<div class="meta">Android 8.0+ <span>·</span> APK {{size}} MB <span>·</span> {{date}}</div>
-</div>
-<div class="qr"><img src="phone.png" alt="用手机相机扫码打开本下载页"><strong>手机扫码下载</strong><p>用系统相机打开此页</p></div>
-<svg class="land" aria-hidden="true" viewBox="0 0 930 150" preserveAspectRatio="none">
-<circle cx="405" cy="110" r="41" fill="#edb36f"/>
-<path d="M0 122L153 68 251 103 329 86 467 124 610 61 697 96 819 70 930 99V150H0Z" fill="#dfc5a1"/>
-<path d="M0 105L132 131 258 102 386 130 480 108 568 120 739 83 844 114 930 76V150H0Z" fill="#a7af8b"/>
-<path d="M0 120Q180 107 290 136T572 126T770 118L930 96V150H0Z" fill="#5d8064"/>
-<path fill="#385f4c" d="M35 135l16-27h-7l12-27h-5l12-28 12 28h-5l12 27h-7l16 27zM92 146l14-27h-6l11-20h-5l11-24 12 24h-6l11 20h-6l15 27zM709 140l17-31h-7l14-27h-7l14-31 15 31h-7l14 27h-7l17 31zM857 126l16-28h-8l15-25h-6l14-33 14 33h-6l15 25h-8l17 28z"/>
-<path d="M0 132Q120 120 231 140T516 135T734 131L930 110V150H0Z" fill="#365947"/>
-</svg>
-<img class="pet" src="xiaoci.svg" alt="">
-</div>
-<section id="start"><h2>第一次使用</h2>
-<div class="steps"><div><strong>1　手机选择电脑</strong><p>让手机和电脑接入同一局域网。新版 Hub 会自动出现。对照电脑「设备配对」中的标记，在手机点「连接」。</p><p><a href="https://github.com/{{repository}}#快速开始">先在电脑上启动工作台 ↗</a></p></div>
-<div><strong>2　输入配对码</strong><p>电脑点「设备配对 → 生成配对码」，手机输入 12 位 Hub 配对码。找不到电脑时也可直接扫码或输码。回电脑输入手机显示的 8 位数字，确认后自动进入工作台。</p><p><a href="https://github.com/{{repository}}/blob/main/docs/android.md#3-安装和首次设置">连接与权限说明 ↗</a></p></div></div>
-</section>
-<details id="update"><summary>已有小刺，如何更新？</summary>
-<p>Android 0.4.2 起，未配对时在欢迎页点「检查更新」。已连接时点「更多 → 手机设置 → 检查更新」。选择「下载并安装」，由小刺下载和校验，最后在 Android 中确认更新。</p>
-<p>如果系统要求允许此来源，核对是小刺后再开启，返回即可继续安装。取消安装会保留原版，更新后可关闭此权限。</p>
-<p>旧版没有入口或检查失败？0.6.3 及更早版本可能找不到改名后的仓库。请在本页下载更高版本的正式包，打开 life-agent.apk，选择「更新」保留配对。若提示签名不同，请勿卸载，先核对原安装来源和待上传数据。</p>
-<p>iOS 0.2.2 起可在相同入口检查源码版本。请用原签名和应用标识从 Xcode 更新。<a href="https://github.com/{{repository}}/blob/main/docs/ios.md">查看 iOS 构建指南 ↗</a></p></details>
-<details><summary>校验安装包</summary><p>APK 文件 SHA-256　<a href="{{url}}.sha256">下载校验文件</a></p><code>{{sha}}</code><p>签名证书 SHA-256</p><code>{{cert}}</code></details>
-<details><summary>历史版本</summary><ul>{{history}}</ul><p><a href="https://github.com/{{repository}}/releases">查看全部发布记录 ↗</a></p></details>
-</main>
-<footer><span>小刺 Moki · 自托管 AI 工作平台</span><a href="https://github.com/{{repository}}/issues">反馈问题 ↗</a></footer>
-</body></html>
+  <a class="skip" href="#main">跳到正文</a>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m8 0h8"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  </svg>
+  <main>
+  <div class="sky">
+    <header class="wrap">
+      <a class="brand" href="./"><img src="xiaoci.svg" alt="" width="46" height="40">小刺 <b>Moki</b></a>
+      <nav aria-label="主导航">
+        <a href="#demo">演示</a>
+        <a href="#start">快速开始</a>
+        <a class="docs" href="https://github.com/{{repository}}/blob/main/docs/guide.md">指南</a>
+        <a class="github" href="https://github.com/{{repository}}">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="app" href="{{url}}" download><svg aria-hidden="true"><use href="#down"/></svg>下载 Android {{version}}</a>
+      </nav>
+    </header>
+    <div id="main" class="hero wrap">
+      <div class="intro">
+        <p class="eyebrow">自托管的个人 AI 工作台</p>
+        <h1>电脑上的 <span lang="en">Agent</span>，<br><em>手机上接着聊。</em></h1>
+        <p class="lead">把消息交给电脑上的 Codex 或 Claude&nbsp;Code。<br class="wide">用手机看进度、审批命令，也能接着追问。</p>
+        <div class="actions">
+          <a class="button primary" href="#start"><svg aria-hidden="true"><use href="#terminal"/></svg>在电脑上开始</a>
+          <a class="button watch" href="#demo"><svg aria-hidden="true"><use href="#play"/></svg>看演示</a>
+        </div>
+      </div>
+      <div class="devices">
+        <a class="desktop" href="desktop.webp" aria-label="放大电脑工作台示例">
+          <img src="desktop.webp" width="1740" height="1200" alt="电脑的「今天」页显示相册下载任务和待审批的测试命令">
+        </a>
+        <a class="phone" href="tour/approve.webp" aria-label="放大手机会话示例">
+          <img src="tour/approve.webp" width="750" height="1510" alt="手机上核对同一条命令，可以允许或拒绝">
+        </a>
+      </div>
+    </div>
+    <div class="valley" aria-hidden="true"><img class="pet" src="xiaoci.svg" alt=""></div>
+  </div>
+
+  <section class="tour wrap" id="demo" aria-labelledby="story">
+    <div class="story">
+      <p class="eyebrow">交互演示 · 示例数据</p>
+      <h2 id="story">从一条群消息到一次修复</h2>
+      <p class="note">点选步骤看截图，或<a href="moki-tour.mp4">看 26 秒视频</a>。演示不会执行命令或发送消息。</p>
+    </div>
+    <ol class="steps" aria-label="演示步骤">
+      <li><a href="tour/message.webp" aria-current="step">
+        <strong>看到问题</strong><span>群友问，“下载的照片都叫 <code>photo.jpg</code>，能保留原名吗？”</span>
+      </a></li>
+      <li><a href="tour/dispatch.webp">
+        <strong>派发任务</strong><span>带上最近 4 条消息，请 Codex 保留照片原名，补测试，先别提交。</span>
+      </a></li>
+      <li><a href="tour/approve.webp">
+        <strong>手机审批</strong><span>Codex 请求运行 <code>pnpm test download</code>。核对命令后，允许或拒绝。</span>
+      </a></li>
+      <li><a href="tour/result.webp">
+        <strong>核对结果</strong><span>允许后，3 项测试都通过了。改动还没提交。</span>
+      </a></li>
+      <li><a href="tour/follow.webp">
+        <strong>接着追问</strong><span>“如果两张照片同名呢？”在同一条会话里追问，Codex 还记得刚才的修改。</span>
+      </a></li>
+    </ol>
+    <div class="player">
+      <p class="current sr" role="status"></p>
+      <div class="transport" hidden>
+        <button type="button" class="previous" aria-label="上一步"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button type="button" class="toggle"><svg aria-hidden="true"><use href="#play"/></svg><span>播放演示</span></button>
+        <button type="button" class="next" aria-label="下一步"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+      <a class="screen" href="tour/message.webp">
+        <img width="750" height="1510" src="tour/message.webp" loading="lazy" alt="放大示例画面 · 看到问题">
+        <svg aria-hidden="true"><use href="#zoom"/></svg>
+        <span class="retry" hidden>截图加载失败，点此重试</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="setup" id="start" aria-labelledby="install">
+    <div class="wrap">
+      <p class="eyebrow">快速开始</p>
+      <h2 id="install">先在电脑上跑起来</h2>
+      <div class="paths">
+        <div>
+          <h3><svg aria-hidden="true"><use href="#terminal"/></svg>从源码启动</h3>
+          <p>准备 Git、Make、Go 1.26+、Node.js 22 和 pnpm 9。构建默认使用 Go 1.27.2。先确认 Codex 或 Claude Code 等工具已安装、登录，能在终端里对话。<a href="https://github.com/{{repository}}/blob/main/docs/knowledge/public-dependencies.md">安装入口</a></p>
+          <div class="command">
+            <pre><code>git clone https://github.com/{{repository}}.git
+cd {{directory}}
+make start</code></pre>
+            <button type="button" class="copy" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>复制</span></button>
+            <span class="sr" role="status"></span>
+          </div>
+          <p>看到 <code>listening</code> 后，在电脑上打开<a href="http://127.0.0.1:7788/#/new">新建会话</a>，选好工具，输入“概括这个项目的启动步骤，不要改文件”。</p>
+          <p>找不到工具时，点「管理工具」查看原因，安装或登录后<a href="https://github.com/{{repository}}/blob/main/docs/guide.md#发现和启用运行工具">重新检查</a>。首次默认选中刚克隆的仓库，也可以<a href="https://github.com/{{repository}}/blob/main/docs/guide.md#新建会话选择工作区">添加自己的项目</a>。</p>
+        </div>
+        <div id="download">
+          <h3><svg aria-hidden="true"><use href="#phone"/></svg>连接手机</h3>
+          <div class="installer">
+            <div>
+              <span class="version">Android {{version}} · 正式版</span>
+              <a class="download button primary" href="{{url}}" download><svg aria-hidden="true"><use href="#down"/></svg>下载 Android 安装包</a>
+              <p class="spec">Android 8.0+ · APK {{size}} MB · {{date}}</p>
+              <a href="https://github.com/{{repository}}/blob/main/docs/ios.md">iOS 16+ 源码安装 ↗</a>
+            </div>
+            <figure>
+              <img src="phone.png" width="148" height="148" loading="lazy" alt="用手机系统相机扫码打开本页">
+              <figcaption>扫码打开下载页</figcaption>
+            </figure>
+          </div>
+          <p>让手机和电脑连上同一局域网。电脑点「设备配对 → 生成配对码」，用 App 扫码。也可在手机上<a href="https://github.com/{{repository}}/blob/main/docs/pairing.md#发现可加入的-hub">找到这台电脑</a>，核对标记后点「连接」，输入 12 位配对码。最后在电脑输入手机显示的 8 位数字确认。请保持电脑在线。</p>
+          <p><a href="https://github.com/{{repository}}/blob/main/docs/pairing.md#查看状态和换网">出门前检查跨网连接</a> · <a href="https://github.com/{{repository}}/blob/main/docs/android.md#3-安装和首次设置">安装与权限</a></p>
+        </div>
+      </div>
+      <div class="questions">
+        <details id="privacy">
+          <summary>消息和会话会分享给谁？</summary>
+          <p>工作台运行在你的电脑上。把消息交给 Agent 时，选中的上下文会发给模型服务商。工具沿用电脑上的权限，可能访问项目外的文件。哪些操作会请求审批取决于工具和配置。</p>
+          <p>已授权的客户端默认可以查看这台电脑上其他目录的会话历史，支持直连的在线窗口还可继续操作。配对前请先核对<a href="https://github.com/{{repository}}/blob/main/docs/guide.md#外部会话">发现与控制范围</a>。</p>
+        </details>
+        <details id="update">
+          <summary>已有小刺，如何更新？</summary>
+          <p>小刺原名 Life Agent。Android 0.4.2 起，未配对时在欢迎页点「检查更新」。已连接时点「更多 → 手机设置 → 检查更新」。选择「下载并安装」，由小刺下载和校验，最后在 Android 中确认更新。</p>
+          <p>如果系统要求允许此来源，核对是小刺后再开启，返回即可继续安装。取消安装会保留原版，更新后可关闭此权限。</p>
+          <p>旧版没有入口或检查失败？0.6.3 及更早版本可能找不到改名后的仓库。请下载更高版本的<a href="{{url}}">正式包</a>，打开 <code>life-agent.apk</code>，选择「更新」保留配对。若提示签名不同，请勿卸载，先核对原安装来源和待上传数据。</p>
+          <p>iOS 0.2.2 起可在相同入口检查源码版本。请用原签名和应用标识从 Xcode 更新。<a href="https://github.com/{{repository}}/blob/main/docs/ios.md#检查更新">iOS 更新指南 ↗</a></p>
+          <p><a href="https://github.com/{{repository}}/blob/main/docs/guide.md#更新工作台">电脑工作台更新与恢复 ↗</a></p>
+        </details>
+        <details id="verify">
+          <summary>校验安装包</summary>
+          <p>APK 文件 SHA-256 · <a href="{{url}}.sha256">下载校验文件</a></p><code>{{sha}}</code>
+          <p>签名证书 SHA-256</p><code>{{cert}}</code>
+        </details>
+        <details id="versions">
+          <summary>历史版本</summary>
+          <ul>{{history}}</ul>
+          <p><a href="https://github.com/{{repository}}/releases">查看全部发布记录 ↗</a></p>
+        </details>
+      </div>
+    </div>
+  </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="./"><img src="xiaoci.svg" width="36" height="32" alt="">小刺 <b>Moki</b></a>
+    <nav aria-label="更多链接">
+      <a href="https://github.com/{{repository}}/blob/main/docs/guide.md">使用指南</a>
+      <a href="https://github.com/{{repository}}/blob/main/README.en.md" lang="en">English</a>
+      <a href="https://github.com/{{repository}}/issues">反馈问题 ↗</a>
+      <a class="github" href="https://github.com/{{repository}}">GitHub ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

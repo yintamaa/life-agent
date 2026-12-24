@@ -12,6 +12,11 @@ from downloads import catalogue
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "yintamaa/moki-xiaoci"
 RELEASE_SOURCES = {REPO, "yintamaa/life-agent"}
+ASSETS = (
+    "xiaoci.svg", "home.css", "home.js", "valley.png", "desktop.webp",
+    "tour/message.webp", "tour/dispatch.webp", "tour/approve.webp",
+    "tour/result.webp", "tour/follow.webp", "preview.png", "moki-tour.mp4",
+)
 
 
 def fetch(url, limit):
@@ -41,14 +46,17 @@ def build(out, releases_file=None, repository=REPO):
         f'<li><a href="{r.url}">Android {r.version} ↓</a><time>{r.date}</time>'
         f'<a href="{r.url}.sha256">SHA-256</a></li>' for r in releases[1:])
     page = (ROOT / "site/index.html").read_text()
-    for name, value in dict(repository=repository, version=latest.version, date=latest.date, url=latest.url,
+    for name, value in dict(repository=repository, directory=repository.split("/")[-1],
+                            version=latest.version, date=latest.date, url=latest.url,
                             size=f"{latest.size / 1_000_000:.2f}", sha=latest.sha256, cert=cert).items():
         page = page.replace("{{"+name+"}}", html.escape(value))
     page = page.replace("{{history}}", history)
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(page)
     shutil.copyfile(ROOT / "docs/assets/android-download-qr.png", out / "phone.png")
-    shutil.copyfile(ROOT / "site/xiaoci.svg", out / "xiaoci.svg")
+    for asset in ASSETS:
+        (out / asset).parent.mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / "site" / asset, out / asset)
 
 
 if __name__ == "__main__":
