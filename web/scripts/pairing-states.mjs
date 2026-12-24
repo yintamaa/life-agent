@@ -6,7 +6,7 @@ export async function checkPairingStates(context, origin, original) {
   const page = await context.newPage();
   const preset = "https://relay.example.org";
   const share = "life-agent:pair:3:MiXeD-fIXtuRe";
-  const network = { ...original.Network, Interfaces: [], Host: "", Tailscale: "" };
+  const network = { ...original.Network, TailBeacon:"", TailVisible:false, Interfaces: [], Host: "", Tailscale: "" };
   const state = { ...original, Network: network, DefaultRelay: "", Address: "", Managed: false };
   const posts = [];
   const wait = text => page.getByText(text, {exact: false}).first().waitFor();
@@ -36,13 +36,6 @@ export async function checkPairingStates(context, origin, original) {
           connection(false);
           break;
         case "check": connection(true); break;
-        case "show-tail":
-          if (!network.TailAvailable) return route.fulfill({status:400, body:"Tailscale unavailable"});
-          Object.assign(network, {TailVisible:true, TailBeacon:"ABCDEF"});
-          break;
-        case "hide-tail":
-          Object.assign(network, {TailVisible:false, TailBeacon:""});
-          break;
         case "invite":
           Object.assign(network, {RelayOnly:true, Ready:false, Code:"012345678", Share:share,
             Until:new Date(Date.now() + 90000).toISOString()});
@@ -142,23 +135,12 @@ export async function checkPairingStates(context, origin, original) {
     await wait("这台 Hub 还没有配对手机");
     assert(await page.locator("#generate").evaluate(e => e === document.activeElement));
     assert.deepEqual(posts, [{Op:"check"}]);
-    assert(await page.locator("#tailVisibility").isHidden());
-    network.TailAvailable = true;
-    await wait("在同账号 Tailscale 设备上持续显示");
-    await click("keepTail");
+    assert.equal(await page.locator("#keepTail,#tailOption").count(), 0);
+    Object.assign(network, {TailAvailable:true, TailVisible:true, TailBeacon:"ABCDEF"});
     await wait("Tailscale · 小刺 ABCDEF");
-    assert.deepEqual(posts.pop(), {Op:"show-tail", Address:network.Tailscale});
-    assert(await page.locator("#keepTail").isChecked());
-    assert(await page.locator("#tailOption").isHidden());
+    assert.deepEqual(posts, [{Op:"check"}]);
     assert(!network.Code);
-    network.TailAvailable = false;
-    network.TailBeacon = "";
-    await wait("已暂停");
-    await click("keepTail");
-    await wait("已停止在 Tailscale 上显示");
-    assert.deepEqual(posts.pop(), {Op:"hide-tail"});
-    assert(!(await page.locator("#keepTail").isChecked()));
-    assert(!network.Code);
+    Object.assign(network, {TailAvailable:false, TailVisible:false, TailBeacon:""});
     const phone = {ID:"phone", Mobile:true, Path:"lan", Name:"Phone", Verified:["lan"]};
     state.Peers = [phone];
     state.Auto = true;

@@ -21,7 +21,7 @@
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对热点用量、独立测试目录重复取包、清理后重下和应用商店续传，明细仅留本机 |
 | TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-162.md) | Hub c7b59c1、Android 0.6.5 覆盖升级与 iOS 0.4.3 模拟器断线恢复已验。独立窗口仍只读，无手机配对，待真机跨网核对 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
-| TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-160.md) | 已上线按名称选择、备注和同账号 Tailscale 个人设备免输码申请，Android 0.6.6 正式升级通过。实机停在本人确认，远端原版更新受外置盘权限限制，两种手机仍缺真实跨网确认 |
+| TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-160.md) | 已上线按名称选择、备注和同账号 Tailscale 个人设备免输码申请，Android 0.6.6 正式升级通过。实机停在本人确认，远端原版更新受外置盘权限限制，两种手机仍缺真实跨网确认 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 已在主内容区打开，正式服务 DOM 与三端 CI 通过，保留 Chrome 实屏核对项 |
 | TASK-157 | 手机会话列表让出首屏空间，沿用原工作台动态样式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-157.md) | 本机页面已生效。360 × 680 多项目样例首屏 3 条增至 5 条，Android、iOS 模拟器通过，待真机复验 |
 | TASK-156 | 小刺品牌区与会话图片预览 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-156.md) | 保留现有形象与首页，先改品牌区，再解决图片只显示路径的问题 |

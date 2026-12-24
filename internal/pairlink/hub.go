@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -136,14 +135,6 @@ func (h *Hub) act(a Action) error {
 		}
 		verified = q.binding
 	}
-	var account uint64
-	if a.Op == "show-tail" {
-		// Never run the system client while holding the Hub lock.
-		ip, err := netip.ParseAddr(a.Address)
-		if err == nil {
-			account, _ = tailAudience(h.ctx, ip, 0)
-		}
-	}
 	h.Lock()
 	defer h.Unlock()
 	if h.updating {
@@ -160,7 +151,6 @@ func (h *Hub) act(a Action) error {
 		if err := h.invite(a.Address, !a.Single); err != nil {
 			return err
 		}
-		h.lan.shareTail = a.Discover && !h.data.Hidden && h.data.TailAccount == 0 && a.Address == h.lan.tail
 		h.syncDiscovery()
 		return nil
 	case "display":
@@ -173,25 +163,10 @@ func (h *Hub) act(a Action) error {
 		}
 		h.syncDiscovery()
 		return nil
-	case "show-nearby", "hide-nearby", "show-tail", "hide-tail":
-		switch a.Op {
-		case "show-tail":
-			if next.Hidden || !h.tailAvailable() || a.Address != h.lan.tail || account == 0 {
-				return errors.New("请先显示本机，确认个人 Tailscale 账号和直连可用后重试")
-			}
-			next.TailAccount = account
-		case "hide-tail":
-			next.TailAccount = 0
-		case "hide-nearby":
-			next.Hidden, next.TailAccount = true, 0
-		case "show-nearby":
-			next.Hidden = false
-		}
+	case "show-nearby", "hide-nearby":
+		next.Hidden = a.Op == "hide-nearby"
 		if err := h.save(next); err != nil {
 			return err
-		}
-		if a.Op != "show-nearby" {
-			h.lan.shareTail = false
 		}
 		h.syncDiscovery()
 		return nil

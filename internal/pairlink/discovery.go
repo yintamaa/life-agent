@@ -33,7 +33,7 @@ func (h *Hub) hide() {
 }
 
 // Called under the Hub lock. Never open a listener or change network policy
-// to advertise. VPN hints require a saved opt-in or a current invitation.
+// to advertise. Only verified personal accounts receive VPN hints.
 func (h *Hub) clearPersonalRequests() {
 	for key, q := range h.pending {
 		if q.Personal != "" {
@@ -50,13 +50,11 @@ func (h *Hub) syncDiscovery() {
 	routes := h.routes()
 	h.advertise(&h.lan.beacon, routes.LAN, pairing.LAN, 0)
 	tail := ""
-	temporary := h.lan.shareTail && h.validInvite(h.lan.code) && !h.relayOnly() &&
-		listenerHost(h.lan.listener) == h.lan.tail
-	if h.tailAvailable() && (h.data.TailAccount != 0 || temporary) {
+	if h.tailAvailable() && h.lan.tailAccount != 0 {
 		tail = routes.Tailscale
 	}
 	before := h.lan.tailBeacon
-	h.advertise(&h.lan.tailBeacon, tail, pairing.Tailscale, h.data.TailAccount)
+	h.advertise(&h.lan.tailBeacon, tail, pairing.Tailscale, h.lan.tailAccount)
 	if before != h.lan.tailBeacon {
 		h.clearPersonalRequests()
 	}
@@ -67,13 +65,8 @@ func (h *Hub) tailAvailable() bool {
 }
 
 func (h *Hub) advertise(slot **publication, address string, path pairing.Path, account uint64) {
-	var id string
-	if d := *slot; d != nil && d.address == address && d.display == h.data.Display && !d.failed {
-		if d.account == account {
-			return
-		}
-		// Upgrading a temporary hint must not invalidate the selected row.
-		id = d.id
+	if d := *slot; d != nil && d.address == address && d.display == h.data.Display && d.account == account && !d.failed {
+		return
 	}
 	stopPublication(slot)
 	if address == "" || pairing.PrivatePath(address) != path {
@@ -81,9 +74,7 @@ func (h *Hub) advertise(slot **publication, address string, path pairing.Path, a
 	}
 	ap, _ := netip.ParseAddrPort(strings.TrimPrefix(address, "https://"))
 	ctx, cancel := context.WithCancel(h.ctx)
-	if id == "" {
-		id = pairing.NewBeacon()
-	}
+	id := pairing.NewBeacon()
 	pin := h.lan.pin
 	d := &publication{id: id, cancel: cancel, address: address, account: account, display: h.data.Display}
 	*slot = d
@@ -135,15 +126,11 @@ func advertiseTail(ctx context.Context, id string, ap netip.AddrPort, account ui
 				return net.ErrClosed
 			}
 			peers = targets
-			// Only persistent opt-in publishes a pinned personal route.
-			// A temporary invitation stays compatible with the code flow.
-			if account != 0 {
-				label := display
-				if label == "" {
-					label = pairing.TailscaleName(raw, ap.Addr(), account)
-				}
-				details = []byte(n.PersonalDatagram(pin, label))
+			label := display
+			if label == "" {
+				label = pairing.TailscaleName(raw, ap.Addr(), account)
 			}
+			details = []byte(n.PersonalDatagram(pin, label))
 		}
 		for _, ip := range peers {
 			if ctx.Err() != nil {

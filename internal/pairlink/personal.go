@@ -79,7 +79,7 @@ func (b personalBinding) valid(ctx context.Context, lookup personalLookup) bool 
 func (h *Hub) personalVisible(b personalBinding) bool {
 	d := h.lan.tailBeacon
 	return !h.updating && !h.data.Hidden && h.tailAvailable() && d != nil && !d.failed &&
-		d.account != 0 && d.account == h.data.TailAccount && d.account == b.device.Account &&
+		d.account != 0 && d.account == h.lan.tailAccount && d.account == b.device.Account &&
 		pairing.BeaconLabel(b.beacon) != "" && d.id == b.beacon &&
 		d.address == "https://"+b.local.String() && pairing.IPPath(b.remote.Addr().String()) == pairing.Tailscale
 }
@@ -89,7 +89,7 @@ func (h *Hub) personalVisible(b personalBinding) bool {
 func (h *Hub) personalSource(ctx context.Context, id string, local, remote netip.AddrPort) (personalBinding, error) {
 	b := personalBinding{local: local, remote: remote, beacon: id}
 	h.Lock()
-	b.device.Account = h.data.TailAccount
+	b.device.Account = h.lan.tailAccount
 	h.prune()
 	if !h.personalVisible(b) || time.Since(h.last) < time.Second || len(h.pending) >= 10 {
 		h.Unlock()

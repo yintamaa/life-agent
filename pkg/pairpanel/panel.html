@@ -43,7 +43,7 @@
       <p data-en="Use the same LAN or connect both computers to Tailscale. Choose a Hub. Verified devices on your Tailscale account can request pairing without a code.">两台电脑接入同一局域网或连上 Tailscale。选中要连接的电脑。同账号的个人设备验证通过后可以免输码配对。</p>
       <div class="row"><h3 data-en="Available Hubs">可加入的 Hub</h3><button type="button" id="rescan" data-en="Refresh">刷新</button></div>
       <div id="found" aria-live="polite"></div>
-      <small id="findTailHelp" hidden data-en="Missing a Tailscale Hub? On that computer, open Pair devices and enable ongoing visibility for your account, or create a temporary Tailscale code.">找不到 Tailscale 上的电脑？在对方「设备配对」里开启同账号持续显示，或选 Tailscale 生成临时配对码。</small>
+      <small id="findTailHelp" hidden data-en="Check that both devices use the same Tailscale account and the other computer allows discovery.">找不到电脑？请确认两端使用同一 Tailscale 账号，且对方已启用直连、未隐藏本机。</small>
       <small data-en="Only changes where this node receives tasks. The current workspace stays open. You can also enter a code or paste an invitation.">只切换这台电脑接任务的来源，当前网页仍看本机数据。也可输码或粘贴邀请。</small>
       <div class="row" id="selection" hidden>
         <b id="selectedHub" role="status"></b>
@@ -79,8 +79,6 @@
           </form>
           <small id="displayHelp" data-en="Shown to nearby devices on the LAN and your Tailscale account. Leave blank to hide the system name on LAN.">附近的局域网设备和你的 Tailscale 设备都能看到。留空时不在局域网公开系统名称。</small>
         </details>
-        <label id="tailVisibility" class="grant" hidden data-en="Keep this Hub visible to devices on my Tailscale account"><input type="checkbox" id="keepTail" aria-describedby="tailVisibilityHint">在同账号 Tailscale 设备上持续显示</label>
-        <small id="tailVisibilityHint" hidden></small>
       </div>
       <div id="before">
         <div class="choice">
@@ -93,7 +91,7 @@
             <p id="directHint">连到同一 Wi-Fi 或 Tailscale，扫码后回到这里确认。</p>
             <label class="grant" id="autoLabel" data-en="Enable LAN for Wi-Fi and Tailscale for remote access"><input type="checkbox" id="auto" checked>同一 Wi-Fi 用局域网，离开后可用 Tailscale</label>
           </div>
-          <label class="grant" hidden id="tailOption" data-en="Show on my Tailscale devices while this code is valid"><input type="checkbox" id="shareTail">配对码有效期内在同账号 Tailscale 设备上显示</label>
+
           <div id="crossIntro" hidden>
             <div class="meta"><b id="crossState" role="status"></b><span id="origin"></span></div>
             <p id="crossHint"></p>
