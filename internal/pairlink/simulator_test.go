@@ -137,7 +137,7 @@ func TestPhoneSimulator(t *testing.T) {
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
 	var progressed, imageFailed, interruptedStream atomic.Bool
-	var restarts atomic.Uint32
+	var restarts, slowLoads atomic.Uint32
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	var opened atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
@@ -208,12 +208,27 @@ func TestPhoneSimulator(t *testing.T) {
 			// The signed APK checks relaunch immediately after writing a
 			// draft, without editing a memory. Allow the first document.
 			if undos.Load() > 0 || (signedAndroid && opened.Swap(true)) {
-				attempt := restarts.Add(1)
+				// Reloading the first iOS scenario must not consume the next
+				// launch's failure. Keep the separate Android sequence intact.
+				var attempt uint32
+				if platform == "ios" {
+					switch r.URL.Query().Get("simulator_case") {
+					case "slow":
+						if slowLoads.Add(1) == 1 {
+							attempt = 1
+						}
+					case "failure":
+						attempt = restarts.Add(1) + 1
+					}
+				} else {
+					attempt = restarts.Add(1)
+				}
+				fmt.Println("Simulator document scenario", attempt)
 				delay := 15 * time.Second
 				if attempt == 2 {
 					delay = 2 * time.Second
 				}
-				if attempt <= 3 {
+				if attempt > 0 && attempt <= 3 {
 					select {
 					case <-time.After(delay):
 					case <-r.Context().Done():

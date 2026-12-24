@@ -13,6 +13,21 @@ permissions:
   contents: read
 
 jobs:
+  mobile-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      reuse: ${{ steps.scope.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        if: github.event_name == 'push'
+        run: python3 -I scripts/ci/mobile_scope.py
+
   delivery:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -24,6 +39,7 @@ jobs:
           persist-credentials: false
       - name: Check completion records
         run: |
+          python3 -m unittest discover -s scripts/ci
           python3 scripts/test-task-delivery.py
           python3 scripts/check-task-history.py --delivery-only
       - name: Check product goal gates
@@ -67,6 +83,8 @@ jobs:
       - run: node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs
 
   android:
+    needs: mobile-scope
+    if: needs.mobile-scope.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -160,7 +178,8 @@ jobs:
           sh scripts/mobile-test.sh android
 
   ios:
-    if: github.event_name != 'workflow_dispatch'
+    needs: mobile-scope
+    if: github.event_name != 'workflow_dispatch' && needs.mobile-scope.outputs.reuse != 'true'
     # A second attempt can use the Intel pool when the hosted arm64 job
     # was never assigned. The original pool is available again on attempt 3.
     runs-on: ${{ github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
@@ -189,3 +208,10 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/unsigned-build" CODE_SIGNING_ALLOWED=NO build
           test -x "$RUNNER_TEMP/unsigned-build/Build/Products/Release-iphoneos/LifeAgent.app/LifeAgent"
       - run: sh scripts/mobile-test.sh ios
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore

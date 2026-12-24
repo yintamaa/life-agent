@@ -347,6 +347,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.buttons["立即检测"].waitForExistence(timeout: 10))
         app.buttons["立即检测"].tap()
         app.terminate()
+        app.launchEnvironment["LIFEAGENT_DOCUMENT_CASE"] = "slow"
         app.launch()
         let switchHub = app.buttons["切换 Hub"]
         XCTAssertTrue(switchHub.waitForExistence(timeout: 15), app.debugDescription)
@@ -371,6 +372,7 @@ final class PairingTests: XCTestCase {
         let englishDraft = web.textViews["First message"].firstMatch
         XCTAssertEqual(englishDraft.value as? String, "draft137")
         app.terminate()
+        app.launchEnvironment["LIFEAGENT_DOCUMENT_CASE"] = "failure"
         app.launch()
         let retry = app.buttons["重试"]
         XCTAssertTrue(retry.waitForExistence(timeout: 15), app.debugDescription)

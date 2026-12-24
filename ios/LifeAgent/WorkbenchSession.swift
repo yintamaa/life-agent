@@ -267,7 +267,15 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
             return
         }
         let id = ObjectIdentifier(urlSchemeTask)
-        let path = parts.percentEncodedPath + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
+        var requestPath = parts.percentEncodedPath + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
+        #if MOBILE_INTEGRATION && targetEnvironment(simulator)
+        if requestPath == "/", ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1",
+           let scenario = ProcessInfo.processInfo.environment["LIFEAGENT_DOCUMENT_CASE"],
+           ["slow", "failure"].contains(scenario) {
+            requestPath += "?simulator_case=" + scenario
+        }
+        #endif
+        let path = requestPath
         loads[id] = Task { [weak self, client] in
             defer { self?.loads[id] = nil }
             do {

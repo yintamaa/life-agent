@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-174 | 缩短交付检查与 iOS 启动恢复 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-174.md) | 纯记录复用，模拟器分阶段验证 |
 | TASK-173 | 历史会话的单轮耗时与优化顺序 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-173.md) | [排查方法](../docs/knowledge/task-latency.md)。核对首轮、追问、主机睡眠、上游重连和交付检查，逐轮报告仅留本机，未改产品 |
 | TASK-172 | 拉取远端主线并部署本机小刺 | completed | P0 | agent | 2026-12-24 | [context](context/TASK-172.md) | Hub、常驻 Node、执行器及页面 5bbe1e5 均已上线，原 33 条任务的会话关联及两份配对文件已核对 |
 | TASK-171 | Claude Code 项目工作流与小刺现状对照 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-171.md) | [12 条做法和使用示例](../docs/knowledge/project-workflow.md)。核对在用 Hub、两版源码和隔离复验，区分可用、未配置及未实现的部分 |
