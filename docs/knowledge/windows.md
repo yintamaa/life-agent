@@ -8,6 +8,21 @@
 
 保留同一份 Web 和 Hub 协议。让应用决定「谁有权操作、何时切换、失败后怎么恢复」，由小型 Go 包负责本机操作。只在一个调用点出现的 Windows 特有逻辑，例如把监听套接字交给新 Hub，留在负责该功能的包中。以后扩展平台时，先为下表接口增加对应系统的实现和原生测试。
 
+## 三个电脑系统各做什么
+
+下表描述代码路径。每次验证的系统、版本与未通过项目见[任务记录](../../tasks/context/TASK-175.md)。
+
+| 场景 | macOS | Linux | Windows x64 |
+| --- | --- | --- | --- |
+| 打开本机工作台 | Start.command 和系统 open | start.sh 和 xdg-open，缺桌面时手动访问 | Start.cmd 和 ShellExecute，浏览器未打开时看启动窗口 |
+| 登记可信项目 | 系统对话框或手填 | 手填 | Windows 文件夹选择器或手填盘符路径 |
+| 启动执行器 | Unix 可执行文件、管道和进程组 | 同 macOS 的 Unix 实现 | .exe 或受支持的启动器，按句柄交接管道 |
+| 识别原窗口 | 进程与文件持有者、套接字对端 | 共享 Unix 逻辑，使用 Linux 的对端查询 | 按已登记的 PID、文件与本机套接字核对，不可确认时保留限制 |
+| 手机接入 | 共享配对服务与工作台 | 共享配对服务与工作台 | 相同协议，需在真实网络核对系统防火墙及设备发现 |
+| 本机专有能力 | iMessage 数据、旧版本机迁移 | 不提供 Mac 本地数据入口 | 不提供 Mac 本地数据入口 |
+
+浏览器按使用者的键盘显示快捷键，访问的电脑可以是另一个系统。文件夹选择权由运行 Hub 的电脑确认。历史查看说明同时提供 PowerShell 和 Unix 命令，切换说明不会更改运行位置、工具或权限。
+
 ## 代码入口
 
 | 入口和最短调用 | 共用逻辑 | 平台差异及宿主职责 |
@@ -23,6 +38,13 @@
 Windows 系统接口使用 go.mod 中原有的 `golang.org/x/sys` 模块。桌面包无需额外数据库、服务或 WSL。官方工具按需安装，验证用的工具、样本和辅助脚本不进入压缩包。
 
 Windows 上，Claude Code [命令钩子](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form)使用 `agent.ClaudeHookSettings` 分开传递可执行文件和参数，避免依赖默认的 Bash 或 PowerShell。工作台任务的 PreToolUse 钩子使用 `onFailure=block`，外部会话的 PermissionRequest 保留原生提示。PowerShell 不套用 Bash 的免批前缀。
+
+## 哪些地方仍然分开
+
+- 两套更新器共享快照、锁和管道。Hub 要维持监听端口，Node 要保留排队任务和审批，切换条件与退役时间不同。两个状态机各自保留，回归时同时跑真实进程交接。
+- ZIP 的模板与工作流样本都从 Git 读取，解压验收共用一个脚本。Unix 和 Windows 仍各自组装启动器，Windows 还要处理 CRLF、UTF-8 文件与摘要。新增打包文件时，同步核对 [Unix 打包](../../scripts/local-bundle.sh)、[Windows 打包](../../scripts/windows/bundle.py) 和[解压白名单](../../scripts/test-local-bundle.py)。
+- 操作系统提供的能力不代表第三方工具也提供对应接口。插件按 `windows-amd64` 等平台标识选择可执行文件。仅提供 Unix 命令的插件、依赖 `sh` 的自定义命令仍需单独适配。新增 CLI 应沿用启动、授权和验证入口，逐项补[工具接入表](agent-coverage.md)。
+- 部分历史测试仍依赖 Unix shell、符号链接和固定路径。Windows 验证脚本选择可在该平台运行的测试，不能据此宣称整库测试原生通过。优先把仍需跨端复用的子进程样例改为真实测试二进制或 CLI 专项测试。
 
 ## 还缺哪些验证
 

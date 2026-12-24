@@ -104,7 +104,7 @@ def check(tmp, env):
           "./internal/node/agyterminal", "./internal/work", "-run",
           "TestPhoneHandlerPrivileges|TestPhoneReasoningRequiresManagement|TestPhoneConnect|"
           "TestWorkspaceRegistrationIsLocal|TestWindowsOwners|TestWindowsPeer|"
-          "TestWindowsChildListeners|TestDesktopSupervisor|TestT3|TestAgentEntryParity|TestHookFailsClosed|TestClaudeHookPaths|TestActivity$"))
+          "TestWindowsChildListeners|TestDesktopSupervisor|TestDesktopRecoveryCommands|TestT3|TestAgentEntryParity|TestHookFailsClosed|TestClaudeHookPaths|TestActivity$"))
     stage("launchers", lambda: run(*GO, "./pkg/toolcmd", "./pkg/desktop", "./pkg/agent",
           "./pkg/firststart", "./pkg/traediag", "./pkg/approval", "-run",
           "TestWindowsPublicLauncher|TestWindowsTraeHints|TestWindowsArguments|TestLocalActions|"

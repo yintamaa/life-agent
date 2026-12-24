@@ -92,6 +92,9 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
     try { await navigator.clipboard.writeText(text); setCopied(tr("已复制")); }
     catch { setCopied(tr("请手动选择并复制上方内容")); }
   };
+  // The viewer may be on a phone or a different machine. Both sets of
+  // commands remain available regardless of the initial expanded section.
+  const windows = typeof navigator !== "undefined" && /^Win/.test(navigator.platform);
   const command = tr("./bin/lifeagent -open -agent codex -project \"/项目根目录\"");
   return <section className="setup-check" aria-label={tr("使用指南")}>
     {!current ? <>
@@ -127,15 +130,16 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
             <p>{tr("先在电脑上选一个项目，AI 才知道要处理哪些文件。")}</p>
             <p>{tr("使用 Windows 解压包时，请在运行小刺的电脑上打开工作台，点「添加工作区」。找不到入口时，先检查启动窗口里的本机地址。")}</p>
             <a href={links.guide} target="_blank" rel="noreferrer">{tr("查看电脑设置步骤 ↗")}</a>
-            <h3>{tr("用新版 Mac 测试包？")}</h3>
-            <ol><li>{tr("在 Mac 上安装并登录一个 AI 工具，例如")} <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">{tr("Codex 命令行版")}</a>。</li>
-              <li>{tr("打开解压后的文件夹，双击")} <strong>连接项目.command</strong>。</li>
-              <li>{tr("选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。")}</li></ol>
-            <p>{tr("浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。")}</p>
-            <details><summary>{tr("找不到「连接项目.command」？")}</summary>
-              <p>{tr("旧包需要更新。使用最新版源码时，在小刺源码根目录打开终端，把下面的路径换成你的项目路径后运行。")}</p>
-              <code>{command}</code><button onClick={() => copy(command)}>{tr("复制命令")}</button>
-              <p>{tr("此方法适用于未改过默认配置的工作台。")}</p>
+            <details><summary>{tr("用新版 Mac 测试包？")}</summary>
+              <ol><li>{tr("在 Mac 上安装并登录一个 AI 工具，例如")} <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer">{tr("Codex 命令行版")}</a>。</li>
+                <li>{tr("打开解压后的文件夹，双击")} <strong>连接项目.command</strong>。</li>
+                <li>{tr("选刚才登录的工具，再选允许它访问的项目文件夹。需要是已有提交的 Git 项目。")}</li></ol>
+              <p>{tr("浏览器会另开一个工作台。去新窗口点「新建会话」。原来的消息和待办仍留在这里。")}</p>
+              <details><summary>{tr("找不到「连接项目.command」？")}</summary>
+                <p>{tr("旧包需要更新。使用最新版源码时，在小刺源码根目录打开终端，把下面的路径换成你的项目路径后运行。")}</p>
+                <code>{command}</code><button onClick={() => copy(command)}>{tr("复制命令")}</button>
+                <p>{tr("此方法适用于未改过默认配置的工作台。")}</p>
+              </details>
             </details>
           </> : <>
             <p role="status">{{offline:tr("电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。"),runtime:tr("工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。")}[agent.state]}</p>
@@ -150,15 +154,21 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
         <a className="setup-primary" href={links.channels}>{tr("渠道管理")} <ArrowRight size={16}/></a>
       </>}
       {selected === "history" && <>
-      <p>{tr("只想查看已有对话？在保存历史的电脑上，从项目根目录运行以下命令。历史不会上传到 Hub，也不能在这里接管对话。")}</p>
-      <p>{tr("在 Windows 上，请在解压目录打开 PowerShell，把命令中的")} <code>./bin/lifeagent</code> {tr("换成")} <code>.\bin\lifeagent.exe</code>{tr("，并使用本机的完整路径。")}</p>
+      <p>{tr("只想查看已有对话？在保存历史的电脑上，从小刺的解压目录或源码根目录运行命令。历史不会上传到 Hub，也不能在这里接管对话。")}</p>
       <p><strong>T3 Code</strong> {tr("· 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。")}</p>
-      <code>{tr("./bin/lifeagent t3 --project \"/项目根目录\"")}</code>
       <p>{tr("在命令末尾加")} <code>{tr("--thread 线程ID")}</code> {tr("查看最近消息。")}</p>
       <p><strong>TRAE CLI</strong> {tr("· 先检查安装。编辑器启动器和独立 CLI 是两种工具。")}</p>
-      <code>./bin/lifeagent trae doctor</code>
       <p>{tr("安装 Python 3.11+ 后，可试读本机离线副本。把")} <code>list</code> {tr("换为")} <code>{tr("show 会话ID")}</code> {tr("查看详情。")}</p>
-      <code>{tr("./bin/lifeagent trae --root \"/离线副本目录\" list")}</code>
+      <details open={windows}><summary>Windows · PowerShell</summary>
+        <code>{tr(".\\bin\\lifeagent.exe t3 --project \"$HOME\\项目根目录\"")}</code>
+        <code>.\bin\lifeagent.exe trae doctor</code>
+        <code>{tr(".\\bin\\lifeagent.exe trae --root \"$HOME\\离线副本目录\" list")}</code>
+      </details>
+      <details open={!windows}><summary>macOS / Linux</summary>
+        <code>{tr("./bin/lifeagent t3 --project \"/项目根目录\"")}</code>
+        <code>./bin/lifeagent trae doctor</code>
+        <code>{tr("./bin/lifeagent trae --root \"/离线副本目录\" list")}</code>
+      </details>
       </>}
       {selected === "phone" && <>
         <p>{tr("手机会自动尝试局域网、Tailscale 和已配置的公网中继。")}</p>

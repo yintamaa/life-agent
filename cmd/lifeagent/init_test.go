@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/yintamaa/life-agent/internal/config"
@@ -265,5 +267,29 @@ func TestSourceProjectOverrideSkipsLauncherTools(t *testing.T) {
 	ws := c.Node.Workspaces[0]
 	if err != nil || ws.Path != want || ws.LocalTools["codex"] != "" {
 		t.Fatalf("project override trusted a launcher tool or used the wrong checkout: %v", err)
+	}
+}
+
+func TestDesktopRecoveryCommands(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const existing = "listen: 127.0.0.1:7788\n"
+	if err := os.WriteFile("config.yaml", []byte(existing), 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := "./bin/lifeagent -open"
+	if runtime.GOOS == "windows" {
+		want = `.\bin\lifeagent.exe -open`
+	}
+	for _, err := range []error{
+		prepare("codex", "."),
+		prepare("", "."),
+		listenError(syscall.EADDRINUSE, "127.0.0.1:7788", "example.yaml", true),
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatal(err)
+		}
+	}
+	if b, err := os.ReadFile("config.yaml"); err != nil || string(b) != existing {
+		t.Fatal("existing config changed", err)
 	}
 }

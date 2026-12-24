@@ -217,7 +217,7 @@ func listenError(err error, address, cfgPath string, projectMode bool) error {
 	advice := "若确认是自己的原工作台，请等任务结束后在原终端按 Ctrl+C 停止，再重试。若是其他程序或来源不明，不要停止它，也不要改默认 config.yaml。"
 	if projectMode {
 		// profilePath generates this relative path from a fixed prefix and hex digits.
-		advice += fmt.Sprintf("确认该项目工作台未运行，核对独立配置 %s 的项目和工具。只修改该文件的 listen，保留 127.0.0.1 并换用空闲端口（例如 127.0.0.1:7790），之后用 ./bin/lifeagent -open -config %s 启动。", cfgPath, cfgPath)
+		advice += fmt.Sprintf("确认该项目工作台未运行，核对独立配置 %s 的项目和工具。只修改该文件的 listen，保留 127.0.0.1 并换用空闲端口（例如 127.0.0.1:7790），之后用 %s -open -config %s 启动。", cfgPath, desktopCLI(), cfgPath)
 	} else {
 		advice += "若使用独立配置，请先确认同一工作台未运行，核对项目和工具后只调整独立配置的 listen 端口，再用 -config 指定该文件启动。"
 	}

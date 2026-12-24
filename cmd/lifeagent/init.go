@@ -7,12 +7,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/yintamaa/life-agent/internal/config"
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/firststart"
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
+
+// Recovery instructions are relative to the same package as config.yaml.
+func desktopCLI() string {
+	if runtime.GOOS == "windows" {
+		return `.\bin\lifeagent.exe`
+	}
+	return "./bin/lifeagent"
+}
 
 func initLocal(args []string) {
 	fs := flag.NewFlagSet("lifeagent init", flag.ExitOnError)
@@ -42,14 +51,14 @@ func prepareLocal(toolName, project, model string, source bool) error {
 	const target = "config.yaml"
 	if _, err := os.Lstat(target); err == nil {
 		if toolName == "" && project != "" {
-			return errors.New("已有 config.yaml，未更改工作区。请用 make start 启动已配置的项目")
+			return fmt.Errorf("已有 config.yaml，未更改工作区。请用 %s -open -config config.yaml 启动已配置的项目", desktopCLI())
 		}
 		if toolName != "" {
 			tool, err := firststart.Select(toolName)
 			if err != nil {
 				return err
 			}
-			return fmt.Errorf("已有 config.yaml，未更改。使用默认配置时可用 ./bin/lifeagent -open -agent %s -project \"可信 Git 根目录\" 打开独立项目工作台。自定义配置请看设置 → 配置说明", tool.Command)
+			return fmt.Errorf("已有 config.yaml，未更改。使用默认配置时可用 %s -open -agent %s -project \"可信 Git 根目录\" 打开独立项目工作台。自定义配置请看设置 → 配置说明", desktopCLI(), tool.Command)
 		}
 		fmt.Println("沿用已有 config.yaml")
 		return nil

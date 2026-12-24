@@ -7,7 +7,7 @@ case "$os" in
   Linux) launch=start.sh ;;
   *) echo "需要 macOS 或 Linux" >&2; exit 1 ;;
 esac
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/moki.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 name="life-agent-$os-$(uname -m)"
 dir="$tmp/$name"

@@ -1,4 +1,5 @@
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -33,6 +34,27 @@ class LocalDelivery(unittest.TestCase):
                                 capture_output=True, text=True, timeout=5)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("local Windows", result.stderr)
+
+    def test_windows_temporary_profile(self):
+        script = runpy.run_path("scripts/test-local-windows.py")
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {
+                "HOME": "existing", "USERPROFILE": "existing", "CODEX_HOME": "existing",
+                "ANTHROPIC_API_KEY": "unused", "GIT_ASKPASS": "existing"}, clear=True):
+            root = Path(d)
+            tmp = root / "scratch"
+            env = script["environment"](root, tmp)
+            self.assertFalse({"CODEX_HOME", "ANTHROPIC_API_KEY", "GIT_ASKPASS"} & env.keys())
+            for key in ("HOME", "USERPROFILE", "TMP", "TEMP", "APPDATA", "LOCALAPPDATA"):
+                self.assertTrue(Path(env[key]).is_relative_to(tmp))
+            for key in ("GOCACHE", "GOPATH", "npm_config_cache"):
+                self.assertTrue(Path(env[key]).is_relative_to(root))
+
+    def test_android_needs_explicit_emulator(self):
+        result = subprocess.run([sys.executable, "scripts/android-emulator-test.py"],
+                                env={**os.environ, "MOKI_EMULATOR_SERIAL": "unrelated"},
+                                capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("temporary emulator", result.stderr)
 
     def test_device_guard(self):
         result = subprocess.run(["sh", "scripts/mobile-test.sh", "android"],

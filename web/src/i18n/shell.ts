@@ -190,7 +190,7 @@ export const shell = {
   // Sidebar
   "等待审批": "Awaiting approval",
   "小刺 Moki 首页": "Moki home",
-  "搜索会话与消息 (⌘K)": "Search sessions and messages (⌘K)",
+  "搜索会话与消息 ({0})": "Search sessions and messages ({0})",
   // UsageShortcut
   "用量": "Usage",
   // hedgehog/mood

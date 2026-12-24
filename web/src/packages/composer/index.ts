@@ -20,7 +20,12 @@ export function sendOnEnter(event: Key, submit: () => void, queue?: () => void) 
   composerKeyDown(event, { submit, queue });
 }
 
-export const queueKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘+Enter" : "Ctrl+Enter";
+export function shortcutLabel(key: string, platform = typeof navigator === "undefined" ? "" : navigator.platform) {
+  if (/Mac|iPhone|iPad|iPod/.test(platform)) return (key.length === 1 ? "⌘" : "⌘+") + key;
+  return "Ctrl+" + key;
+}
+
+export const queueKey = shortcutLabel("Enter");
 export function composerHints(label: (source: string, key?: string) => string = (source, key) =>
   source.replace("{0}", key ?? "")) {
   const queueKeys = label("{0} 排队 · Shift+Enter 换行", queueKey);

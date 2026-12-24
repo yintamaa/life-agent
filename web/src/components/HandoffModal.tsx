@@ -2,7 +2,7 @@ import { tr } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
 import { dispatchChoice, type DispatchChoice } from "../packages/team-dispatch";
 import { Hedgehog } from "../hedgehog/Hedgehog";
-import { sendOnEnter } from "../packages/composer";
+import { queueKey, sendOnEnter } from "../packages/composer";
 import { ActionDialog, useConfirmation, useQueryRecovery } from "../packages/controls";
 import "./new-session.css";
 import { ArrowLeft, ArrowUp, Eraser, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
@@ -469,7 +469,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           </span>}
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
-            title={!ready ? (custom ? (loadErr || selectedError || tr(notice.hint)) : preset?.reason ?? tr("选择一个 Agent")) : flow ? "Ctrl / ⌘ + Enter" : tr("Enter 提交，Shift+Enter 换行")}>
+            title={!ready ? (custom ? (loadErr || selectedError || tr(notice.hint)) : preset?.reason ?? tr("选择一个 Agent")) : flow ? queueKey : tr("Enter 提交，Shift+Enter 换行")}>
             {busy ? tr("创建中…") : flow ? tr("运行工作流") : isTeam ? (autoStart ? tr("生成计划并执行") : tr("只生成计划")) : selected ? tr("派活") : conv ? tr("交给 Agent") : tr("创建")}
           </button>
         </div>

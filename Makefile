@@ -49,12 +49,12 @@ test:
 	$(GO) vet ./... && $(GO) test ./...
 
 test-node-update:     ## real local processes, fixture tool, temporary installation
-	@set -eu; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \
+	@set -eu; root=$$(mktemp -d "$${TMPDIR:-/tmp}/moki.XXXXXXXX"); trap 'rm -rf "$$root"' EXIT; \
 	$(GO) build -o "$$root/lifeagent" ./cmd/lifeagent; \
 	python3 scripts/test-node-update.py "$$root/lifeagent"
 
 test-packages:
-	@set -eu; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \
+	@set -eu; root=$$(mktemp -d "$${TMPDIR:-/tmp}/moki.XXXXXXXX"); trap 'rm -rf "$$root"' EXIT; \
 	for dir in pkg/*/; do \
 		name=$$(basename "$$dir"); \
 		mkdir -p "$$root/$$name/pkg"; \

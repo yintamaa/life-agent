@@ -25,7 +25,7 @@ test("channels still connecting do not inflate connected count", () => {
   assert.match(summary([{state:"ok"}]), /已连接 1 个/);
 });
 
-test("只有用户选中的任务出现在指南里，检查中不要求改配置", async () => {
+test("只有用户选中的任务出现在指南里，检查中不要求改配置", async t => {
   const {createServer} = await import("vite");
   const {createElement} = await import("react");
   const {renderToStaticMarkup} = await import("react-dom/server");
@@ -78,7 +78,15 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.doesNotMatch(first, /HTTPS|访问令牌|离线体验|工作台地址/);
     assert.doesNotMatch(screen("phone"), /T3 Code|连接项目.command|节点/);
     assert.match(screen("history"), /T3 Code/);
-    assert.match(screen("history"), /PowerShell.*\.\\bin\\lifeagent\.exe/);
+    const platform = t.mock.getter(navigator, "platform", () => "Win32");
+    const history = screen("history");
+    assert.match(history, /<details open=""><summary>Windows · PowerShell/);
+    platform.mock.mockImplementation(() => "MacIntel");
+    assert.match(screen("history"), /<details open=""><summary>macOS \/ Linux/);
+    assert.match(history, /PowerShell.*\.\\bin\\lifeagent\.exe t3 --project/);
+    assert.match(history, /\.\\bin\\lifeagent\.exe trae doctor/);
+    assert.match(history, /\.\\bin\\lifeagent\.exe trae --root .*离线副本目录/);
+    assert.match(history, /macOS \/ Linux.*\.\/bin\/lifeagent t3 --project/);
   } finally {
     await server.close();
   }

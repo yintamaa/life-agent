@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { browserAction, composerKeyDown, liveKeys, queueKey, sendOnEnter } from "../src/packages/composer/index.ts";
+import { browserAction, composerKeyDown, liveKeys, queueKey, sendOnEnter, shortcutLabel } from "../src/packages/composer/index.ts";
 
 test("browser activity shows the title and hides truncated scripts", () => {
   assert.equal(browserAction('{"code":"readSource()","title":"读取工作区配置"}'), "读取工作区配置");
@@ -71,4 +71,15 @@ test("only an unexpired unchanged draft and target may leave the waiting state",
   assert.equal(deliveryState(intent, "a", "新内容", true, 90), "cancel");
   assert.equal(deliveryState(intent, "a", "正文", true, 100), "cancel");
   assert.deepEqual([0, 1, 2, 3, 4].map(retryDelay), [500, 1500, 4000, null, null]);
+});
+
+test("the browser platform controls search and queue key labels", () => {
+  for (const platform of ["Win32", "Win64", "Linux x86_64"]) {
+    assert.equal(shortcutLabel("K", platform), "Ctrl+K");
+    assert.equal(shortcutLabel("Enter", platform), "Ctrl+Enter");
+  }
+  for (const platform of ["MacIntel", "iPad"]) {
+    assert.equal(shortcutLabel("K", platform), "⌘K");
+    assert.equal(shortcutLabel("Enter", platform), "⌘+Enter");
+  }
 });

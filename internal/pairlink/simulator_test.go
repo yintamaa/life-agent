@@ -42,9 +42,6 @@ func TestPhoneSimulator(t *testing.T) {
 	switch platform {
 	case "android":
 		host = "10.0.2.2" // The Android emulator's alias for the host loopback.
-		var err error
-		code, err = pairing.Invite(netip.MustParseAddrPort(host+":32160"), "000000000")
-		must(t, err)
 	case "ios":
 	default:
 		t.Skip("run via scripts/mobile-test.sh")
@@ -123,9 +120,26 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	must(t, err)
-	ln, err := net.Listen("tcp4", "127.0.0.1:32160")
+	// The iOS simulator expects FirstPort. Android decodes the actual
+	// port from its invitation, so concurrent tests can use separate Hubs.
+	var ln *net.TCPListener
+	last := pairing.FirstPort
+	if platform == "android" {
+		last += pairing.Ports - 1
+	}
+	for port := last; port >= pairing.FirstPort; port-- {
+		ln, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		if err == nil {
+			break
+		}
+	}
 	must(t, err)
 	defer ln.Close()
+	if platform == "android" {
+		ap := netip.AddrPortFrom(netip.MustParseAddr(host), ln.Addr().(*net.TCPAddr).AddrPort().Port())
+		code, err = pairing.Invite(ap, "000000000")
+		must(t, err)
+	}
 	h.lan.listener = ln
 	h.lan.requests = map[string]map[*http.Request]context.CancelFunc{}
 	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(spki))

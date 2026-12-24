@@ -9,8 +9,13 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 
+serial = os.environ.get("MOKI_EMULATOR_SERIAL", "")
+if not re.fullmatch(r"emulator-[0-9]+", serial):
+    sys.exit("Use the temporary emulator created by make test-local")
+
+
 def adb(*args):
-    return subprocess.check_output(["adb", "-s", "emulator-5580", *args], timeout=30).decode("utf-8", "replace")
+    return subprocess.check_output(["adb", "-s", serial, *args], timeout=30).decode("utf-8", "replace")
 
 
 def shell(*args):

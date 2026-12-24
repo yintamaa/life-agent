@@ -1,4 +1,5 @@
 import { tr } from "@life-agent/language/locale";
+import { shortcutLabel } from "../packages/composer";
 import { AppearancePicker } from "../packages/appearance";
 import { UsageShortcut } from "./UsageShortcut";
 import { Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
@@ -53,7 +54,7 @@ export function Sidebar({ active, onNavigate, onSearch, devBadge = 0, homeBadge 
         </button>
         <AppearancePicker />
         <UsageShortcut />
-        <button className="rail-search" aria-label={tr("搜索会话与消息")} title={tr("搜索会话与消息 (⌘K)")} onClick={onSearch}><Search size={17}/></button>
+        <button className="rail-search" aria-label={tr("搜索会话与消息")} title={tr("搜索会话与消息 ({0})", shortcutLabel("K"))} onClick={onSearch}><Search size={17}/></button>
       </div>
       <nav className="nav-scroll" aria-label={tr("主导航")}>
         <div className="rail-primary">
