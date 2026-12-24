@@ -3,16 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
-	"os/exec"
-	"runtime"
-	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/desktop"
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
@@ -34,7 +31,7 @@ func (s *Server) workspaceAccess(r *http.Request, status *work.NodeStatus) strin
 		status.WorkspaceRestart = true
 		status.PendingWorkspaces = pending
 	}
-	if runtime.GOOS == "darwin" {
+	if desktop.HasPicker {
 		return "picker"
 	}
 	return "path"
@@ -84,7 +81,7 @@ func (s *Server) changeWorkspace(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "请手动填写文件夹路径")
 			return
 		}
-		path, err := pickFolder(r.Context())
+		path, err := desktop.PickFolder(r.Context())
 		if err != nil {
 			writeErr(w, 409, err.Error())
 			return
@@ -132,19 +129,4 @@ func (s *Server) changeWorkspace(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeErr(w, 400, "工作区请求无效")
 	}
-}
-
-func pickFolder(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	// No browser data enters the script. Cancelling is not a failed grant.
-	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", `try
-		return POSIX path of (choose folder with prompt "选择要添加到当前工作台的项目文件夹")
-	on error number -128
-		return ""
-	end try`).Output()
-	if err != nil {
-		return "", errors.New("无法打开文件夹选择器，请手动填写路径")
-	}
-	return strings.TrimSuffix(string(out), "\n"), nil
 }

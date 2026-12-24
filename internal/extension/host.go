@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 const protocol = 1
@@ -223,7 +225,7 @@ func (p *Package) executable() (string, error) {
 		return "", errors.New("扩展程序超出包目录")
 	}
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
+	if err != nil || !toolcmd.Native(info) {
 		return "", errors.New("扩展程序不可执行")
 	}
 	return path, nil

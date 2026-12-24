@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 const Provider = "meegle.cli@1"
@@ -52,7 +54,7 @@ func ValidProject(value string) bool { return projectKey.MatchString(value) }
 var errMissing = errors.New("找不到 meegle，请在工作台电脑安装 @lark-project/meegle 并检查 PATH")
 
 func run(ctx context.Context, path string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := toolcmd.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), "MEEGLE_NO_UPDATE_CHECK=1", "MEEGLE_TELEMETRY=disabled", "MEEGLE_AI_HANDOFF=disabled"}
 	cmd.WaitDelay = 2 * time.Second
 	var out output

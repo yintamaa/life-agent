@@ -18,6 +18,10 @@ const exeSuffix = ".exe"
 // Go synthesizes Unix permission bits on Windows. Check the ACL instead,
 // including inherited grants and an executable's actual open handle.
 func trusted(sd *windows.SECURITY_DESCRIPTOR, private bool) bool {
+	return allowed(sd, private, !private)
+}
+
+func allowed(sd *windows.SECURITY_DESCRIPTOR, private, systemOwner bool) bool {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return false
@@ -27,7 +31,7 @@ func trusted(sd *windows.SECURITY_DESCRIPTOR, private bool) bool {
 		return sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid)
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || (!owner.Equals(me) && (private || !system(owner))) {
+	if err != nil || owner == nil || (!owner.Equals(me) && (!systemOwner || !system(owner))) {
 		return false
 	}
 	acl, _, err := sd.DACL()
@@ -113,7 +117,10 @@ func PrivateSocket(path string) bool {
 		return false
 	}
 	sd, err := socketSecurity(path)
-	return err == nil && trusted(sd, true)
+	// In an elevated console Windows assigns the Administrators owner to
+	// the socket. Require the current user's private parent in that case,
+	// and always require a private ACL on the socket itself.
+	return err == nil && allowed(sd, true, PrivateDir(filepath.Dir(path), false) == nil)
 }
 
 // AF_UNIX limits the UTF-8 byte length including the socket name and NUL.

@@ -268,10 +268,10 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 	n.outside.agyACP = map[string]string{}
 	for _, path := range cfg.Outside.AgyACPWorkspaces {
 		cwd := filepath.Clean(expandHome(path))
-		if !filepath.IsAbs(cwd) || cwd == "/" {
+		if !filepath.IsAbs(cwd) || filepath.Dir(cwd) == cwd {
 			return nil, errors.New("agy_acp_workspaces 需要具体的绝对目录")
 		}
-		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != "/" {
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && filepath.Dir(real) != real {
 			n.outside.agyACP[cwd] = real
 		}
 	}
@@ -327,7 +327,7 @@ func (n *Node) SetHub(h Hub) {
 func ExpandHome(p string) string { return expandHome(p) }
 
 func expandHome(p string) string {
-	if strings.HasPrefix(p, "~/") {
+	if strings.HasPrefix(filepath.ToSlash(p), "~/") {
 		if h, err := os.UserHomeDir(); err == nil {
 			return filepath.Join(h, p[2:])
 		}
@@ -339,7 +339,10 @@ var unsafeRe = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 
 func safeName(s string) string { return unsafeRe.ReplaceAllString(s, "_") }
 
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+func shellQuote(s string) string {
+	s = filepath.ToSlash(s)
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 // Info detects runtimes (cached) and lists workspaces.
 func (n *Node) Info(ctx context.Context) Info {

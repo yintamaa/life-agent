@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // T3 submits an explicit turn to a running T3 Code server. Server-side
@@ -32,7 +34,7 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if s.SessionID == "" {
-		cmd := exec.CommandContext(ctx, t.path(), "project", "add", s.Workdir)
+		cmd := toolcmd.CommandContext(ctx, t.path(), "project", "add", s.Workdir)
 		cmd.Dir = s.Workdir
 		var diag strings.Builder
 		// T3 v0.1.11 reports an already registered workspace on stdout.
@@ -44,7 +46,7 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 		}
 		return nil
 	}
-	cmd := exec.CommandContext(ctx, t.path(), "thread", "list", "--project", s.Workdir, "--json")
+	cmd := toolcmd.CommandContext(ctx, t.path(), "thread", "list", "--project", s.Workdir, "--json")
 	cmd.Dir = s.Workdir
 	out, err := cmd.Output()
 	var list []struct {
@@ -87,7 +89,7 @@ func (t *T3) Run(ctx context.Context, s Spec, emit func(Event)) error {
 		}
 		args = append(args, s.Workdir, "-")
 	}
-	cmd := exec.CommandContext(ctx, t.path(), args...)
+	cmd := toolcmd.CommandContext(ctx, t.path(), args...)
 	cmd.Dir = s.Workdir
 	cmd.Stdin = strings.NewReader(s.Prompt)
 	out, err := cmd.Output()

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // Trae uses the official non-interactive CLI. Authentication stays on the node.
@@ -22,7 +24,12 @@ func (t *Trae) path() string {
 }
 
 func PublicTraeCandidate(path string) bool {
-	switch strings.ToLower(filepath.Base(path)) {
+	base := strings.ToLower(filepath.Base(path))
+	switch filepath.Ext(base) {
+	case ".exe", ".cmd", ".bat":
+		base = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	switch base {
 	case "coco", "traex", "trae", "trae-cn", "marscode":
 		return false
 	}
@@ -55,7 +62,7 @@ func (t *Trae) CheckLogin(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, t.path(), "login", "status").Run(); err != nil {
+	if err := toolcmd.CommandContext(ctx, t.path(), "login", "status").Run(); err != nil {
 		if ctx.Err() != nil {
 			return errors.New("暂时无法确认 TRAE CLI 登录状态，请重新检测")
 		}
@@ -77,7 +84,7 @@ func (t *Trae) Run(ctx context.Context, s Spec, emit func(Event)) error {
 		}
 		args = append(args, "resume", s.SessionID)
 	}
-	cmd := exec.CommandContext(ctx, t.path(), append(args, "-")...)
+	cmd := toolcmd.CommandContext(ctx, t.path(), append(args, "-")...)
 	cmd.Stdin = strings.NewReader(s.Prompt)
 	cmd.Dir = s.Workdir
 	turn := traeTurn{expected: s.SessionID}

@@ -7,10 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // ClaudeCode drives `claude -p --output-format stream-json`.
@@ -114,7 +115,7 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	if !stream {
 		args = append(args, "--", spec.Prompt)
 	}
-	cmd := exec.CommandContext(ctx, c.path(), args...)
+	cmd := toolcmd.CommandContext(ctx, c.path(), args...)
 	cmd.Dir = spec.Workdir
 	cmd.Env = append(os.Environ(), spec.Env...)
 	var result *Event

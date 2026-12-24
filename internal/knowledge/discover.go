@@ -6,10 +6,11 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 type Member struct {
@@ -43,7 +44,7 @@ func Discover(ctx context.Context, link, kind string) (Inventory, error) {
 var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 func larkCommand(ctx context.Context, data any, args ...string) error {
-	cmd := exec.CommandContext(ctx, "lark-cli", append(args, "--as", "user", "--format", "json")...)
+	cmd := toolcmd.CommandContext(ctx, "lark-cli", append(args, "--as", "user", "--format", "json")...)
 	cmd.Env = append(os.Environ(), "LARKSUITE_CLI_NO_UPDATE_NOTIFIER=1", "LARKSUITE_CLI_NO_SKILLS_NOTIFIER=1")
 	raw, err := output(cmd, 16<<20)
 	var response struct {

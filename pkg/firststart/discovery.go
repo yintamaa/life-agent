@@ -8,6 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 var ErrWrongCLI = errors.New("当前命令不是公网版 TRAE CLI，请安装独立的 traecli 后重新检测")
@@ -22,7 +25,13 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 		if home, err := os.UserHomeDir(); err == nil {
 			paths = append(paths, filepath.Join(home, ".local", "bin", command))
 		}
-		paths = append(paths, filepath.Join("/opt/homebrew/bin", command), filepath.Join("/usr/local/bin", command))
+		if runtime.GOOS == "windows" {
+			if app := os.Getenv("APPDATA"); filepath.IsAbs(app) {
+				paths = append(paths, filepath.Join(app, "npm", command))
+			}
+		} else {
+			paths = append(paths, filepath.Join("/opt/homebrew/bin", command), filepath.Join("/usr/local/bin", command))
+		}
 	}
 	for _, candidate := range paths {
 		path, err := exec.LookPath(candidate)
@@ -36,6 +45,9 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 		if tool.Runtime == "traecli" && (publicTrae == nil || !publicTrae(path) || !publicTrae(real)) {
 			return "", ErrWrongCLI
 		}
+		if _, err := toolcmd.Inputs(path); err != nil {
+			return "", err
+		}
 		return path, nil
 	}
 	return "", exec.ErrNotFound
@@ -44,6 +56,23 @@ func (tool Tool) Find(configured string, publicTrae func(string) bool) (string, 
 // OutsideExecutable checks the command and its symlink target against a
 // canonical checkout. Also account for aliases of the command's parent.
 func OutsideExecutable(root, path string) (string, error) {
+	real, err := outside(root, path)
+	if err != nil {
+		return "", err
+	}
+	deps, err := toolcmd.Inputs(path)
+	if err != nil {
+		return "", err
+	}
+	for _, dep := range deps {
+		if _, err := outside(root, dep); err != nil {
+			return "", err
+		}
+	}
+	return real, nil
+}
+
+func outside(root, path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", errors.New("请使用工具的绝对路径")
 	}
@@ -78,18 +107,28 @@ func (grant Grant) Key() (string, error) {
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return "", errors.New("工作区目录不可用")
 	}
-	real, err := OutsideExecutable(root, grant.Executable)
+	real, err := outside(root, grant.Executable)
 	if err != nil {
 		return "", err
 	}
-	info, err := os.Stat(real)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+	deps, err := toolcmd.Inputs(grant.Executable)
+	if err != nil {
 		return "", errors.New("工具不可执行，请重新检测")
 	}
-	data, err := json.Marshal([]any{grant, root, real, info.Size(), info.ModTime().UnixNano()})
-	if err != nil {
-		return "", err
+	// Keep existing direct executable keys byte-for-byte compatible.
+	fields := []any{grant, root}
+	for _, path := range append([]string{real}, deps...) {
+		canonical, err := outside(root, path)
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Stat(canonical)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", errors.New("工具不可执行，请重新检测")
+		}
+		fields = append(fields, canonical, info.Size(), info.ModTime().UnixNano())
 	}
+	data, _ := json.Marshal(fields)
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 

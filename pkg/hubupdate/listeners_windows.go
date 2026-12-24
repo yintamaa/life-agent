@@ -48,12 +48,14 @@ func inherit(info *windows.WSAProtocolInfo) (net.Listener, error) {
 	// A previous Hub (even one that crashed) may still have its IOCP
 	// associated with the shared socket. Only the new Hub can be running
 	// here. Detach the old port before Go registers this process's poller,
-	// just as net.TCPListener.File does for the initial handoff.
+	// just as net.TCPListener.File does for the initial handoff. An
+	// unattached socket returns STATUS_INVALID_PARAMETER. FileListener
+	// below still has to register a usable completion port.
 	var completion struct {
 		Port windows.Handle
 		Key  uintptr
 	}
-	if err := windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&completion)), uint32(unsafe.Sizeof(completion)), windows.FileReplaceCompletionInformation); err != nil {
+	if err := windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&completion)), uint32(unsafe.Sizeof(completion)), windows.FileReplaceCompletionInformation); err != nil && !errors.Is(err, windows.STATUS_INVALID_PARAMETER) {
 		windows.Closesocket(h)
 		return nil, fmt.Errorf("reset socket completion port: %w", err)
 	}

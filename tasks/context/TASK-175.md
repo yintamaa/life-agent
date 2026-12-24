@@ -22,3 +22,5 @@ Hub 与 Node 重复管理程序快照、目录所有者、单实例和子进程�
 
 - 第一阶段在 macOS 上构建 Windows amd64 主程序和全部测试二进制。macOS 上两套更新器、进程切换、回退和钩子定向测试通过。初次 Windows CI 使用无业务凭据的 Windows Server 2025，检查本机端口、管道、目录、进程恢复及手机回环协议。未使用真实账号，未修改手机代码。
 - [首轮 Windows 实测](https://github.com/yintamaa/moki-xiaoci/actions/runs/51614568173) 已成功启动工作台、私有本机连接、SQLite 和执行器，Node 更新、回退及手机配对回环通过。Hub 第二次接管端口时系统报参数无效，另有 AF_UNIX 文件权限查询失败。调整重复接管前的完成端口解绑和重解析点访问，新增 Windows 文件夹 Git 根目录核对。
+- [第二轮 Windows](https://github.com/yintamaa/moki-xiaoci/actions/runs/51615095197) 验证同一目录的 Git 根路径、空提交、嵌套目录和链接变化。初次监听尚未关联完成端口，调整为保留该状态并交给 Go 绑定。提权环境套接字可能由管理员组所有，仍校验私有 ACL，只有父目录也由本人私有时才允许该所有者。
+- 新增 pkg/desktop 处理本机浏览器和文件夹选择，沿用本机授权和手工输入。新增 pkg/toolcmd，五种 Agent 的版本、登录、用量、执行和其他调用共享直接 argv。仅识别静态 npm 入口，不经批处理解释用户内容。初次项目授权同时绑定启动器、实际入口及 Node.js 路径，原生直启指纹保持兼容。补充无登录的官方工具检查和五运行时测试程序。macOS 定向测试及 Windows 测试包交叉编译通过。

@@ -2,11 +2,33 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// Re-exec this test program as a deterministic CLI on all platforms.
+func TestMain(m *testing.M) {
+	if marker := os.Getenv("MOKI_VERIFY_FIXTURE"); marker != "" {
+		switch args := strings.Join(os.Args[1:], " "); args {
+		case "--version":
+			fmt.Println(os.Getenv("VERSION"))
+		case os.Getenv("CHECK"):
+			fmt.Println(os.Getenv("REPLY"))
+			if os.Getenv("STATUS") != "0" {
+				os.Exit(1)
+			}
+		case "models":
+			fmt.Println(os.Getenv("MODELS"))
+		default:
+			_ = os.WriteFile(marker, []byte(args), 0600)
+			os.Exit(1)
+		}
+		return
+	}
+	os.Exit(m.Run())
+}
 
 func TestVerifyNativeTools(t *testing.T) {
 	for _, tc := range []struct {
@@ -20,18 +42,12 @@ func TestVerifyNativeTools(t *testing.T) {
 		{func(p string) Runtime { return &Trae{Path: p} }, "traecli 0.225.0", "login status", ""},
 	} {
 		t.Run(tc.runner("").Name(), func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "candidate")
-			if err := os.WriteFile(path, []byte(`#!/bin/sh
-case "$*" in
-  --version) echo "$VERSION";;
-  "$CHECK") echo "$REPLY"; exit "$STATUS";;
-  models) echo "$MODELS";;
-  *) echo "$*" > "$0.unexpected"; exit 1;;
-esac
-`), 0700); err != nil {
+			path, err := os.Executable()
+			if err != nil {
 				t.Fatal(err)
 			}
+			marker := t.TempDir() + string(os.PathSeparator) + "unexpected"
+			t.Setenv("MOKI_VERIFY_FIXTURE", marker)
 			r := tc.runner(path)
 			t.Setenv("VERSION", tc.version)
 			t.Setenv("CHECK", tc.command)
@@ -75,7 +91,7 @@ esac
 			if _, err := Verify(cancelled, r); err == nil {
 				t.Fatal("cancelled probe succeeded")
 			}
-			if _, err := os.Stat(path + ".unexpected"); !os.IsNotExist(err) {
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
 				t.Fatal("unexpected tool invocation")
 			}
 		})

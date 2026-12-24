@@ -24,3 +24,14 @@ jobs:
       - name: Start a desktop, connect the local executor and verify pairing
         if: success() || failure()
         run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/pairlink ./internal/node ./internal/work -run 'TestDesktopSupervisor|TestPhoneEnrollment|TestLANCertificateKeepsPhoneIdentity|TestAgentEntryParity|TestHookFailsClosed'
+      - name: Check tool discovery and argument handling
+        if: success() || failure()
+        run: go test -count=1 -v ./pkg/toolcmd ./pkg/desktop ./pkg/agent ./pkg/firststart -run 'TestWindowsArguments|TestLocalActions|TestVerifyNativeTools|TestWindowsProjectGrant'
+      - name: Check official CLIs in an empty profile
+        if: success() || failure()
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'CLI test'
+          npm install --prefix "$prefix" --registry=https://registry.npmjs.org --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.322
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MOKI_TEST_CLI_BIN = Join-Path $prefix 'node_modules\.bin'
+          go test -count=1 -v ./pkg/agent -run TestWindowsInstalledCLI

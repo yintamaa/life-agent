@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yintamaa/life-agent/pkg/priority"
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 type Line struct {
@@ -69,7 +69,7 @@ func ClassifyBatch(ctx context.Context, path, model string, items []Input) (map[
 		args = append(args, "--model", model)
 	}
 	out := filepath.Join(dir, "result.json")
-	cmd := exec.CommandContext(ctx, path, append(args, "--output-last-message", out, "-")...)
+	cmd := toolcmd.CommandContext(ctx, path, append(args, "--output-last-message", out, "-")...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdin = strings.NewReader(prompt + string(data))

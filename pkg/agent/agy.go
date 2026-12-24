@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // Agy uses the installed Antigravity CLI. Authentication stays with agy.
@@ -43,7 +44,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 		}
 		args = append(args, "--conversation", s.SessionID)
 	}
-	cmd := exec.CommandContext(ctx, a.path(), append(args, "--print="+s.Prompt)...)
+	cmd := toolcmd.CommandContext(ctx, a.path(), append(args, "--print="+s.Prompt)...)
 	cmd.Dir = s.Workdir
 	cmd.Env = os.Environ()
 	if a.ConfigDir != "" {

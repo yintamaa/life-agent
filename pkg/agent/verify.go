@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 var cliVersion = map[string]*regexp.Regexp{
@@ -48,7 +49,7 @@ func Verify(ctx context.Context, rt Runtime) (string, error) {
 		return "", errors.New("未能确认工具版本，请检查安装和命令路径后重新检测")
 	}
 	check := func(capture bool, args ...string) (string, bool) {
-		cmd := exec.CommandContext(ctx, path, args...)
+		cmd := toolcmd.CommandContext(ctx, path, args...)
 		cmd.WaitDelay = 250 * time.Millisecond
 		if configDir != "" {
 			cmd.Env = append(os.Environ(), "ANTIGRAVITY_CLI_CONFIG_DIR="+configDir)

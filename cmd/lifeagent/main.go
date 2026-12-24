@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +39,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
+	"github.com/yintamaa/life-agent/pkg/desktop"
 	"github.com/yintamaa/life-agent/pkg/hubupdate"
 	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 	"github.com/yintamaa/life-agent/web"
@@ -450,12 +450,8 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	slog.Info("listening", "url", base, "connectors", len(conns))
 	if openPage && listener.Addr().(*net.TCPAddr).IP.IsLoopback() {
 		go func() {
-			opener := "xdg-open"
-			if runtime.GOOS == "darwin" {
-				opener = "/usr/bin/open"
-			}
 			page := base + "/#/today"
-			if err := exec.CommandContext(ctx, opener, page).Run(); err != nil && ctx.Err() == nil {
+			if err := desktop.OpenWorkbench(ctx, page); err != nil && ctx.Err() == nil {
 				slog.Warn("请手动打开工作台", "url", page)
 			}
 		}()

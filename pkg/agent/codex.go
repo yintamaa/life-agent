@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 type Codex struct {
@@ -63,7 +64,7 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	if spec.PublishInput != nil && !spec.ReadOnly {
 		return c.runInteractive(ctx, spec, emit)
 	}
-	cmd := exec.CommandContext(ctx, c.path(), c.args(spec)...)
+	cmd := toolcmd.CommandContext(ctx, c.path(), c.args(spec)...)
 	cmd.Dir = spec.Workdir
 	cmd.Env = append(os.Environ(), spec.Env...)
 	cmd.Stdin = nil

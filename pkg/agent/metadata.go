@@ -8,6 +8,8 @@ import (
 	"io"
 	"os/exec"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // withMetadataPipe does not send prompts. Closing stdin lets the CLI remove
@@ -42,7 +44,7 @@ func withMetadataPipe(ctx context.Context, cmd *exec.Cmd, read func(*json.Encode
 // WithCodexMetadata opens a short-lived stdio server with no threads or turns.
 // The caller must extract only display fields, never return raw metadata.
 func (c *Codex) WithCodexMetadata(ctx context.Context, dir string, read func(call func(string, any, any) error) error) error {
-	cmd := exec.CommandContext(ctx, c.path(), "app-server")
+	cmd := toolcmd.CommandContext(ctx, c.path(), "app-server")
 	cmd.Dir = dir
 	return withMetadataPipe(ctx, cmd, func(enc *json.Encoder, scanner *bufio.Scanner) error {
 		id := 0

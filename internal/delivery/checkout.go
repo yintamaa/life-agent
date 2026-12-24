@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 type Checkout struct {
@@ -202,7 +203,7 @@ func (c Checkout) Test(ctx context.Context) (string, error) {
 	}
 	// Never run model-generated code with the hub's unrestricted permissions.
 	args := append([]string{"sandbox", "-c", `sandbox_mode="workspace-write"`, "-c", "sandbox_workspace_write.network_access=false", "--"}, c.Tests...)
-	cmd := exec.CommandContext(ctx, c.Codex, args...)
+	cmd := toolcmd.CommandContext(ctx, c.Codex, args...)
 	for _, key := range []string{"PATH", "HOME", "USER", "TMPDIR", "LANG", "GOPATH", "GOROOT", "GOMODCACHE", "GOCACHE", "GOTOOLCHAIN"} {
 		if v, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+v)

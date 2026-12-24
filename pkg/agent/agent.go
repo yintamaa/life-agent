@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // Event types.
@@ -153,7 +155,7 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 func version(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd := toolcmd.CommandContext(ctx, path, "--version")
 	cmd.WaitDelay = 250 * time.Millisecond
 	var out strings.Builder
 	cmd.Stdout = &limitedWriter{w: &out, n: 4096}

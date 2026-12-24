@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 // A ticket is issued only after the native runtime can accept input. It
@@ -51,7 +51,7 @@ func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
 	if bin == "" {
 		bin = "agy"
 	}
-	cmd := exec.CommandContext(ctx, bin, "models")
+	cmd := toolcmd.CommandContext(ctx, bin, "models")
 	cmd.Env = append(os.Environ(), "ANTIGRAVITY_CLI_CONFIG_DIR="+n.outside.agyDir)
 	cmd.WaitDelay = 500 * time.Millisecond
 	raw, err := cmd.CombinedOutput()

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 var errTurnEnded = errors.New("本轮已结束，请作为新消息发送")
@@ -150,7 +152,7 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.path(), "app-server")
+	cmd := toolcmd.CommandContext(ctx, c.path(), "app-server")
 	cmd.Dir = s.Workdir
 	cmd.Env = append(os.Environ(), s.Env...)
 	in, err := cmd.StdinPipe()

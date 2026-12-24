@@ -7,8 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
 type quotaReader interface {
@@ -59,7 +60,7 @@ func (c *Codex) readQuota(ctx context.Context, dir string) (Quota, error) {
 func (c *ClaudeCode) readQuota(ctx context.Context, dir string) (Quota, error) {
 	// Never fall back to passing "/usage" as a prompt. A CLI that doesn't
 	// recognize a command can turn it into a billable model request.
-	cmd := exec.CommandContext(ctx, c.path(), "-p", "--input-format", "stream-json",
+	cmd := toolcmd.CommandContext(ctx, c.path(), "-p", "--input-format", "stream-json",
 		"--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config",
 		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--no-session-persistence")
 	cmd.Dir = dir
@@ -104,7 +105,7 @@ func (c *ClaudeCode) readQuota(ctx context.Context, dir string) (Quota, error) {
 
 func (a *Agy) readQuota(ctx context.Context, dir string) (Quota, error) {
 	run := func(args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, a.path(), args...)
+		cmd := toolcmd.CommandContext(ctx, a.path(), args...)
 		cmd.Dir = dir
 		cmd.WaitDelay = 250 * time.Millisecond
 		if a.ConfigDir != "" {
