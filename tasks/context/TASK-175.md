@@ -36,3 +36,4 @@ Hub 与 Node 重复管理程序快照、目录所有者、单实例和子进程�
 - 合入主线选卷约定 b4c01a4f。Mac 工作树、产物和 Go 编译缓存在同一外置卷的不同目录，剩余空间超过 800 GiB，编译与测试写入成功。Windows 托管临时机没有用户外置盘，增加工作区和测试卷的实际盘符、文件系统、可用空间与试写检查。未更改任何机器的系统盘配置或挂载点。
 - [第八轮 Windows](https://github.com/yintamaa/moki-xiaoci/actions/runs/51620328659) 已用官方 Codex、Claude Code 在中文项目路径通过两轮本地模型测试。扩大配对测试后，手机工作区断言直接搜索 JSON 文本，反斜杠被转义导致误报。改为 Android、iOS 和只读手机分别解码比对，保留未激活不能看到的反向检查。测试结束时 taskkill 误杀已退出的旧 PID 失败，改由匿名 Windows Job Object 只回收隔离进程树并核对退出。Mac 接口、安装脚本、审批与重启复测通过。
 - 补充 TRAE 离线历史的 Windows 文件层。只对本机明确指定的离线副本逐层打开，保持祖先目录句柄，不共享写入和删除，拒绝设备、网络路径、重解析点及多硬链接。三平台共用 JSONL、内存 SQLite、大小限制和一致性校验。Mac 20 项通过，Windows 独有地址测试在 Mac 跳过，命令行读取合成记录和 Windows go vet 通过。加入原生 T3 历史、TRAE 离线样本和实际解压包验收。
+- [第九轮 Windows](https://github.com/yintamaa/moki-xiaoci/actions/runs/51621491015) 手机接口、T3 六项、官方五种 CLI 和两轮对话通过。实际安装包可读 TRAE 离线样本，21 项中只有打开目录时阻止改名的检查失败。Windows 只请求 FILE_READ_ATTRIBUTES 时未拦截改名，加入 FILE_LIST_DIRECTORY，保留原断言。进程树退出后原端口短暂重置；只在限时等待读取就绪状态时重试连接失败，继续检查进程存活、原项目、配置和新节点身份。

@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                     return nodes
             except urllib.error.HTTPError:
                 raise
-            except (urllib.error.URLError, TimeoutError):
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
                 time.sleep(.1)
         raise RuntimeError("Hub did not start")
 

@@ -45,7 +45,10 @@ def windows_open(parent, name, directory):
     # OPEN_EXISTING with FILE_FLAG_OPEN_REPARSE_POINT prevents following
     # the final component. FILE_FLAG_BACKUP_SEMANTICS is required for dirs.
     flags = 0x00200000 | (0x02000000 if directory else 0)
-    handle = _open(path, 0x80 if directory else 0x80000000, 1, None, 3, flags, None)
+    # FILE_READ_ATTRIBUTES alone does not participate in share checks.
+    # Request FILE_LIST_DIRECTORY as well so a rename conflicts with us.
+    access = 0x80 | 0x01 if directory else 0x80000000
+    handle = _open(path, access, 1, None, 3, flags, None)
     if handle == win.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
