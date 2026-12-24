@@ -27,6 +27,10 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 grep -q "Simulator receiver ready" "$tmp/hub.log"
+if [ "$MOBILE_TEST_PLATFORM" = ios ] && [ "${2:-}" = --swift-only ]; then
+  xcrun swift test --package-path ios
+  exit 0
+fi
 case "$MOBILE_TEST_PLATFORM" in
   ios) sh scripts/ios-test.sh ;;
   android) "${PYTHON:-python3}" scripts/android-emulator-test.py "$(awk '/Simulator receiver ready/{print $NF}' "$tmp/hub.log")" ;;

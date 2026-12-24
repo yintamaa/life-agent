@@ -1,12 +1,14 @@
 """Exercise a fresh disposable local emulator through Android UI Automator."""
+import atexit
+import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 
 
 serial = os.environ.get("MOKI_EMULATOR_SERIAL", "")
@@ -22,20 +24,62 @@ def shell(*args):
     return adb("shell", *args)
 
 
+def snapshot(stream):
+    stream.write(b"\x01")
+    stream.flush()
+    header = stream.read(4)
+    if len(header) != 4:
+        raise ConnectionError("UI reader disconnected")
+    size = int.from_bytes(header, "big")
+    if not 0 < size <= 16 * 1024 * 1024:
+        raise ConnectionError("Invalid UI snapshot or disconnected test device")
+    data = stream.read(size)
+    if len(data) != size:
+        raise ConnectionError("Incomplete UI snapshot")
+    return json.loads(data)
+
+
+def start_reader():
+    name = os.environ["MOKI_LOCAL_DEVICE"]
+    adb("install", "-t", os.path.join(os.environ["RUNNER_TEMP"], "snapshot/snapshot.apk"))
+    proc = subprocess.Popen(["adb", "-s", serial, "shell", "am", "instrument", "-w",
+                             "-e", "name", name, "local.moki.snapshot/.Snapshot"])
+    atexit.register(proc.terminate)
+    port = int(adb("forward", "tcp:0", "localabstract:" + name))
+    atexit.register(adb, "forward", "--remove", f"tcp:{port}")
+    deadline = time.monotonic() + 12
+    while True:
+        if proc.poll() is not None:
+            raise RuntimeError("UI reader exited during startup")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=8) as conn:
+                stream = conn.makefile("rwb")
+                try:
+                    snapshot(stream)
+                    atexit.register(stream.close)
+                    return stream
+                except Exception:
+                    stream.close()
+                    raise
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.15)
+
+
 def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + timeout
+    report = time.monotonic() + 5
     labels = []
     previous = None
     while time.monotonic() < end:
-        xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
-        if "<hierarchy" not in xml or "</hierarchy>" not in xml:
-            previous = None
-            time.sleep(0.4)
-            continue
-        nodes = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + 12])
+        if time.monotonic() >= report:
+            print(f"Waiting for {label!r}, {end - time.monotonic():.0f}s remaining", flush=True)
+            report = time.monotonic() + 10
+        nodes = snapshot(reader)
         labels = []
-        for node in nodes.iter("node"):
+        for node in nodes:
             values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", ""), node.get("class", "")]
             labels.extend(v for v in values if v)
             if not any((name in v if match == "contains" else name == v) for name in alternatives for v in values):
@@ -43,12 +87,12 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
             if clickable and node.get("clickable") != "true":
                 continue
             if tap:
-                left, top, right, bottom = map(int, re.findall(r"-?\d+", node.attrib["bounds"]))
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", node["bounds"]))
                 if left >= right or top >= bottom:
                     continue
                 # Opening the IME or a bottom sheet can move a WebView control
                 # between the accessibility snapshot and the actual tap.
-                target = (values, node.attrib["bounds"])
+                target = (values, node["bounds"])
                 if target != previous:
                     previous = target
                     break
@@ -57,14 +101,14 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
                 if alongside:
                     if not can_tap(node, label):
                         raise RuntimeError(f"{label!r} is not enabled for taps")
-                    if not any(can_tap(n, alongside) for n in nodes.iter("node")):
+                    if not any(can_tap(n, alongside) for n in nodes):
                         raise RuntimeError(f"{alongside!r} is unavailable while tapping {label!r}")
                 shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
             print("Checked", label, flush=True)
             return node.get("bounds" if bounds else "text")
         else:
             previous = None
-        time.sleep(0.35)
+        time.sleep(0.25 if previous else 0.12)
     # Include the editor and any inline errors above the navigation bar.
     visible = [value for value in labels if not value.startswith("android.widget.") and value != "android.view.View"]
     raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {visible[-24:]}")
@@ -73,7 +117,7 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
 def can_tap(node, name):
     if node.get("text") != name or node.get("enabled") != "true" or node.get("clickable") != "true":
         return False
-    left, top, right, bottom = map(int, re.findall(r"-?\d+", node.attrib["bounds"]))
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", node["bounds"]))
     return left < right and top < bottom
 
 
@@ -122,7 +166,7 @@ def signed_apk(version):
 
 
 def update_status(expected, catalogue):
-    """Use the real retry action for transient network errors on a hosted emulator."""
+    """Use the real retry action for transient network errors on the disposable emulator."""
     network_error = "无法获取正式版本"
     for attempt in range(3):
         result = find((expected, network_error), match="contains")
@@ -214,6 +258,7 @@ def verify_paired_release():
     print(f"Signed {versions}: pairing, task history and update check preserved")
 
 
+reader = start_reader()
 adb("install", signed_apk(previous or current) if current else "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
@@ -244,9 +289,13 @@ find("粘贴邀请")
 find("android:id/edit", tap=True)
 shell("input", "text", sys.argv[1])
 shell("input", "keyevent", "KEYCODE_ENTER")
-if find(("运行概览", "未连上电脑"), match="contains").startswith("未连上电脑"):
+pairing_result = ("运行概览", "未连上电脑")
+if find(pairing_result, match="contains").startswith("未连上电脑"):
     print("First pairing request failed; retrying the visible request once", flush=True)
     find("请求配对", tap=True)
+    time.sleep(0.35)  # Let the retry replace the previous error screen.
+    if find(pairing_result, match="contains").startswith("未连上电脑"):
+        raise RuntimeError("Pairing failed twice. Check emulator connectivity to the local Hub (10.0.2.2).")
 if current:
     verify_paired_release()
     if previous and not checked:
@@ -290,9 +339,13 @@ find("会话动态")
 find("用量统计", tap=True)
 find("会话", clickable=True)
 find("套餐额度", tap=True)
+# The final quota request closes the fixture’s event window. Allow one
+# background refresh (sessionSync.ts polls every 5s) while away.
+refresh_by = time.monotonic() + 5.5
 find("工具响应超时", match="contains")
 find("仍显示上次结果", match="contains")
 find("剩余 51%", match="contains")
+time.sleep(max(0, refresh_by - time.monotonic()))
 find("重试查询 Codex", tap=True, match="contains")
 find("剩余 0%", match="contains")
 find("剩余 73%", match="contains")
@@ -383,7 +436,8 @@ find("会话动态")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("消息", tap=True, clickable=True)
 find("尚未连接消息渠道", match="contains")
-assert "模拟器会话" not in adb("exec-out", "uiautomator", "dump", "/dev/tty")
+messages = snapshot(reader)
+assert messages and "模拟器会话" not in json.dumps(messages, ensure_ascii=False)
 find("如何恢复", tap=True, match="contains")
 find("LarkAgentX", match="contains")
 find("渠道管理", tap=True)
@@ -419,6 +473,9 @@ find("draft137")
 print("Paired Android WebView reopened without a new invite")
 find("Switch to English", tap=True)
 find("Clear draft")
+# WebView reports the new locale before localStorage reaches disk. Keep
+# a short persistence window before forcibly killing the app process.
+time.sleep(6)
 find("draft137")
 reopen_and_keep_hub(retry=True)
 find("Messages")

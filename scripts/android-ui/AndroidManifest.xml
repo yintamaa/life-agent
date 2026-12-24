@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.moki.snapshot">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+    <application android:testOnly="true" />
+    <instrumentation android:name=".Snapshot" android:targetPackage="local.moki.snapshot" />
+</manifest>

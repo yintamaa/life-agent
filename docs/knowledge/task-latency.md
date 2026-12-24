@@ -35,8 +35,8 @@
 在 Mac 外置工作树运行 `make test-local`。测试在本机串行执行，分为 checks、web、go、android 和 ios。任一阶段失败，继续检查其他阶段，最终返回非零。只重跑一个阶段用 `bash scripts/test-local.sh android` 等命令。移动端使用当前工作树的 web/dist，单独重跑前先执行 web。不要把单阶段成功当成全量通过。
 
 - 用 `MOKI_TEST_ROOT` 或 `~/.config/moki/test-root` 中的一行绝对路径指定同一外置卷上的专属目录。工作树、临时文件、Go 构建缓存与测试实例留在外置盘。系统管理的组件、基础命令和通用包缓存仍使用本机。Go 测试通过短临时链接避免 macOS 套接字路径超长。缺盘时停止，不创建本地副本。
-- 准备 Go、Node 22、pnpm 9、Python 3 和 npm。Android 阶段使用该目录的 java/Contents/Home（JDK 17）及 sdk（平台 35、构建工具 34.0.0、platform-tools、emulator 和 Android 35 default arm64-v8a 镜像）。每次新建设备与独立 adb 服务，核对设备名后才安装。正式包检查见 [Android](../android.md)。下载依赖和已发布安装包不向外提交测试。
-- iOS 需要已完成首次设置且安装模拟器运行时的 Xcode。默认设备类型为 iPhone 16，可用 MOKI_IPHONE 改选。源码包、构建和诊断写外置盘。CoreSimulator 管理的临时设备在退出时删除。Windows 原生测试需要本地 Windows 环境，按[开发存储](tech-stack.md#开发存储)选卷；Mac 的结果不覆盖 Windows。
+- 准备 Go、Node 22、pnpm 9、Python 3 和 npm。Android 阶段使用该目录的 java/Contents/Home（JDK 17）及 sdk（平台 35、构建工具 34.0.0、platform-tools、emulator 和 Android 35 default arm64-v8a 镜像）。每次新建设备与独立 adb 服务，核对设备名后才安装。启动时并行构建独立的只读界面采集 APK，设备核验后安装，仅本次模拟器使用。点击仍需两帧位置一致。等待超过 5 秒会显示目标及剩余时间。比较速度时分别记录整个 android 阶段和 TestPhoneSimulator，后者只有在脚本成功退出、确认配对并完成断言时才有意义。正式包检查见 [Android](../android.md)。下载依赖和已发布安装包不向外提交测试。
+- iOS 需要已完成首次设置且安装模拟器运行时的 Xcode。命令行检查不会弹出许可窗口，首次运行用 `open -a Xcode`。若缺运行时，ios 阶段仍用隔离 Hub 跑 Swift 测试并返回非零，在 Xcode → Settings → Components 中核对组件后单独重跑。默认设备类型为 iPhone 16，可用 MOKI_IPHONE 改选。源码包、构建和诊断写外置盘。CoreSimulator 管理的临时设备在退出时删除。Windows 原生测试需要本地 Windows 环境，按[开发存储](tech-stack.md#开发存储)选卷；Mac 的结果不覆盖 Windows。
 - Windows 在含 `scripts/windows/bundle.py` 的本地工作树使用 PowerShell。按卷标确认外置 NTFS 盘，在同一卷创建独立测试目录，将环境变量 `MOKI_TEST_ROOT` 设为其绝对路径。运行 `python scripts/test-local-windows.py`。若 Windows 支持尚在独立分支，可在该工作树用脚本绝对路径调用。要求 Python 3、Go、Node、npm 与 pnpm，脚本拒绝系统盘和托管执行机。依次校验进程交接、配对、五种 CLI、离线历史、实际解压包和节点升级回滚。下载公开 CLI 后在本机使用测试配置执行。没有原生 Windows 时，仅可记录交叉构建和压缩包检查。
 - 原 Task delivery 和 Windows 托管测试已停用。推送后核对没有启动测试。发布保留原签名与分发渠道。
 

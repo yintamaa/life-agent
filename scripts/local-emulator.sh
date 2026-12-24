@@ -60,6 +60,7 @@ cleanup() {
 trap cleanup EXIT
 emulator -avd "$name" -port "$console" -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
+bash scripts/android-ui/build.sh
 for ((i=0; i<120; i++)); do
     kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
     if adb -s "$MOKI_EMULATOR_SERIAL" shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi

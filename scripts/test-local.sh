@@ -61,7 +61,16 @@ android|upgrade|ios)
     export MOKI_LOCAL_DEVICE="moki-$(basename "$RUNNER_TEMP" | cut -d. -f2)"
     if [[ $1 == ios ]]; then
         export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-        xcodebuild -checkFirstLaunchStatus || { echo 'Open Xcode and complete first launch before iOS tests' >&2; exit 1; }
+        xcodebuild -checkFirstLaunchStatus || { echo 'Run open -a Xcode and complete first launch. This check does not open a window.' >&2; exit 1; }
+        runtimes=$(xcrun simctl list runtimes -j)
+        if ! python3 -c 'import json,sys
+sys.exit(not any(r["isAvailable"] and ".iOS-" in r["identifier"]
+                 for r in json.load(sys.stdin)["runtimes"]))' <<<"$runtimes"; then
+            echo 'No iOS runtime. See Xcode > Settings > Components. Running Swift tests only.' >&2
+            sh scripts/mobile-test.sh ios --swift-only
+            echo "Swift passed. iOS build and UI tests still require an iOS runtime." >&2
+            exit 1
+        fi
         make ios-source
         unzip -q bin/life-agent-ios-source.zip -d "$RUNNER_TEMP"
         xcodebuild -project "$RUNNER_TEMP/life-agent-ios/ios/LifeAgent.xcodeproj" -scheme LifeAgent \

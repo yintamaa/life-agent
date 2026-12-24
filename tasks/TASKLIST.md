@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 通过，待 Xcode 许可和本地 Windows |
+| TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 通过，Xcode 初始化通过，待 iOS 组件和本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |
 | TASK-175 | Windows 原生工作台与平台复用核查 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-175.md) | Windows x64 测试包 63f76864 已构建，平台复用核查通过，缺本地 Windows 最新包、真实工具会话和手机实测 |
 | TASK-174 | 缩短交付检查与 iOS 启动恢复 | completed | P0 | agent | 2026-12-24 | [context](context/TASK-174.md) | [主线复用](https://github.com/yintamaa/moki-xiaoci/actions/runs/51604446953) 实测 3 分 01 秒，iOS 启动与界面测试分开计时 |
