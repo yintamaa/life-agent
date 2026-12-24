@@ -104,7 +104,13 @@ func TestPhoneSimulator(t *testing.T) {
 	n, err := node.New(node.Config{Name: "simulator", DataDir: dir, Outside: node.OutsideConfig{Disabled: true},
 		Workspaces: []node.Workspace{{Name: "sample", Path: preview}}}, app.Work, "")
 	must(t, err)
-	app.Work.Attach(work.LocalLink{N: n})
+	link := work.LocalLink{N: n}
+	app.Work.Attach(link)
+	const terminal = "11111111-1111-1111-1111-111111111111"
+	app.Work.SetOutside("simulator", link, []node.OutsideSession{{
+		ID: "agy:" + terminal, SessionID: terminal, Runtime: "agy", Cwd: "/sample", Where: "终端",
+		State: node.OutsideIdle, UpdatedAt: time.Now(), Title: "未配对终端样例", ControlReason: "unpaired",
+	}})
 	defer app.Work.Wait()
 	// The iOS host subscribes while foregrounded. This feed is entirely
 	// in memory. It never contacts APNs or a real notification provider.
@@ -203,6 +209,9 @@ func TestPhoneSimulator(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/outside/simulator/agy:" + terminal + "/events":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `[]`)
 		case "/api/device/stream":
 			if app.Feed != nil && interruptedStream.CompareAndSwap(false, true) {
 				// Send the real hello, end this connection and publish while

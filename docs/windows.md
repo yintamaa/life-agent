@@ -22,6 +22,7 @@ $expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
 ## 常用操作
 
 - 在工作台按 `Ctrl+K` 搜索会话和消息。输入时 `Shift+Enter` 换行，已有任务在运行时 `Ctrl+Enter` 把内容排到下一轮。
+- 想在 PowerShell 直接运行 `agy` 时默认连接原终端，可在小刺安装目录运行 `.\bin\lifeagent.exe agy-shell --help`。核对自己的配置文件和授权范围，见[终端设置](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/guide.md#终端直接运行-agy)。
 - 在「设置 → 使用帮助 → 查看历史对话」展开 Windows · PowerShell，可查看 T3 和 TRAE 的只读命令。请在保存数据的电脑上运行，把示例路径改成自己的项目或离线副本目录。
 
 ## 排查与更新

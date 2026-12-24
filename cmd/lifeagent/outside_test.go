@@ -111,7 +111,7 @@ func checkAgyWindows(t *testing.T, restricted bool) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("no first snapshot")
 	}
-	clients := []string{"Web", "LifeAgentAndroid/0.6.3", "LifeAgentIOS/0.4.2"}
+	clients := []string{"Web", "LifeAgentAndroid/0.6.6", "LifeAgentIOS/0.2"}
 	read := func(client, path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
@@ -135,6 +135,13 @@ func checkAgyWindows(t *testing.T, restricted bool) {
 		active, found := byID[current]
 		if reply.Code != 200 || !found || active.Control != nil || active.State == node.OutsideStopped {
 			t.Fatalf("%s: missing unpaired live terminal, got %+v", client, windows)
+		}
+		reason := "unpaired"
+		if restricted {
+			reason = "disabled"
+		}
+		if active.ControlReason != reason {
+			t.Fatalf("%s: control_reason = %q, want %q", client, active.ControlReason, reason)
 		}
 		messages := read(client, events)
 		if messages.Code != 200 || !strings.Contains(messages.Body.String(), "visible reply") || strings.Contains(messages.Body.String(), "private reasoning") {

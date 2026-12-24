@@ -316,7 +316,7 @@ export interface AssistantState {
   notes: Note[];
 }
 
-/** A Claude Code / Codex session the user started themselves (a terminal, VS Code, the desktop app). Read-only here. */
+/** Sessions the user started in another tool. Only the node can offer a live control channel. */
 export type OutsideState = "working" | "needs" | "idle" | "stopped";
 export interface NativeSkill { id: string; name: string; scope: string }
 export interface NativeView {
@@ -344,6 +344,7 @@ export interface OutsideSession {
   subagents?: OutsideChild[];
   project_root?: string;
   resume_original?: boolean;
+  control_reason?: "disabled" | "unpaired" | "workspace" | "occupied";
   control?: {
     channel: "peer" | "app-server" | "agy-acp" | "agy-terminal";
     features?: string[];

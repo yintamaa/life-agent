@@ -13,6 +13,52 @@ import zipfile
 
 from local_process import LocalProcess
 
+
+def check_agy_shell(exe, directory, env):
+    """Exercise the packaged launcher with a local stand-in, never the user's CLI."""
+    if os.name == "nt":
+        script = subprocess.check_output([exe, "agy-shell", "powershell"], env=env, timeout=15).decode()
+        assert str(exe).replace("'", "''") in script and "agy @args" in script
+        return
+    import pty
+    cli = directory / "agy"
+    cli.write_text("""#!/bin/sh
+attempt=0
+while test "$attempt" -lt 40; do
+    for socket in pair/life-agent/"$$"-*.sock; do
+        if test -S "$socket"; then echo paired > result; exit 23; fi
+    done
+    test "$EXPECT" = paired || break
+    sleep 0.05
+    attempt=$((attempt + 1))
+done
+echo native > result
+exit 23
+""")
+    cli.chmod(0o700)
+    env = dict(env, PATH=str(directory) + os.pathsep + env["PATH"], TERM="dumb",
+               ANTIGRAVITY_CLI_CONFIG_DIR="pair")
+    for shell, flags in (("zsh", ["-f"]), ("bash", ["--noprofile", "--norc"])):
+        path = shutil.which(shell, path=env["PATH"])
+        if not path:
+            continue
+        profile = subprocess.check_output([exe, "agy-shell", shell], env=env, timeout=15).decode()
+        for command, want in (("agy", "paired"), ("agy --conversation sample", "paired"),
+                              ("command agy", "native"), ("agy -p 'a b'", "native")):
+            master, slave = pty.openpty()
+            try:
+                run = subprocess.run([path, *flags, "-ic", profile + "\n" + command], cwd=directory,
+                                     env=dict(env, EXPECT=want), start_new_session=True,
+                                     stdin=slave, stdout=slave, stderr=subprocess.PIPE, timeout=15)
+                assert run.returncode == 23, (shell, command, run.stderr)
+                assert (directory / "result").read_text().strip() == want, (shell, command)
+                assert not list((directory / "pair/life-agent").glob("*.sock"))
+            finally:
+                os.close(slave)
+                os.close(master)
+    cli.unlink()
+
+
 archive = Path(sys.argv[1]).resolve()
 name = archive.stem
 windows = os.name == "nt"
@@ -38,6 +84,7 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
     sample = json.loads((root / "docs/workflow-meego.json").read_text())
     assert sample["providers"] == {"meegle.cli@1": ["issue.read@1"]}
     exe = root / program
+    check_agy_shell(exe, Path(temp), env)
     if windows:
         # Exercise the embedded Python source and Windows interpreter selection
         # in the actual zip. Read only the tracked, synthetic offline fixture.

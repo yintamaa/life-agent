@@ -347,3 +347,28 @@ test("两端保存节点设置均使用工作台管理接口，不暴露本机�
     assert.equal(calls[0].body,body);
   }
 });
+
+test("原终端未配对、控制已关闭和旧节点分开提示，续聊命令只使用可信格式的原编号", async t => {
+  const v = await server(t);
+  const { readOnlyHint, agyRecoveryCommand, supports } = await v.ssrLoadModule("/src/lib/outsideControl.ts");
+  const id = "11111111-1111-1111-1111-111111111111";
+  const live = { runtime: "agy", state: "idle", session_id: id, cwd: "/app" };
+  assert.match(readOnlyHint(live), /当前只读/);
+  assert.doesNotMatch(readOnlyHint(live), /开启|关闭|未配对/);
+  const unpaired = { ...live, control_reason: "unpaired" };
+  assert.match(readOnlyHint(unpaired), /控制已开启.*未配对/);
+  for (const row of [live, unpaired]) assert.equal(agyRecoveryCommand(row), "agy --conversation " + id);
+  for (const [reason, text] of [["disabled", /已关闭/], ["workspace", /工作目录/], ["occupied", /其他进程/]]) {
+    const row = { ...live, control_reason: reason };
+    assert.match(readOnlyHint(row), text);
+    assert.equal(agyRecoveryCommand(row), undefined);
+  }
+  const paired = { ...live, control: { channel: "agy-terminal", features: ["terminal"] } };
+  assert.equal(supports(paired.control, "terminal"), true);
+  assert.equal(supports(paired.control, "queue"), false);
+  assert.equal(readOnlyHint(paired), undefined);
+  for (const change of [{ state: "stopped" }, { state: "needs" }, { runtime: "codex" }, { runtime: "claude-code" },
+    { cwd: "" }, { session_id: "-c" }, { session_id: id + " && echo" }, { control: { channel: "agy-acp" } }, paired]) {
+    assert.equal(agyRecoveryCommand({ ...unpaired, ...change }), undefined);
+  }
+});

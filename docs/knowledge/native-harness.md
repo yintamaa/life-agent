@@ -22,9 +22,15 @@
 - [Claude 转达](../../internal/node/control_claude.go)保留跨会话来源，依据新增队列或 Peer 记录核对收取。停止为优先消息，转发新审批与问题需要单独的 Hook。
 - [Claude 本人输入](../../integrations/claude-code/hooks/register.ts)可以单次加载或安装为本机自动加载插件，仅支持已有 Peer 接入、具备模块能力的 macOS 或 Linux 本机 Claude。插件轮询本机私有 socket，[节点](../../internal/node/control_owner.go)核对系统提供的对端 PID、会话 ID 和单次回执。仅向直接访问本机的同源页面开放手动提交，沿用 hub 信任本机进程的假设。代理、脚本令牌、远端节点和自动化不走该入口。插件不处理权限、斜杠命令或其他会话。原窗口在忙时可能延后接受，超时不要重复提交。
 - [agy ACP](../../internal/node/control_agy.go) 复用 Persona 的 `AgyAcpClient` 和 `PromptSession`，按原 ID 使用 `session/resume`。配置见[协同设计 3.8](../design-agents.md#38-antigravity-cli)。一个连接持有一个原生子进程，发送和审批绑定连接令牌、轮次和请求 ID。发送回执代表写入 ACP，`end_turn` 也可能只返回账号验证提示。当前连接在内存保留最后一条回复，页面与历史末条去重。独立终端没有共享此 stdio 通道。原生问题和计划按上游映射，普通回答与批准操作分别校验。
-- [agy 终端](../../internal/node/agyterminal/)改编自 Persona 的 `agyoutside.go` 和 `agyinput.go`。仅连接由 `lifeagent agy` 配对的子进程。启动器为子进程创建一次性连接凭据，节点只通过当前用户的私有 Unix socket 提交限定操作，不读其他进程的环境。每次都核验 presence 持有者和数据库占用，仅访问本子进程的回环服务。使用内部接口，升级 CLI 后需重验。没有配对、目录或记录时不发送。终端请求回执不代表模型已执行完毕。
+- [agy 终端](../../internal/node/agyterminal/)改编自 Persona 的 `agyoutside.go` 和 `agyinput.go`。[设置交互终端](../guide.md#终端直接运行-agy)后，`agy` 默认调用 `lifeagent agy`，只连接配对的子进程。启动器为子进程创建一次性连接凭据，节点只通过当前用户的私有 Unix socket 提交限定操作，不读其他进程的环境。每次都核验 presence 持有者和数据库占用，仅访问本子进程的回环服务。使用内部接口，升级 CLI 后需重验。没有配对、目录或记录时不发送。终端请求回执不代表模型已执行完毕。
 - agy 1.5.30 会把进程当前目录记入工作区。必须在原目录启动，避免临时日志目录成为第二个工作区。恢复前、恢复后、发送和批准时核对数据库与 presence 文件的持有者，和本节点的任务执行相互排斥。检查无法原子阻止外部程序随后打开同一 ID。
 - 平台任务由节点管理。支持插话的本机普通 Codex 任务使用[每轮独立的 stdio app-server](../../pkg/agent/interactive.go)，其他执行路径包括 [codex exec](../../pkg/agent/codex.go) 和 [claude -p](../../pkg/agent/claude.go)。不要把平台执行路径用作在线直连失败后的隐式重试。
+
+### agy 打开时能连，空闲后只读
+
+[本机复现](../../tasks/context/TASK-164.md)中，agy 1.6.4 会在空闲时释放对话数据库，同时继续持有原终端的 presence 锁。旧执行器合并查询两条路径时，`lsof` 可返回已有锁的进程且退出码为 1。核对 `make hub-status` 和 `make node-status` 中实际处理原窗口的版本。只热更新 Hub 不会更换早期常驻节点。首次迁移见[工作台更新](../guide.md#node-配置热加载与代码更新)。
+
+节点用 `localproc.FileOwners` 的同批结果判断唯一终端。登记和数据库必须是普通文件，锁持有者唯一，数据库可以无人持有或由同一进程持有。配对目录和连接须通过本机权限检查。启动器在每次操作时再独立复核，锁丢失、冲突、连接变化或已改用其他原生会话时拒绝旧输入。不会去读取已运行进程的环境来补配对。
 
 ### 能看见进度却没有「停止本轮」
 

@@ -33,7 +33,35 @@ type request struct{ ID, Action, Text string }
 var unavailable = errors.New("原 agy 终端不可用，请检查原窗口")
 var uncertain = errors.New("未确认原终端是否收到，请核对原窗口，勿重复提交")
 
+// A shell may route every interactive invocation through the launcher. Pair
+// only standalone terminal sessions. Utilities, print/ACP jobs, shared servers
+// and unknown options must keep their native environment and never register.
+func terminalArgs(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		name, _, inline := strings.Cut(args[i], "=")
+		switch name {
+		case "-c", "--continue", "--no-server", "--sandbox", "--new-project":
+		case "-i", "--prompt-interactive", "-r", "--resume", "--conversation", "--add-dir",
+			"--agent", "--effort", "--log-file", "--mode", "--model", "--project", "--settings":
+			if !inline {
+				i++
+				if i == len(args) {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func Run(args []string) error {
+	cmd := toolcmd.CommandContext(context.Background(), "agy", args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if !terminalArgs(args) {
+		return cmd.Run()
+	}
 	dir := os.Getenv("ANTIGRAVITY_CLI_CONFIG_DIR")
 	if dir == "" {
 		home, err := os.UserHomeDir()
@@ -50,8 +78,6 @@ func Run(args []string) error {
 	var b [32]byte
 	rand.Read(b[:])
 	key := hex.EncodeToString(b[:])
-	cmd := toolcmd.CommandContext(context.Background(), "agy", args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), "ANTIGRAVITY_SERVER_CSRF_TOKEN="+key)
 	if err := cmd.Start(); err != nil {
 		return err
@@ -113,31 +139,40 @@ func serve(ctx context.Context, ln net.Listener, dir string, pid int, key string
 	}
 }
 
-// A session might change in the terminal between listing and clicking send.
-// Require a single writer, and a presence lock held by this exact child.
+// Owner returns the sole terminal owner from an existing FileOwners snapshot.
+// agy can release the database while idle. An open database without a matching
+// terminal lock, or conflicting owners, never grants control.
+func Owner(dir, id string, held map[string]int) int {
+	pid := held[id+".lock"]
+	if pid <= 0 || !agent.ValidAgyID(id) {
+		return 0
+	}
+	if other := held[id+".db"]; other != 0 && other != pid {
+		return 0
+	}
+	for _, path := range sessionFiles(dir, id) {
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+			return 0
+		}
+	}
+	return pid
+}
+
+func sessionFiles(dir, id string) []string {
+	return []string{filepath.Join(dir, "presence", id+".lock"), filepath.Join(dir, "conversations", id+".db")}
+}
+
+// A session can change between listing and clicking send. Never reuse the
+// scanner's snapshot when acting on a request.
 func Holder(ctx context.Context, dir, id string) int {
 	if !agent.ValidAgyID(id) {
 		return 0
 	}
-	lock := filepath.Join(dir, "presence", id+".lock")
-	db := filepath.Join(dir, "conversations", id+".db")
-	for _, p := range []string{lock, db} {
-		if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
-			return 0
-		}
-	}
-	held, err := localproc.FileOwners(ctx, []string{lock, db}, 0)
+	held, err := localproc.FileOwners(ctx, sessionFiles(dir, id), 0)
 	if err != nil {
 		return 0
 	}
-	pid := held[filepath.Base(lock)]
-	if pid <= 0 {
-		return 0
-	}
-	if other := held[filepath.Base(db)]; other != 0 && other != pid {
-		return 0
-	}
-	return pid
+	return Owner(dir, id, held)
 }
 
 func dispatch(ctx context.Context, dir string, pid int, key string, r request) error {

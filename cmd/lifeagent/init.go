@@ -111,6 +111,9 @@ func prepareLocal(toolName, project, model string, source bool) error {
 		fmt.Println("已添加 Git 工作区。启动后仅在此项目启用通过检查的本机工具，可在「设置 → AI 工具与项目」停用。")
 	}
 	fmt.Println("已创建 config.yaml。默认显示本机外部会话和历史，支持直连的窗口沿用原进程权限。仅查看请设 node.outside.control 为 false，关闭发现请设 node.outside.disabled 为 true。")
+	if toolName == "" || toolName == "agy" {
+		fmt.Printf("想直接输入 agy 让小刺接入新终端，请先查看 %s agy-shell --help。\n", desktopCLI())
+	}
 	fmt.Println("启动后打开 http://127.0.0.1:7788/#/today")
 	return nil
 }

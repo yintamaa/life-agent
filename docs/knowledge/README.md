@@ -26,7 +26,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 交付按 [AGENTS.md 的远端主线规则](../../AGENTS.md#默认推送远端-main)执行。后台同步按同名分支备份，无法保证任务分支的运行版本进入主线。先核对运行进程映射的文件，再用 `go version -m bin/lifeagent` 查构建提交及工作区是否干净。执行 `git fetch origin main` 后用 `git merge-base --is-ancestor <构建提交> FETCH_HEAD` 检查远端是否包含该提交。若构建时有未提交改动，还需独立重建并比对实际资源。见 [TASK-139](../../tasks/context/TASK-139.md)。
 
-[原窗口的默认能力](../../tasks/context/TASK-164.md)沿用 [TASK-026](../../tasks/context/TASK-026.md) 的要求。工作台默认发现会话、显示历史并允许直连支持的在线窗口。明确只读、关闭发现和跨 Hub 隔离仍生效。排查时核对运行节点、实际 YAML 和首启模板。配置读取器允许直连，生成器仍可能显式覆盖它。见[外部会话](../guide.md#外部会话)和[模板回归](tech-stack.md)。
+[原窗口的默认能力](../../tasks/context/TASK-164.md)沿用 [TASK-026](../../tasks/context/TASK-026.md) 的要求。工作台默认发现会话、显示历史并允许直连支持的在线窗口。明确只读、关闭发现和跨 Hub 隔离仍生效。[交互终端中的 agy](../guide.md#终端直接运行-agy) 可一次设置后直接运行。旧窗口未配对与[空闲后失去连接](native-harness.md#agy-打开时能连空闲后只读)要分开排查。排查时核对运行节点、实际 YAML 和首启模板。配置读取器允许直连，生成器仍可能显式覆盖它。见[外部会话](../guide.md#外部会话)和[模板回归](tech-stack.md)。
 
 排查权限差异时，先确认任务实际使用的节点版本、启动时间、执行账号和工作目录。旧 Hub 会给普通 Codex 任务指定 `workspace-write` 和 `never`。[TASK-133](../../tasks/context/TASK-133.md) 改为默认沿用本机工具设置，普通交互式 Codex 和小刺均可转交命令及文件审批。系统限制、原有线程权限和显式只读复核仍有效，重启节点也无法修改已运行进程的权限。各工具差异与旧配置兼容见[审批与沙箱](../guide.md#审批与沙箱)。
 

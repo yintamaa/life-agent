@@ -3,7 +3,7 @@ import { sendOnEnter } from "../packages/composer";
 import { Md } from "../lib/md";
 import { Check, Copy, Eye } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { supports } from "../lib/outsideControl";
+import { agyRecoveryCommand, readOnlyHint, supports } from "../lib/outsideControl";
 import type { SessionOrigin } from "../packages/origin";
 import { api, ApiError } from "../api";
 import { useTaskDraft } from "../lib/useTaskDraft";
@@ -27,19 +27,29 @@ function resumeCommand(o: OutsideSession): string {
   return o.cwd ? `cd ${q(o.cwd)} && ${cli}` : cli;
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
+function ResumeLine({ command }: { command: string }) {
+  const [copy, setCopy] = useState<"ready" | "done" | "manual">("ready");
+  useEffect(() => {
+    if (copy !== "done") return;
+    const timer = setTimeout(() => setCopy("ready"), 1200);
+    return () => clearTimeout(timer);
+  }, [copy]);
   return (
-    <button className="btn btn-ghost outside-copy" onClick={() => {
-      navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }).catch(() => {});
-    }}>
-      {done ? <Check size={13} /> : <Copy size={13} />} {done ? tr("已复制") : label}
-    </button>
+    <div className="outside-resume">
+      <code title={command}>{command}</code>
+      <button type="button" className="btn btn-ghost outside-copy" onClick={async () => {
+        try { await navigator.clipboard.writeText(command); setCopy("done"); }
+        catch { setCopy("manual"); }
+      }}>
+        {copy === "done" ? <Check size={13} /> : <Copy size={13} />} {copy === "done" ? tr("已复制") : tr("复制")}
+      </button>
+      {copy === "manual" && <span role="status">{tr("无法访问剪贴板，请手动复制")}</span>}
+    </div>
   );
 }
 
 /**
- * Live view of a session started elsewhere. A takeover forks its history.
+ * A live attachment keeps the original process. Only an explicit branch forks its history.
  */
 export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, retryListing, hubUnavailable, onOpen }: {
   onOpen: (id: string) => void;
@@ -123,6 +133,8 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
   const control = session?.control;
   const showControls = control && (!stopped || agyACP) &&
     (!owner || !session.mirrored || control.lease || control.reconnect);
+  const readOnly = session && readOnlyHint(session);
+  const recoveryCommand = session && agyRecoveryCommand(session);
   const item = o ? outsideItem(o) : undefined;
   const now = useNow(live && !!o?.turn_at);
 
@@ -187,16 +199,19 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
         <span className="outside-foot-text">
           {ended ? tr("会话已移出列表或节点已离线。")
             : stopped ? tr("仅显示已保存的记录。用下方命令可在原机器上继续原会话。")
-            : o?.runtime === "agy" ? tr("当前只读，请在原终端继续。要从工作台操作，需开启会话控制并用 lifeagent agy 启动。")
+            : readOnly ? readOnly
             : st === "needs" ? tr("这条会话正在等你确认。请回到电脑上的{0}处理。", spaced(o?.where || tr("原窗口")))
             : tr("这里仅能查看这条会话。要继续对话，请回到电脑上的{0}。", spaced(o?.where || tr("原窗口")).trimEnd())}
         </span>
-        {o && stopped && (
-          <span className="outside-resume">
-            <code>{resumeCommand(o)}</code>
-            <CopyButton text={resumeCommand(o)} label={tr("复制")} />
-          </span>
+        {recoveryCommand && (
+          <details className="outside-help">
+            <summary>{tr("如何接入")}</summary>
+            {tr("等本轮结束，在原终端退出 agy。打开已接入小刺的新终端，进入原目录，再用下方命令继续同一会话。")}
+            <ResumeLine key={recoveryCommand} command={recoveryCommand} />
+            {tr("首次设置终端时，在小刺安装目录运行 bin/lifeagent agy-shell --help 查看步骤。")}
+          </details>
         )}
+        {o && stopped && <ResumeLine key={o.id} command={resumeCommand(o)} />}
       </div>}
     </section>
   );

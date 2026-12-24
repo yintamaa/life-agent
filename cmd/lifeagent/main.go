@@ -112,6 +112,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "agy-shell" {
+		if err := agyShell(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "agy" {
 		if err := agyterminal.Run(os.Args[2:]); err != nil {
 			var exit *exec.ExitError
@@ -178,7 +185,7 @@ func main() {
 	debug := flag.Bool("debug", false, "verbose logging")
 	defaultUsage := flag.Usage
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "首次配置 · lifeagent init --help\n热更新 · lifeagent hub status|upgrade|rollback [-config config.yaml]\nT3 Code 只读历史 · lifeagent t3 --help\nTRAE CLI 安装检查 · lifeagent trae doctor\nTRAE CLI 离线历史 · lifeagent trae --help")
+		fmt.Fprintln(flag.CommandLine.Output(), "首次配置 · lifeagent init --help\n终端直接运行 agy · lifeagent agy-shell --help\n热更新 · lifeagent hub status|upgrade|rollback [-config config.yaml]\nT3 Code 只读历史 · lifeagent t3 --help\nTRAE CLI 安装检查 · lifeagent trae doctor\nTRAE CLI 离线历史 · lifeagent trae --help")
 		defaultUsage()
 	}
 	flag.Parse()

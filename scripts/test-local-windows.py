@@ -104,11 +104,11 @@ def check(tmp, env):
           "./internal/node/agyterminal", "./internal/work", "-run",
           "TestPhoneHandlerPrivileges|TestPhoneReasoningRequiresManagement|TestPhoneConnect|"
           "TestWorkspaceRegistrationIsLocal|TestWindowsOwners|TestWindowsPeer|"
-          "TestWindowsChildListeners|TestDesktopSupervisor|TestDesktopRecoveryCommands|TestT3|TestAgentEntryParity|"
+          "TestWindowsChildListeners|TestAgyTerminalArgs|TestDesktopSupervisor|TestDesktopRecoveryCommands|TestT3|TestAgentEntryParity|"
           "TestHookFailsClosed|TestHookSocketLifecycle|TestRunTurnWithApproval|TestNativeTurnPermissions|TestClaudeHookPaths|TestActivity$"))
     stage("launchers", lambda: run(*GO, "./pkg/toolcmd", "./pkg/desktop", "./pkg/agent",
           "./pkg/firststart", "./pkg/traediag", "./pkg/approval", "-run",
-          "TestWindowsPublicLauncher|TestWindowsTraeHints|TestWindowsArguments|TestLocalActions|"
+          "TestAgyShell|TestWindowsPublicLauncher|TestWindowsTraeHints|TestWindowsArguments|TestLocalActions|"
           "TestVerifyNativeTools|TestWindowsProjectGrant|TestDecideReadOnly|TestPolicy$|TestWindowsProjectPaths|TestHookSettings"))
     stage("history", lambda: run(*PYTHON, "-m", "unittest", "discover", "-s", "pkg/traediag"))
     if stage("package", build):

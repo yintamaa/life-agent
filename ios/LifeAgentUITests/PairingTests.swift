@@ -97,6 +97,15 @@ final class PairingTests: XCTestCase {
         func exact(_ label: String) -> XCUIElement {
             web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
         }
+        let terminal = control("未配对终端样例")
+        XCTAssertTrue(terminal.waitForExistence(timeout: 10), web.debugDescription)
+        terminal.tap()
+        XCTAssertTrue(control("这个 agy 终端未配对").waitForExistence(timeout: 10))
+        XCTAssertFalse(web.textViews["发给原会话"].exists)
+        control("如何接入").tap()
+        XCTAssertTrue(control("agy --conversation 11111111").waitForExistence(timeout: 10))
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
         let create = web.buttons["新建会话"].firstMatch
         let workspace = control("节点 / 工作区，选择工作区")
         let notes = control("节点 / 工作区，simulator / notes")

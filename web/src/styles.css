@@ -249,7 +249,12 @@ button.status-item:hover { background: var(--surface-2); }
 .outside-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 24px 16px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .outside-foot-icon { color: var(--muted); flex-shrink: 0; }
 .outside-foot-text { flex: 1 1 200px; min-width: 0; }
-.outside-resume { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; min-width: 0; }
+.outside-help { flex: 1 1 100%; min-width: 0; }
+.outside-help summary { cursor: pointer; color: var(--accent); }
+.outside-help[open] summary { margin-bottom: 4px; }
+.outside-resume { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 100%; min-width: 0; }
+.outside-resume [role="status"] { flex-basis: 100%; }
+.outside-resume:has([role="status"]) code { white-space: normal; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .outside-resume code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
 .outside-controls { flex: none; max-height: 56%; overflow: auto; padding-bottom: 4px; }
 .outside-controls .composer textarea { min-width: 0; }

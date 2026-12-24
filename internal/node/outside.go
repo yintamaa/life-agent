@@ -1,6 +1,6 @@
 package node
 
-// Outside sessions: Claude Code and Codex sessions the user started on this
+// Outside sessions: Claude Code, Codex and agy sessions the user started on this
 // machine themselves (a terminal, VS Code, the desktop app), not through a
 // task. The node finds them from the CLIs' own files and reports a snapshot,
 // so the UI lists them next to our agents; their transcript is read on demand.
@@ -74,9 +74,11 @@ type OutsideSession struct {
 	Where          string         `json:"where"`                  // 终端 / VS Code / 桌面 App / 后台
 	State          string         `json:"state"`
 	Control        *Control       `json:"control,omitempty"`
-	peer           string
-	turnID         string
-	writerPID      int
+	// Only a node can distinguish an explicit opt-out from a missing channel.
+	ControlReason string `json:"control_reason,omitempty"`
+	peer          string
+	turnID        string
+	writerPID     int
 	// Tool / ToolInput: the latest step when nothing was said after it (the hub turns it into an activity line).
 	Tool      string `json:"tool,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`

@@ -142,9 +142,19 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 			if ours {
 				o.Where = "agy ACP"
 				o.Control = controlFor(agyChannel)
-			} else if s.control && held[id+".lock"] > 0 && m.Cwd != "" {
-				if pid, path := s.agyTerminal(ctx, id); path != "" {
-					o.PID, o.peer, o.Control = pid, path, controlFor(agyterminal.Channel)
+			} else if s.control {
+				pid := agyterminal.Owner(s.agyDir, id, held)
+				switch {
+				case m.Cwd == "":
+					o.ControlReason = "workspace"
+				case pid == 0:
+					o.ControlReason = "occupied"
+				default:
+					if path := s.agyTerminal(pid); path != "" {
+						o.PID, o.peer, o.Control = pid, path, controlFor(agyterminal.Channel)
+					} else {
+						o.ControlReason = "unpaired"
+					}
 				}
 			}
 			live = append(live, o)
@@ -199,17 +209,14 @@ func (s *outsideScanner) validateAgyResume(ctx context.Context, id, workdir stri
 	return s.checkAgyWriter(ctx, id, 0)
 }
 
-func (s *outsideScanner) agyTerminal(ctx context.Context, id string) (int, string) {
+func (s *outsideScanner) agyTerminal(pid int) string {
 	dir := filepath.Join(s.agyDir, "life-agent")
 	if localproc.PrivateDir(dir, false) != nil {
-		return 0, ""
+		return ""
 	}
-	pid := agyterminal.Holder(ctx, s.agyDir, id)
-	if pid > 0 {
-		paths, _ := filepath.Glob(filepath.Join(dir, strconv.Itoa(pid)+"-*.sock"))
-		if len(paths) == 1 && privateSocket(paths[0]) {
-			return pid, paths[0]
-		}
+	paths, _ := filepath.Glob(filepath.Join(dir, strconv.Itoa(pid)+"-*.sock"))
+	if len(paths) == 1 && privateSocket(paths[0]) {
+		return paths[0]
 	}
-	return 0, ""
+	return ""
 }

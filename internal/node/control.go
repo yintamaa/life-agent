@@ -208,6 +208,9 @@ func (s *outsideScanner) bindConnections(list []OutsideSession) map[string]bool 
 
 func (s *outsideScanner) decorate(list []OutsideSession, observed map[string]*joinedSession) {
 	if !s.control {
+		for i := range list {
+			list[i].ControlReason = "disabled"
+		}
 		return
 	}
 	for index := range list {
