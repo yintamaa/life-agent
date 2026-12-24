@@ -2,9 +2,11 @@ package hubupdate
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"unsafe"
 
 	"github.com/yintamaa/life-agent/pkg/localproc"
 	"golang.org/x/sys/windows"
@@ -42,6 +44,18 @@ func inherit(info *windows.WSAProtocolInfo) (net.Listener, error) {
 	h, err := windows.WSASocket(-1, -1, -1, info, 0, windows.WSA_FLAG_OVERLAPPED|windows.WSA_FLAG_NO_HANDLE_INHERIT)
 	if err != nil {
 		return nil, err
+	}
+	// A previous Hub (even one that crashed) may still have its IOCP
+	// associated with the shared socket. Only the new Hub can be running
+	// here. Detach the old port before Go registers this process's poller,
+	// just as net.TCPListener.File does for the initial handoff.
+	var completion struct {
+		Port windows.Handle
+		Key  uintptr
+	}
+	if err := windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&completion)), uint32(unsafe.Sizeof(completion)), windows.FileReplaceCompletionInformation); err != nil {
+		windows.Closesocket(h)
+		return nil, fmt.Errorf("reset socket completion port: %w", err)
 	}
 	f := os.NewFile(uintptr(h), "inherited socket")
 	defer f.Close()

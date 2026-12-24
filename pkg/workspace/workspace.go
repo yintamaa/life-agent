@@ -64,7 +64,11 @@ func Inspect(ctx context.Context, path string, worktree bool) (Project, error) {
 	}
 	if worktree {
 		root, err := exec.CommandContext(ctx, "git", "-C", clean, "rev-parse", "--show-toplevel").Output()
-		if err != nil || strings.TrimSuffix(string(root), "\n") != clean ||
+		// Git for Windows returns forward slashes and may normalize drive
+		// letter case. Compare the actual directory, never a path prefix.
+		gitRoot := filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(string(root), "\n"), "\r"))
+		top, statErr := os.Stat(gitRoot)
+		if err != nil || !filepath.IsAbs(gitRoot) || statErr != nil || !os.SameFile(info, top) ||
 			exec.CommandContext(ctx, "git", "-C", clean, "rev-parse", "--verify", "HEAD^{commit}").Run() != nil {
 			return Project{}, errors.New("独立副本需要有提交的 Git 根目录。可改选原目录或检查项目路径。")
 		}

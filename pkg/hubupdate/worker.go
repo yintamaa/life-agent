@@ -99,6 +99,7 @@ func RunWorker(run func(context.Context, *Worker) error) error {
 	defer w.ready.Close()
 	if w.Role == Hub {
 		if err = w.receiveListeners(); err != nil {
+			_ = json.NewEncoder(w.ready).Encode(startupReply{Error: err.Error()})
 			return err
 		}
 		defer w.HTTP.Close()

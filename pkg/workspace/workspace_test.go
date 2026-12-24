@@ -13,6 +13,7 @@ func TestCheckFolderAndGitRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := filepath.Join(home, "项目 #1")
 	alias := filepath.Join(home, "link")
 	child := filepath.Join(dir, "sub")

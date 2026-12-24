@@ -92,12 +92,27 @@ func private(path string, st os.FileInfo) bool {
 	return err == nil && trusted(sd, true)
 }
 
+func socketSecurity(path string) (*windows.SECURITY_DESCRIPTOR, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	// Open the AF_UNIX reparse point itself. A normal open would try to
+	// follow it like a filesystem link.
+	h, err := windows.CreateFile(name, windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(h)
+	return windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, security)
+}
+
 func PrivateSocket(path string) bool {
 	st, err := os.Lstat(path)
 	if err != nil || st.Mode()&os.ModeSocket == 0 {
 		return false
 	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, security)
+	sd, err := socketSecurity(path)
 	return err == nil && trusted(sd, true)
 }
 

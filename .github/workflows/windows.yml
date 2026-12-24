@@ -20,7 +20,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Windows process handover, locks and local IPC
-        run: go test -timeout 4m -count=1 -v ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate
+        run: go test -timeout 4m -count=1 -v ./pkg/localproc ./pkg/hubupdate ./pkg/nodeupdate ./pkg/workspace
       - name: Start a desktop, connect the local executor and verify pairing
         if: success() || failure()
         run: go test -timeout 5m -count=1 -v ./cmd/lifeagent ./internal/pairlink ./internal/node ./internal/work -run 'TestDesktopSupervisor|TestPhoneEnrollment|TestLANCertificateKeepsPhoneIdentity|TestAgentEntryParity|TestHookFailsClosed'

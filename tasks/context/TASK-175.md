@@ -21,3 +21,4 @@ Hub 与 Node 重复管理程序快照、目录所有者、单实例和子进程�
 ## 实施
 
 - 第一阶段在 macOS 上构建 Windows amd64 主程序和全部测试二进制。macOS 上两套更新器、进程切换、回退和钩子定向测试通过。初次 Windows CI 使用无业务凭据的 Windows Server 2025，检查本机端口、管道、目录、进程恢复及手机回环协议。未使用真实账号，未修改手机代码。
+- [首轮 Windows 实测](https://github.com/yintamaa/moki-xiaoci/actions/runs/51614568173) 已成功启动工作台、私有本机连接、SQLite 和执行器，Node 更新、回退及手机配对回环通过。Hub 第二次接管端口时系统报参数无效，另有 AF_UNIX 文件权限查询失败。调整重复接管前的完成端口解绑和重解析点访问，新增 Windows 文件夹 Git 根目录核对。
