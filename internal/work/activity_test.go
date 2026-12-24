@@ -18,6 +18,7 @@ func TestActivity(t *testing.T) {
 		{"Read", "README.md", "读 README.md"},
 		{"Write", "docs/a.md", "写 a.md"},
 		{"Bash", "go test ./internal/... -count=1", "跑测试"},
+		{"PowerShell", "go test ./...", "跑测试"},
 		{"Bash", "git commit -m 'fix go test'", "提交代码"},
 		{"Bash", "cat tsconfig.json", "读 tsconfig.json"},
 		{"Bash", "go test ./... && rm -rf /tmp/x", "跑 go test ./... && rm -rf /tmp/x"},

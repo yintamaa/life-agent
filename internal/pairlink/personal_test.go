@@ -74,7 +74,7 @@ func newPersonalFixture(t *testing.T) *personalFixture {
 	der, err := lanCertificate(ap.Addr().String(), h.lan.key)
 	must(t, err)
 	s.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: h.lan.key}}}
-	h.lan.tail, h.data.TailAccount = ap.Addr().String(), 7
+	h.lan.tail, h.lan.tailAccount = ap.Addr().String(), 7
 	h.lan.tailBeacon = &publication{id: row.ID, address: row.Address, account: 7, cancel: func() {}}
 	h.lan.links = map[pairing.Path]net.Listener{pairing.Tailscale: s.Listener}
 	h.lan.listener = s.Listener
@@ -209,9 +209,9 @@ func TestPersonalPhoneDirectOnly(t *testing.T) {
 	f.otherUser.Store(true)
 	call(pairing.Tailscale, f.to.String(), true, 403)
 	f.otherUser.Store(false)
-	h.data.TailAccount = 0
+	h.lan.tailAccount = 0
 	call(pairing.Tailscale, f.to.String(), true, 403)
-	h.data.TailAccount = 7
+	h.lan.tailAccount = 7
 	phone.Code = pairing.NewBeacon()
 	call(pairing.Tailscale, f.to.String(), true, 403)
 	phone.Code = f.row.ID

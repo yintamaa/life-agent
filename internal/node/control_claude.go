@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
@@ -90,7 +91,8 @@ type claudePermission struct {
 
 // OutsideSettings can be passed to claude --settings without editing global hooks.
 func OutsideSettings(exe string) string {
-	b, _ := json.Marshal(map[string]any{"hooks": map[string]any{"PermissionRequest": []any{map[string]any{"matcher": "*", "hooks": []any{map[string]any{"type": "command", "command": shellQuote(exe) + " outside-hook", "timeout": 100}}}}}})
+	command, args := claudeHook(exe, "outside-hook")
+	b, _ := agent.ClaudeHookSettings("PermissionRequest", command, args, 100)
 	return string(b)
 }
 

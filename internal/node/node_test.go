@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -418,4 +419,39 @@ func TestForegroundAndWorkerCapacity(t *testing.T) {
 	}
 	close(rt.release["worker1"])
 	waitFor(t, "second worker", func() bool { return len(rt.startedTasks()) == 4 })
+}
+
+func TestClaudeHookPaths(t *testing.T) {
+	exe := `D:\工作区 & Test's #1\bin\lifeagent.exe`
+	command, args := claudeHook(exe, "hook")
+	if runtime.GOOS == "windows" {
+		if command != exe || len(args) != 1 || args[0] != "hook" {
+			t.Fatal("command arguments were not preserved")
+		}
+	} else if args != nil || !strings.Contains(command, `Test'\''s`) || !strings.HasSuffix(command, "' hook") {
+		t.Fatal("shell quoting was not preserved")
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Actions []struct {
+				Command   string
+				Args      []string
+				OnFailure string
+			} `json:"hooks"`
+		}
+	}
+	if err := json.Unmarshal([]byte(OutsideSettings(exe)), &settings); err != nil {
+		t.Fatal(err)
+	}
+	hook := settings.Hooks["PermissionRequest"][0].Actions[0]
+	if hook.OnFailure != "" {
+		t.Fatal("outside approval must leave the native prompt available")
+	}
+	if runtime.GOOS == "windows" && (hook.Command != exe || len(hook.Args) != 1 || hook.Args[0] != "outside-hook") {
+		t.Fatal("outside approval must launch directly")
+	}
+	cmd := "Get-Content '工作区' " + strings.Repeat("x", 2500)
+	if input := agentInput("PowerShell", map[string]any{"command": cmd}); input != cmd {
+		t.Fatal("approval must display the exact PowerShell command")
+	}
 }

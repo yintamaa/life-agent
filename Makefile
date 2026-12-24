@@ -104,3 +104,7 @@ android-test:
 
 clean:
 	rm -rf bin web/dist/assets web/dist/index.html
+
+.PHONY: test-local
+test-local:
+	bash scripts/test-local.sh

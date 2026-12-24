@@ -41,24 +41,40 @@ func NewSessionID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// hookSettings is the --settings payload registering our PreToolUse hook.
-func (c *ClaudeCode) hookSettings(command string) ([]byte, error) {
+// ClaudeHookSettings builds one command hook. Explicit arguments keep
+// native paths intact even when Git Bash and PowerShell are both installed.
+func ClaudeHookSettings(event, command string, args []string, seconds int) ([]byte, error) {
+	hook := map[string]any{"type": "command", "command": command, "timeout": seconds}
+	if args != nil {
+		hook["args"] = args
+	}
+	if event == "PreToolUse" {
+		hook["onFailure"] = "block"
+	}
+	return json.Marshal(map[string]any{"hooks": map[string]any{
+		event: []any{map[string]any{"matcher": "*", "hooks": []any{hook}}},
+	}})
+}
+
+func (c *ClaudeCode) hookSettings(spec Spec) ([]byte, error) {
 	timeout := c.HookTimeout
 	if timeout == 0 {
 		timeout = 30 * time.Minute
 	}
-	return json.Marshal(map[string]any{
-		"hooks": map[string]any{
-			"PreToolUse": []any{map[string]any{
-				"matcher": "*",
-				"hooks": []any{map[string]any{
-					"type":    "command",
-					"command": command,
-					"timeout": int(timeout.Seconds()) + 60,
-				}},
-			}},
-		},
-	})
+	return ClaudeHookSettings("PreToolUse", spec.HookCommand, spec.HookArgs, int(timeout.Seconds())+60)
+}
+
+// PreToolUse onFailure=block is available from Claude Code 2.1.295.
+// A CLI that ignores direct arguments must not run the hook as a shell string.
+func supportsDirectHook(v string) bool {
+	var major, minor, patch int
+	if !cliVersion["claude-code"].MatchString(v) {
+		return false
+	}
+	if _, err := fmt.Sscanf(v, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return false
+	}
+	return major > 2 || major == 2 && (minor > 1 || minor == 1 && patch >= 295)
 }
 
 // Run implements Runtime. spec.SessionID: empty → a new session is created
@@ -66,6 +82,15 @@ func (c *ClaudeCode) hookSettings(command string) ([]byte, error) {
 func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	if spec.ReadOnly && spec.HookCommand == "" {
 		return errors.New("Claude Code 只读任务缺少权限钩子")
+	}
+	if spec.HookArgs != nil {
+		v, err := c.Detect(ctx)
+		if err != nil {
+			return err
+		}
+		if !supportsDirectHook(v) {
+			return errors.New("当前 Claude Code 不能确认审批钩子失败时阻止执行，请升级到 2.1.295 或更新版本后重试")
+		}
 	}
 	stream := spec.PublishInput != nil || spec.Approve != nil
 	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
@@ -96,7 +121,7 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 		args = append(args, "--effort", spec.Effort)
 	}
 	if spec.HookCommand != "" {
-		settings, err := c.hookSettings(spec.HookCommand)
+		settings, err := c.hookSettings(spec)
 		if err != nil {
 			return err
 		}
@@ -265,7 +290,7 @@ func toolInput(tool string, in any) string {
 	}
 	var s string
 	switch tool {
-	case "Bash":
+	case "Bash", "PowerShell":
 		s = pick("command")
 	case "Read", "Write", "Edit", "MultiEdit", "NotebookEdit":
 		s = pick("file_path", "notebook_path")

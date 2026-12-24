@@ -45,6 +45,9 @@ func TestPanelEscapesRouteAttributes(t *testing.T) {
 func TestDiscoveryKeepsNetworkHelpOutsideLiveStatus(t *testing.T) {
 	for _, routes := range []Routes{{API: "/node"}, {API: "/devices", NodeAPI: "/node"}} {
 		page := string(Page(routes))
+		if strings.Contains(page, "keepTail") || strings.Contains(page, "shareTail") || !strings.Contains(page, "同账号 Tailscale 设备可直接申请配对") {
+			t.Fatal("account discovery must not require a separate toggle")
+		}
 		before, _, ok := strings.Cut(page, `id="found"`)
 		if !ok || !strings.Contains(before, "同一局域网或连上 Tailscale") || !strings.Contains(before, "Use the same LAN") {
 			t.Fatal("network guidance must be visible before the first search finishes")

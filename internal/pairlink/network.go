@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os/exec"
 	goruntime "runtime"
 	"slices"
@@ -244,12 +245,16 @@ func (h *Hub) networkLoop() {
 		ips := privateIPs()
 		h.Lock()
 		tail := h.lan.tail
+		expected := h.data.TailAccount
 		h.Unlock()
 		if !slices.Equal(lastIPs, ips) || tail == "" {
 			tail = tailscaleIP(h.ctx, ips)
 			lastIPs = ips
 		}
+		ip, _ := netip.ParseAddr(tail)
+		account, _ := tailAudience(h.ctx, ip, expected)
 		h.Lock()
+		h.lan.tailAccount = account
 		h.lan.tail = tail
 		if h.directEnabled() {
 			h.reconcile(ips)

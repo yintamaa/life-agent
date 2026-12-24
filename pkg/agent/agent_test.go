@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -67,5 +68,49 @@ func TestCodexArgsResume(t *testing.T) {
 	}
 	if args := runtime.args(Spec{ReadOnly: true}); !slices.Contains(args, "read-only") || !slices.Contains(args, `approval_policy="never"`) || slices.Contains(args, "workspace-write") {
 		t.Fatal(args)
+	}
+}
+
+func TestHookSettings(t *testing.T) {
+	for version, supported := range map[string]bool{
+		"2.1.294 (Claude Code)": false,
+		"2.1.295 (Claude Code)": true,
+		"2.1.322 (Claude Code)": true,
+		"2.2.0 (Claude Code)":   true,
+		"2.1.322 (other)":       false,
+		"":                      false,
+	} {
+		if supportsDirectHook(version) != supported {
+			t.Error(version)
+		}
+	}
+	const exe = `D:\小刺 & Test's Folder\lifeagent.exe`
+	for _, spec := range []Spec{{HookCommand: exe, HookArgs: []string{"hook"}}, {HookCommand: "fixture hook"}} {
+		b, err := (&ClaudeCode{}).hookSettings(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config struct {
+			Hooks map[string][]struct {
+				Matcher string
+				Hooks   []struct {
+					Command   string
+					Args      []string
+					OnFailure string
+					Timeout   int
+				}
+			}
+		}
+		if err := json.Unmarshal(b, &config); err != nil {
+			t.Fatal(err)
+		}
+		rule := config.Hooks["PreToolUse"][0]
+		hook := rule.Hooks[0]
+		if rule.Matcher != "*" || hook.Command != spec.HookCommand || !slices.Equal(hook.Args, spec.HookArgs) || hook.OnFailure != "block" || hook.Timeout != 1860 {
+			t.Fatal(string(b))
+		}
+	}
+	if got := toolInput("PowerShell", map[string]any{"command": "Get-Content '工作台'"}); got != "Get-Content '工作台'" {
+		t.Fatal(got)
 	}
 }

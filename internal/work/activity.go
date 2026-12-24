@@ -49,7 +49,7 @@ func Activity(tool, input string) string {
 		s = "更新计划"
 	case "Task", "Agent":
 		s = "派子任务 " + firstLine(in)
-	case "Bash", "shell":
+	case "Bash", "PowerShell", "shell":
 		s = shellActivity(in)
 	case "exec": // codex: a script that runs commands
 		s = "跑命令"

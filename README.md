@@ -25,7 +25,7 @@
 
 ## 快速开始
 
-**Windows x64** 可以使用[原生解压包](docs/windows.md)。登录 GitHub，在 [Windows 构建](https://github.com/yintamaa/moki-xiaoci/actions/workflows/windows.yml?query=branch%3Amain)选择主线成功的运行。下载并解压构建产物，核对 SHA-256，再解压内层 ZIP，双击 `Start.cmd`。首次到「设置 → AI 工具与项目」添加文件夹。当前提供未签名测试包。
+**Windows x64** 支持[本机构建原生解压包](docs/windows.md#从源码构建)。在仓库根目录运行 `python scripts/windows/bundle.py`。已有包时直接核对 SHA-256，解压到专用 NTFS 文件夹，双击 `Start.cmd`。首次到「设置 → AI 工具与项目」添加文件夹。当前为未签名测试包，详见[使用与回退](docs/windows.md)。
 
 **macOS 和 Linux 从源码启动。** 准备 [Git、Make、Go 1.26+、Node.js 22 和 pnpm 9](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md#从空环境构建)。构建默认使用 Go 1.27.2。确认至少一个 [AI 工具](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md#按功能选装) 已安装、登录，能在终端里对话。试用无需接入消息渠道或手机。
 

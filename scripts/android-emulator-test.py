@@ -1,4 +1,4 @@
-"""Exercise a fresh disposable CI emulator through Android UI Automator."""
+"""Exercise a fresh disposable local emulator through Android UI Automator."""
 import os
 import re
 import subprocess
@@ -102,9 +102,9 @@ def switch_workspace_with_draft(draft):
     check_new_session_row("sample")
 
 
-if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu").strip() != "1":
-    raise RuntimeError("Requires the disposable Android emulator in CI")
-if "life-mobile-ci" not in adb("emu", "avd", "name"):
+if not os.environ.get("MOKI_LOCAL_DEVICE") or shell("getprop", "ro.kernel.qemu").strip() != "1":
+    raise RuntimeError("Requires the disposable Android emulator created by test-local.sh")
+if os.environ["MOKI_LOCAL_DEVICE"] not in adb("emu", "avd", "name").splitlines():
     raise RuntimeError("Unexpected Android test device")
 package = "io.github.yintamaa.lifeagent"
 component = package + "/.MainActivity"

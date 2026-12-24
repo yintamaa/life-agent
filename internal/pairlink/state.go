@@ -35,7 +35,7 @@ type Request struct {
 }
 type book struct {
 	Display                       string `json:",omitempty"` // explicit public nickname, never the system hostname
-	TailAccount                   uint64 `json:",omitempty"` // explicit, local-only Tailscale visibility setting
+	TailAccount                   uint64 `json:",omitempty"` // legacy account restriction, preserved on upgrade
 	Hidden                        bool   `json:",omitempty"` // local owner opted out of nearby discovery
 	Managed                       bool   `json:",omitempty"`
 	Private                       bool   `json:",omitempty"` // explicitly selected for existing relay-only peers

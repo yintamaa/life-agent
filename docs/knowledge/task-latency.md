@@ -26,16 +26,20 @@
 
 - 同一工作区、相同任务类型和工具版本，分别记录首轮、追问的样本数、中位数和第 90 百分位。把失败率、只提交未启动的次数、首条进度和正式交付时间一起列出。先判断最慢的一批是否集中在少数时段。
 - 首条进度慢时，在现有授权内核对连接预热、重试次数和恢复后的首次响应。只在原有通道未提交或已确认安全的情况下重试。不能用重发任务代替连接恢复。
-- 核对 [CI](../../.github/workflows/task-delivery.yml) 时，GitHub 定向重试也可能给沿用结果的作业分配新编号。按同一工作流、作业名和起止时间去重，再核对结论与逐步时间，避免把旧结果算成重复执行或新的失败。没有步骤的取消需查运行器分配和检查注释，和启动后的测试失败分开统计。
+- 回看旧版云端测试记录 时，GitHub 定向重试也可能给沿用结果的作业分配新编号。按同一工作流、作业名和起止时间去重，再核对结论与逐步时间，避免把旧结果算成重复执行或新的失败。没有步骤的取消需查运行器分配和检查注释，和启动后的测试失败分开统计。
 - 以最后完成的必需作业计算交付等待。保留同一提交已通过且仍有效的独立结果。区分等待重试、重新排队和实际执行。并行作业时长不能相加到任务耗时。执行器用量和用户等待分开算。
 - Web、Android 和 iOS 的入口共享工作台记录。只测 Hub 还不能回答某台设备点击后多久看到文字，需从该设备另计提交、流式预览、后台补页及绘制。见[后台进度同步](session-finding.md)。
 
 ## 主线交付如何减少重复等待
 
-[交付检查](../../.github/workflows/task-delivery.yml) 的 mobile-scope 和 Web、仓库检查并行。仅当 main 正常推送的完整前后差异限于 tasks/ 下的 Markdown，才从最近 30 次主线推送中核对同一工作流成功的祖先提交。对照祖先至本提交的完整差异，要求两个移动作业及对应模拟器步骤实际通过。沿用的作业显示 skipped，摘要给出原检查链接。父提交仍在运行最多等 5 分钟，失败、证据不足、查询失败则执行完整移动检查。PR、代码、构建脚本和 docs/ 仍全测，手动发布验证沿用原范围。不要直接跳过整个工作流。iOS 源码包使用部分文档和 Android 资源。
+在 Mac 外置工作树运行 `make test-local`。测试在本机串行执行，分为 checks、web、go、android 和 ios。任一阶段失败，继续检查其他阶段，最终返回非零。只重跑一个阶段用 `bash scripts/test-local.sh android` 等命令。移动端使用当前工作树的 web/dist，单独重跑前先执行 web。不要把单阶段成功当成全量通过。
 
-[判定入口](../../scripts/ci/mobile_scope.py) 为 plan(event, head, repo, api)，宿主提供完整 Git 历史和公开 Actions API。仅使用 Python 标准库和 Git，不新增凭据。独立回归用 `python3 -B -m unittest discover -s scripts/ci`。
+- 用 `MOKI_TEST_ROOT` 或 `~/.config/moki/test-root` 中的一行绝对路径指定同一外置卷上的专属目录。工作树、临时文件、Go 构建缓存与测试实例留在外置盘。系统管理的组件、基础命令和通用包缓存仍使用本机。Go 测试通过短临时链接避免 macOS 套接字路径超长。缺盘时停止，不创建本地副本。
+- 准备 Go、Node 22、pnpm 9、Python 3 和 npm。Android 阶段使用该目录的 java/Contents/Home（JDK 17）及 sdk（平台 35、构建工具 34.0.0、platform-tools、emulator 和 Android 35 default arm64-v8a 镜像）。每次新建设备与独立 adb 服务，核对设备名后才安装。正式包检查见 [Android](../android.md)。下载依赖和已发布安装包不向外提交测试。
+- iOS 需要已完成首次设置且安装模拟器运行时的 Xcode。默认设备类型为 iPhone 16，可用 MOKI_IPHONE 改选。源码包、构建和诊断写外置盘。CoreSimulator 管理的临时设备在退出时删除。Windows 原生测试需要本地 Windows 环境，按[开发存储](tech-stack.md#开发存储)选卷；Mac 的结果不覆盖 Windows。
+- Windows 在含 `scripts/windows/bundle.py` 的本地工作树使用 PowerShell。按卷标确认外置 NTFS 盘，在同一卷创建独立测试目录，将环境变量 `MOKI_TEST_ROOT` 设为其绝对路径。运行 `python scripts/test-local-windows.py`。若 Windows 支持尚在独立分支，可在该工作树用脚本绝对路径调用。要求 Python 3、Go、Node、npm 与 pnpm，脚本拒绝系统盘和托管执行机。依次校验进程交接、配对、五种 CLI、离线历史、实际解压包和节点升级回滚。下载公开 CLI 后在本机使用测试配置执行。没有原生 Windows 时，仅可记录交叉构建和压缩包检查。
+- 原 Task delivery 和 Windows 托管测试已停用。推送后核对没有启动测试。发布保留原签名与分发渠道。
 
-[iOS 启动监控](../../scripts/ci/ios_ui.py) 由 scripts/ios-test.sh 在隔离 CI 中调用。模拟器启动和 build-for-testing 并行，等待启动最多 5 分钟。构建后到首用例 5 分钟采集诊断，12 分钟仍未开始或启动超时，预算允许才用新建模拟器和原构建再试一次。真实测试失败原样返回。失败产物限存 3 天，35 分钟整项上限不变。首次用例已开始后不按启动超时重跑。检查 job 日志里的 Booting、Build、First UI test 和 UI tests complete 区分排队、编译、启动和执行。
+[iOS 启动监控](../../scripts/ci/ios_ui.py) 由 scripts/ios-test.sh 在本地隔离模拟器中调用。模拟器启动和 build-for-testing 并行，等待启动最多 5 分钟。构建后到首用例 5 分钟采集诊断，12 分钟仍未开始或启动超时，预算允许才用新建模拟器和原构建再试一次。真实测试失败原样返回。失败产物限存 3 天，35 分钟整项上限不变。首次用例已开始后不按启动超时重跑。检查 job 日志里的 Booting、Build、First UI test 和 UI tests complete 区分排队、编译、启动和执行。
 
 只在集成测试版模拟器中标识两次重启场景，隔离测试服务分别延迟首页和注入一次 503。正式版与本地普通测试不需要该标识。检查用例确实经过保留连接、草稿恢复和错误重试。不要因测试连接失败推断正式电脑掉线。

@@ -1,11 +1,11 @@
 # 小刺 Moki · Windows x64
 
-小刺在 Windows 上原生运行。使用解压包无需 WSL、Go 或 Make。当前是未签名的测试包，在 Windows Server 2025 x64 上做原生自动化验证。尚未完成 Windows 10、11 桌面手工验收。
+小刺在 Windows 上原生运行。已有解压包时无需 WSL、Go 或 Make。当前提供本地构建方式，产物未签名。早期版本在 Windows Server 2025 x64 上完成过启动和升级测试。最新版本仍需 Windows 10、11 桌面实测。
 
 ## 第一次使用
 
-1. 登录 GitHub，打开 [Windows 构建](https://github.com/yintamaa/moki-xiaoci/actions/workflows/windows.yml?query=branch%3Amain)，选主线最近一次成功的运行，在 Artifacts 下载 moki-windows-x64。先解开 GitHub 的外层压缩包，得到 moki-windows-x64.zip 和同名 .sha256 文件。已经拿到这两个文件的用户从下一步开始。
-2. 在下载目录打开 PowerShell，运行下方校验命令。结果应为 True。核对仓库、来源提交和校验结果，发现不一致就停止，重新从同一次成功构建下载。保留系统的安全检查。
+1. 准备同一次本地构建的 moki-windows-x64.zip 和 moki-windows-x64.zip.sha256。如果只有源码，先按下方[从源码构建](#从源码构建)生成这两个文件。
+2. 在这两个文件所在的目录打开 PowerShell，运行下方校验命令。结果应为 True。核对仓库、来源提交和校验结果，发现不一致就停止，重新从可信来源取得文件。保留系统的安全检查。
 
 ```powershell
 $expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
@@ -22,7 +22,7 @@ $expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
 ## 排查与更新
 
 - 地址已被占用时先检查已有工作台。不要停止来源不明的程序。文件夹选择器被策略禁用时直接粘贴路径。程序拒绝文件权限时，核对目录是否本人独用，检查系统设置中的 TEMP 是否过长。不要放宽权限。
-- 支持原生 .exe、标准 npm 产生的 Node.js 或原生程序启动器，以及公网 TRAE CLI 的固定入口。不会将对话内容交给 cmd.exe 解释。工具、入口或项目变化后重新检查授权。Claude Code 使用命令钩子时需要本机具有它支持的命令解释器。T3 还需启动自己的服务并配置模型。
+- 支持原生 .exe、标准 npm 产生的 Node.js 或原生程序启动器，以及公网 TRAE CLI 的固定入口。不会将对话内容交给 cmd.exe 解释。工具、入口或项目变化后重新检查授权。Claude Code 审批直接运行小刺的 .exe。请使用支持 [args 和 onFailure](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form) 的 2.1.295 或更新版本。PowerShell 命令默认逐条确认，只读任务不允许执行命令。T3 还需启动自己的服务并配置模型。
 - 外部会话沿用用户的发现和控制设置。窗口缺少原生控制通道或无法核实身份时不能接管。仅查看可设 node.outside.control 为 false，关闭发现可设 node.outside.disabled 为 true。文件被多个进程占用时请回原工具确认。
 - 在安装目录打开 PowerShell。运行 `.\bin\lifeagent.exe hub status` 核对版本、地址和进程号。运行 `.\bin\lifeagent.exe hub status-node` 查看执行器与尚在完成旧任务的进程。保存配置后如需立即重读，运行 `.\bin\lifeagent.exe hub reload`。
 - 首次升级建议空闲后正常退出，备份原目录，替换 bin\lifeagent.exe、Start.cmd 和随包说明。**保留原 config.yaml 和 data**。再次启动后核对项目、设备和历史。失败时退出并恢复原程序。更换磁盘后检查项目和工具的绝对路径。

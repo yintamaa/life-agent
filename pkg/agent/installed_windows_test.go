@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Run only with isolated, public CLI installations in Windows CI.
+// Run only with isolated, public CLI installations on a local Windows test volume.
 func TestWindowsInstalledCLI(t *testing.T) {
 	dir := os.Getenv("MOKI_TEST_CLI_BIN")
 	if dir == "" {

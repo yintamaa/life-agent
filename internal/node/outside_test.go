@@ -34,7 +34,15 @@ const (
 )
 
 func fixture(t *testing.T) *outsideScanner {
-	cl, cx := t.TempDir(), t.TempDir()
+	t.Helper()
+	cl := t.TempDir()
+	// Leave room for app-server-control/app-server-control.sock under the
+	// local test volume. t.TempDir also embeds the entire subtest name.
+	cx, err := os.MkdirTemp("", "cx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(cx) })
 	reg := func(pid, sid, status, entry string) {
 		writeFile(t, filepath.Join(cl, "sessions", pid+".json"),
 			`{"pid":`+pid+`,"sessionId":"`+sid+`","cwd":"/src/app","kind":"interactive","entrypoint":"`+entry+`","status":"`+status+`","name":"app-1","startedAt":1796982526029,"procStart":"Fri Dec 11 09:48:45 2026","updatedAt":1796982526029,"statusUpdatedAt":1796982600000}`)

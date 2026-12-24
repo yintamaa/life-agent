@@ -117,12 +117,16 @@ func (p Policy) Decide(tool string, input map[string]any, workdir string) (strin
 			return Allow, "仅修改任务工作区内的文件"
 		}
 		return Ask, "修改工作区之外的文件"
-	case "Bash":
+	case "Bash", "PowerShell":
 		cmd := strings.TrimSpace(str("command"))
 		for _, d := range p.DenyBash {
 			if d != "" && strings.Contains(cmd, d) {
 				return Deny, "命中禁止规则：" + d
 			}
+		}
+		// Bash prefixes do not describe PowerShell's grammar or aliases.
+		if tool == "PowerShell" {
+			return Ask, "执行 PowerShell 命令"
 		}
 		if parts, ok := splitSimple(cmd); ok {
 			all := true
@@ -146,6 +150,11 @@ func inside(root, path string) bool {
 		return false
 	}
 	if !filepath.IsAbs(path) {
+		// A Windows root-relative or drive-relative path does not refer
+		// to a child of this working directory.
+		if !filepath.IsLocal(path) {
+			return false
+		}
 		path = filepath.Join(root, path)
 	}
 	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))

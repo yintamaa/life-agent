@@ -1,6 +1,9 @@
 package approval
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestDecideReadOnly(t *testing.T) {
 	cases := []struct {
@@ -18,6 +21,7 @@ func TestDecideReadOnly(t *testing.T) {
 		{"Bash", map[string]any{"command": "find . -delete"}, Deny},
 		{"Bash", map[string]any{"command": "git branch -D main"}, Deny},
 		{"Bash", map[string]any{"command": "cat a > b"}, Deny},
+		{"PowerShell", map[string]any{"command": "Get-Date"}, Deny},
 		{"Task", nil, Deny},
 	}
 	for _, c := range cases {
@@ -33,18 +37,20 @@ func TestDecideReadOnly(t *testing.T) {
 
 func TestPolicy(t *testing.T) {
 	p := DefaultPolicy
-	wd := "/work/t1"
+	wd := t.TempDir()
 	cases := []struct {
 		tool  string
 		input map[string]any
 		want  string
 	}{
 		{"Read", map[string]any{"file_path": "/etc/passwd"}, Allow},
-		{"Edit", map[string]any{"file_path": "/work/t1/a.go"}, Allow},
+		{"Edit", map[string]any{"file_path": filepath.Join(wd, "a.go")}, Allow},
 		{"Edit", map[string]any{"file_path": "a.go"}, Allow},
-		{"Edit", map[string]any{"file_path": "/work/t1/../t2/a.go"}, Ask},
-		{"Write", map[string]any{"file_path": "/Users/me/.zshrc"}, Ask},
+		{"Edit", map[string]any{"file_path": "../t2/a.go"}, Ask},
+		{"Write", map[string]any{"file_path": filepath.Join(t.TempDir(), ".zshrc")}, Ask},
 		{"Bash", map[string]any{"command": "git status"}, Allow},
+		{"PowerShell", map[string]any{"command": "git status"}, Ask},
+		{"PowerShell", map[string]any{"command": "git push --force"}, Deny},
 		{"Bash", map[string]any{"command": "go test ./..."}, Allow},
 		{"Bash", map[string]any{"command": "git status; rm -rf build"}, Ask},
 		{"Bash", map[string]any{"command": "git status; rm -rf ~/x"}, Deny},

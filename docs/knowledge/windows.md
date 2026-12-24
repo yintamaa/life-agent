@@ -1,6 +1,6 @@
 # Windows 与跨平台复用
 
-[用户安装与回退](../windows.md) · [原生测试与产物](https://github.com/yintamaa/moki-xiaoci/actions/workflows/windows.yml) · [TASK-175 验收记录](../../tasks/context/TASK-175.md)
+[用户安装与回退](../windows.md) · [本机验证脚本](../../scripts/test-local-windows.py) · [TASK-175 验收记录](../../tasks/context/TASK-175.md)
 
 ## 结论
 
@@ -20,7 +20,9 @@
 | [会话归属](../../internal/node/owner_windows.go) · `localproc.FileOwners(ctx, locks, pid)` | 目录和进程信息只用于核实已有候选。持有者不唯一时不选取任意进程写入。 | Unix 使用 ps 和 lsof，Windows 查询登记的进程、[指定文件的持有者](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-_file_information_class)和本机套接字对端。原窗口是否能控制仍取决于各工具提供的通道。 |
 | [TRAE 离线历史](../../pkg/traediag) · `traediag.Read(ctx, python, args, out, diag)` | Python 解析同一份 JSONL 或一致的非 WAL SQLite 离线副本。以只读方式打开，数据库只在内存反序列化。 | Unix 逐层使用目录描述符。Windows 使用 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) 保持祖先目录句柄，检查重解析点、硬链接和读取期间变化。宿主只在用户主动调用本机命令时提供解释器与截止时间。 |
 
-Windows 系统接口使用 go.mod 中原有的 `golang.org/x/sys` 模块。桌面包无需额外数据库、服务或 WSL。官方工具按需安装，CI 验证用的工具、样本和辅助脚本不进入压缩包。
+Windows 系统接口使用 go.mod 中原有的 `golang.org/x/sys` 模块。桌面包无需额外数据库、服务或 WSL。官方工具按需安装，验证用的工具、样本和辅助脚本不进入压缩包。
+
+Windows 上，Claude Code [命令钩子](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form)使用 `agent.ClaudeHookSettings` 分开传递可执行文件和参数，避免依赖默认的 Bash 或 PowerShell。工作台任务的 PreToolUse 钩子使用 `onFailure=block`，外部会话的 PermissionRequest 保留原生提示。PowerShell 不套用 Bash 的免批前缀。
 
 ## 还缺哪些验证
 
@@ -31,7 +33,7 @@ Windows 系统接口使用 go.mod 中原有的 `golang.org/x/sys` 模块。桌�
 
 ## 如何回归
 
-1. 在 macOS 或 Linux 从仓库根目录执行 `make test-packages`、`make test`、`make test-node-update` 和 `make windows`。交叉编译只能证明可构建。
-2. 在 [Windows 工作流](../../.github/workflows/windows.yml) 核对工作卷、锁与 ACL、Hub 和 Node 进程交接、配对、执行器、项目授权和 CLI。专项分支与手动运行还会下载按摘要固定的 agy 和 TRAE 公网发行包。测试使用独立目录，无需业务凭据。
+1. 在 macOS 外置工作树按[本机测试流程](task-latency.md#主线交付如何减少重复等待)验证 Mac、Web、移动端和节点。用 `make test-packages` 验证独立包、`make windows` 构建 Windows x64 包。交叉编译只能证明可构建。
+2. 在本地 Windows x64 主机或本地虚拟机中选择外置 NTFS 卷，工作树和专用测试目录需在同一非系统卷上。先用 `Get-Volume` 核对外置盘，设置 `$env:MOKI_TEST_ROOT` 为已存在且较短的测试目录绝对路径。准备[构建工具](../windows.md#从源码构建)，在仓库根目录执行 `python scripts/test-local-windows.py`。脚本试写两处目录，核对文件、进程、配对、目录授权、离线历史与解压包。脚本还会下载指定版本的五种 CLI，用临时用户目录验证发现、未登录状态及回环对话。不要提供真实凭据。
 3. 用 [解压测试](../../scripts/test-local-bundle.py) 检查端口冲突恢复、同源管理限制、项目名包含中文和特殊字符的 Git 仓库、重新加载、升级回退和完整重启。用 [节点集成测试](../../scripts/test-node-update.py) 检查临时安装中的排队、审批、取消、损坏候选和旧任务保留。
-4. Windows 客户端上从下载开始，核对启动、文件夹选择和手填、工具登录、首轮、追问、原生审批与设备恢复。记录实际版本和失败恢复过程。不要把回环模型、测试替身或模拟器计为真实账号和实体设备通过。
+4. Windows 客户端上从取得 ZIP 开始，核对启动、文件夹选择和手填、工具登录、首轮、追问、原生审批与设备恢复。记录实际版本和失败恢复过程。不要把回环模型、测试替身或模拟器计为真实账号和实体设备通过。

@@ -23,7 +23,7 @@ with zipfile.ZipFile(archive, metadata_encoding="utf-8") as bundle:
     assert sorted(files) == sorted(name + "/" + f for f in (
         launch, *(["连接项目.command"] if sys.platform == "darwin" else []), "config.example.yaml", "docs/workflow-meego.json", program, "README.txt"
     ))
-with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
+with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
     if windows:
         with zipfile.ZipFile(archive) as bundle:
             bundle.extractall(temp)
@@ -101,7 +101,11 @@ with tempfile.TemporaryDirectory(prefix="life agent ") as temp:
                     # first response can precede interface selection or probing.
                     network = state["Network"]
                     assert state["Auto"] and not state["Peers"] and not state["Address"]
-                    assert not any(network.get(k) for k in ("Code", "QR", "LegacyQR", "Share", "TailBeacon", "Ready"))
+                    assert not any(network.get(k) for k in ("Code", "QR", "LegacyQR", "Share", "Ready"))
+                    if network.get("TailBeacon"):
+                        # A local test machine can have a verified Tailscale account.
+                        assert network["TailVisible"] and network["TailAvailable"] and not network["Hidden"]
+                        assert len(network["TailBeacon"]) == 6
                     if network.get("Beacon"):
                         assert len(network["Beacon"]) == 6 and not network["Hidden"]
                     assert not network["Host"] or network["Host"] in network["Interfaces"]

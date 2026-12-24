@@ -1,4 +1,4 @@
-"""Stage two public CLI releases in an empty CI directory, without installing them."""
+"""Stage two public CLI releases in an empty local test directory, without installing them."""
 from hashlib import new
 from pathlib import Path
 import shutil

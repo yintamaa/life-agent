@@ -2,7 +2,7 @@
 # Isolated emulator test only. Never run against a user's existing device.
 set -eu
 cd "$(dirname "$0")/.."
-[ "${GITHUB_ACTIONS:-}" = true ] || { echo "Use make ios-test or make android-test locally"; exit 1; }
+[ -n "${MOKI_LOCAL_DEVICE:-}" ] || { echo "Use make test-local"; exit 1; }
 export MOBILE_TEST_PLATFORM="${1:?ios or android}"
 case "$MOBILE_TEST_PLATFORM" in ios|android) ;; *) exit 2 ;; esac
 [ -f web/dist/index.html ] || { echo "Build web first"; exit 1; }
@@ -29,6 +29,6 @@ done
 grep -q "Simulator receiver ready" "$tmp/hub.log"
 case "$MOBILE_TEST_PLATFORM" in
   ios) sh scripts/ios-test.sh ;;
-  android) python3 scripts/android-emulator-test.py "$(awk '/Simulator receiver ready/{print $NF}' "$tmp/hub.log")" ;;
+  android) "${PYTHON:-python3}" scripts/android-emulator-test.py "$(awk '/Simulator receiver ready/{print $NF}' "$tmp/hub.log")" ;;
 esac
 grep -q "Simulator test device paired" "$tmp/hub.log"

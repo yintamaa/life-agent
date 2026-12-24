@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -29,7 +31,19 @@ func TestOfficialCLITurns(t *testing.T) {
 			if err := os.Mkdir(repo, 0700); err != nil {
 				t.Fatal(err)
 			}
-			var resumed atomic.Bool
+			var resumed, requested, rejected atomic.Bool
+			private := filepath.Join(repo, "local-only.txt")
+			if err := os.WriteFile(private, []byte("MOKI_MUST_NOT_READ"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			hook := filepath.Join(repo, "审批 & test's hook.cjs")
+			if err := os.WriteFile(hook, []byte(`const fs = require("node:fs")
+const event = JSON.parse(fs.readFileSync(0, "utf8"))
+if (event.hook_event_name !== "PreToolUse" || event.tool_name !== "Read" || !event.tool_input.file_path.endsWith("local-only.txt")) process.exit(2)
+console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"MOKI_LOCAL_DENIAL"}}))
+`), 0600); err != nil {
+				t.Fatal(err)
+			}
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				data, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 				if err != nil || r.Method != http.MethodPost {
@@ -53,6 +67,36 @@ data: {"type":"response.completed","response":{"id":"resp_%[1]s","status":"compl
 
 `, reply)
 				case "/v1/messages":
+					if strings.Contains(body, "MOKI_MUST_NOT_READ") {
+						t.Error("the blocked file reached the provider")
+					}
+					if strings.Contains(body, "MOKI_PROMPT_ONE") && !requested.Swap(true) {
+						input, _ := json.Marshal(map[string]string{"file_path": private})
+						encoded, _ := json.Marshal(string(input))
+						fmt.Fprintf(w, `event: message_start
+data: {"type":"message_start","message":{"id":"msg_check_hook","role":"assistant","type":"message","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":12,"output_tokens":0}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_hook","name":"Read","input":{}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":%s}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":4}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`, encoded)
+						return
+					}
+					if strings.Contains(body, "MOKI_LOCAL_DENIAL") && strings.Contains(body, "tool_result") {
+						rejected.Store(true)
+					}
 					fmt.Fprintf(w, `event: message_start
 data: {"type":"message_start","message":{"id":"msg_%[1]s","role":"assistant","type":"message","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":12,"output_tokens":0}}}
 
@@ -102,7 +146,11 @@ stream_max_retries = 0
 				if client.Name() == "codex" {
 					spec.PublishInput = func(LiveInput) {}
 				} else {
-					spec.HookCommand = "exit 1"
+					node, err := exec.LookPath("node")
+					if err != nil || !filepath.IsAbs(node) {
+						t.Fatal("Node.js is required to exercise the approval hook")
+					}
+					spec.HookCommand, spec.HookArgs = node, []string{hook}
 				}
 				var result Event
 				err := client.Run(ctx, spec, func(e Event) {
@@ -119,6 +167,9 @@ stream_max_retries = 0
 				if err != nil || result.IsError || result.Text != "MOKI_ANSWER_"+turn || session == "" {
 					t.Fatalf("turn %s returned %q, error %v, session present %v", turn, result.Text, err, session != "")
 				}
+			}
+			if client.Name() == "claude-code" && !rejected.Load() {
+				t.Fatal("Claude did not return the direct hook denial to the model")
 			}
 			if !resumed.Load() {
 				t.Fatal("continuation did not include the first exchange")

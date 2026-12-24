@@ -23,7 +23,7 @@ set -- -project ios/LifeAgent.xcodeproj -scheme LifeAgent -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
   -derivedDataPath "${IOS_DERIVED_DATA:-ios/DerivedData}" \
   SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conditions" CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM=""
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${MOBILE_TEST_PLATFORM:-}" = ios ]; then
+if [ -n "${MOKI_LOCAL_DEVICE:-}" ] && [ "${MOBILE_TEST_PLATFORM:-}" = ios ]; then
   exec python3 scripts/ci/ios_ui.py "$device" "$@"
 fi
 exec xcodebuild "$@" test

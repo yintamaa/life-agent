@@ -55,13 +55,19 @@ else:
     with open(os.environ["TEST_CALLS"], "a") as calls:
         print(os.environ["LIFEAGENT_TASK_ID"], file=calls)
     path = Path(sys.argv[sys.argv.index("--settings") + 1])
-    command = json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    hook = json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]
+    assert hook["onFailure"] == "block"
+    if os.name == "nt":
+        assert hook["args"] == ["hook"] and hook["command"].lower().endswith(".exe")
+        argv = [hook["command"], *hook["args"]]
+    else:
+        argv = shlex.split(hook["command"])
     req = dict(tool_name="Bash", tool_input=dict(command="echo sample"), tool_use_id="check", cwd=str(Path.cwd()))
-    reply = subprocess.check_output(shlex.split(command), input=json.dumps(req), text=True, timeout=60)
+    reply = subprocess.check_output(argv, input=json.dumps(req), text=True, timeout=60)
     decision = json.loads(reply)["hookSpecificOutput"]["permissionDecision"]
     generation = os.environ.get("TEST_EXECUTOR", "A")
     if os.name == "nt":
-        with open(shlex.split(command)[0], "rb") as image:
+        with open(argv[0], "rb") as image:
             image.seek(-7, 2)
             if image.read() == b"MOKI-B!":
                 generation = "B"

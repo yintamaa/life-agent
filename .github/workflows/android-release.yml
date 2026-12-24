@@ -17,8 +17,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test and build
-        run: make android-test android
+      - name: Build locally tested release
+        run: make android
       - name: Sign and verify
         env:
           STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

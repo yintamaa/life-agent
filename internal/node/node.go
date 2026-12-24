@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -190,7 +191,7 @@ type Node struct {
 	cfg      Config
 	hub      Hub
 	runtimes map[string]agent.Runtime
-	hookCmd  string
+	hookExe  string
 	sock     string
 
 	mu           sync.Mutex
@@ -298,7 +299,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 			return nil, err
 		}
 	}
-	n.hookCmd = shellQuote(selfExe) + " hook"
+	n.hookExe = selfExe
 	return n, nil
 }
 
@@ -339,9 +340,12 @@ var unsafeRe = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 
 func safeName(s string) string { return unsafeRe.ReplaceAllString(s, "_") }
 
-func shellQuote(s string) string {
-	s = filepath.ToSlash(s)
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+func claudeHook(exe, action string) (string, []string) {
+	if runtime.GOOS == "windows" {
+		return exe, []string{action}
+	}
+	// Retain the shell form for older Unix installations.
+	return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' " + action, nil
 }
 
 // Info detects runtimes (cached) and lists workspaces.
@@ -564,7 +568,7 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	}
 	interactive := req.Interactive && req.ForkFrom == "" && req.DeliveryDir == "" && (req.Runtime == "claude-code" || req.Runtime == "codex")
 	if req.Runtime == "claude-code" && (req.ReadOnly || n.cfg.Approval.HasRules()) {
-		spec.HookCommand = n.hookCmd
+		spec.HookCommand, spec.HookArgs = claudeHook(n.hookExe, "hook")
 	}
 	if !req.ReadOnly && (req.Runtime == "claude-code" && spec.HookCommand == "" || req.Runtime == "codex" && (req.Main || interactive)) {
 		spec.Approve = func(ctx context.Context, tool, input, reason string) bool {
@@ -833,7 +837,7 @@ func (n *Node) askPermission(ctx context.Context, taskID, tool, input, reason st
 
 func agentInput(tool string, in map[string]any) string {
 	switch tool {
-	case "Bash":
+	case "Bash", "PowerShell":
 		if s, ok := in["command"].(string); ok {
 			return s
 		}

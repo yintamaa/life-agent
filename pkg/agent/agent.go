@@ -78,6 +78,8 @@ type Spec struct {
 	Env []string
 	// HookCommand is the command Claude Code runs for PreToolUse approval.
 	HookCommand string
+	// HookArgs requests direct execution. A nil slice retains shell-form compatibility.
+	HookArgs []string
 	// ReadOnly: the agent may only read (Codex runs in its read-only sandbox;
 	// Claude Code is held to it by the node's hook).
 	ReadOnly bool

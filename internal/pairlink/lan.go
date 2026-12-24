@@ -33,7 +33,7 @@ import (
 type localNetwork struct {
 	standby                bool // startup listeners without an invitation or device grant
 	beacon, tailBeacon     *publication
-	shareTail              bool
+	tailAccount            uint64 // verified by the network loop, never supplied by a client
 	app                    func(bool, http.ResponseWriter, *http.Request)
 	listener               net.Listener // primary address for typed invitations
 	links                  map[pairing.Path]net.Listener
@@ -184,7 +184,7 @@ func (h *Hub) networkView() *Network {
 		n.Host = listenerHost(h.lan.listener)
 	}
 	n.Hidden = h.data.Hidden
-	n.TailVisible, n.TailAvailable = h.data.TailAccount != 0, h.tailAvailable()
+	n.TailVisible, n.TailAvailable = !n.Hidden && h.lan.tailAccount != 0 && h.tailAvailable(), h.tailAvailable()
 	if d := h.lan.beacon; d != nil {
 		n.Beacon = pairing.BeaconLabel(d.id)
 		n.DiscoveryFailed = d.failed
@@ -372,10 +372,6 @@ func (h *Hub) listen(host string, auto bool) error {
 }
 
 func (h *Hub) clearInvite() {
-	h.lan.shareTail = false
-	if h.data.TailAccount == 0 {
-		stopPublication(&h.lan.tailBeacon)
-	}
 	if h.lan.cancelAliases != nil {
 		h.lan.cancelAliases()
 		h.lan.cancelAliases = nil
