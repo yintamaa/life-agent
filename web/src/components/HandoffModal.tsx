@@ -15,7 +15,7 @@ import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
 import { useRetryOnReconnect } from "../lib/sessionSync";
 import { WorkspacePicker, workspaceChoices, onlyWorkspace, matchesSelection, workspaceKey, type Project } from "../packages/workspace-picker";
-import { api, ApiError, newOpKey, folderActions } from "../api";
+import { api, ApiError, newOpKey, folderActions, watchNodes } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -108,21 +108,26 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     onClose();
   }
 
-  function loadNodes() {
+  async function loadNodes(background = false) {
     const read = ++reads.current;
-    setLoadErr("");
-    setLoading(true);
-    api.nodes().then(value => {
+    if (!background) {
+      setLoadErr("");
+      setLoading(true);
+    }
+    try {
+      const value = await api.nodes();
       if (read !== reads.current) return;
       setNodes(value);
+      setLoadErr("");
       setLoading(false);
-    }).catch(e => {
+    } catch (e) {
       if (read !== reads.current) return;
       setNodes(current => current ?? []);
       setLoading(false);
       setLoadErr(e instanceof ApiError && e.status === 503 ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。") : (e as Error).message);
-    });
+    }
   }
+  useEffect(() => watchNodes(() => loadNodes(true)), []);
   useRetryOnReconnect(!!loadErr, loadNodes);
   useEffect(() => {
     loadNodes();
@@ -282,7 +287,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const targetFields = <>
     <WorkspacePicker Menu={ChoiceMenu} Dialog={ActionDialog} nodes={nodes ?? []} options={options} selected={chosen} missing={missingTarget} error={loadErr}
       unconfirmed={!!newSession && !!first.retryKey} loading={loading} busy={busy} buttonRef={workspaceSelect}
-      actions={folderActions} onSelect={selectWorkspace} onRefresh={loadNodes}/>
+      actions={folderActions} onSelect={selectWorkspace} onRefresh={() => loadNodes()}/>
     {chosen && !chosen.pending && !missingTarget && <RuntimeTools key={target} target={toolTarget(chosen.node, chosen.ws.name)}
       value={runtime} disabled={busy || loading || !!loadErr} onSelect={next => { setModel(""); setSetting(undefined); setRuntime(next as RuntimeName); }}
       onUpdate={retry}/>}
@@ -320,7 +325,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
                 ? tr("选择运行工具即可在当前项目启用，发送后才会开始会话。")
                 : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}
           {(loadErr || missingTarget || chosen?.pending || noNode) &&
-            <button type="button" className="btn btn-quiet" onClick={loadNodes}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
+            <button type="button" className="btn btn-quiet" onClick={() => loadNodes()}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
           <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>
         </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}

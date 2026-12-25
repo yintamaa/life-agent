@@ -346,6 +346,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	srv.Work.Team = cfg.Team
 	srv.Work.Assistant = cfg.Assistant
 	srv.Work.OnOutside = func() { srv.Notify("outside") }
+	srv.Work.OnNodes = func() { srv.Notify("nodes") }
 	if !cfg.Push.Disabled {
 		ps, err := push.New(st, cfg.DataDir, cfg.Push.Subject)
 		if err != nil {

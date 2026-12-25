@@ -79,6 +79,8 @@ type Manager struct {
 	OnNotice func(Notice)
 	// OnOutside, if set, is called when a node's outside sessions change.
 	OnOutside func()
+	// OnNodes invalidates the workbench's list of execution targets.
+	OnNodes func()
 
 	mu        sync.RWMutex
 	reasoning reasoning.Defaults // immutable once published, protected by mu
@@ -141,6 +143,13 @@ func (m *Manager) register(l NodeLink) {
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
+	m.nodesChanged()
+}
+
+func (m *Manager) nodesChanged() {
+	if m.OnNodes != nil {
+		m.OnNodes()
+	}
 }
 
 func (m *Manager) resumeTeams() {
@@ -161,6 +170,9 @@ func (m *Manager) Detach(l NodeLink) {
 	}
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
+	if removed {
+		m.nodesChanged()
+	}
 	if removed && hadOutside && m.OnOutside != nil {
 		m.OnOutside()
 	}

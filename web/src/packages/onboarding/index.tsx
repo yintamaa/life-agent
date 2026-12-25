@@ -1,11 +1,12 @@
 import { tr } from "@life-agent/language/locale";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Bot, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
 import { channelSummary, inspectAgent, inspectChannels, type Device } from "./checks";
 import "./style.css";
 
 interface Probes<Computer extends Device = Device> {
   agents: () => Promise<Computer[]>;
+  watchAgents?: (read: () => Promise<void>) => () => void;
   recheckAgents?: (current: Computer[]) => Promise<void>;
   channels: () => Promise<{state: string; can_login?: boolean}[]>;
   phone: () => Promise<{ingest: boolean; stream: boolean}>;
@@ -29,22 +30,32 @@ export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "pe
   </section>;
 }
 
-function useProbe<T>(run: () => Promise<T>, revision: number, enabled = true) {
+function useProbe<T>(run: () => Promise<T>, revision: number, enabled = true, watch?: Probes["watchAgents"]) {
   const [state, set] = useState<{value?: T; error?: string}>({});
+  const reads = useRef(0);
   useEffect(() => {
     if (!enabled) return;
-    let active = true;
+    async function read() {
+      const current = ++reads.current;
+      try {
+        const value = await run();
+        if (current === reads.current) set({value});
+      } catch (error) {
+        // Keep the folder dialog and its draft mounted during a temporary disconnect.
+        if (current === reads.current) set(old => old.value !== undefined ? old :
+          {error: error instanceof Error ? error.message : tr("检查失败，请重试")});
+      }
+    }
     set({});
-    run().then(value => { if (active) set({value}); }, error => {
-      if (active) set({error: error instanceof Error ? error.message : tr("检查失败，请重试")});
-    });
-    return () => { active = false; };
-  }, [run, revision, enabled]);
-  return { ...state, replace: (value: T) => set({value}) };
+    void read();
+    const stop = watch?.(read);
+    return () => { ++reads.current; stop?.(); };
+  }, [run, revision, enabled, watch]);
+  return { ...state, replace: (value: T) => { ++reads.current; set({value}); } };
 }
 
-export function useConnectionStatus(probes: Pick<Probes, "agents" | "channels">, enabled: boolean) {
-  const nodes = useProbe(probes.agents, 0, enabled);
+export function useConnectionStatus(probes: Pick<Probes, "agents" | "channels" | "watchAgents">, enabled: boolean) {
+  const nodes = useProbe(probes.agents, 0, enabled, probes.watchAgents);
   const messages = useProbe(probes.channels, 0, enabled);
   return {
     agent: nodes.value && inspectAgent(nodes.value),
@@ -58,7 +69,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
   renderTools?: (devices: Computer[], replace: (next: Computer[]) => void) => ReactNode;
 }) {
   const [revision, refresh] = useState(0);
-  const nodes = useProbe(probes.agents, revision, !selected || selected === "agent");
+  const nodes = useProbe(probes.agents, revision, !selected || selected === "agent", probes.watchAgents);
   const messages = useProbe(probes.channels, revision, !selected || selected === "channels");
   const device = useProbe(probes.phone, revision, selected === "phone" && !paired);
   const agent = nodes.value && inspectAgent(nodes.value);

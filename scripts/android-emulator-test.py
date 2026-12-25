@@ -252,6 +252,14 @@ def verify_remote_project():
     """Drive the second Hub's real paired node. Only the T3 CLI is a fixture."""
     find("新建会话", tap=True, clickable=True)
     find("节点 / 工作区，选择工作区", tap=True, match="contains")
+    find("执行电脑 · studio", match="contains")
+    marker = sys.argv[3] + ".node"
+    try:
+        with open(marker, "x", encoding="utf-8"):
+            find("已离线 · studio", match="contains")
+    finally:
+        os.unlink(marker)
+    # No tap on refresh, no dismissal of the menu.
     find("执行电脑 · studio", tap=True, match="contains")
     find("没有可选的工作区")
     find("添加工作区", tap=True)

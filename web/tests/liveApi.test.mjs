@@ -18,3 +18,57 @@ for (const mode of ["development", "test", "production"]) test(mode + " preserve
     await server.close();
   }
 });
+
+test("a late computer is announced without polling or overlapping list reads", async t => {
+  const server = await createServer({ configFile: false, envFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  let stream;
+  try {
+    const { watchNodes } = await server.ssrLoadModule("/src/api.ts");
+    globalThis.window = new EventTarget();
+    globalThis.document = new EventTarget();
+    globalThis.EventSource = class extends EventTarget {
+      constructor() { super(); stream = this; }
+      change(source) { this.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({source}) })); }
+      close() { this.closed = true; }
+    };
+    const pending = [];
+    const stop = watchNodes(() => new Promise(resolve => pending.push(resolve)));
+    stream.change("tasks");
+    assert.equal(pending.length, 0);
+    stream.change("nodes");
+    stream.change("nodes");
+    stream.change("nodes");
+    assert.equal(pending.length, 1);
+    pending[0]();
+    await Promise.resolve();
+    assert.equal(pending.length, 2);
+    stream.change("nodes");
+    stop();
+    pending[1]();
+    await Promise.resolve();
+    assert.equal(pending.length, 2);
+    assert.equal(stream.closed, true);
+
+    // The iOS bridge doesn't label event sources. Do not ignore it.
+    window.LifeAgentPair = { ios: true };
+    let calls = 0;
+    t.mock.timers.enable({apis: ["setTimeout"]});
+    const detach = watchNodes(async () => { calls++; });
+    window.dispatchEvent(new Event("lifeagent:changed"));
+    window.dispatchEvent(new Event("lifeagent:changed"));
+    t.mock.timers.tick(1000);
+    await Promise.resolve();
+    assert.equal(calls, 1);
+    window.dispatchEvent(new Event("lifeagent:changed"));
+    detach();
+    t.mock.timers.tick(1000);
+    assert.equal(calls, 1);
+    t.mock.timers.reset();
+  } finally {
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.EventSource;
+    await server.close();
+  }
+});

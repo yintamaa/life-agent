@@ -10,7 +10,7 @@ import { PhoneActions } from "./PhoneActions";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
-import { api, ApiError, postJSON, req } from "../api";
+import { api, ApiError, postJSON, req, watchNodes } from "../api";
 import { ArrowLeft, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { PushControl } from "./PushControl";
@@ -21,6 +21,7 @@ import "./settings.css";
 const readConnections = (signal: AbortSignal) => req<{ checks?: ConnectionCheck[] }>("/api/device/info", { signal });
 
 const setupProbes = {
+  watchAgents: watchNodes,
   agents: async () => {
     try { return await api.nodes(); }
     catch (error) {

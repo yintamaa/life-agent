@@ -19,6 +19,29 @@ import (
 	"github.com/yintamaa/life-agent/pkg/todo"
 )
 
+func TestProjectComputerChanges(t *testing.T) {
+	m := New(nil)
+	var states []string
+	m.OnNodes = func() {
+		// List readers must see the new state without waiting for the caller's lock.
+		nodes := m.Nodes(context.Background())
+		if len(nodes) != 1 {
+			t.Fatalf("nodes: %+v", nodes)
+		}
+		states = append(states, nodes[0].ProjectAccess)
+	}
+	old := &remoteLink{name: "studio", paired: true}
+	next := &remoteLink{name: "studio", paired: true, info: node.Info{ProjectFolders: true}}
+	m.replace(old)
+	m.replace(next)
+	m.Detach(old) // A superseded socket closing is not another disconnection.
+	m.Detach(next)
+	m.register(next)
+	if strings.Join(states, ",") != "update,ready,,ready" {
+		t.Fatalf("changed snapshots: %q", states)
+	}
+}
+
 type fakeRT struct {
 	mu    sync.Mutex
 	specs []agent.Spec

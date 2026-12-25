@@ -133,7 +133,8 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 			// An executor change preserves the connection identity and receipt cursor.
 			if f.Info != nil && f.Info.Name == link.name {
 				m.mu.Lock()
-				if m.nodes[link.name] == link {
+				current := m.nodes[link.name] == link
+				if current {
 					link.mu.Lock()
 					link.info = *f.Info
 					link.infoRevision++
@@ -141,6 +142,9 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 					m.clearQuotaLocked(link.name)
 				}
 				m.mu.Unlock()
+				if current {
+					m.nodesChanged()
+				}
 			}
 		case "outside":
 			m.SetOutside(hello.Node, link, f.Outside)
@@ -282,6 +286,7 @@ func (m *Manager) replace(l NodeLink, readings ...agent.QuotaReading) *remoteLin
 	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
+	m.nodesChanged()
 	return old
 }
 

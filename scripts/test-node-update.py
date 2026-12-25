@@ -201,7 +201,19 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         api("pairing", dict(Op="approve", ID=received["Key"], Code=ask["Verify"]))
         known = peer(dict(Op="confirm", ID=ask["Key"], Code=received["Verify"]))
         target = next(p["ID"] for p in known["Peers"] if p["ID"] != "local")
-        peer(dict(Op="switch", ID=target))
+
+        def switch_and_observe(destination, online):
+            # An already open picker must notice a late connection, even
+            # when no task or project has changed on the Hub.
+            with opener.open(url + "/api/events", timeout=15) as events:
+                peer(dict(Op="switch", ID=destination))
+                for line in events:
+                    if line.startswith(b"data: ") and json.loads(line[6:]).get("source") == "nodes":
+                        if any(n["name"] == "studio" and n["online"] == online for n in api("nodes")):
+                            return
+            raise AssertionError("no computer update on the open stream")
+
+        switch_and_observe(target, True)
         wait("paired worker with no projects", lambda: any(
             row["name"] == "studio" and row["online"] and not row.get("local")
             and row.get("project_access") == "ready" for row in api("nodes")))
@@ -213,10 +225,10 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
             assert not result.get("workspace_access") and len(result["info"]["workspaces"]) == 1
         assert (Path(choice["path"]) / "first").is_dir()
         assert workspaces("desktop") == {"repo", "added"}
-        peer(dict(Op="switch", ID="local"))
+        switch_and_observe("local", False)
         wait("return to local worker", lambda: any(row["name"] == "studio" and row["online"]
              and not row["info"]["workspaces"] for row in api("nodes", origin=peer_url)))
-        peer(dict(Op="switch", ID=target))
+        switch_and_observe(target, True)
         wait("restore paired project", lambda: workspaces("studio") == {"first"})
         print("PASS: paired worker selection, creation, retry and scope across Hub switches")
         one = submit()

@@ -101,6 +101,7 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
 	app.Work = work.New(db)
+	app.Work.OnNodes = func() { app.Notify("nodes") }
 	// A read-only fixture: no runtimes, no discovery and no node service.
 	n, err := node.New(node.Config{Name: "simulator", DataDir: dir, Outside: node.OutsideConfig{Disabled: true},
 		Workspaces: []node.Workspace{{Name: "sample", Path: preview}}}, app.Work, "")
@@ -123,12 +124,18 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	// Both machines have the same hostname. The public label should
 	// match in the native picker and the workbench.
+	var studio *Node
+	var studioConfig node.Config
 	if offline != "" {
 		h.Lock()
 		h.data.Display = "书房电脑"
 		h.Unlock()
-		studio, _, _ := projectFixture(t, h)
-		defer studio.Close()
+		studio, studioConfig, _ = projectFixture(t, h)
+		defer func() {
+			if studio != nil {
+				studio.Close()
+			}
+		}()
 		until(t, func() bool {
 			for _, target := range app.Work.Nodes(ctx) {
 				if target.Name == "studio" && target.ProjectAccess == "ready" {
@@ -400,6 +407,17 @@ func TestPhoneSimulator(t *testing.T) {
 		case err := <-closed:
 			t.Fatal(err)
 		case <-tick.C:
+			// Drop just the paired execution node while the phone keeps its
+			// project menu open on this Hub. Reuse the saved pairing on return.
+			if offline != "" {
+				if _, stat := os.Stat(offline + ".node"); stat == nil && studio != nil {
+					studio.Close()
+					studio = nil
+				} else if os.IsNotExist(stat) && studio == nil {
+					studio, err = NewNode(ctx, studioConfig, "/bin/true", "", "")
+					must(t, err)
+				}
+			}
 			h.Lock()
 			var pending Request
 			for _, q := range h.pending {

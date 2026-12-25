@@ -330,6 +330,29 @@ function restorePage(event: PageTransitionEvent) {
   if (event.persisted) syncVisibility();
 }
 
+// The native iOS bridge and reconnects send an unscoped change. Coalesce
+// bursts there, and allow one trailing read if a node changes during a fetch.
+export function watchNodes(read: () => Promise<void>) {
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let running = false, again = false, closed = false;
+  async function refresh() {
+    pending = undefined;
+    if (running) { again = true; return; }
+    running = true;
+    try {
+      do {
+        again = false;
+        await read();
+      } while (again && !closed);
+    } finally { running = false; }
+  }
+  const stop = subscribe(source => {
+    if (source === "nodes") { clearTimeout(pending); void refresh(); }
+    else if (!source && pending === undefined) pending = setTimeout(refresh, 1000);
+  });
+  return () => { closed = true; clearTimeout(pending); stop(); };
+}
+
 export function subscribe(onChange: ChangeListener, background?: () => boolean): () => void {
   if (nativeEvents()) {
     const listener = () => { if (!document.hidden || background?.()) onChange(); };
