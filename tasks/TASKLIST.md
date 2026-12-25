@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-179.md) | Hub、执行器和页面已更新至 93d7cef，双 Mac 发现、已保存线路与 TLS 直连通过。常驻 Node 待空闲重启 |
-| TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 干净环境启动、重启保留设备身份和忙时拦截通过。原 Mac 需外置盘访问确认和空闲切换 |
+| TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 原程序外置盘预检和两次独立服务交接演练通过。原工作台仍有任务和直连，待空闲切换 |
 | TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 通过，Xcode 初始化通过，待 iOS 组件和本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |
 | TASK-175 | Windows 原生工作台与平台复用核查 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-175.md) | Windows x64 测试包 63f76864 已构建，平台复用核查通过，缺本地 Windows 最新包、真实工具会话和手机实测 |
