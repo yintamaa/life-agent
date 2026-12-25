@@ -39,6 +39,7 @@ test("project shortcuts stay put on refresh, and a menu choice survives returnin
     server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
   try {
     const { ProjectTabs, projectShortcuts } = await server.ssrLoadModule("/src/packages/project-tabs/index.tsx");
+    const { ChoiceMenu } = await server.ssrLoadModule("/src/packages/model-picker/index.tsx");
     const choices = ["小刺", "官网", "手册"].map(name => ({ key: name, name }));
     const keys = tabs => tabs.map(tab => tab.key);
     const archive = { key: "history", name: "旧版", menuOnly: true };
@@ -53,21 +54,37 @@ test("project shortcuts stay put on refresh, and a menu choice survives returnin
     assert.deepEqual(keys(tabs), ["小刺", "手册"]);
     assert.deepEqual(keys(projectShortcuts(choices, keys(tabs))), keys(tabs));
     const missing = projectShortcuts([], keys(tabs), choices[2]);
-    const markup = renderToStaticMarkup(createElement(ProjectTabs, { choices: [], tabs: missing, value: choices[2] }));
+    const renderTabs = (choices, tabs, value) => renderToStaticMarkup(createElement(ProjectTabs, { choices, tabs, value, Menu: ChoiceMenu }));
+    const markup = renderTabs([], missing, choices[2]);
     assert.match(markup, /全部项目/);
     assert.match(markup, /aria-pressed="true"[^>]*><bdi>手册/);
-    const named = { key: "manual", name: "手册 · 家", detail: "手册 · 家 · /work/手册" };
-    const picker = renderToStaticMarkup(createElement(ProjectTabs, { choices: [named, archive], tabs: [named] }));
-    assert.doesNotMatch(markup, /<select/);
-    assert.doesNotMatch(picker, /<option value="manual"|<option[^>]*>全部项目/);
-    const renderTabs = (choices, tabs, value) => renderToStaticMarkup(createElement(ProjectTabs, { choices, tabs, value }));
+    const named = { key: "manual", name: "手册 · 家", detail: "手册 · 家 · /work/手册",
+      menu: { label: "手册", detail: "家 · /work/手册" } };
+    const picker = renderTabs([named, archive], [named]);
+    assert.doesNotMatch(picker, /<select|<dialog/);
+    assert.match(picker, /aria-label="选择项目"[^>]*aria-haspopup="dialog" aria-expanded="false"/);
     assert.doesNotMatch(renderTabs(initial, initial), /project-menu/);
-    const overflow = html => [...html.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]);
-    assert.deepEqual(overflow(renderTabs(choices, initial)), ["手册"]);
-    assert.deepEqual(overflow(renderTabs(choices, tabs, choices[2])), ["官网"]);
-    const fromArchive = renderTabs([...initial, archive, named], [initial[0], archive], archive);
+    function menuFor(choices, tabs, value) {
+      let menu;
+      renderToStaticMarkup(createElement(ProjectTabs, { choices, tabs, value, onChange: item => { picked = item; },
+        Menu: props => { menu = props; return null; } }));
+      return menu;
+    }
+    let picked;
+    const overflow = menu => menu.choices.map(row => row.value);
+    const first = menuFor(choices, initial);
+    assert.deepEqual(overflow(first), ["手册"]);
+    assert.equal(first.searchLabel, undefined);
+    first.onChange("手册");
+    assert.equal(picked, choices[2]);
+    first.onChange("removed");
+    assert.equal(picked, choices[2]); // An unavailable item must not clear the current filter.
+    assert.deepEqual(overflow(menuFor(choices, tabs, choices[2])), ["官网"]);
+    const fromArchive = menuFor([...initial, archive, named], [initial[0], archive], archive);
     assert.deepEqual(overflow(fromArchive), ["官网", "manual"]);
-    assert.ok(fromArchive.includes("手册 · 家 · /work/手册"));
+    assert.deepEqual(fromArchive.choices[1], { value: "manual", label: "手册", detail: "家 · /work/手册" });
+    const many = Array.from({ length: 8 }, (_, i) => ({ key: String(i), name: "项目 " + i }));
+    assert.equal(menuFor(many, many.slice(0, 2)).searchLabel, "搜索项目、电脑或路径");
     const { SessionRail } = await server.ssrLoadModule("/src/components/SessionList.tsx");
     const entry = { id: "guide", title: "文档勘误", state: "idle", updatedAt: new Date().toISOString() };
     const past = { ...entry, id: "past", title: "其他目录的记录", state: "stopped", hidden: false, node: "dev" };
@@ -75,16 +92,16 @@ test("project shortcuts stay put on refresh, and a menu choice survives returnin
       origin: "manual", display: { value: { groupSize: 8 } } };
     const rail = renderToStaticMarkup(createElement(SessionRail, { sessions, onNewSession() {} }));
     assert.match(rail, /会话来源.*按项目筛选.*今天.*文档勘误/);
+    assert.match(rail, /aria-label="选择项目"[^>]*aria-haspopup="dialog"/);
     assert.doesNotMatch(rail, /会话排列方式/);
     assert.match(rail, /aria-expanded="false"[^>]*>.*历史会话/);
     assert.doesNotMatch(rail, /其他目录的记录/);
-    assert.doesNotMatch(picker, /旧版/);
-    assert.match(picker, /显示更早项目（1）/);
-    const older = renderToStaticMarkup(createElement(ProjectTabs, {
-      choices: [archive, { key: "dormant", name: "旧手册", menuOnly: true }], tabs: [],
-    }));
-    assert.match(older, /显示更早项目（2）/);
-    assert.doesNotMatch(older, /旧手册|旧版/);
+    const single = menuFor([named, archive], [named]);
+    assert.deepEqual(single.choices, []);
+    assert.match(renderToStaticMarkup(single.footer()), /aria-expanded="false".*显示更早项目（1）/);
+    const older = menuFor([archive, { key: "dormant", name: "旧手册", menuOnly: true }], []);
+    assert.deepEqual(older.choices, []);
+    assert.match(renderToStaticMarkup(older.footer()), /显示更早项目（2）/);
     assert.deepEqual(keys(projectShortcuts([archive, ...choices], ["history", "小刺"])), ["小刺", "官网"]);
     const { SessionPicker } = await server.ssrLoadModule("/src/components/SessionList.tsx");
     const history = renderToStaticMarkup(createElement(SessionPicker, { sessions, initial: "历史", browseByTouch: true }));
@@ -99,6 +116,7 @@ test("workspace, child tasks and outside windows share one project without losin
   try {
     const { useSessions } = await server.ssrLoadModule("/src/components/useSessions.ts");
     const { ProjectTabs, selectedProject } = await server.ssrLoadModule("/src/packages/project-tabs/index.tsx");
+    const { ChoiceMenu } = await server.ssrLoadModule("/src/packages/model-picker/index.tsx");
     const { classifyWindows } = await server.ssrLoadModule("/src/packages/origin/index.tsx");
     const { filterSessions, sessionProjects } = await server.ssrLoadModule("/src/lib/sessionList.ts");
     const updated_at = new Date().toISOString();
@@ -118,14 +136,15 @@ test("workspace, child tasks and outside windows share one project without losin
       let state;
       function Rail() {
         state = useSessions(tasks, classifyWindows(tasks, rows), {}, nodes, { value: { groupSize: 8 } });
-        return createElement(ProjectTabs, state.projects);
+        return createElement(ProjectTabs, { ...state.projects, Menu: ChoiceMenu });
       }
       const markup = renderToStaticMarkup(createElement(Rail));
       return { ...state, markup };
     }
     const online = inspect([{ name: "dev", info: { workspaces: [ws] } }], windows);
     assert.equal(online.projects.choices.length, 3);
-    assert.equal(online.markup.match(/<option value="[^"]+"/g).length, 1); // Two other projects are tabs.
+    assert.equal(online.markup.match(/aria-label="选择项目"/g).length, 1);
+    assert.equal(online.projects.tabs.length, 2);
     const group = sessionProjects(online.allEntries).groups.get(JSON.stringify(["dev", root]));
     assert.deepEqual(group.items.map(row => row.id).sort(), [...tasks.map(t => t.id), "child", "x:dev:one", "x:dev:two"].sort());
     assert.equal(group.items.find(row => row.id === "x:dev:one").path, outside.cwd);

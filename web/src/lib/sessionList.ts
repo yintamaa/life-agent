@@ -145,7 +145,9 @@ export function sessionProjects(entries: SessionEntry[], hidden = false, now = D
       }
       const sameNode = locations.get(JSON.stringify([node, name]))! > 1;
       const label = names.get(name) === 1 ? name : `${name} · ${sameNode ? detail : node}`;
-      return { key, aliases: [...aliases], name: label, detail: detail && detail !== name ? `${name} · ${detail}` : name, menuOnly: !recent.has(key) };
+      const location = detail && detail !== name ? detail : undefined;
+      return { key, aliases: [...aliases], name: label, detail: location ? `${name} · ${location}` : name,
+        menu: { label: name, detail: location }, menuOnly: !recent.has(key) };
     });
   return { groups, choices };
 }

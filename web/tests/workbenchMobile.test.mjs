@@ -314,6 +314,27 @@ test("手机会话首屏直接浏览，按当前状态展示动态摘要，不�
   assert.doesNotMatch(empty, /没有可选会话/);
 });
 
+test("手机会话共用项目菜单，收起时不展示其他目录或唤起键盘", async t => {
+  const v = await server(t);
+  const { SearchModal } = await v.ssrLoadModule("/src/components/SearchModal.tsx");
+  const { useSessions } = await v.ssrLoadModule("/src/components/useSessions.ts");
+  const tasks = ["小刺", "文档", "官网"].map((workspace, i) => ({
+    workspace, runtime: "codex", node: "dev", id: String(i), session_id: String(i), title: "会话 " + i,
+    status: "idle", updated_at: new Date(Date.now() - i * 60000).toISOString(),
+  }));
+  function Picker({ count, filter }) {
+    const sessions = useSessions(tasks.slice(0, count), [], {}, [], { value: { groupSize: 8 } });
+    return createElement(SearchModal, { sessions, inline: true, mode: filter });
+  }
+  const render = (count, filter = "最近") => renderToStaticMarkup(createElement(Picker, { count, filter }));
+  assert.doesNotMatch(render(1), /按项目筛选/);
+  assert.doesNotMatch(render(2), /aria-label="选择项目"/);
+  const page = render(3);
+  assert.match(page, /按项目筛选.*全部项目.*小刺.*文档.*aria-label="选择项目"[^>]*aria-haspopup="dialog" aria-expanded="false".*session-results/);
+  assert.doesNotMatch(page, /<select|type="search"|工作区 官网/);
+  assert.doesNotMatch(render(3, "历史"), /按项目筛选|选择项目/);
+});
+
 test("任务与审批按实际节点能力显示生效状态和恢复入口", async t => {
   const v=await server(t);
   const { ConfigForm }=await v.ssrLoadModule("/src/packages/preferences/index.tsx");

@@ -13,6 +13,8 @@ type Props = {
   value: string;
   choices: Choice[];
   icon: ReactNode;
+  optionIcon?: ReactNode;
+  align?: "start" | "end";
   onChange: (value: string) => void;
   summary?: string;
   prefix?: string;
@@ -73,7 +75,7 @@ export function ChoiceMenu(props: Props) {
   </>;
 }
 
-function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action, footer, emptyLabel, className }: Props & {
+function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action, footer, emptyLabel, className, optionIcon, align }: Props & {
   id: string; anchor: HTMLButtonElement; dismiss: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -90,7 +92,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
     const dialog = ref.current!;
     const viewport = window.visualViewport;
     function position() {
-      const { top, bottom, left } = anchor.getBoundingClientRect();
+      const { top, bottom, left, right } = anchor.getBoundingClientRect();
       const height = viewport?.height ?? innerHeight;
       const offset = viewport?.offsetTop ?? 0;
       const sheet = matchMedia("(max-width: 600px)").matches;
@@ -101,7 +103,8 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       const up = (footer || below < (search.current ? 480 : dialog.scrollHeight + 2)) && above > below;
       const compact = footer && !sheet && Math.max(above, below) < 275;
       dialog.style.maxHeight = `${compact ? height - 16 : sheet ? height * .82 : Math.max(0, up ? above : below)}px`;
-      dialog.style.left = `${sheet ? 0 : Math.max(8, Math.min(left, innerWidth - dialog.offsetWidth - 8))}px`;
+      const x = align === "end" ? right - dialog.offsetWidth : left;
+      dialog.style.left = `${sheet ? 0 : Math.max(8, Math.min(x, innerWidth - dialog.offsetWidth - 8))}px`;
       dialog.style.top = `${compact ? offset + 8 : sheet ? offset + height - dialog.offsetHeight : up ? top - dialog.offsetHeight - 6 : bottom + 6}px`;
     }
     dialog.showModal();
@@ -123,7 +126,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       dialog.close();
       anchor.focus({ preventScroll: true });
     };
-  }, [anchor]);
+  }, [anchor, align]);
   useLayoutEffect(() => {
     if (disabled) dismiss();
   }, [disabled]);
@@ -164,7 +167,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       const bounds = event.currentTarget.getBoundingClientRect();
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dismiss();
     }}>
-    <header>{label}<button type="button" aria-label={tr("关闭") + label} onClick={dismiss}><X size={16}/></button></header>
+    <header>{label}<button type="button" aria-label={tr("关闭{0}", label)} onClick={dismiss}><X size={16}/></button></header>
     {searchLabel && <div className="model-search">
       <Search size={15} aria-hidden/>
       <input ref={search} type="search" aria-label={searchLabel} placeholder={searchLabel} value={query}
@@ -175,6 +178,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       {rows.map((row, index) => <button type="button" role="option" key={row.value} tabIndex={index === start ? 0 : -1}
         aria-label={row.detail ? `${row.label} / ${row.detail}` : row.label}
         aria-description={row.description} aria-selected={row.value === value} disabled={row.disabled} onClick={() => choose(row)}>
+        {optionIcon}
         <span>{row.label}{row.detail && <small>{row.detail}</small>}{row.description && <small>{row.description}</small>}</span>
         {row.value === value && <Check size={16} strokeWidth={2.4} aria-hidden/>}
       </button>)}

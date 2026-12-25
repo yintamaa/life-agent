@@ -49,6 +49,7 @@ test("project tabs filter before the daily limit, preserving pins, history and r
   const { choices, groups } = sessionProjects(cases, false, Date.parse(ninth.updatedAt));
   assert.deepEqual(choices.map(choice => choice.name), ["other", "site · dev", "site · office"]);
   assert.equal(choices[1].detail, "site · dev · /work/site");
+  assert.deepEqual(choices[1].menu, { label: "site", detail: "dev · /work/site" });
   assert.ok(choices.every(choice => !choice.menuOnly));
   const selected = groups.get(choices[1].key).items;
   assert.deepEqual(ids(selected), ["ninth", "branch", "past"]);
@@ -99,6 +100,9 @@ test("different paths on one computer never share a project even with duplicate 
   ]);
   assert.equal(groups.size, 4);
   assert.equal(new Set(choices.map(choice => choice.name)).size, 4);
+  assert.deepEqual(choices.slice(0, 2).map(choice => choice.menu), [
+    { label: "app", detail: "dev · D:\\one\\app" }, { label: "app", detail: "dev · D:\\two\\app" },
+  ]);
   assert.deepEqual(choices.map(choice => ids(groups.get(choice.key).items)), [["one"], ["two"], ["root"], ["missing"]]);
 });
 

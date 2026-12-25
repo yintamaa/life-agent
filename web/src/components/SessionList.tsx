@@ -11,6 +11,7 @@ import { ActionDialog, QueryFeedback, useConfirmation, useQueryRecovery } from "
 import { byOrigin, OriginSwitch, originLabels, sessionBranches } from "../packages/origin";
 import { SessionDisplay, SessionDisplayOptions } from "../packages/preferences";
 import { ProjectTabs, projectShortcuts, type ProjectChoice } from "../packages/project-tabs";
+import { ChoiceMenu } from "../packages/model-picker";
 import { DialogueSearch, type DialoguePosition, type DialogueRequest } from "../packages/session-search";
 import { canHide, dirName, filters, filterSessions, groupSessions, sessionProjects, type SessionEntry, type SessionFilter, type SessionGroup } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -295,7 +296,7 @@ export function SessionRail({ search, onNewSession, ...props }: ListProps & { on
       </select>
       <SessionDisplay {...display}/>
     </div>
-    <ProjectTabs {...projects}/>
+    <ProjectTabs {...projects} Menu={ChoiceMenu}/>
     {temporary && <small>{tr("偏好仅在本标签页生效")}</small>}
     <div className="rail-session-list" ref={rail} onScroll={event => { position.top = event.currentTarget.scrollTop; }}>
       {(!groups.length || (projects.value && groups[0].key === "history")) &&
@@ -365,8 +366,10 @@ export function SessionPicker({ initial, browseByTouch, mobile, position, rememb
     if (list.current && restoreTop.current !== undefined) {
       list.current.scrollTop = restoreTop.current;
       restoreTop.current = undefined;
+      // The project dialog has now closed, so the search field can take focus again.
+      if (!browseByTouch) input.current?.focus({ preventScroll: true });
     }
-  }, [scope?.key]);
+  }, [scope?.key, browseByTouch]);
   // Wait for showModal before restoring the list's scroll range.
   useEffect(() => {
     if (!position?.top) return;
@@ -415,7 +418,6 @@ export function SessionPicker({ initial, browseByTouch, mobile, position, rememb
     setLimit(saved?.limit ?? pageSize);
     setExpanded(saved?.expanded ?? []);
     setScope(next);
-    if (!browseByTouch) input.current?.focus({ preventScroll: true });
   }
   function switchOrigin(next: Sessions["origin"]) {
     props.sessions.setOrigin(next);
@@ -539,7 +541,7 @@ export function SessionPicker({ initial, browseByTouch, mobile, position, rememb
         {states}
       </div>
     </>}
-    {!history && <ProjectTabs choices={hiddenProjects ?? projects.choices} value={scope}
+    {!history && <ProjectTabs Menu={ChoiceMenu} choices={hiddenProjects ?? projects.choices} value={scope}
       tabs={hiddenProjects ? projectShortcuts(hiddenProjects, [], scope) : projects.tabs} onChange={switchProject}/>}
     {showTarget && <div className="session-target" data-inline={!!target && current < limit} id={targetLabel}>
       {target && <>

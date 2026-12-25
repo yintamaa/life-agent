@@ -1,9 +1,16 @@
 import { tr } from "@life-agent/language/locale";
-import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { ChevronDown, Folder, History, LayoutGrid } from "lucide-react";
 import "./project-tabs.css";
 
-export type ProjectChoice = { key: string; aliases?: string[]; name: string; detail?: string; menuOnly?: boolean };
+type MenuLabel = { label: string; detail?: string };
+export type ProjectChoice = { key: string; aliases?: string[]; name: string; detail?: string; menu?: MenuLabel; menuOnly?: boolean };
+
+type ProjectMenu = ComponentType<{
+  className: string; label: string; icon: ReactNode; optionIcon: ReactNode; align: "end";
+  value: string; choices: Array<MenuLabel & { value: string }>; onChange: (key: string) => void;
+  emptyLabel: string; searchLabel?: string; footer?: () => ReactNode;
+}>;
 
 export function selectedProject(choices: ProjectChoice[], selection?: ProjectChoice) {
   if (!selection) return;
@@ -36,7 +43,8 @@ export function useProjectTabs(choices: ProjectChoice[]) {
   return { choices, tabs, value, onChange: select };
 }
 
-export function ProjectTabs({ choices, tabs, value, onChange }: {
+export function ProjectTabs({ choices, tabs, value, onChange, Menu }: {
+  Menu: ProjectMenu;
   choices: ProjectChoice[];
   tabs: ProjectChoice[];
   value?: ProjectChoice;
@@ -46,31 +54,34 @@ export function ProjectTabs({ choices, tabs, value, onChange }: {
   if (!value && choices.length < 2) return null;
   const remaining = choices.filter(choice => !tabs.some(tab => tab.key === choice.key));
   const recent = remaining.filter(choice => !choice.menuOnly);
+  const older = remaining.length - recent.length;
+  const items = showOlder ? remaining : recent;
   return <div className="project-tabs" role="group" aria-label={tr("按项目筛选")}>
-    <button type="button" aria-pressed={!value} onClick={() => onChange()}>{tr("全部项目")}</button>
-    {tabs.map(tab => <button type="button" key={tab.key} aria-pressed={tab.key === value?.key}
-      title={tab.detail || tab.name} onClick={() => onChange(tab)}>
-      <bdi>{tab.name}</bdi>
-    </button>)}
-    {remaining.length > 0 && <label className="project-menu" title={tr("选择项目")}>
-      <ChevronDown size={16} aria-hidden/>
-      <select aria-label={tr("选择项目")} value=""
-        onChange={event => {
-          if (event.target.value === "toggle-older") {
-            setShowOlder(!showOlder);
-            return;
-          }
-          setShowOlder(false);
-          onChange(choices.find(choice => choice.key === event.target.value));
-        }}>
-        <option value="" hidden disabled>{tr("选择项目")}</option>
-        {(showOlder ? remaining : recent).map(choice => <option key={choice.key} value={choice.key}>
-          {choice.detail || choice.name}
-        </option>)}
-        {recent.length < remaining.length && <option value="toggle-older">
-          {showOlder ? tr("收起更早项目") : tr("显示更早项目（{0}）", remaining.length - recent.length)}
-        </option>}
-      </select>
-    </label>}
+    <button type="button" className="project-all" aria-label={tr("全部项目")} aria-pressed={!value} onClick={() => onChange()}>
+      <LayoutGrid size={14} aria-hidden/><span>{tr("全部项目")}</span><span className="project-all-short">{tr("全部")}</span>
+    </button>
+    {tabs.length > 0 && <div className="project-shortcuts">
+      {tabs.map(tab => <button type="button" key={tab.key} aria-pressed={tab.key === value?.key}
+        title={tab.detail || tab.name} onClick={() => onChange(tab)}>
+        <bdi>{tab.name}</bdi>
+      </button>)}
+    </div>}
+    {remaining.length > 0 && <Menu className="project-menu" label={tr("选择项目")} align="end" value="" icon={null}
+      optionIcon={<Folder size={17} aria-hidden/>} emptyLabel={tr("没有其他近期项目")}
+      searchLabel={items.length > 5 ? tr("搜索项目、电脑或路径") : undefined}
+      choices={items.map(({ key, name, detail, menu }) => ({
+        value: key, ...(menu ?? { label: name, detail: detail !== name ? detail : undefined }),
+      }))}
+      onChange={key => {
+        const selected = items.find(item => item.key === key);
+        if (!selected) return;
+        setShowOlder(false);
+        onChange(selected);
+      }}
+      footer={older ? () => <button type="button" className="project-older" aria-expanded={showOlder}
+        onClick={() => setShowOlder(!showOlder)}>
+        <History size={16} aria-hidden/>{showOlder ? tr("收起更早项目") : tr("显示更早项目（{0}）", older)}
+        <ChevronDown size={15} aria-hidden/>
+      </button> : undefined}/>}
   </div>;
 }

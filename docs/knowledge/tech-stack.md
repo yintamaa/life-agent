@@ -48,7 +48,7 @@
 
 **项目归属**由会话所在电脑解析。[pkg/sessionproject](../../pkg/sessionproject) 只用 Go 标准库。每次收集时声明 `var projects sessionproject.Resolver`，按配置顺序先传工作区路径，再传原窗口目录给 `projects.Root(dir)`。同一批按文件系统确认目录身份，Git 关联工作树需核对双向指针。解析失败返回空串。用 `go test ./pkg/sessionproject` 独立验证。节点通过工作区和原窗口可选的 `project_root` 上报显示分组，旧节点回退到原路径。执行、授权和原路径搜索仍用各自的 `path`、`workdir` 或 `cwd`。
 
-**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} />`。每项传入稳定的 `key` 和短名 `name`，`detail` 供菜单与悬停核对完整位置，`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
+**项目标签**从 `web/src/packages/project-tabs` 导入 `useProjectTabs` 和 `ProjectTabs`，依赖 React、lucide-react、`@life-agent/language/locale` 和包内样式。宿主调用 `const projects = useProjectTabs(choices)`，侧栏和查找共用 `<ProjectTabs {...projects} Menu={ChoiceMenu} />`。从 `web/src/packages/model-picker` 注入的 `ChoiceMenu` 负责定位、键盘操作和手机底部菜单。每项传入稳定的 `key` 和快捷位名称 `name`，`detail` 供悬停核对位置，另可传 `menu: { label, detail }` 分开显示原名和位置。`menuOnly` 项在手动展开更早项目后才列出。宿主用电脑和项目根目录分组，可传 `aliases` 对应离线时的电脑和工作区名。精确键优先，仅在别名唯一匹配时恢复选择。宿主决定近期范围，用 `projects.value?.key` 筛选后再分组、分页，另行提供不按项目筛选的历史列表，并负责打开会话和恢复滚动位置。
 
 **任务来源**从 `web/src/packages/origin` 导入 `isAutomaticSession(task)`、`classifyWindows(tasks, windows)`、`byOrigin(rows, "manual")` 和 `<OriginSwitch label="会话来源" value={origin} onChange={setOrigin} />`，仅依赖 React 和包内 CSS。宿主合并任务、保存偏好并打开目标。两路数据按节点、工具和原生会话 ID 匹配。`managedBy` 仅指向唯一执行中或等待审批的任务。宿主在原窗口保留处理审批的能力，遇到 `managedBy` 时提供任务链接，并让该任务负责停止。`all` 也会过滤有唯一执行方的重复记录。
 

@@ -1,32 +1,96 @@
 .project-tabs {
-  display: flex; align-items: stretch; gap: 2px; min-width: 0;
-  padding: 3px 2px 0; border-radius: 10px 10px 0 0;
-  background: color-mix(in srgb, var(--text, CanvasText) 6%, transparent);
-  box-shadow: inset 0 -1px var(--border, #8884);
+  --project-inset: 0px;
+  position: relative; isolation: isolate; container-type: inline-size;
+  display: flex; align-items: stretch; gap: 2px; min-width: 0; padding: 3px;
 }
-.project-tabs button, .project-menu {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  min-width: 0; min-height: 34px; padding: 0 7px; border: none;
-  background: transparent; color: var(--text-2, CanvasText); border-radius: 8px 8px 0 0;
+.project-tabs::before {
+  content: ""; position: absolute; z-index: -1; inset: var(--project-inset) 0; border-radius: 11px;
+  background: color-mix(in srgb, var(--text, CanvasText) 5%, transparent);
+}
+/* Give a short name its natural width before sharing the rest between long names. */
+.project-shortcuts {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); gap: 2px; flex: 1; min-width: 0;
+}
+:is(.project-tabs, .project-shortcuts) > button {
+  position: relative; isolation: isolate; display: flex; align-items: center; justify-content: center;
+  min-width: 0; min-height: 30px; padding: 0 6px; gap: 5px;
+  background: transparent; color: var(--text-2, CanvasText); border: 0; border-radius: 8px;
   font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer;
 }
-.project-tabs button:not(:first-child) { flex: 1 1 auto; min-width: 44px; padding-inline: 5px; }
-.project-tabs button:first-child { flex: none; }
+:is(.project-tabs, .project-shortcuts) > button::before {
+  content: ""; position: absolute; z-index: -1; inset: var(--project-inset) 0; border-radius: inherit;
+}
+.project-tabs > .project-all { flex: none; padding-inline: 8px; }
+.project-all-short { display: none; }
+.project-tabs > .project-all:has(+ .project-menu) { flex: 1; }
 .project-tabs bdi { overflow: hidden; text-overflow: ellipsis; }
-.project-tabs button:hover, .project-menu:hover { background: var(--hover, #8882); }
 .project-tabs button[aria-pressed=true] {
-  color: var(--accent, Highlight); font-weight: 650; background: var(--surface, Canvas);
-  box-shadow: inset 0 2px currentColor, 0 0 0 1px var(--border, #8884);
+  color: var(--accent, Highlight); font-weight: 650;
 }
-.project-tabs button:focus-visible, .project-menu:focus-within {
-  outline: 2px solid var(--focus, Highlight); outline-offset: -2px;
+.project-tabs button[aria-pressed=true]::before {
+  background: var(--surface, Canvas);
+  box-shadow: 0 1px 3px rgb(32 24 14 / 10%), 0 0 0 1px rgb(32 24 14 / 4%);
 }
-.project-menu { flex: 0 0 28px; box-sizing: border-box; margin-left: auto; padding: 0; }
-.project-menu select {
-  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0;
-  appearance: none; cursor: pointer; font-size: 16px;
+:root[data-mode=dark] .project-tabs button[aria-pressed=true]::before {
+  background: color-mix(in srgb, var(--accent, Highlight) 15%, var(--surface, Canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, Highlight) 22%, transparent);
 }
+.project-tabs > button.project-menu {
+  flex: 0 0 30px; min-width: 0; padding: 0; gap: 0; color: var(--text-2, CanvasText);
+}
+.project-tabs > button.project-menu::after {
+  content: ""; position: absolute; left: -1px; width: 1px; height: 14px; background: var(--border-strong, #8885);
+}
+.project-tabs > .project-menu .model-chevron { width: 16px; height: 16px; margin: 0; opacity: 1; }
+.project-tabs > .project-menu[aria-expanded=true] { background: transparent; color: var(--accent, Highlight); }
+.project-tabs > .project-menu[aria-expanded=true]::before { background: var(--accent-soft, #8882); }
+:is(.project-tabs, .project-shortcuts) > button:focus-visible::before {
+  outline: 2px solid var(--accent, Highlight); outline-offset: -2px;
+}
+:is(.project-tabs, .project-shortcuts) > button:focus-visible { outline: none; }
+@media (hover: hover) {
+  :is(.project-tabs, .project-shortcuts) > button:not([aria-pressed=true], [aria-expanded=true]):hover { background: transparent; color: var(--text, CanvasText); }
+  :is(.project-tabs, .project-shortcuts) > button:not([aria-pressed=true], [aria-expanded=true]):hover::before { background: var(--hover, #8882); }
+}
+@media (forced-colors: active) {
+  .project-tabs button[aria-pressed=true]::before { border: 2px solid Highlight; }
+}
+@container (max-width: 242px) {
+  .project-tabs > .project-all svg { display: none; }
+  .project-tabs button[aria-pressed] { padding-inline: 4px; }
+}
+
+/* Use the host's picker for positioning, keyboard handling and the phone sheet. */
+dialog.model-menu.project-menu { width: min(320px, 100vw - 16px); }
+.model-menu.project-menu button[role=option] { justify-content: flex-start; padding-block: 9px; }
+.model-menu.project-menu button[role=option] > span { display: block; font-weight: 600; }
+.project-menu button[role=option] small { display: block; margin-top: 2px; padding: 0; font-weight: 400; }
+.project-menu button[role=option] > svg { color: var(--accent, Highlight); }
+.project-menu.model-menu button[role=option]::after { display: none; }
+.project-menu .project-older {
+  flex: none; justify-content: flex-start; min-height: 38px; margin-top: 5px;
+  color: var(--accent, Highlight); font-size: 13px; font-weight: 550;
+  box-shadow: 0 -4px 0 -3px var(--border, #8884);
+}
+.project-older svg:last-child { margin-left: auto; }
+.project-older[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 @media (pointer: coarse), (max-width: 760px) {
-  .project-tabs button, .project-menu { min-height: 46px; font-size: 14px; }
-  .project-menu { flex-basis: 44px; }
+  .project-tabs { --project-inset: 6px; padding-block: 0; }
+  .project-tabs::before { inset-block: 3px; }
+  .project-shortcuts { grid-auto-columns: minmax(48px, auto); }
+  :is(.project-tabs, .project-shortcuts) > button { min-height: 48px; font-size: 14px; }
+  /* A tablet sidebar can be narrower than the phone's full-width list. */
+  @container (max-width: 272px) {
+    .project-tabs > .project-all { min-width: 48px; }
+    .project-all svg, .project-all span:first-of-type { display: none; }
+    .project-all-short { display: inline; }
+  }
+  .project-tabs > button.project-menu { flex-basis: 48px; }
+  .project-menu .project-older, .project-menu > header button, .project-menu .model-search input,
+  .project-menu button[role=option] { min-height: 48px; }
+  .project-menu > header button { min-width: 48px; }
+}
+@media (max-width: 600px) {
+  dialog.model-menu.project-menu { width: 100%; }
+  .project-menu .project-older { font-size: 15px; }
 }

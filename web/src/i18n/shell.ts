@@ -18,6 +18,7 @@ export const shell = {
   "更多": "More",
   "工作台": "Workspace",
   "关闭": "Close",
+  "关闭{0}": "Close {0}",
   "搜索消息": "Search messages",
   "继续草稿": "Resume draft",
   "新建会话": "New session",
@@ -316,6 +317,7 @@ export const shell = {
   "按项目筛选": "Filter by project",
   "全部项目": "All projects",
   "选择项目": "Select project",
+  "没有其他近期项目": "No other recent projects",
   "收起更早项目": "Hide older projects",
   "显示更早项目（{0}）": "Show older projects ({0})",
   // session-search
