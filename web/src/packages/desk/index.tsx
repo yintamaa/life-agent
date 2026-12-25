@@ -26,7 +26,7 @@ export function DeskActions() {
   const pairing = useContext(PairingURL);
   return <div className="desk-actions">
     {pairing && <a className="desk-pair" href={pairing}
-      title={tr("扫码或输入配对码连接手机、电脑")}>
+      title={tr("连接手机或另一台电脑")}>
       <QrCode size={17} aria-hidden/><span>{tr("设备配对")}</span>
     </a>}
     <LanguageButton/>

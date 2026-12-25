@@ -40,8 +40,8 @@ internal class HubTrust(private val expected: String) : X509TrustManager {
         }
 }
 
-/** Only the digest leaves the phone until the owner confirms on the
- * computer. The App retains its own revocable credential. */
+/** Only the digest leaves the phone until the Hub confirms the binding.
+ * The App retains its own revocable credential. */
 internal class Enrollment(private val invite: Invite, private val deviceName: String) {
     private val trust = HubTrust(invite.pin)
     private val secret = ByteArray(32).apply { SecureRandom().nextBytes(this) }
@@ -52,6 +52,8 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
         private set
 
     var remaining = 120
+        private set
+    var confirmation = invite.confirmation(null)
         private set
     var selected: Link? = null
         private set
@@ -116,6 +118,7 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
         key = r.getString("Key")
         name = r.getString("Name").take(80)
         check(trust.pin.isNotEmpty() && key.isNotEmpty() && r.getString("State") == "pending")
+        confirmation = invite.confirmation(r.opt("Automatic") as? Boolean)
         remaining = r.optInt("Remaining", 120).coerceIn(1, 120)
         if (invite.code.length == 9 && invite.pin.isEmpty()) resetRoute()
         return if (invite.personal) "" else Invite.digits(trust.pin, id, key)

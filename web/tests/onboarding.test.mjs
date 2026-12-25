@@ -65,6 +65,7 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     assert.match(screen("phone"), /iOS 0\.2\.2.*源码版本.*Xcode/);
     assert.doesNotMatch(screen("phone"), /life-agent:\/\/phone|\.apk"/);
     const first = screen("phone").split("<details")[0];
+    assert.match(first, /同一 Tailscale 账号.*确认连接.*无需回到电脑/);
     assert.match(first, /扫码或输入 12 位配对码/);
     assert.match(first, /局域网、Tailscale 和已配置的公网中继/);
     assert.match(first, /跨网连接.*扫码或粘贴完整邀请.*同一默认中继.*9 位匹配码/);

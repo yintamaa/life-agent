@@ -111,7 +111,7 @@ class WelcomeActivity : Activity() {
             rows.forEach { row ->
                 val title = hubTitle(row)
                 val suffix = if (rows.count { hubTitle(it) == title } > 1) " · " + row.origin.removePrefix("https://") else ""
-                val method = if (row.pin.isEmpty()) "配对" else "申请免输码"
+                val method = if (row.pin.isEmpty()) "配对" else "免输码"
                 action("$title\n${row.path.title} · $method$suffix", parent = nearby) {
                     retryInvite = null
                     preferCode = false
@@ -163,7 +163,7 @@ class WelcomeActivity : Activity() {
             return
         }
         label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
-        label("选择附近的电脑。同账号 Tailscale 设备可申请免输码配对。", 15)
+        label("选择要连接的电脑。同账号 Tailscale 设备可直接连接。", 15)
         if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
         if (error.isNotEmpty()) feedback(error)
         space(16)
@@ -226,10 +226,10 @@ class WelcomeActivity : Activity() {
             action("本机备注", plain = true) { note(row) }
             val personal = row.personalInvite()
             if (personal != null && !preferCode) {
-                label("电脑会核实同一 Tailscale 账号。请只在自己的电脑上允许配对，允许后手机可查看消息和会话、派发任务并审批，不含管理权限。", 15)
+                label("同账号验证通过后就能连接，无需在电脑上操作。手机可查看消息和会话、派发任务并审批，不含管理权限。", 15)
                 if (previous.configured) label("成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
                 if (error.isNotEmpty()) feedback(error)
-                action("确认申请免输码配对", true) { start(personal) }
+                action("确认连接", true) { start(personal) }
                 action("改用配对码") { preferCode = true; render() }
                 action("返回选择 Hub", plain = true) { leaveEntry() }
                 return
@@ -441,12 +441,15 @@ class WelcomeActivity : Activity() {
             try {
                 val digits = attempt.begin()
                 val end = SystemClock.elapsedRealtime() + attempt.remaining * 1000L
+                val verifying = attempt.confirmation == Invite.Confirmation.VERIFYING
                 post(attempt) {
-                    progress("在电脑上确认", digits)
+                    progress(if (verifying) "正在连接工作台…" else "在电脑上确认", digits)
                     tick(attempt, end)
                 }
+                var immediately = verifying
                 while (SystemClock.elapsedRealtime() < end && enrollment === attempt) {
-                    Thread.sleep((end - SystemClock.elapsedRealtime()).coerceIn(1L, 1200L))
+                    if (!immediately) Thread.sleep((end - SystemClock.elapsedRealtime()).coerceIn(1L, 1200L))
+                    immediately = false
                     if (enrollment !== attempt) break
                     val hub = try {
                         attempt.poll()
@@ -457,7 +460,7 @@ class WelcomeActivity : Activity() {
                         continue
                     }
                     if (hub == null) {
-                        post(attempt) { waiting?.text = "等待电脑允许配对" }
+                        post(attempt) { waiting?.text = if (verifying) "正在验证连接…" else "等待电脑允许配对" }
                         continue
                     }
                     post(attempt) { enter(hub) }
@@ -494,7 +497,10 @@ class WelcomeActivity : Activity() {
         label(title, 25, true)
         if (digits != null) {
             enrollment?.let { label(listOfNotNull(it.name.takeIf(String::isNotBlank), it.selected?.title).joinToString(" · "), 14) }
-            if (digits.isEmpty()) {
+            val verifying = enrollment?.confirmation == Invite.Confirmation.VERIFYING
+            if (verifying) {
+                column.addView(ProgressBar(this))
+            } else if (digits.isEmpty()) {
                 label("无需输码。请到这台电脑的「设备配对」核对手机名称，点「允许配对」。", 16)
             } else {
                 label("在自己的电脑上输入下方数字，点「允许配对」。", 16)
@@ -507,7 +513,9 @@ class WelcomeActivity : Activity() {
                 }
             }
             countdown = label("", 14)
-            waiting = label("等待电脑允许配对", 14).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+            waiting = label(if (verifying) "正在验证连接…" else "等待电脑允许配对", 14).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
         } else {
             column.addView(ProgressBar(this))
         }

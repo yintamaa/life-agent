@@ -3,13 +3,16 @@ package pairlink
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -51,6 +54,7 @@ type personalFixture struct {
 	n         *Node
 	row       pairing.Nearby
 	from, to  *net.TCPAddr
+	phone     *http.Client
 	otherUser atomic.Bool
 }
 
@@ -105,13 +109,28 @@ func newPersonalFixture(t *testing.T) *personalFixture {
 	}
 	s.StartTLS()
 	t.Cleanup(s.Close)
+	f.phone = s.Client()
+	f.phone.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != ap.String() {
+			return nil, errors.New("unexpected phone destination")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, realAddr)
+	}
 	return f
 }
 func (f *personalFixture) action() Action {
 	return Action{Op: "personal", ID: f.row.ID, Target: f.row.Address, Pin: f.row.Pin, Device: "my-hub"}
 }
+
+// Explicitly revoked machines still need the manual flow used by old Hubs.
+func (f *personalFixture) revokeEarlierPairing() {
+	d := pairing.PersonalDevice{Account: 7, Ref: "my-client"}
+	f.h.data.Personal = f.h.data.Personal.Paired("earlier", d).Revoke("earlier")
+}
+
 func TestPersonalNodeConfirmationAndRecovery(t *testing.T) {
 	f := newPersonalFixture(t)
+	f.revokeEarlierPairing()
 	n, h := f.n, f.h
 	before := n.view().Active
 	for _, field := range []string{"identity", "device", "relay", "code", "pin", "expired", "wrong-target"} {
@@ -174,6 +193,7 @@ func TestPersonalNodeConfirmationAndRecovery(t *testing.T) {
 
 func TestPersonalPhoneDirectOnly(t *testing.T) {
 	f := newPersonalFixture(t)
+	f.revokeEarlierPairing()
 	h := f.h
 	phone := phoneRequest{Op: "personal", Name: "Phone", ID: strings.Repeat("1", 64), Code: f.row.ID}
 	call := func(path pairing.Path, remote string, secure bool, want int) phoneReply {
@@ -291,6 +311,7 @@ func TestPersonalPresentationIsNotConsent(t *testing.T) {
 
 func TestPersonalHideInvalidatesApproval(t *testing.T) {
 	f := newPersonalFixture(t)
+	f.revokeEarlierPairing()
 	must(t, f.n.act(f.action()))
 	q := f.h.view().Requests[0]
 	must(t, f.h.act(Action{Op: "hide-nearby"}))
@@ -362,5 +383,250 @@ func TestPersonalLabelsBindOneFreshSelection(t *testing.T) {
 	clear(labels.labels)
 	if r := show(); r.Method != "" || r.Device != "" || r.Machine != "" {
 		t.Fatal("stale device attribution")
+	}
+}
+
+func TestPersonalNodeSavesWithoutHubOperator(t *testing.T) {
+	f := newPersonalFixture(t)
+	h, n := f.h, f.n
+	before := n.view().Active
+	if !h.view().Network.PersonalDirect {
+		t.Fatal("new Hub needs a setting before pairing")
+	}
+	must(t, n.act(f.action()))
+	if len(h.view().Requests)+len(n.view().Requests) != 0 || len(h.view().Peers) != 1 || len(n.view().Peers) != 1 ||
+		n.view().Active != before || n.selected(h.id.ID).Routes.Tailscale != f.row.Address || h.view().Peers[0].Manage {
+		t.Fatal("personal connection needed approval, changed task source, or failed to persist")
+	}
+	saved, err := open(filepath.Dir(n.file), "node")
+	must(t, err)
+	must(t, n.probe(saved.data.Peers[h.id.ID]))
+	// The node cannot send management commands through a Tailscale listener.
+	if _, err = h.personalNode(nil, n.id.ID, hello{}, lanTransport); !errors.Is(err, errPersonal) {
+		t.Fatal("wrong transport allowed")
+	}
+	// Keep the listener alive as it would be for another device.
+	h.data.Peers["existing"] = Peer{ID: "existing", Mobile: true, LAN: true}
+	must(t, h.act(Action{Op: "revoke", ID: n.id.ID}))
+	if !errors.Is(n.probe(n.selected(h.id.ID)), pairing.ErrRevoked) {
+		t.Fatal("revocation did not disconnect the saved peer")
+	}
+	must(t, n.act(Action{Op: "forget", ID: h.id.ID}))
+	h.last = time.Time{}
+	must(t, n.act(f.action()))
+	if len(h.view().Requests) != 1 || len(n.view().Requests) != 1 || len(n.view().Peers) != 0 {
+		t.Fatal("revoked node regained access without approval")
+	}
+}
+
+func TestPersonalNodeRetriesAfterInterruptedSave(t *testing.T) {
+	f := newPersonalFixture(t)
+	n, h := f.n, f.h
+	file := n.file
+	n.file = filepath.Join(t.TempDir(), "missing", "node-pairing.json")
+	if n.act(f.action()) == nil || len(h.view().Peers) != 1 || len(n.view().Peers) != 0 {
+		t.Fatal("failed local write did not preserve both states")
+	}
+	h.last, n.file = time.Time{}, file
+	must(t, n.act(f.action()))
+	if len(n.view().Peers) != 1 || len(h.view().Peers) != 1 {
+		t.Fatal("retry failed or created duplicate trust")
+	}
+}
+
+func TestPersonalNodeDoesNotGrantOnFailure(t *testing.T) {
+	for _, reason := range []string{"hidden", "different-owner", "stale-beacon", "same-name", "read-only", "account-changed"} {
+		t.Run(reason, func(t *testing.T) {
+			f := newPersonalFixture(t)
+			h, n := f.h, f.n
+			switch reason {
+			case "hidden":
+				h.data.Hidden = true
+			case "different-owner":
+				h.lookup = func(context.Context, netip.Addr, netip.Addr) (pairing.PersonalDevice, bool) {
+					return pairing.PersonalDevice{Ref: "someone-else", Name: "Client", Account: 11}, true
+				}
+			case "stale-beacon":
+				h.lan.tailBeacon.id = pairing.NewBeacon()
+			case "same-name":
+				h.data.Peers["another"] = Peer{ID: "another", Name: n.cfg.Name}
+			case "read-only":
+				h.file = filepath.Join(t.TempDir(), "missing", "hub-pairing.json")
+			case "account-changed":
+				h.lan.tailAccount = 8
+			}
+			if n.act(f.action()) == nil || h.data.Peers[n.id.ID].ID != "" || len(n.view().Peers) != 0 || len(h.pending) != 0 {
+				t.Fatal("granted or left an orphan request")
+			}
+		})
+	}
+}
+
+func TestPersonalPhoneRetryOverTLS(t *testing.T) {
+	f := newPersonalFixture(t)
+	h := f.h
+	post := func(q phoneRequest, want int) phoneReply {
+		t.Helper()
+		raw, err := json.Marshal(q)
+		must(t, err)
+		response, err := f.phone.Post(f.row.Address+"/link/phone", "application/json", bytes.NewReader(raw))
+		must(t, err)
+		defer response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("%s: got %d want %d", q.Op, response.StatusCode, want)
+		}
+		var reply phoneReply
+		if want == 200 {
+			must(t, json.NewDecoder(response.Body).Decode(&reply))
+		}
+		return reply
+	}
+	read := func(token string, want int) {
+		t.Helper()
+		r, err := http.NewRequest("GET", f.row.Address+"/api/device/info", nil)
+		must(t, err)
+		r.Header.Set("Authorization", "Bearer "+token)
+		response, err := f.phone.Do(r)
+		must(t, err)
+		defer response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("phone access: got %d want %d", response.StatusCode, want)
+		}
+	}
+	begin := func(token string) phoneRequest {
+		t.Helper()
+		h.Lock()
+		h.last = time.Time{}
+		h.Unlock()
+		id := fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
+		v := post(phoneRequest{Op: "personal", Name: "phone", ID: id, Code: f.row.ID}, 200)
+		if !v.Automatic || v.Key == "" || v.State != "pending" {
+			t.Fatal("expected verified retry without a desktop prompt")
+		}
+		return phoneRequest{Op: "check", ID: id, Key: v.Key}
+	}
+	lost := begin("first")
+	retry := begin("second")
+	if post(lost, 200).State != "denied" {
+		t.Fatal("stale reply still usable")
+	}
+	h.Lock()
+	file := h.file
+	h.file = filepath.Join(t.TempDir(), "missing", "hub-pairing.json")
+	h.Unlock()
+	post(retry, 503)
+	read("second", 401)
+	h.Lock()
+	h.file = file
+	h.Unlock()
+	if post(retry, 200).State != "approved" || len(h.view().Peers) != 1 || len(h.view().Requests) != 0 {
+		t.Fatal("retry needs an operator or grants multiple credentials")
+	}
+	read("first", 401)
+	read("second", 204)
+	saved, err := open(filepath.Dir(file), "hub")
+	must(t, err)
+	if saved.data.Personal.Devices[retry.ID] != "my-client" || saved.data.Peers[retry.ID].Manage {
+		t.Fatal("wrong saved phone binding or access")
+	}
+}
+
+func TestPersonalPhoneAutomaticCheck(t *testing.T) {
+	for _, platform := range []string{"Android", "iOS"} {
+		t.Run(platform, func(t *testing.T) {
+			f := newPersonalFixture(t)
+			h := f.h
+			const token = "test-only-phone-credential"
+			id := fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
+			req := phoneRequest{Op: "personal", Name: "phone", ID: id, Code: f.row.ID}
+			call := func(op string, path pairing.Path, remote string, want int) phoneReply {
+				t.Helper()
+				req.Op = op
+				raw, _ := json.Marshal(req)
+				r := httptest.NewRequest("POST", "https://hub/link/phone", bytes.NewReader(raw))
+				r.RemoteAddr = remote
+				if platform == "iOS" {
+					r.Header.Set("User-Agent", "LifeAgentIOS/test")
+				}
+				r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, f.from))
+				w := httptest.NewRecorder()
+				h.phoneRequest(w, r, path)
+				if w.Code != want {
+					t.Fatalf("%s: got %d %s", op, w.Code, w.Body.String())
+				}
+				var v phoneReply
+				if want == 200 {
+					must(t, json.Unmarshal(w.Body.Bytes(), &v))
+				}
+				return v
+			}
+			begin := func() {
+				t.Helper()
+				h.last = time.Time{}
+				req.Key = ""
+				v := call("personal", pairing.Tailscale, f.to.String(), 200)
+				if v.State != "pending" || !v.Automatic || v.Key == "" || len(h.view().Requests) != 0 || len(h.view().Peers) != 0 {
+					t.Fatal("unexpected first response or approval prompt")
+				}
+				req.Key = v.Key
+			}
+			begin()
+			call("cancel", pairing.Tailscale, f.to.String(), 200)
+			if call("check", pairing.Tailscale, f.to.String(), 200).State != "denied" || len(h.view().Peers) != 0 {
+				t.Fatal("canceled request granted")
+			}
+			begin()
+			call("check", pairing.LAN, f.to.String(), 403)
+			call("check", pairing.Relay, f.to.String(), 403)
+			call("check", pairing.Tailscale, "100.64.1.5:9999", 403)
+			f.otherUser.Store(true)
+			call("check", pairing.Tailscale, f.to.String(), 403)
+			f.otherUser.Store(false)
+			if len(h.view().Peers) != 0 {
+				t.Fatal("changed source granted")
+			}
+			// A reconnect changes the source port, not the verified device.
+			for range 2 {
+				if call("check", pairing.Tailscale, "100.64.1.3:51234", 200).State != "approved" {
+					t.Fatal("automatic approval or retry failed")
+				}
+			}
+			view := h.view()
+			if len(view.Peers) != 1 || view.Peers[0].Manage || view.Peers[0].Platform != platform || len(h.pending) != 0 {
+				t.Fatal("wrong phone scope or duplicate")
+			}
+			raw, err := json.Marshal(view)
+			must(t, err)
+			if bytes.Contains(raw, []byte("my-client")) || bytes.Contains(raw, []byte("Account")) {
+				t.Fatal("private binding leaked")
+			}
+			read := func(want int) {
+				r := httptest.NewRequest("GET", "https://hub/api/device/info", nil)
+				r.Header.Set("Authorization", "Bearer "+token)
+				w := httptest.NewRecorder()
+				h.phoneRequest(w, r, pairing.Tailscale)
+				if w.Code != want {
+					t.Fatalf("phone grant: got %d want %d", w.Code, want)
+				}
+			}
+			read(204)
+			h.data.Peers["keep"] = Peer{ID: "keep", LAN: true}
+			must(t, h.act(Action{Op: "revoke", ID: id}))
+			read(401)
+			h.last = time.Time{}
+			req.Key, req.ID = "", strings.Repeat("a", 64)
+			v := call("personal", pairing.Tailscale, f.to.String(), 200)
+			if v.Automatic || len(h.view().Requests) != 1 {
+				t.Fatal("fresh credential bypassed revocation")
+			}
+			req.Key = v.Key
+			if call("check", pairing.Tailscale, f.to.String(), 200).State != "pending" {
+				t.Fatal("missing manual recovery")
+			}
+			must(t, h.act(Action{Op: "approve-personal", ID: req.Key}))
+			if call("check", pairing.Tailscale, f.to.String(), 200).State != "approved" {
+				t.Fatal("manual recovery failed")
+			}
+		})
 	}
 }

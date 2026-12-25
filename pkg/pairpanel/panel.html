@@ -40,7 +40,7 @@
     <div id="requests" aria-label="待确认的设备" data-en-aria-label="Devices awaiting confirmation" aria-live="polite"></div>
     <section id="node" hidden>
       <h2 data-en="Add another Hub">添加其他 Hub</h2>
-      <p data-en="Use the same LAN or connect both computers to Tailscale. Choose a Hub. Verified devices on your Tailscale account can request pairing without a code.">两台电脑接入同一局域网或连上 Tailscale。选中要连接的电脑。同账号的个人设备验证通过后可以免输码配对。</p>
+      <p data-en="Use the same LAN or connect both computers to Tailscale. Choose a Hub. On your own Tailscale account, confirm the connection here.">两台电脑接入同一局域网或连上 Tailscale。选中要连接的电脑。同账号的 Tailscale 设备只需在这里确认连接。</p>
       <div class="row"><h3 data-en="Available Hubs">可加入的 Hub</h3><button type="button" id="rescan" data-en="Refresh">刷新</button></div>
       <div id="found" aria-live="polite"></div>
       <small id="findTailHelp" hidden data-en="Check that both devices use the same Tailscale account and the other computer allows discovery.">找不到电脑？请确认两端使用同一 Tailscale 账号，且对方已启用直连、未隐藏本机。</small>
@@ -52,7 +52,7 @@
       <div id="personalChoice" hidden>
         <p id="personalScope"></p>
         <div class="actions">
-          <button class="go" type="button" id="personalSubmit" data-en="Confirm pairing">确认配对</button>
+          <button class="go" type="button" id="personalSubmit" data-en="Confirm connection">确认连接</button>
           <button type="button" id="useCode" data-en="Use a code instead">改用配对码</button>
         </div>
       </div>

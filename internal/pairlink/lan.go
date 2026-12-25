@@ -54,6 +54,7 @@ type localNetwork struct {
 
 type Network struct {
 	Display                           string
+	PersonalDirect                    bool `json:",omitempty"`
 	TailVisible, TailAvailable        bool
 	Beacon, TailBeacon                string `json:",omitempty"`
 	Hidden                            bool
@@ -184,6 +185,7 @@ func (h *Hub) networkView() *Network {
 		n.Host = listenerHost(h.lan.listener)
 	}
 	n.Hidden = h.data.Hidden
+	n.PersonalDirect = h.personalReady()
 	n.TailVisible, n.TailAvailable = !n.Hidden && h.lan.tailAccount != 0 && h.tailAvailable(), h.tailAvailable()
 	if d := h.lan.beacon; d != nil {
 		n.Beacon = pairing.BeaconLabel(d.id)
@@ -510,11 +512,18 @@ func (h *Hub) validInvite(code string) bool {
 type phoneRequest struct{ Op, Code, Name, ID, Key string }
 type phoneReply struct {
 	State, Key, Name string
-	Remaining        int `json:",omitempty"`
+	Remaining        int  `json:",omitempty"`
+	Automatic        bool `json:",omitempty"`
 }
 
-// Enroll receives only a digest of a new client-generated credential. The
-// credential is first sent after the desktop operator confirms the binding.
+func phoneEndpoints(r *http.Request) (netip.AddrPort, netip.AddrPort, bool) {
+	local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	remote, err := netip.ParseAddrPort(r.RemoteAddr)
+	return endpoint(local), remote, err == nil && pathOf(r) == pairing.Tailscale && r.TLS != nil
+}
+
+// Enroll receives only a digest of a new client-generated credential.
+// The phone sends its credential only after the Hub approves the binding.
 func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != "POST" || r.Header.Get("Origin") != "" {
@@ -532,16 +541,31 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	var binding personalBinding
 	if a.Op == "personal" {
-		local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
-		remote, err := netip.ParseAddrPort(r.RemoteAddr)
-		if !ok || err != nil || pathOf(r) != pairing.Tailscale || r.TLS == nil {
+		local, remote, ok := phoneEndpoints(r)
+		if !ok {
 			http.Error(w, errPersonal.Error(), 403)
 			return
 		}
-		binding, err = h.personalSource(r.Context(), a.Code, endpoint(local), remote)
+		var err error
+		binding, err = h.personalSource(r.Context(), a.Code, local, remote)
 		if err != nil {
 			http.Error(w, errPersonal.Error(), 403)
 			return
+		}
+	} else if a.Op == "check" {
+		// Keep the existing pending/check protocol. A phone that loses the
+		// first reply or cancels before checking leaves no grant on disk.
+		h.Lock()
+		q := h.pending[a.Key]
+		h.Unlock()
+		if q.automatic && q.Mobile && q.ID == a.ID {
+			local, remote, ok := phoneEndpoints(r)
+			if !ok || local != q.binding.local || remote.Addr() != q.binding.remote.Addr() ||
+				!q.binding.valid(r.Context(), h.lookup) {
+				http.Error(w, errPersonal.Error(), 403)
+				return
+			}
+			binding = q.binding
 		}
 	}
 	h.Lock()
@@ -594,11 +618,21 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		remaining := (time.Until(q.Until) + time.Second - 1) / time.Second
-		state = phoneReply{State: "pending", Key: q.Key, Name: h.name, Remaining: max(1, int(remaining))}
+		state = phoneReply{State: "pending", Key: q.Key, Name: h.name, Remaining: max(1, int(remaining)), Automatic: q.automatic}
 	case "check", "cancel":
 		if q, ok := h.pending[a.Key]; ok && q.Mobile && q.ID == a.ID {
 			if a.Op == "cancel" {
 				delete(h.pending, a.Key)
+			} else if q.automatic {
+				if binding != q.binding {
+					http.Error(w, errPersonal.Error(), 403)
+					return
+				}
+				if err := h.saveAutomatic(q); err != nil {
+					http.Error(w, err.Error(), http.StatusServiceUnavailable)
+					return
+				}
+				state.State = "approved"
 			} else {
 				state.State = "pending"
 			}

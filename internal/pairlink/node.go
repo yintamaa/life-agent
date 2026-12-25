@@ -269,12 +269,25 @@ func (n *Node) act(a Action) error {
 			row.Device = a.Device
 			selection := &personalSelection{row: row}
 			p := Peer{Address: row.Address, LAN: true, Path: pairing.Tailscale}
-			ch, _, err := n.openChannel(n.ctx, p, "personal", row.ID, selection)
+			ch, reply, err := n.openChannel(n.ctx, p, "personal", row.ID, selection)
 			if err != nil {
 				return err
 			}
-			defer ch.Close()
 			p.ID, p.Name = ch.Peer, selection.binding.device.Name
+			ch.Close()
+			if reply.Automatic {
+				// A positive reply is only a hint. Revalidate the target and
+				// probe the pinned Hub before committing any trust locally.
+				if !selection.binding.valid(n.ctx, n.lookup) {
+					return errPersonal
+				}
+				paired, _, err := n.probeRoutes(n.ctx, p)
+				if err != nil {
+					return err
+				}
+				next.Peers[p.ID] = paired
+				return n.save(next)
+			}
 			q := n.request(p, "")
 			q.Personal, q.binding = p.Name, selection.binding
 			n.pending[q.Key] = q

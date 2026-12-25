@@ -83,7 +83,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
   const choices = [
     ["agent", Bot, tr("AI 工具与项目"), tools ? tr("已检测到 ·") + " " + tools : tr("用电脑上的 AI 读项目、写代码")],
     ["channels", MessageSquare, tr("消息渠道"), channels?.failed ? channels.failed + " " + tr("个连接需要处理") : channels?.connected ? channels.connected + " " + tr("个已连接") : tr("检查已有连接和同步状态")],
-    ["phone", Smartphone, tr("手机安装指南"), tr("扫码或输入配对码，查看进度、处理审批")],
+    ["phone", Smartphone, tr("手机安装指南"), tr("连接手机，查看进度、处理审批")],
     ["history", Terminal, tr("查看历史对话"), tr("在电脑上只读查看 T3 和 TRAE 历史")],
   ] as const;
   const available = choices.filter(([id]) => !paired || id !== "phone");
@@ -175,9 +175,10 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
         <ol>
           <li>{links.downloads && <a href={links.downloads} target="_blank" rel="noreferrer">{tr("下载 Android App ↗")}</a>}{tr("（Android 8.0 及以上）。")}
             {links.ios && <>{tr("iPhone 请按")}<a href={links.ios} target="_blank" rel="noreferrer">{tr("iOS 构建指南 ↗")}</a>{tr("从 Xcode 安装（iOS 16 及以上）。")}</>}</li>
-          <li>{tr("同一网络下，在电脑生成配对码，手机打开 App 扫码或输入 12 位配对码直连。")}</li>
-          <li>{tr("用手机流量时，在电脑选「跨网连接」。中继可用后生成邀请，手机扫码或粘贴完整邀请。两端使用同一默认中继时，也可只输 9 位匹配码。")}</li>
-          <li>{tr("在电脑输入手机显示的 8 位数字，点「允许配对」。进入工作台后可在「手机设置 → 连接状态」检测线路。")}</li>
+          <li>{tr("同一 Tailscale 账号下，在手机选中自己的电脑，点「确认连接」。无需回到电脑。")}</li>
+          <li>{tr("同一 Wi-Fi 下，也可以在电脑生成配对码，用手机扫码或输入 12 位配对码。")}</li>
+          <li>{tr("要通过中继连接，在电脑选「跨网连接」。中继可用后生成邀请，手机扫码或粘贴完整邀请。两端使用同一默认中继时，也可只输 9 位匹配码。")}</li>
+          <li>{tr("如果手机显示 8 位数字，在电脑输入并点「允许配对」。进入工作台后可在「手机设置 → 连接状态」检测线路。")}</li>
         </ol>
         {links.phone ? <a className="setup-primary" href={links.phone}>{tr("打开设备配对")}</a>
           : <p>{tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>}

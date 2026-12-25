@@ -39,7 +39,7 @@ make start
 
 没看到工具？点「管理工具」，或打开[设置 → AI 工具与项目](http://127.0.0.1:7788/#/settings?setup=agent)，核对安装和登录状态，点「重新检查」。显示「可启用」时，核对目录后点「在此项目启用」。[工具检查](docs/guide.md#发现和启用运行工具) · [添加自己的项目](docs/guide.md#新建会话选择工作区) · [端口占用与首次配置](docs/guide.md#源码首次启动) · [已有测试包](docs/guide.md#本机测试包)
 
-**再连接手机。** 保持电脑在线，两端连上同一局域网。电脑点「设备配对 → 生成配对码」，用 App 扫码，也可核对电脑标记后手动输入 12 位配对码。最后回到电脑输入手机显示的 8 位数字。[配对与恢复](docs/pairing.md)
+**再连接手机。** 保持电脑在线。如果两端用同一 Tailscale 账号，在 App 选自己的电脑，点「确认连接」即可。用局域网配对时，在电脑点「设备配对 → 生成配对码」，用 App 扫码或输入 12 位码，再在电脑输入手机显示的 8 位数字。[配对与恢复](docs/pairing.md)
 
 [Android 8.0+ 正式版与下载二维码](https://yintamaa.github.io/moki-xiaoci/#download) · [iOS 16+ 源码安装](docs/ios.md) · [iPhone 网页版](docs/guide.md#网页推送)
 

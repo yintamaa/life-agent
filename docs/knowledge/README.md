@@ -14,7 +14,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。用户操作见 [Windows 指南](../windows.md)。
 
-[发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-24 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。同账号个人设备可通过 Tailscale 直连自动发现并[免输码申请](../pairing.md#首次免输码配对)。电脑工作台、Android 0.6.6 和 iOS 0.4.4 支持名称、备注和明确确认。列表为空先检查线路、本机是否隐藏和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
+[发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-25 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。已验证的同账号 Tailscale 个人设备在[手边确认一次](../pairing.md#首次免输码配对)，无需再到目标电脑批准。新版电脑工作台、Android 0.6.7 和 iOS 0.4.5 自动核实并保存。列表为空先检查线路、本机是否隐藏和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
 
 [Android 默认发布](../../AGENTS.md#实现任务的完成标准)（[TASK-146](../../tasks/context/TASK-146.md)，2026-12-24 核对）。手机检查更新读取 GitHub Releases。合并主线后由交付负责人按[发布步骤](../android.md#发布-android-安装包)推送版本标签，触发 [Android APK](../../.github/workflows/android-release.yml)，成功后 [Downloads](../../.github/workflows/downloads.yml) 刷新官网。排查版本滞后时依次核对正式附件、更新接口和下载页。
 

@@ -287,7 +287,7 @@ export const shell = {
   // composer/submission
   "发送未确认": "Delivery unconfirmed",
   // desk
-  "扫码或输入配对码连接手机、电脑": "Connect a phone or computer using a QR code or pairing code",
+  "连接手机或另一台电脑": "Connect a phone or another computer",
   "设备配对": "Pair device",
   "关闭概览": "Close overview",
   "局域网": "Local network",

@@ -32,6 +32,10 @@ class NearbyTest {
         assertEquals(pin, item.noteKey)
         val invite = item.personalInvite()!!
         assertTrue(invite.personal)
+        assertEquals(Invite.Confirmation.VERIFYING, invite.confirmation(true))
+        assertEquals(Invite.Confirmation.COMPUTER, invite.confirmation(null))
+        assertEquals(Invite.Confirmation.COMPUTER, invite.confirmation(false))
+        assertEquals(Invite.Confirmation.DIGITS, Invite.parse("H230173NQK8N")!!.confirmation(true))
         assertEquals(pin, invite.pin)
         assertEquals(Routes(tailscale = item.origin), invite.routes)
         assertNull(Invite.parse(packet))

@@ -31,6 +31,11 @@ export function samePersonalHub(row, selected) {
   return personalMethod(row) && ['ID','Address','Device','Pin','Method','Display','Machine'].every(k => row[k] === selected?.[k])
 }
 
+export function newPersonalPeer(v, previous, target) {
+  return v.Peers?.filter(p => p.ID && !previous.Peers?.some(old => old.ID === p.ID) &&
+    (p.Address === target || p.Routes?.Tailscale === target)).length === 1
+}
+
 // The workbench supplies a shadow root and navigation. Standalone nodes use
 // the same markup and actions, with their own page header and preferences.
 export function mountPairPanel(root, routes) {
@@ -227,6 +232,7 @@ export function mountPairPanel(root, routes) {
       '这台设备已经配对，请查看已保存的设备':'This device is already paired. Check saved devices.',
       '未完成旧版配对，请核对两端的配对状态和 Tailscale 连接，再刷新或改用配对码':'Pairing with the older Hub did not finish. Check Tailscale and both devices, then refresh or use a code.',
       '已有配对请求，请在电脑确认或取消':'Another pairing request is pending. Confirm or cancel it first.',
+      '无法保存配对，请检查电脑的磁盘权限和可用空间后重试':'Could not save pairing. Check disk access and free space on the computer, then retry.',
       '请使用 48 个字以内的单行名称':'Use a single line of up to 48 characters.',
       '网络已变化，请重新生成配对码。':'Network changed. Create a new code.',
     }
@@ -263,7 +269,9 @@ export function mountPairPanel(root, routes) {
     const needsPhoneCheck = hub && v.Auto && v.Peers?.some(p => p.Mobile && p.Path !== 'tailscale' && !p.Verified?.includes('tailscale')) &&
       ['lan', 'tailscale'].every(kind => checks.some(c => c.Kind === kind && c.State === 'online'))
     const noPhone = hub && v.Network && !v.Network.Code && !v.Peers?.some(p => p.Mobile) && !v.Requests?.some(q => q.Mobile)
-    const hint = noPhone && v.Network.TailVisible && v.Network.TailBeacon
+    const hint = noPhone && v.Network.PersonalDirect
+      ? ui('在同账号手机上选择这台电脑并确认配对，无需回到电脑。', 'Choose this computer on your phone and confirm pairing there. No need to return to this computer.')
+      : noPhone && v.Network.TailVisible && v.Network.TailBeacon
       ? ui('同账号手机可选中这台电脑申请免输码配对。请在这里确认，也可生成配对码。', 'Select this computer on your phone to request pairing on the same Tailscale account. Confirm here, or generate a code.')
       : noPhone ? ui('这台 Hub 还没有配对手机。请在「连接新设备」生成配对码，用手机扫码或输码，再到电脑核对。', 'No phone is paired with this Hub. Generate a code under Connect a new device, scan or enter it on your phone and confirm on this computer.')
       : needsPhoneCheck ? ui('电脑两条线路自测通过。先在同一 Wi-Fi 下打开「手机设置 → 连接状态」，点「立即检测」。Tailscale 显示「可用」后，可打开「本次优先用 Tailscale」或切到流量，复查是否为「使用中」。', 'Both connections work on this computer. First stay on the same Wi-Fi and tap Check now under Phone settings → Connection status. Once Tailscale is available, prefer it for this session or switch to mobile data and confirm it is in use.')
@@ -415,7 +423,8 @@ export function mountPairPanel(root, routes) {
       labels.length ? (n.Display || ui('本机可被发现', 'This Hub is visible')) : ui('局域网暂不可见', 'Not visible on the LAN')
     el('discoveryState').textContent = n.Hidden ? ui('已配对设备仍可连接，也可扫码或输码。', 'Paired devices can still connect. Scanning and manual entry still work.')
       : n.DiscoveryFailed ? ui('部分网络公告失败。请检查网络，或直接扫码。', 'Some announcements failed. Check the network or scan instead.')
-      : n.TailBeacon && n.TailVisible ? ui('同账号 Tailscale 设备可直接申请配对，首次需在这里确认。', 'Devices on your Tailscale account can request pairing. Confirm each new device here.')
+      : n.PersonalDirect ? ui('同账号 Tailscale 设备只需在连接端确认，无需回到这台电脑。', 'Confirm on your other Tailscale device. No need to return to this computer.')
+      : n.TailBeacon && n.TailVisible ? ui('同账号 Tailscale 设备可申请免输码配对，首次需在这里确认。', 'Devices on your Tailscale account can request pairing. Confirm each new device here.')
       : labels.length && across ? ui('选了局域网或 Tailscale 标记？请回到「同一网络」生成 12 位码。', 'Selected a LAN or Tailscale label? Use Same network for a 12-character code.')
       : n.TailBeacon && select.value !== n.Tailscale ? ui('通过 Tailscale 配对时，先在「选择网络」选 Tailscale，再生成 12 位码。', 'To pair over Tailscale, choose Tailscale under Select network before generating the 12-character code.')
       : n.Beacon && n.Tailscale && select.value === n.Tailscale ? ui('当前选择了 Tailscale。要用局域网标记，请先在「选择网络」改选局域网，再生成码。', 'Tailscale is selected. For the LAN label, select LAN under Choose network before generating a code.')
@@ -559,7 +568,7 @@ export function mountPairPanel(root, routes) {
         el('personalSubmit').disabled = !ready
         el('personalScope').textContent = (selectedHub.Machine ? selectedHub.Machine + ' · ' : '') + (selectedHub.Method === 'personal-legacy'
           ? ui('使用已信任的 SSH 连接核对这两台电脑并保存配对。', 'Verify and pair both computers over your trusted SSH connection. ')
-          : ui('向这台同账号电脑申请配对，在对方的「设备配对」中允许后保存。', 'Request pairing, then allow it under Pair devices on the other computer. ')) +
+          : ui('同账号验证通过后会自动保存，无需在对方电脑操作。', 'Your Hub is saved after verification. No action is needed on the other computer. ')) +
           ui('只保存信任，仍由当前 Hub 接单。', 'Your current Hub will keep receiving tasks.')
         el('nodeHint').textContent = ready ? '' : ui('设备或身份已变化，请重新选择。', 'Device or identity changed. Choose again.')
         return
@@ -711,7 +720,7 @@ export function mountPairPanel(root, routes) {
   // An address alone never renames a Hub already in the trust store.
   const savedKey = id => 'moki.saved-hub-note.' + id
   let noteRequest = null
-  function rememberNote(a, v) {
+  function rememberNote(a, v, savedPersonal) {
     if (a.Op === 'forget') {
       try { localStorage.removeItem(savedKey(a.ID)) } catch { /* optional */ }
       return
@@ -721,7 +730,7 @@ export function mountPairPanel(root, routes) {
     if (['personal', 'personal-legacy', 'pair'].includes(a.Op)) {
       noteRequest = null
       if (!selectedHub || a.ID !== selectedHub.ID || a.Target !== selectedHub.Address) return
-      if (a.Op !== 'personal-legacy') {
+      if (a.Op !== 'personal-legacy' && !savedPersonal) {
         const requests = v.Requests?.filter(p => p.Address === a.Target)
         if (requests?.length === 1) noteRequest = {request:requests[0], row:selectedHub}
         return
@@ -780,8 +789,8 @@ export function mountPairPanel(root, routes) {
         update({ Op:'manage', ID:p.ID, Manage:!p.Manage })))
     }
     if (hub) {
-      actions.append(button(ui('撤销授权', 'Revoke access'), () => confirm(ui(`撤销 ${target} 的授权并断开连接？再次接入需要重新配对。`,
-        `Revoke access and disconnect ${target}? Connecting again requires pairing.`)) &&
+      actions.append(button(ui('撤销授权', 'Revoke access'), () => confirm(ui(`撤销 ${target} 的授权并断开连接？再次配对需在这里允许。`,
+        `Revoke access and disconnect ${target}? Pairing again requires approval here.`)) &&
         update({ Op:'revoke', ID:p.ID }), 'warn'))
     } else if (active) {
       actions.append(make('span', ui('当前 Hub', 'Current Hub'), 'status'))
@@ -950,7 +959,7 @@ export function mountPairPanel(root, routes) {
     return r.json()
   }
 
-  function completed(a, v, reminder) {
+  function completed(a, v, reminder, savedPersonal) {
     if (['pair', 'personal', 'personal-legacy'].includes(a.Op)) {
       usePersonal = false
       if (a.Address) {
@@ -975,7 +984,10 @@ export function mountPairPanel(root, routes) {
     }
     notice({
       display:message('已更新公开名称。', 'Public name updated.'),
-      personal:message('已发出免输码申请，请在对方电脑允许配对。', 'Request sent. Allow pairing on the other computer.'),
+      personal:savedPersonal ? message('已保存到「我的 Hub」，接单来源不变。', 'Saved to My Hubs. Your current Hub stays connected.')
+        : v.Requests?.some(q => q.Personal && q.Address === a.Target)
+          ? message('这次连接需要在目标电脑允许配对。', 'This connection requires approval on the other computer.')
+          : message('尚未确认保存，请刷新「我的 Hub」核对。', 'Could not confirm pairing. Refresh My Hubs to check.'),
       'personal-legacy':message('两台电脑已核对并保存配对，接单来源不变。', 'Both computers verified and paired. Your current Hub stays connected.'),
       'approve-personal':message('已允许这台设备配对。', 'Pairing approved.'),
       'confirm-personal':message('已保存到「我的 Hub」，接单来源不变。', 'Saved to My Hubs. Your current Hub stays connected.'),
@@ -1011,10 +1023,11 @@ export function mountPairPanel(root, routes) {
       if (seq !== version) return
       if (a?.Op === 'check') requestedAt = Math.floor(Date.now() / 1000)
       if (a?.Op === 'paths' || a?.Op === 'invite') autoChanged = false
-      if (a) rememberNote(a, v)
+      const savedPersonal = a?.Op === 'personal' && newPersonalPeer(v, lastView, a.Target)
+      if (a) rememberNote(a, v, savedPersonal)
       paint(v)
       el('offline').hidden = true
-      if (a) completed(a, v, reminder)
+      if (a) completed(a, v, reminder, savedPersonal)
     } catch (e) {
       if (seq !== version) return
       // A rejected code consumes the request. A failed connection can be retried.

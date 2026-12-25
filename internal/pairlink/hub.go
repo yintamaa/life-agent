@@ -99,6 +99,9 @@ func (h *Hub) view() View {
 		v.Peers = append(v.Peers, p)
 	}
 	for _, q := range h.pending {
+		if q.automatic {
+			continue // the phone completes this by checking its request over the same direct path
+		}
 		if !q.Mobile && q.Personal == "" {
 			q.Verify = q.Verify[:6]
 		} else {
@@ -123,6 +126,19 @@ func (h *Hub) PrepareUpgrade() error {
 }
 
 var errUpdating = errors.New("工作台正在更新，请稍后重试")
+
+func (b *book) addPeer(q Request) error {
+	for id, p := range b.Peers {
+		if !q.Mobile && !p.Mobile && id != q.ID && p.Name == q.Name {
+			return errors.New("已存在同名节点，请先核实并撤销旧授权")
+		}
+	}
+	if q.Personal != "" {
+		b.Personal = b.Personal.Paired(q.ID, q.binding.device)
+	}
+	b.Peers[q.ID] = q.Peer
+	return nil
+}
 
 func (h *Hub) act(a Action) error {
 	var verified personalBinding
@@ -230,7 +246,7 @@ func (h *Hub) act(a Action) error {
 			return errors.New("配对码已过期，请重新生成")
 		}
 		if q.Personal != "" || a.Op == "approve-personal" {
-			if a.Op != "approve-personal" || q.Personal == "" || verified != q.binding ||
+			if a.Op != "approve-personal" || q.Personal == "" || q.automatic || verified != q.binding ||
 				!h.personalVisible(verified) || next.Peers[q.ID].ID != "" {
 				return errPersonal
 			}
@@ -244,16 +260,13 @@ func (h *Hub) act(a Action) error {
 				return errors.New("核对数字不一致，已拒绝")
 			}
 		}
-		for id, p := range next.Peers {
-			if !q.Mobile && !p.Mobile && id != q.ID && p.Name == q.Name {
-				return errors.New("已存在同名节点，请先核实并撤销旧授权")
-			}
-		}
 		if !q.LAN && !h.hasLANPeer() && !next.Private && (h.lan.code == "" || h.relayOnly()) {
 			next.Auto = false
 		}
 		q.Manage = q.Mobile && a.Manage
-		next.Peers[q.ID] = q.Peer
+		if err := next.addPeer(q); err != nil {
+			return err
+		}
 	case "manage":
 		p, ok := next.Peers[a.ID]
 		if !ok || !p.Mobile {
@@ -262,6 +275,10 @@ func (h *Hub) act(a Action) error {
 		p.Manage = a.Manage
 		next.Peers[a.ID] = p
 	case "revoke":
+		if _, ok := next.Peers[a.ID]; !ok {
+			return errors.New("未找到此设备的配对记录")
+		}
+		next.Personal = next.Personal.Revoke(a.ID)
 		delete(next.Peers, a.ID)
 		if len(next.Peers) == 0 && (h.lan.code == "" || h.relayOnly()) {
 			next.Auto, next.Private = false, false
@@ -314,7 +331,7 @@ func (h *Hub) act(a Action) error {
 			h.closeNetwork()
 		}
 		for k, q := range h.pending {
-			if q.ID == a.ID {
+			if q.ID == a.ID || q.automatic && !next.Personal.Allows(q.ID, q.binding.device) {
 				delete(h.pending, k)
 			}
 		}
@@ -465,6 +482,7 @@ func (h *Hub) Direct(w http.ResponseWriter, r *http.Request) {
 
 type hello struct {
 	Op, Code, Name, Error string
+	Automatic             bool            `json:",omitempty"` // personal response only, ignored by older nodes
 	Routes                *pairing.Routes `json:",omitempty"`
 }
 
@@ -499,19 +517,6 @@ func receive(r io.Reader) (hello, error) {
 	return v, err
 }
 func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) error {
-	if v.Op == "personal" {
-		if addr != tailTransport || c == nil {
-			return errPersonal
-		}
-		b, err := h.personalSource(h.ctx, v.Code, endpoint(c.LocalAddr()), endpoint(c.RemoteAddr()))
-		if err != nil {
-			return err
-		}
-		h.Lock()
-		defer h.Unlock()
-		_, err = h.requestPersonal(Peer{ID: ch.Peer, Name: v.Name, LAN: true, Path: pairing.Tailscale}, b)
-		return err
-	}
 	h.Lock()
 	defer h.Unlock()
 	path := nodePath(addr)
@@ -578,12 +583,17 @@ func (h *Hub) accept(ws *websocket.Conn, addr string) {
 	if err != nil {
 		return
 	}
-	if err = h.authorize(c, ch, v, addr); err != nil {
+	reply := hello{Name: h.name}
+	if v.Op == "personal" {
+		reply.Automatic, err = h.personalNode(c, ch.Peer, v, addr)
+	} else {
+		err = h.authorize(c, ch, v, addr)
+	}
+	if err != nil {
 		send(ch, hello{Error: err.Error()})
 		return
 	}
 	defer func() { h.Lock(); delete(h.sessions, c); h.Unlock() }()
-	reply := hello{Name: h.name}
 	if v.Op == "probe" || v.Op == "link" {
 		h.Lock()
 		routes := h.routes()

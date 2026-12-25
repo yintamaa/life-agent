@@ -64,5 +64,5 @@ jobs:
           sha256sum -c life-agent.apk.sha256
           gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
             --title "小刺 Moki Android ${GITHUB_REF_NAME#android-v}" \
-            --notes "Android 8.0+ · 安装 life-agent.apk 后，电脑打开「设置 → 设备配对」。在 App 扫码或输入 12 位配对码，回电脑确认。需要新版电脑工作台和可互访的网络。短信与通知采集按需开启。[安装说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/android.md)" \
+            --notes "Android 8.0+ · 安装 life-agent.apk 后，保持新版电脑工作台在线。同账号 Tailscale 个人设备可在 App 选择自己的电脑，点「确认连接」，无需回电脑批准。用局域网配对时，在电脑「设备配对」生成配对码，在 App 扫码或输入 12 位码，回电脑核对。短信与通知采集按需开启。[安装说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/android.md)" \
             life-agent.apk life-agent.apk.sha256 android.json

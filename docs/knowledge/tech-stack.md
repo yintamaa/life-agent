@@ -264,7 +264,9 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 [跨网发现](../pairing.md#在-tailscale-上发现另一台电脑)沿用标准库包 `pkg/pairing`。宿主取得系统客户端状态，调用 `account, peers := pairing.TailscaleAudience(statusJSON, localIPv4, expected)`。启用直连且本机未隐藏时自动发现。默认传零，旧配置已有账号限制时传原值。宿主仅在内存保留核实的账号，账号变化后更换标记并清除旧申请。认证过期、共享或带标签设备不发布。Hub 向同账号个人设备发送 `candidate.PersonalDatagram(pin, name)`。普通局域网、跨账号及中继仍需原邀请和核对。
 
-[同账号配对](../../internal/pairlink/personal.go)由宿主从实际直连套接字取两端地址，用本机 [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli#whois) 的 status 与 whois JSON 调用 `device, ok := pairing.TailscaleIdentity(status, whois, local, remote)`。同时核对个人账号、节点标识、公钥和精确地址。名称、客户端提交的字段、代理头和地址段都不能替代身份。Node 校验外层证书摘要后，通过原双向 TLS 请求 `personal`。Hub 复核本机可见状态、当前标记、来源和账号，用户在目标电脑批准时再次核对。Node 保存前重新核对和探测。手机从定向消息固定公钥并只连对应的直连地址，由 Hub 核实来端。手机号、账号和凭据不进入公告。免输码无法打开管理权限或自动切换接单。测试用 `go test -race ./pkg/pairing ./internal/pairlink ./pkg/pairpanel`、`web/tests/nearby.test.mjs` 和两端 Nearby 用例。
+[同账号配对](../../internal/pairlink/personal.go)由宿主从实际直连套接字取两端地址，用本机 [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli#whois) 的 status 与 whois JSON 调用 `device, ok := pairing.TailscaleIdentity(status, whois, local, remote)`。同时核对个人账号、节点标识、公钥和精确地址。名称、客户端提交的字段、代理头和地址段都不能替代身份。Node 校验外层证书摘要后，通过原双向 TLS 请求 `personal`。Hub 核实可见性、当前标记、来源和账号。首次同账号连接只在发起端确认，无审批开关。Node 收到 `Automatic` 后复核对端并探测已固定的 Hub，通过才保存。手机固定公告公钥，沿用 `pending → check → approved`，首次查询须经同一私网来源复核，之后用设备凭据读回工作台。响应的 `Automatic` 只控制提示和首次查询时机，旧客户端仍可查询。手机号、账号和凭据不进入公告。免输码无法打开管理权限或自动切换接单。测试用 `go test -race ./pkg/pairing ./internal/pairlink ./pkg/pairpanel`、`web/tests/nearby.test.mjs` 和两端 Nearby 用例。
+
+[撤销记录](../../pkg/pairing/personal_access.go)复用标准库包 `pairing.PersonalAccess`。宿主在验证身份和直连后调用 `access.Allows(id, device)`，配对与撤销用 `access.Paired(id, device)`、`access.Revoke(id)` 返回新值，与设备授权一起原子保存。凭据和两台设备间的身份摘要只在本机用于识别已撤销设备。旧记录没有摘要时仅能匹配原凭据。撤销后需人工允许才能恢复，普通配对码、中继及各工具自身审批不变。
 
 本机 Hub 用 `pairlink.LocalNodePanel` 包装回环受限的 Node 代理，给旧驻留进程的候选补充展示信息。默认没有旧版免输码能力。仅 macOS 允许在用户私有目录 `~/Library/Application Support/Moki/personal-pair` 预装指定设备的旧版迁移适配器。宿主核对文件归属、权限和固定摘要，拒绝不唯一、已保存或过期的候选。适配器须经预先信任的连接独立核验两端和原有请求，按旧协议核对双方数字，不输出邀请或身份信息。禁用时移走该私有目录并热更新 Hub，已有配对可在「已配对设备」撤销。
 
@@ -332,6 +334,8 @@ ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，�
 ## 开发存储
 
 项目和大体积测试环境优先外置。按设备、系统和架构分开构建缓存与可写测试数据，跨机器只复用兼容的项目文件。Codex 运行环境、包管理器、Go 模块和日常依赖默认保留在本机，确保外置盘离线时仍能在本地项目工作。
+
+macOS 远程登录成功但通过 SSH 读取外置盘报 `Operation not permitted` 时，用同一个登录用户对比本地与 SSH 实际读写。检查[远程登录](https://support.apple.com/zh-cn/guide/mac-help/mchlp1066/mac)的「允许远程用户对磁盘进行完全访问」。该设置影响已有远程登录用户且范围包含其他受保护目录，不能靠更改仓库文件模式解决。
 
 Windows 选择目标卷时用 PowerShell 的 `Get-Volume` 核对卷标、盘符、文件系统与剩余空间，在实际运行账户下试写。为新部署分别确认程序、测试实例数据、虚拟磁盘和输出的实际落点。若挂载盘不兼容或工具要求系统盘，记录限制，保留可迁移的大文件在可用外置卷。不要为了复用磁盘格式化已有卷或改变权限。
 

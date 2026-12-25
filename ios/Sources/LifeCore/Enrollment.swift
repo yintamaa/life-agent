@@ -30,12 +30,14 @@ public actor Enrollment {
         let Key: String?
         let Name: String?
         let Remaining: Int?
+        let Automatic: Bool?
     }
     private let invite: Invite
     private var client: HubClient
     private var confirmedPin: String?
     private var approved = false
     public private(set) var remaining = 120
+    public private(set) var confirmation: Invite.Confirmation = .digits
     public private(set) var selected: Link?
     private let secret: String
     private let id: String
@@ -71,6 +73,7 @@ public actor Enrollment {
         let reply = try await exchange(invite.personal ? "personal" : "pair")
         guard reply.State == "pending", let nonce = reply.Key, !nonce.isEmpty, let pin = await client.pin else { throw PhoneError.malformed }
         key = nonce
+        confirmation = invite.confirmation(automatic: reply.Automatic)
         confirmedPin = pin
         remaining = min(120, max(1, reply.Remaining ?? 120))
         selected = await client.active

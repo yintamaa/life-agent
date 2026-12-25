@@ -42,8 +42,8 @@ cat > "$dir/README.txt" <<TXT
 未配对窗口请先等本轮结束并退出 agy，再从新终端的原目录用工作台「如何接入」里的命令续聊。
 仅查看请设 node.outside.control 为 false，关闭发现请设 node.outside.disabled 为 true。新版会自动重读，首次迁移见下方说明。
 手机和电脑节点使用单独的加密直连端口。局域网默认可以发现本机的随机标记。要停止公告，打开「设备配对」点「隐藏本机」。
-对照电脑「设备配对」中的标记，手机点「连接」，再输入这台电脑生成的 12 位码，回电脑核对数字。
-也可点「生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码。
+两端使用同一 Tailscale 账号时，在手边的电脑或手机上选中自己的电脑，点「确认连接」即可。
+使用局域网时，在电脑点「生成配对码」，用 Android 或 iOS App 扫码或输入 12 位码，回电脑核对数字。
 新版客户端自动尝试局域网、Tailscale 和已配置的公网中继。跨网也能输入 9 位匹配码和中继地址。
 电脑「设备配对」和 App「手机设置」可分别查看连接状态。
 可选工具的公开安装来源见 https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md

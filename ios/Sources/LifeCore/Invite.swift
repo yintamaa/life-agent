@@ -46,6 +46,12 @@ public struct Invite: Equatable, Sendable {
     // Only a pinned, directed announcement can select this operation.
     // Pasted input, QR codes and LAN records never select it.
     public var personal: Bool { NearbyHub.validName(code) && pin != nil && Routes.direct(origin.absoluteString) == .tailscale }
+    // This selects the prompt only. It never replaces check or verification.
+    public enum Confirmation: Sendable { case digits, computer, verifying }
+    public func confirmation(automatic: Bool?) -> Confirmation {
+        guard personal else { return .digits }
+        return automatic == true ? .verifying : .computer
+    }
     public init?(personal row: NearbyHub) {
         guard row.personal, let pin = row.pin, isHexKey(pin) else { return nil }
         code = row.name

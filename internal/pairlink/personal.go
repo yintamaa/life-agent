@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"strings"
@@ -51,8 +52,8 @@ func whois(ctx context.Context, raw []byte, local, remote netip.Addr) (pairing.P
 	return pairing.TailscaleIdentity(raw, w, local, remote)
 }
 
-// Retained only in a pending request. Neither the account nor network
-// identifiers are serialized to the panel or added to the trust store.
+// Socket addresses stay in memory. The local trust store saves only
+// a pair-scoped device ref to enforce revocations.
 type personalBinding struct {
 	device        pairing.PersonalDevice
 	local, remote netip.AddrPort
@@ -76,10 +77,15 @@ func (b personalBinding) valid(ctx context.Context, lookup personalLookup) bool 
 
 // Caller holds the lock. Never infer the transport from a forwarded
 // address, including Tailscale Serve and the public relay.
-func (h *Hub) personalVisible(b personalBinding) bool {
+func (h *Hub) personalReady() bool {
 	d := h.lan.tailBeacon
 	return !h.updating && !h.data.Hidden && h.tailAvailable() && d != nil && !d.failed &&
-		d.account != 0 && d.account == h.lan.tailAccount && d.account == b.device.Account &&
+		d.account != 0 && d.account == h.lan.tailAccount && pairing.BeaconLabel(d.id) != ""
+}
+
+func (h *Hub) personalVisible(b personalBinding) bool {
+	d := h.lan.tailBeacon
+	return h.personalReady() && d.account == b.device.Account &&
 		pairing.BeaconLabel(b.beacon) != "" && d.id == b.beacon &&
 		d.address == "https://"+b.local.String() && pairing.IPPath(b.remote.Addr().String()) == pairing.Tailscale
 }
@@ -114,15 +120,74 @@ func (h *Hub) requestPersonal(p Peer, b personalBinding) (Request, error) {
 	if _, exists := h.data.Peers[p.ID]; exists {
 		return Request{}, errors.New("这台设备已经配对，请查看已保存的设备")
 	}
+	automatic := h.data.Personal.Allows(p.ID, b.device)
+	var superseded string
 	for _, q := range h.pending {
+		// A phone may lose the initial reply (and thus its check key).
+		// Only a fresh verification of the same device can retire it.
+		if automatic && p.Mobile && q.automatic && q.Mobile &&
+			q.binding.device == b.device && q.binding.beacon == b.beacon {
+			superseded = q.Key
+			continue
+		}
 		if q.ID == p.ID || q.binding.device.Ref == b.device.Ref {
 			return Request{}, errors.New("已有配对请求，请在电脑确认或取消")
 		}
 	}
+	delete(h.pending, superseded)
 	q := h.request(p, "")
 	q.Personal, q.binding = b.device.Name, b
+	q.automatic = automatic
 	h.pending[q.Key] = q
 	return q, nil
+}
+
+// Only a verified, explicitly requested personal pairing can reach here.
+// Keep the same peer and permission constraints as manual approval.
+func (h *Hub) saveAutomatic(q Request) error {
+	if !q.automatic || !h.personalVisible(q.binding) || !h.data.Personal.Allows(q.ID, q.binding.device) ||
+		q.Manage || q.Relay || !q.LAN || q.Path != pairing.Tailscale || h.data.Peers[q.ID].ID != "" {
+		return errPersonal
+	}
+	next := h.data
+	next.Peers = maps.Clone(next.Peers)
+	if err := next.addPeer(q); err != nil {
+		return err
+	}
+	if err := h.save(next); err != nil {
+		return errors.New("无法保存配对，请检查电脑的磁盘权限和可用空间后重试")
+	}
+	h.lan.standby = false
+	delete(h.pending, q.Key)
+	h.checkSoon()
+	return nil
+}
+
+func (h *Hub) personalNode(c *stream, id string, v hello, addr string) (bool, error) {
+	if addr != tailTransport || c == nil {
+		return false, errPersonal
+	}
+	b, err := h.personalSource(h.ctx, v.Code, endpoint(c.LocalAddr()), endpoint(c.RemoteAddr()))
+	if err != nil {
+		return false, err
+	}
+	h.Lock()
+	defer h.Unlock()
+	// The reply may have been lost after saving. The same authenticated
+	// node can finish, but a different key or device cannot replace it.
+	if p, ok := h.data.Peers[id]; ok && !p.Mobile && p.Name == v.Name && h.personalVisible(b) &&
+		h.data.Personal.Devices[id] == b.device.Ref && h.data.Personal.Allows(p.ID, b.device) {
+		return true, nil
+	}
+	q, err := h.requestPersonal(Peer{ID: id, Name: v.Name, LAN: true, Path: pairing.Tailscale}, b)
+	if err != nil || !q.automatic {
+		return false, err
+	}
+	if err := h.saveAutomatic(q); err != nil {
+		delete(h.pending, q.Key)
+		return false, err
+	}
+	return true, nil
 }
 
 // Before sending a Node name over the inner mutual TLS channel, verify the

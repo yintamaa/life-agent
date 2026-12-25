@@ -16,7 +16,7 @@ struct WelcomeView: View {
     @State private var manual = false
     @State private var selected: NearbyHub?
     @State private var preferCode = false
-    @State private var requestingPersonal = false
+    @State private var pairingStep: Invite.Confirmation?
     @State private var editingNote = false
     @State private var note = ""
     @State private var notes = UserDefaults.standard.dictionary(forKey: "local-hub-notes") as? [String: String] ?? [:]
@@ -65,7 +65,7 @@ struct WelcomeView: View {
                             manualEntry
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
-                            Text("选择附近的电脑。同账号 Tailscale 设备可申请免输码配对。").lineSpacing(3)
+                            Text("选择要连接的电脑。同账号 Tailscale 设备可直接连接。").lineSpacing(3)
                             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
@@ -127,7 +127,7 @@ struct WelcomeView: View {
     private func routeLabel(_ row: NearbyHub) -> String {
         let duplicate = discovery.rows.contains { $0.id != row.id && hubTitle($0) == hubTitle(row) }
         let suffix = duplicate ? " · " + String(row.origin.absoluteString.dropFirst(8)) : ""
-        return row.path.rawValue + (row.personal ? " · 申请免输码" : " · 配对") + suffix
+        return row.path.rawValue + (row.personal ? " · 免输码" : " · 配对") + suffix
     }
 
     @ViewBuilder private var manualEntry: some View {
@@ -160,10 +160,10 @@ struct WelcomeView: View {
             Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")
         }
         if let selected, let invite = Invite(personal: selected), !preferCode {
-            Text("电脑会核实同一 Tailscale 账号。请只在自己的电脑上允许配对，允许后手机可查看消息和会话、派发任务并审批，不含管理权限。")
+            Text("同账号验证通过后就能连接，无需在电脑上操作。手机可查看消息和会话、派发任务并审批，不含管理权限。")
             if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
             feedback
-            action("确认申请免输码配对", primary: true) { start(invite) }
+            action("确认连接", primary: true) { start(invite) }
             action("改用配对码") { preferCode = true; error = "" }
         } else {
             codeEntry
@@ -248,12 +248,15 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var confirmation: some View {
-        let loading = digits.isEmpty && !requestingPersonal
-        title(loading ? "正在连接电脑…" : "在电脑上确认", size: 25)
+        let loading = pairingStep == nil
+        let verifying = pairingStep == .verifying
+        title(loading ? "正在连接电脑…" : (verifying ? "正在连接工作台…" : "在电脑上确认"), size: 25)
         if loading { ProgressView() }
         else {
             Text([name, link?.rawValue ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote)
-            if requestingPersonal {
+            if verifying {
+                ProgressView()
+            } else if pairingStep == .computer {
                 Text("无需输码。请到这台电脑的「设备配对」核对手机名称，点「允许配对」。")
             } else {
                 Text("在自己的电脑上输入下方数字，点「允许配对」。")
@@ -266,7 +269,7 @@ struct WelcomeView: View {
                 Text(timerInterval: deadline.addingTimeInterval(-120)...deadline, countsDown: true, showsHours: false)
                     .monospacedDigit().fixedSize()
             }.font(.footnote)
-            Text(reconnecting ? "连接暂时中断，正在重连。无需重新扫码。" : "等待电脑允许配对").font(.footnote)
+            Text(reconnecting ? "连接暂时中断，正在重连。无需重新扫码。" : (verifying ? "正在验证连接…" : "等待电脑允许配对")).font(.footnote)
         }
         action("取消配对", plain: true) { stop() }
     }
@@ -290,7 +293,7 @@ struct WelcomeView: View {
         if let current = attempt { Task { await current.cancel() } }
         attempt = nil
         digits = ""
-        requestingPersonal = false
+        pairingStep = nil
         name = ""
         link = nil
         reconnecting = false
@@ -335,16 +338,20 @@ struct WelcomeView: View {
                     let code = try await request.begin()
                     let seconds = await request.remaining
                     let route = await request.selected
+                    let step = await request.confirmation
                     guard !Task.isCancelled, attempt === request else { return }
-                    requestingPersonal = invite.personal
+                    pairingStep = step
                     digits = code.digits
                     name = code.name
                     link = route
                     deadline = Date().addingTimeInterval(TimeInterval(seconds))
                     let clock = ContinuousClock()
                     let until = clock.now + .seconds(seconds)
+                    var immediately = step == .verifying
                     while clock.now < until {
-                        try await clock.sleep(until: min(until, clock.now + .milliseconds(1200)))
+                        if !immediately { try await clock.sleep(until: min(until, clock.now + .milliseconds(1200))) }
+                        immediately = false
+                        try Task.checkCancellation()
                         let result: Hub?
                         do { result = try await request.poll() }
                         catch PhoneError.network {

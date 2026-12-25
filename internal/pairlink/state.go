@@ -26,20 +26,22 @@ type Peer struct {
 	Online              bool `json:",omitempty"`
 }
 type Request struct {
-	Personal string `json:",omitempty"` // verified name shown only during confirmation
-	binding  personalBinding
+	Personal  string `json:",omitempty"` // verified name shown only during confirmation
+	binding   personalBinding
+	automatic bool // fixed at request time, never inferred from the client's input
 	Peer
 	Key, Verify string
 	Limited     bool `json:",omitempty"`
 	Until       time.Time
 }
 type book struct {
-	Display                       string `json:",omitempty"` // explicit public nickname, never the system hostname
-	TailAccount                   uint64 `json:",omitempty"` // legacy account restriction, preserved on upgrade
-	Hidden                        bool   `json:",omitempty"` // local owner opted out of nearby discovery
-	Managed                       bool   `json:",omitempty"`
-	Private                       bool   `json:",omitempty"` // explicitly selected for existing relay-only peers
-	Auto                          bool   `json:",omitempty"`
+	Personal                      pairing.PersonalAccess `json:",omitzero"`
+	Display                       string                 `json:",omitempty"` // explicit public nickname, never the system hostname
+	TailAccount                   uint64                 `json:",omitempty"` // legacy account restriction, preserved on upgrade
+	Hidden                        bool                   `json:",omitempty"` // local owner opted out of nearby discovery
+	Managed                       bool                   `json:",omitempty"`
+	Private                       bool                   `json:",omitempty"` // explicitly selected for existing relay-only peers
+	Auto                          bool                   `json:",omitempty"`
 	LANHost                       string
 	LANPort                       int
 	LANKey                        []byte

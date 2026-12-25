@@ -12,6 +12,13 @@ data class Invite(val code: String, val origin: String, val pin: String, val rou
         if (personal) require(Routes.direct(origin) == Link.TAILSCALE && routes == Routes(tailscale = origin) &&
             code.matches(Regex("moki-[0-9a-f]{24}")) && pin.matches(Regex("[a-f0-9]{64}")))
     }
+    // Presentation only. A check and an authenticated read still have to succeed.
+    enum class Confirmation { DIGITS, COMPUTER, VERIFYING }
+    fun confirmation(automatic: Boolean?) = when {
+        !personal -> Confirmation.DIGITS
+        automatic == true -> Confirmation.VERIFYING
+        else -> Confirmation.COMPUTER
+    }
     val relayKey: String get() = if (pin.isEmpty() && code.length == 9) digest(("life-agent:phone:" + code).toByteArray()) else pin
     companion object {
         private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

@@ -45,14 +45,14 @@ func TestPanelEscapesRouteAttributes(t *testing.T) {
 func TestDiscoveryKeepsNetworkHelpOutsideLiveStatus(t *testing.T) {
 	for _, routes := range []Routes{{API: "/node"}, {API: "/devices", NodeAPI: "/node"}} {
 		page := string(Page(routes))
-		if strings.Contains(page, "keepTail") || strings.Contains(page, "shareTail") || !strings.Contains(page, "同账号 Tailscale 设备可直接申请配对") {
+		if strings.Contains(page, "keepTail") || strings.Contains(page, "shareTail") || strings.Contains(page, "togglePersonal") || !strings.Contains(page, "同账号 Tailscale 设备只需在连接端确认") {
 			t.Fatal("account discovery must not require a separate toggle")
 		}
 		before, _, ok := strings.Cut(page, `id="found"`)
 		if !ok || !strings.Contains(before, "同一局域网或连上 Tailscale") || !strings.Contains(before, "Use the same LAN") {
 			t.Fatal("network guidance must be visible before the first search finishes")
 		}
-		for _, label := range []string{"详情与备注", "Details and note", "确认配对", "我的设备", "免输码", "改用配对码", "公开名称（选填）", "请输入所选电脑的 12 位直连码。", "正在查找可加入的 Hub…", "暂未发现可加入的 Hub", "Looking for Hubs…", "No Hubs found yet"} {
+		for _, label := range []string{"详情与备注", "Details and note", "确认连接", "我的设备", "免输码", "改用配对码", "公开名称（选填）", "请输入所选电脑的 12 位直连码。", "正在查找可加入的 Hub…", "暂未发现可加入的 Hub", "Looking for Hubs…", "No Hubs found yet"} {
 			if !strings.Contains(page, label) {
 				t.Errorf("missing discovery status %q", label)
 			}
