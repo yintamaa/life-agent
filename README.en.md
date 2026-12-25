@@ -17,7 +17,7 @@ Turn messages into tasks for **Codex** or **Claude Code** on your computer. Trac
 
 </div>
 
-Moki is a self-hosted workspace for your AI tools. Start from a chat, open a project, or return to a terminal session. Your computer runs the tools. Your paired phone shows the same tasks.
+Moki is a lightweight, self-hosted workspace for collaborating with AI agents. Open a project or start from a message, then hand the task to a tool you already use on your computer. You can check progress, review requests, and follow up from your phone. Moki runs on its own.
 
 - **Hand off a message.** Someone reports that every downloaded photo is called `photo.jpg`. In a connected chat, choose **Assign to agent**, pick a project, and decide how much of the conversation to include.
 - **Review a command on your phone.** When the tool asks to run a test, check the command and allow or deny it. Read the result and ask what happens when two photos have the same name.
