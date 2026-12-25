@@ -13,7 +13,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Outbox private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "outbox.db", null, 2) {
 
-    // Every item records the hub generation it was collected for (column
+    // Every item records the hub queue it was collected for (column
     // "hub"), so switching hubs can never send one hub's backlog to another.
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL, created INTEGER NOT NULL, hub TEXT NOT NULL DEFAULT '')")
@@ -46,7 +46,7 @@ class Outbox private constructor(context: Context) :
         }
     }
 
-    /** Oldest [limit] items for hub generation [gen] as (id, json). */
+    /** Oldest [limit] items for hub queue [gen] as (id, json). */
     fun peek(limit: Int, gen: Int): List<Pair<Long, String>> {
         val out = ArrayList<Pair<Long, String>>()
         readableDatabase.rawQuery("SELECT id, json FROM items WHERE hub = ? ORDER BY id LIMIT ?", arrayOf(gen.toString(), limit.toString())).use { c ->
@@ -67,12 +67,9 @@ class Outbox private constructor(context: Context) :
         }
     }
 
-    /** Drops the backlog collected for earlier hubs; items of [gen] are kept. */
-    fun deleteOtherGens(gen: Int) {
-        writableDatabase.delete("items", "hub != ?", arrayOf(gen.toString()))
-    }
-
-    fun count(): Long = readableDatabase.compileStatement("SELECT COUNT(*) FROM items").simpleQueryForLong()
+    fun count(queue: Int): Long = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM items WHERE hub = ?", arrayOf(queue.toString())
+    ).use { it.moveToFirst(); it.getLong(0) }
 
     companion object {
         @Volatile private var inst: Outbox? = null

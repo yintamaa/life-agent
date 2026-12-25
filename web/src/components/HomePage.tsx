@@ -1,3 +1,4 @@
+import { WorkspaceSwitch } from "../packages/workspaces";
 import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
@@ -263,6 +264,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
     <div className="page home">
       <header className="desk-top">
         <div className="desk-bar">
+          <WorkspaceSwitch place="today" />
           <Sun size={19}/><strong>{tr("今天")}</strong>
           <div className="desk-tools">
             <ActivityDrawer label={errors.length ? tr("{0} 个渠道异常", errors.length) : tr("运行概览")}>{activity}</ActivityDrawer>

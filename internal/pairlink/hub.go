@@ -52,6 +52,20 @@ type Hub struct {
 	last     time.Time
 }
 
+// WorkspaceName is a label for local and paired clients, never an identity.
+func (h *Hub) WorkspaceName() string {
+	h.Lock()
+	defer h.Unlock()
+	return h.workspaceNameLocked()
+}
+
+func (h *Hub) workspaceNameLocked() string {
+	if h.data.Display != "" {
+		return h.data.Display
+	}
+	return h.name
+}
+
 func NewHub(ctx context.Context, dir, name string, serve NodeHandler) (*Hub, error) {
 	return newHub(ctx, dir, name, serve, dial)
 }

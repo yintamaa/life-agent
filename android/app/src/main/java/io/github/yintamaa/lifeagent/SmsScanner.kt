@@ -36,7 +36,8 @@ object SmsScanner {
     @Synchronized
     private fun scanOnce(context: Context): Int {
         val prefs = Prefs(context)
-        val gen = prefs.hub.gen
+        val target = prefs.hub
+        val gen = target.gen
         if (!prefs.configured || !prefs.smsEnabled) return 0
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return 0
         val now = System.currentTimeMillis()
@@ -103,14 +104,14 @@ object SmsScanner {
             // cursor stays and the next scan retries; rows read twice (around
             // a pending one) are deduped by the hub.
             if (prefs.hub.gen != gen) return total // hub changed meanwhile
-            Outbox.get(context).addAll(batch, gen)
+            Outbox.get(context).addAll(batch, target.queue)
             total += batch.size
             // The first scan only commits at the end: a crash halfway re-runs
             // it with the backfill window instead of reading everything older.
-            if (!first) prefs.smsCursor = cursorAfter(read, pendingMin)
+            if (!first) prefs.advanceCursor(target, cursorAfter(read, pendingMin))
             if (rows < PAGE) break
         }
-        if (first && prefs.hub.gen == gen) prefs.smsCursor = cursorAfter(maxOf(read, baseline), pendingMin)
+        if (first && prefs.hub.gen == gen) prefs.advanceCursor(target, cursorAfter(maxOf(read, baseline), pendingMin))
         if (total > 0) Uploader.kick(context)
         return total
     }

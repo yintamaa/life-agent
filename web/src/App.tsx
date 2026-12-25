@@ -1,8 +1,9 @@
+import { Workspace, WorkspaceSwitch } from "./packages/workspaces";
 import { ConnectionNotice, DeskActions, PairingURL } from "./packages/desk";
 import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
 import { isAndroidApp, isIOSApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
-import { pairedPhone, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
+import { pairedPhone, phoneWorkspaces, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
 import { fitKeyboard } from "./packages/phone/keyboard";
 import { PhoneActions } from "./components/PhoneActions";
 import { useDraftWarning } from "./lib/useSessionDraft";
@@ -68,22 +69,29 @@ const parseHash = () => {
 
 function useLocalPairing() {
   const blocked = isAndroidApp() || isIOSApp() || pairedPhone() || window.top !== window;
+  const native = phoneWorkspaces();
+  const [name, setName] = useState("");
   const [available, setAvailable] = useState<boolean | undefined>(blocked ? false : undefined);
   useEffect(() => {
-    if (blocked) return;
+    if (window.top !== window || (blocked && !native)) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout>;
-    const check = () => req<{ pairing?: boolean }>("/api/device/info").then(info => {
-      if (active) setAvailable(info.pairing === true);
+    const check = () => req<{ pairing?: boolean; workspace?: string }>("/api/device/info").then(info => {
+      if (!active) return;
+      setAvailable(!blocked && info.pairing === true);
+      if (typeof info.workspace === "string") setName(info.workspace.trim());
     }).catch(() => { if (active) retry = setTimeout(check, 10000); });
     void check();
     return () => { active = false; clearTimeout(retry); };
-  }, [blocked]);
-  return { href: !blocked && available ? "#/settings?section=pairing" : undefined, checking: !blocked && available === undefined };
+  }, [blocked, native]);
+  const workspace = window.top !== window || (blocked && !native) ? undefined : {
+    native, name: name || (native ? tr("工作台") : location.host),
+  };
+  return { workspace, href: !blocked && available ? "#/settings?section=pairing" : undefined, checking: !blocked && available === undefined };
 }
 
 export default function App() {
-  const { href: pairing, checking: checkingPairing } = useLocalPairing();
+  const { workspace, href: pairing, checking: checkingPairing } = useLocalPairing();
   const { language } = useLanguage();
   useLayoutEffect(() => {
     document.documentElement.lang = language;
@@ -442,6 +450,7 @@ export default function App() {
   const activeTab = tabPage || (session || route === "new" ? "sessions" : currentExtra ? "more" : route);
   const fixedTitle = route === "personal" ? currentExtra?.label : undefined;
   return (
+    <Workspace.Provider value={workspace}>
     <PairingURL.Provider value={pairing}>
     {hubError && !(unreachable && nativeRecovery) && <ConnectionNotice message={unreachable ? tr("暂时连不上工作台") :
       tr("工作台数据读取失败（HTTP {0}）", hubError)}
@@ -537,7 +546,7 @@ export default function App() {
         </button>
       </nav>
       {more && <ActionDialog title={tr("更多页面")} className="more-pages" busy={false} onDismiss={() => closeMore()}>
-        <header><strong><Hedgehog mood={mood} size={32} animate={false}/>{tr("小刺 Moki")}</strong><button aria-label={tr("关闭")} onClick={() => closeMore()}><X size={18}/></button></header>
+        <header><strong><Hedgehog mood={mood} size={32} animate={false}/><span className="ws-fallback">{tr("小刺 Moki")}</span><WorkspaceSwitch place="more"/></strong><button aria-label={tr("关闭")} onClick={() => closeMore()}><X size={18}/></button></header>
         <nav>{extra.map(({ key, icon: Icon, label, badge }) =>
           <button key={key} aria-current={route === key ? "page" : undefined} onClick={() => closeMore(() => leaveTab(() => navigate(key)))}>
             <Icon size={19}/>{label}{!!badge && <span className="nav-badge">{badge}</span>}
@@ -594,5 +603,6 @@ export default function App() {
       )}
     </div>
     </PairingURL.Provider>
+    </Workspace.Provider>
   );
 }

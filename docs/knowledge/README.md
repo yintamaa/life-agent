@@ -1,6 +1,6 @@
 # 知识库索引
 
-项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)为「小刺 Moki」（英文为「Moki」），与「小刺」助理会话区分。公开仓库名为 `moki-xiaoci`（原名 `life-agent`）。[命名比较](../../tasks/context/TASK-156.md#github-命名建议)与[迁移记录](../../tasks/context/TASK-165.md)分开留存。
+项目中文名「小刺」，英文名「Moki」，双语写作「小刺 Moki」。[侧栏和配对页的首页入口](../../tasks/context/TASK-156.md)沿用「小刺 Moki」（英文为「Moki」）的无障碍名称。侧栏图标回到今天，旁边的名称可[切换工作台](hub-selection.md)，与「小刺」助理会话区分。公开仓库名为 `moki-xiaoci`（原名 `life-agent`）。[命名比较](../../tasks/context/TASK-156.md#github-命名建议)与[迁移记录](../../tasks/context/TASK-165.md)分开留存。
 
 小刺发起的 [Antigravity ACP 连接](../../internal/node/agyacp/README.md)使用自己的客户端名。渠道管理显示插件的实际名称和版本。更新第三方代码时保留来源、许可与协议标识，核对初始化请求及工具搜索路径。macOS 系统弹窗应按请求进程排查，独立应用的权限不随工作台更名而改变。
 
@@ -50,8 +50,8 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [project-workflow.md](project-workflow.md) | Claude Code 项目工作流的 12 条做法与小刺对照 | 从持续推进到团队复核、定时维护和研发交付，判断哪里仍需本人介入 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
-| [设备配对](../pairing.md) | [发现可加入的 Hub](../pairing.md#发现可加入的-hub)、Android 和 iOS 扫码、电脑切换 Hub、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
-| [选择工作台与节点授权](hub-selection.md) | Web、Android、iOS 的首次选择与切换设计，附近发现见 TASK-160 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首页选择和手机多工作台记忆仍属提案 |
+| [设备配对](../pairing.md) | [发现可加入的 Hub](../pairing.md#发现可加入的-hub)、Android 和 iOS 扫码、电脑接单来源、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
+| [选择工作台与节点授权](hub-selection.md) | 名称切换、手机多工作台与电脑接单来源，见 TASK-180 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
 | [../ios.md](../ios.md) | iOS 原生配对、信任、工作台和平台边界 | 构建 iPhone 端、检查消息和系统权限时 |
 | [tech-stack.md](tech-stack.md) | 能力 package 边界与移植示例、后端语言、客户端形态与轻量约束 | 拆分能力、换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、[交互验收](../design-ui.md#交互验收)、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、操作流程或空状态时 |

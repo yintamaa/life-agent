@@ -64,9 +64,9 @@ struct WelcomeView: View {
                         } else if manual {
                             manualEntry
                         } else {
-                            title(cancel == nil ? "你好，我是小刺" : "重新配对", size: 28)
+                            title(cancel == nil ? "你好，我是小刺" : "添加工作台", size: 28)
                             Text("选择要连接的电脑。同账号 Tailscale 设备可直接连接。").lineSpacing(3)
-                            if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
+                            if cancel != nil { Text("成功后打开新工作台，原配对保留。").font(.footnote) }
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
                             VStack(spacing: 6) {
@@ -161,7 +161,7 @@ struct WelcomeView: View {
         }
         if let selected, let invite = Invite(personal: selected), !preferCode {
             Text("同账号验证通过后就能连接，无需在电脑上操作。手机可查看消息和会话、派发任务并审批，不含管理权限。")
-            if cancel != nil { Text("配对成功后切换工作台。").font(.footnote) }
+            if cancel != nil { Text("成功后打开新工作台，原配对保留。").font(.footnote) }
             feedback
             action("确认连接", primary: true) { start(invite) }
             action("改用配对码") { preferCode = true; error = "" }

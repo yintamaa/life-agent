@@ -201,7 +201,7 @@ final class PairingTests: XCTestCase {
         let more = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "更多页面")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)
         more.tap()
-        XCTAssertTrue(control("小刺 Moki").waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("切换工作台，当前为测试工作台").waitForExistence(timeout: 10), web.debugDescription)
         let memory = web.buttons["记忆"].firstMatch
         XCTAssertTrue(memory.waitForExistence(timeout: 10))
         memory.tap()
@@ -361,7 +361,7 @@ final class PairingTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["LIFEAGENT_DOCUMENT_CASE"] = "slow"
         app.launch()
-        let switchHub = app.buttons["切换 Hub"]
+        let switchHub = app.buttons["切换工作台"]
         XCTAssertTrue(switchHub.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.buttons["手机设置"].isHittable, app.debugDescription)
         XCTAssertTrue(switchHub.isHittable, app.debugDescription)
@@ -405,6 +405,31 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(englishDraft.waitForExistence(timeout: 15))
         XCTAssertEqual(englishDraft.value as? String, "draft137")
         web.buttons["切换到中文"].firstMatch.tap()
+        XCTAssertTrue(firstMessage.waitForExistence(timeout: 10))
+        XCTAssertEqual(firstMessage.value as? String, "draft137")
+        more.tap()
+        let chooseWorkspace = control("切换工作台，当前为测试工作台")
+        XCTAssertTrue(chooseWorkspace.waitForExistence(timeout: 10))
+        chooseWorkspace.tap()
+        let add = app.buttons["添加工作台"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let manual = app.buttons["输入配对码或粘贴邀请"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 10))
+        manual.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("ZZZZZ1000000")
+        app.buttons["请求配对"].tap()
+        let studio = control("切换工作台，当前为书房电脑")
+        XCTAssertTrue(studio.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertFalse(resume.exists)
+        studio.tap()
+        let first = app.buttons["测试工作台"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 40), app.debugDescription)
+        resume.tap()
         XCTAssertTrue(firstMessage.waitForExistence(timeout: 10))
         XCTAssertEqual(firstMessage.value as? String, "draft137")
     }

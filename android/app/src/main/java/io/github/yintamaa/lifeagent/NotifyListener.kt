@@ -44,7 +44,7 @@ class NotifyListener : NotificationListenerService() {
             .put("app", appLabel(sbn.packageName))
             .put("title", title)
             .put("text", text)
-        Outbox.get(this).add(o.toString(), target.gen)
+        Outbox.get(this).add(o.toString(), target.queue)
         Uploader.kick(this)
     }
 

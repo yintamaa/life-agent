@@ -10,7 +10,10 @@ public struct DeviceInfo: Decodable, Sendable {
 
 public extension HubClient {
     func verify() async throws -> DeviceInfo {
-        let info = try await send("/api/device/info").decode(DeviceInfo.self)
+        let response = try await send("/api/device/info")
+        if response.status == 401 || response.status == 403 { throw PhoneError.authorization }
+        if response.status >= 500 { throw PhoneError.network }
+        let info = try response.decode(DeviceInfo.self)
         // Older Hubs used "android" for every paired phone.
         guard info.user == "ios" || info.user == "android" else { throw PhoneError.authorization }
         return info

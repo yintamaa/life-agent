@@ -18,7 +18,7 @@ final class InviteTests: XCTestCase {
     }
 
     func testInvalidSourcesNeverBecomeNetworkRequests() {
-        for s in ["", "ZZZZZ0000000", "ZZZZZZZZZZZZ", "000000ZZZZZZ", "A0000000000!", "https://example.org/", "K0001Z3NQK8N"] {
+        for s in ["", "ZZZZZ0000000", "ZZZZZ1000000", "ZZZZZZZZZZZZ", "000000ZZZZZZ", "A0000000000!", "https://example.org/", "K0001Z3NQK8N"] {
             XCTAssertThrowsError(try Invite(s))
         }
         for qr in ["00001Z3NQK8N", "life-agent:pair:1:00001Z3NQK8N:", "life-agent:pair:1:00001Z3NQK8N:" + String(repeating: "g", count: 64)] {

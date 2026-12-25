@@ -269,3 +269,19 @@ details > div { padding:8px 0 20px 31px; }
 @container (max-width:710px) {
   :host h1 { font-size:20px; }
 }
+#node { padding:0 20px; }
+#sourceHint { font-size:14px; color:var(--sub); margin:6px 0 14px; }
+#addSource > div { padding:0; }
+#addSource #nodeOptions { border:0; border-top:1px solid var(--line); border-radius:0; }
+#sourceInfo { padding-bottom:0; }
+#sourceInfo[open] { padding-bottom:18px; }
+#sourceInfo #paths { margin-top:10px; }
+#sourceInfo #identity { display:block; }
+.source-detail summary { gap:6px; min-height:36px; width:max-content; color:var(--sub); font-size:13px; }
+.source-detail .meta { padding:0 0 8px; overflow-wrap:anywhere; }
+@media (max-width:580px) {
+  #node { padding:0 14px; }
+  #peers:has(#sourceHint:not([hidden])) .peer { flex:1 1 120px; }
+  #peers:has(#sourceHint:not([hidden])) .actions { flex:0 0 auto; }
+  .source-detail summary { min-height:44px; }
+}

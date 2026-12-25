@@ -1,5 +1,16 @@
 export const shell = {
   // App
+  "切换工作台，当前为{0}": "Switch workspace, currently {0}",
+  "切换工作台": "Switch workspace",
+  "添加工作台": "Add workspace",
+  "工作台网址": "Workspace URL",
+  "名称（可选）": "Name (optional)",
+  "管理": "Manage",
+  "移除 {0}": "Remove {0}",
+  "请填写工作台的 HTTPS 网址或本机网址，不能使用配对邀请。": "Use the HTTPS or localhost URL of your workspace. Pairing invitations won't work here.",
+  "此工作台已在列表中。": "This workspace is already listed.",
+  "只在此浏览器保存网址和名称。新标签页使用目标工作台自己的登录。": "Only the name and URL are stored in this browser. Sign in separately in the new tab.",
+  "浏览器无法保存工作台网址，请检查网站存储权限。": "Can't save workspace URLs. Check site storage permissions.",
   "今天": "Today",
   "小刺": "Moki",
   "待办": "To-dos",

@@ -58,7 +58,7 @@ object Uploader {
         var batch = BATCH
         while (true) {
             if (prefs.hub.gen != hub.gen) return // hub changed: the new settings start their own flush
-            val items = box.peek(batch, hub.gen)
+            val items = box.peek(batch, hub.queue)
             if (items.isEmpty()) {
                 Status.lastUploadError = ""
                 return

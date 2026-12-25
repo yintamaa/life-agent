@@ -42,6 +42,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     // While a failed document is being replaced, leave its native
     // recovery controls where the user last saw them.
     @Published private(set) var retryIssue: PhoneError?
+    @Published var openWorkspaces = false
     @Published var openSettings = false
     @Published var openApprovals = false
     @Published var confirmReload = false
@@ -56,7 +57,10 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     @Published var workspaceOffline = false
     @Published var testTarget: String?
 
-    init(hub: Hub, client: HubClient) {
+    private let revision: Int
+
+    init(hub: Hub, revision: Int, client: HubClient) {
+        self.revision = revision
         self.client = client
         paths = client.initialReport
         savedHub = hub
@@ -66,7 +70,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func createView() -> WKWebView {
         let config = WKWebViewConfiguration()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2"
-        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentRecovery/1 LifeAgentDraft/\(HubStore.draftGeneration)"
+        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentSwitch/1 LifeAgentRecovery/1 LifeAgentDraft/\(revision)"
         config.setURLSchemeHandler(self, forURLScheme: Self.scheme)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "lifeAgent")
         config.userContentController.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -349,6 +353,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
            navigationAction.sourceFrame.isMainFrame, navigationAction.targetFrame?.isMainFrame == true,
            sameOrigin(webView.url), error == nil {
             switch url?.absoluteString {
+            case "life-agent://phone/workspaces": openWorkspaces = true
             case "life-agent://phone/settings": openSettings = true
             case "life-agent://phone/approvals": openApprovals = true
             case "life-agent://phone/reload": confirmReload = true

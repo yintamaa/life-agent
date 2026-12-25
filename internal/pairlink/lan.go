@@ -618,7 +618,7 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		remaining := (time.Until(q.Until) + time.Second - 1) / time.Second
-		state = phoneReply{State: "pending", Key: q.Key, Name: h.name, Remaining: max(1, int(remaining)), Automatic: q.automatic}
+		state = phoneReply{State: "pending", Key: q.Key, Name: h.workspaceNameLocked(), Remaining: max(1, int(remaining)), Automatic: q.automatic}
 	case "check", "cancel":
 		if q, ok := h.pending[a.Key]; ok && q.Mobile && q.ID == a.ID {
 			if a.Op == "cancel" {

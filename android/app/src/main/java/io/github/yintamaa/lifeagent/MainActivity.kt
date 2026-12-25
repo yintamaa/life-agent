@@ -119,6 +119,7 @@ class MainActivity : Activity() {
                     if (request.isForMainFrame && request.hasGesture() &&
                         sameOrigin(Uri.parse(view.url.orEmpty())) && loadedHub == prefs.hub && issue == null) {
                         when (u.toString()) {
+                            "life-agent://phone/workspaces" -> switchHub()
                             "life-agent://phone/settings" -> openSettings()
                             "life-agent://phone/approvals" -> openApprovals()
                             "life-agent://phone/reload" -> confirmRefresh()
@@ -201,7 +202,7 @@ class MainActivity : Activity() {
                 }, if (stacked) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
             }
             action("手机设置", ::openSettings)
-            action("切换 Hub", ::switchHub)
+            action("切换工作台", ::switchHub)
         }
         legacyActions = LinearLayout(this).apply {
             visibility = View.GONE
@@ -312,7 +313,7 @@ class MainActivity : Activity() {
                 paired = bridge
             } else applyTokenCookie(prefs)
             web.settings.userAgentString = if (paired == null) defaultAgent else
-                "$defaultAgent LifeAgentMenu/1 LifeAgentRecovery/1 LifeAgentDraft/${prefs.draftGeneration}"
+                "$defaultAgent LifeAgentMenu/1 LifeAgentSwitch/1 LifeAgentRecovery/1 LifeAgentDraft/${hub.draft}"
             loadedHub = hub
         }
         issue = null
@@ -448,7 +449,11 @@ class MainActivity : Activity() {
                 load(currentRoute())
             }
             if (prefs.hub.pin.isNotEmpty()) action("查看连接状态", false) { openSettings() }
-            if (problem.pair) action(if (problem.retry) "切换 Hub" else "重新配对", !problem.retry, ::switchHub)
+            if (problem.pair) action("切换工作台", !problem.retry, ::switchHub)
+            if (problem == ConnectionIssue.REVOKED) action("重新配对", false) {
+                startActivity(Intent(this@MainActivity, WelcomeActivity::class.java).putExtra(WelcomeActivity.EXTRA_PAIR, true)
+                    .putExtra(WelcomeActivity.EXTRA_REVOKED, true))
+            }
             if (prefs.hub.pin.isEmpty()) action("手机设置", false) { openSettings() }
             action(updateLabel, false) { checkUpdates(night) }
         }

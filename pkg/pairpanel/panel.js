@@ -36,6 +36,19 @@ export function newPersonalPeer(v, previous, target) {
     (p.Address === target || p.Routes?.Tailscale === target)).length === 1
 }
 
+// Re-read after a failed switch. A lost reply alone cannot tell us who
+// receives tasks, and transport errors are not useful instructions.
+export function switchFailure(error, before, current, target) {
+  if (!current) return {zh:'暂时无法确认接单来源，请刷新查看。', en:'Unable to verify the task source. Refresh to check.'}
+  if (current.Active === target) return {zh:'接单来源已更改，请查看连接状态。', en:'The task source changed. Check the connection status.'}
+  if (current.Active !== before) return {zh:'接单来源已在其他页面更改，请重新选择。', en:'The task source changed elsewhere. Choose again.'}
+  if (/审批|处理会话|处理请求|接管的会话/.test(error))
+    return {zh:'接单来源未变。请等待任务和审批结束，断开已接管的会话后再切换。', en:'No change. Finish tasks and approvals, and disconnect controlled sessions before switching.'}
+  if (/已撤销|未获准|重新配对|未保存此 Hub|身份不符/.test(error))
+    return {zh:'接单来源未变。请核对目标电脑，再通过「添加其他电脑」重新配对。', en:'No change. Check the target and pair again under Add a computer.'}
+  return {zh:'接单来源未变。请检查电脑和网络后再试。', en:'No change. Check both computers and the network, then try again.'}
+}
+
 // The workbench supplies a shadow root and navigation. Standalone nodes use
 // the same markup and actions, with their own page header and preferences.
 export function mountPairPanel(root, routes) {
@@ -450,10 +463,10 @@ export function mountPairPanel(root, routes) {
     }
     el('inviteTitle').textContent = !across ? ui('扫码或输入配对码', 'Scan or enter the pairing code') : ready ? ui('扫码或粘贴跨网邀请', 'Scan or paste the remote invitation')
       : interrupted ? ui('中继暂不可用，正在重连', 'Relay unavailable, reconnecting') : conflict ? ui('暂时无法生成邀请', 'Could not create an invitation') : ui('正在准备跨网邀请…', 'Preparing remote invitation…')
-    el('inviteHint').textContent = !across ? ui('用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「切换 Hub」输入 12 位码直连。', 'Scan in the Android or iOS app, or enter the 12 characters on your phone or under Switch Hub on the other computer.')
+    el('inviteHint').textContent = !across ? ui('用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「接单来源」输入 12 位码直连。', 'Scan in the Android or iOS app, or enter the 12 characters on your phone or under Task source on the other computer.')
       : interrupted ? ui('先别扫码。连接恢复后会重新显示有效邀请，也可以取消后改用同一网络。', 'Wait for the invitation to reappear before scanning, or cancel and use the same network.')
       : !ready ? (conflict ? ui('可以换一个码，或取消后检查中继。', 'Try a new code, or cancel and check the relay.') : ui('请保持工作台开启，等待中继就绪。', 'Keep the workspace open until the relay is ready.'))
-      : ui('用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「切换 Hub」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。', 'Scan or paste in Moki for Android 0.5+ or iOS 0.3+. On another computer, paste under Switch Hub. ') +
+      : ui('用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「接单来源」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。', 'Scan or paste in Moki for Android 0.5+ or iOS 0.3+. On another computer, paste under Task source. ') +
         (v.Managed ? ui('两端使用相同默认中继时，只需输入下方 9 位码。', 'On the same default relay, you only need the 9 digits below.') : ui('手输 9 位码时，还需填写 ' + v.Address + '。', 'To enter the 9 digits manually, also enter ' + v.Address + '.'))
     const qr = ready ? n.QR || '' : ''
     if (currentQR !== qr || legacyQR !== n.LegacyQR) {
@@ -756,6 +769,9 @@ export function mountPairPanel(root, routes) {
     } catch { /* A damaged note cannot hide the Hub's verified name. */ }
     return p.Name
   }
+  function sourceName(p) {
+    return p.ID === 'local' ? ui('本机', 'This computer') : savedTitle(p)
+  }
   function peerRow(p, v, hub) {
     const row = make('div', '', 'line row')
     const left = make('div', '', 'peer')
@@ -764,9 +780,11 @@ export function mountPairPanel(root, routes) {
     const saved = p.ID !== 'legacy' && p.ID !== 'local'
     const identity = (hub ? (p.Mobile ? ui('配对', 'Pairing') : 'Node') : 'Hub') + ui(' 标识 ', ' ID ') + p.ID.slice(0, 10)
     const target = saved ? p.Name + ui('（', ' (') + identity + ui('）', ')') : p.Name
-    const title = !hub && p.ID === 'local' ? ui('本机', 'This computer') : !hub && saved ? savedTitle(p) : p.Name
+    const title = hub ? p.Name : sourceName(p)
     details.append(make('b', title))
-    if (saved && title !== p.Name) details.append(make('small', p.Name))
+    if (!hub && v.Peers.some(other => other.ID !== p.ID && sourceName(other) === title)) {
+      details.append(make('small', identity))
+    }
     const meta = make('div', '', 'meta')
     if (hub) meta.append(make('span', p.Online ? ui('在线', 'Online') : ui('离线', 'Offline'), p.Online ? 'online' : 'away'))
     if (saved) {
@@ -779,7 +797,16 @@ export function mountPairPanel(root, routes) {
       const ways = p.Verified.map(k => statusLabel(names[k])).join(' · ')
       meta.append(make('span', ui('近 55 秒手机已连通 ', 'Reached by phone in the past 55s · ') + ways))
     }
-    details.append(meta)
+    if (hub) details.append(meta)
+    else if (saved) {
+      const more = make('details', '', 'source-detail')
+      more.append(make('summary', ui('详情', 'Details')))
+      if (title !== p.Name) more.append(make('small', p.Name))
+      more.append(meta)
+      if (!active) more.append(button(ui('移除', 'Remove'), () => confirm(ui(`从本机移除 ${target}？`, `Remove ${target} from this computer?`)) &&
+        update({ Op:'forget', ID:p.ID }), 'warn'))
+      details.append(more)
+    }
     left.append(icon(p.Mobile ? 'mobile' : 'laptop'), details)
     const actions = make('div', '', 'actions')
     if (hub && p.Mobile) {
@@ -793,13 +820,19 @@ export function mountPairPanel(root, routes) {
         `Revoke access and disconnect ${target}? Pairing again requires approval here.`)) &&
         update({ Op:'revoke', ID:p.ID }), 'warn'))
     } else if (active) {
-      actions.append(make('span', ui('当前 Hub', 'Current Hub'), 'status'))
+      actions.append(make('span', ui('当前', 'Current'), 'status'))
       if (!v.Embedded) actions.append(button(ui('断开', 'Disconnect'), () => update({ Op:'switch', ID:'off' })))
     } else {
-      actions.append(button(ui('连接', 'Connect'), () => confirm(ui(`连接 ${target} 并分享此节点配置的工作区和会话？原 Hub 将断开。`,
-        `Connect to ${target} and share this node’s configured workspaces and sessions? The current Hub will disconnect.`)) &&
-        update({ Op:'switch', ID:p.ID }), 'go'))
-      if (saved) actions.append(button(ui('移除', 'Remove'), () => confirm(ui(`从本机移除 ${target}？`, `Remove ${target} from this computer?`)) && update({ Op:'forget', ID:p.ID }), 'warn'))
+      const current = v.Peers.find(other => other.ID === v.Active)
+      const stop = current ? ui(`将停止为「${sourceName(current)}」接任务。\n`, `Stop receiving tasks from ${sourceName(current)}.\n`) : ''
+      const local = p.ID === 'local'
+      const question = local ? ui('切回本机接任务？', 'Receive tasks locally again?') :
+        ui(`切换到「${title}」？\n${target} 将能访问这台电脑已共享的工作区和会话。`,
+           `Switch to ${title}?\n${target} will have access to the workspaces and sessions shared on this computer.`)
+      const choose = button(local ? ui('切回本机', 'Switch back') : ui('切换', 'Switch'), () =>
+        confirm(stop + question) && update({ Op:'switch', ID:p.ID }), 'go')
+      choose.setAttribute('aria-label', local ? choose.textContent : choose.textContent + ' ' + title)
+      actions.append(choose)
     }
     row.append(left, actions)
     return row
@@ -881,13 +914,13 @@ export function mountPairPanel(root, routes) {
     el('content').hidden = el('computer').hidden = false
     el('tabs').hidden = !v.Embedded
     el(hub ? 'host-tab' : 'node-tab').setAttribute('aria-current', 'page')
-    el('title').textContent = v.Embedded || hub ? ui('设备配对', 'Pair devices') : ui('这台电脑的 Node', 'Node on this computer')
-    if (standalone) document.title = (hub ? ui('设备配对', 'Pair devices') : ui('切换 Hub', 'Switch Hub')) + ui(' · 小刺', ' · Moki')
+    el('title').textContent = v.Embedded || hub ? ui('设备配对', 'Pair devices') : ui('接单来源', 'Task source')
+    if (standalone) document.title = (hub ? ui('设备配对', 'Pair devices') : ui('接单来源', 'Task source')) + ui(' · 小刺', ' · Moki')
     el('name').textContent = v.Name
     el('identity').textContent = (hub ? 'Hub' : 'Node') + ui(' 标识 ', ' ID ') + v.ShortID
     el('status').textContent = hub ? ui('本机', 'This computer') : statusLabel(v.Status)
     el('status').toggleAttribute('data-online', !hub && v.Status === '已连接')
-    el('node').hidden = el('nodeOptions').hidden = hub
+    el('node').hidden = el('nodeOptions').hidden = el('sourceHint').hidden = hub
     el('hub').hidden = !hub
     connectionStatus(v, hub)
     if (hub && !autoChanged) el('auto').checked = v.Auto || !v.Network?.Host
@@ -911,17 +944,28 @@ export function mountPairPanel(root, routes) {
     }
     if (!initialized) {
       el('server').value = v.Managed ? '' : v.Address
-      if (!hub) mode(stored('last') === 'relay')
+      if (!hub) {
+        el('content').insertBefore(el('peers'), el('node'))
+        el('addSource').append(el('nodeOptions'))
+        el('sourceInfo').append(el('identity'), el('paths'))
+        el('addSource').ontoggle = () => {
+          if (el('addSource').open) { searchStarted = Date.now(); update() }
+        }
+        mode(stored('last') === 'relay')
+      }
       initialized = true
     }
     if (!hub) { nodeHint(); nearbyHubs(v) }
     requests(v.Requests || [], hub)
     countdown()
-    const peers = (v.Peers || []).sort((a, b) => a.ID.localeCompare(b.ID))
+    const peers = [...(v.Peers || [])].sort((a, b) => {
+      if (!hub && (a.ID === v.Active || b.ID === v.Active)) return Number(b.ID === v.Active) - Number(a.ID === v.Active)
+      return a.ID.localeCompare(b.ID)
+    })
     const key = JSON.stringify([peers, v.Active, english])
     if (key === previous) return
     previous = key
-    el('heading').textContent = hub ? ui('已配对设备', 'Paired devices') : ui('我的 Hub', 'My Hubs')
+    el('heading').textContent = hub ? ui('已配对设备', 'Paired devices') : ui('这台电脑为谁接任务？', 'Where should this computer receive tasks from?')
     const connected = peers.filter(p => p.Online).length
     el('count').textContent = hub && peers.length
       ? ui(`${connected} 台在线 · 共 ${peers.length} 台`, `${connected} of ${peers.length} online`) : ''
@@ -931,7 +975,7 @@ export function mountPairPanel(root, routes) {
     list.replaceChildren()
     if (!peers.length) {
       const empty = make('div', '', 'empty')
-      empty.append(icon('devices'), make('span', hub ? ui('还没有配对的设备。完成配对后，可以在这里管理权限。', 'No devices paired yet. Manage permissions here after pairing.') : ui('还没有保存的 Hub。请在上方发起配对。', 'No Hubs saved yet. Start pairing above.')))
+      empty.append(icon('devices'), make('span', hub ? ui('还没有配对的设备。完成配对后，可以在这里管理权限。', 'No devices paired yet. Manage permissions here after pairing.') : ui('还没有接单来源，请添加电脑。', 'Add a computer to receive tasks.')))
       list.append(empty)
     }
     for (const p of peers) {
@@ -984,18 +1028,19 @@ export function mountPairPanel(root, routes) {
     }
     notice({
       display:message('已更新公开名称。', 'Public name updated.'),
-      personal:savedPersonal ? message('已保存到「我的 Hub」，接单来源不变。', 'Saved to My Hubs. Your current Hub stays connected.')
+      switch:a.ID === 'off' ? message('已断开。', 'Disconnected.') : message('已切换接单来源。', 'Task source changed.'),
+      personal:savedPersonal ? message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.')
         : v.Requests?.some(q => q.Personal && q.Address === a.Target)
           ? message('这次连接需要在目标电脑允许配对。', 'This connection requires approval on the other computer.')
-          : message('尚未确认保存，请刷新「我的 Hub」核对。', 'Could not confirm pairing. Refresh My Hubs to check.'),
+          : message('尚未确认保存，请刷新接单来源核对。', 'Refresh task sources to check whether pairing succeeded.'),
       'personal-legacy':message('两台电脑已核对并保存配对，接单来源不变。', 'Both computers verified and paired. Your current Hub stays connected.'),
       'approve-personal':message('已允许这台设备配对。', 'Pairing approved.'),
-      'confirm-personal':message('已保存到「我的 Hub」，接单来源不变。', 'Saved to My Hubs. Your current Hub stays connected.'),
+      'confirm-personal':message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.'),
 
       approve:reminder ? message(`已允许，请在对方电脑输入 ${reminder} 确认保存。`, `Approved. Enter ${reminder} on the other computer to confirm and save.`) : message('已允许这台手机连接。请在手机上查看工作台。', 'Phone paired. Open the workspace on your phone.'),
       relay:v.Address ? message('中继已启用。检测通过后可生成跨网邀请。', 'Relay enabled. Create an invitation once the connection check passes.') : message('已停用中继，保留已配对设备。', 'Relay disabled. Paired devices are saved.'),
       paths:v.Auto ? message('已启用局域网和 Tailscale，后台会自动检测。', 'LAN and Tailscale enabled. Checks run in the background.') : message('已保留所选直连。', 'Kept the selected direct connection.'),
-      confirm:message('已保存。请在「我的 Hub」中选择要连接的电脑。', 'Saved. Choose a computer in My Hubs to connect.'),
+      confirm:message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.'),
       pair:message('请求已发出，请在两台电脑上核对数字。', 'Request sent. Verify the digits on both computers.'),
       deny:message('已取消这次配对。', 'Pairing canceled.'), revoke:message('已撤销设备授权。', 'Device access revoked.'), forget:message('已移除这个 Hub。', 'Hub removed.'),
       manage:a.Manage ? message('已允许这台手机管理工作台。', 'This phone can now manage the workspace.') : message('已关闭这台手机的管理权限。', 'Management access removed for this phone.'),
@@ -1018,18 +1063,34 @@ export function mountPairPanel(root, routes) {
       el('notice').replaceChildren(caption('正在处理…', 'Working…'))
     }
     try {
-      const browsing = !a && (lastView?.Role === 'node' || !lastView && localNode) && !document.hidden
+      const browsing = !a && lastView?.Role === 'node' && el('addSource').open && !document.hidden
       const v = await readPanel(browsing ? {Op:'browse'} : a)
       if (seq !== version) return
       if (a?.Op === 'check') requestedAt = Math.floor(Date.now() / 1000)
       if (a?.Op === 'paths' || a?.Op === 'invite') autoChanged = false
       const savedPersonal = a?.Op === 'personal' && newPersonalPeer(v, lastView, a.Target)
+      const paired = savedPersonal || ['personal-legacy', 'confirm', 'confirm-personal'].includes(a?.Op)
+      const added = paired ? v.Peers?.filter(p => !lastView?.Peers?.some(old => old.ID === p.ID)) : []
       if (a) rememberNote(a, v, savedPersonal)
       paint(v)
       el('offline').hidden = true
       if (a) completed(a, v, reminder, savedPersonal)
+      if (paired && v.Role === 'node') {
+        el('addSource').open = false
+        const item = added?.length === 1 && Array.from(el('list').children).find(row => row.dataset.id === added[0].ID)
+        if (item) item.querySelector('.go')?.focus()
+        else el('addSource').querySelector('summary').focus()
+      }
     } catch (e) {
       if (seq !== version) return
+      if (a?.Op === 'switch') {
+        const before = lastView?.Active
+        const current = await readPanel().catch(() => null)
+        if (seq !== version) return
+        if (current) paint(current)
+        notice(switchFailure(e.message, before, current, a.ID), true)
+        return
+      }
       // A rejected code consumes the request. A failed connection can be retried.
       if (['approve','confirm','approve-personal','confirm-personal','personal-legacy'].includes(a?.Op)) {
         const fresh = await readPanel().catch(() => null)

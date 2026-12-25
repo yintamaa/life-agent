@@ -210,13 +210,13 @@ def reopen_and_keep_hub(*, retry=False):
     shell("am", "start", "-W", "-n", component)
     if retry:
         find("暂时连不上工作台")
-        before = find("切换 Hub", bounds=True)
+        before = find("切换工作台", bounds=True)
         find("重试", tap=True)
         find("正在重试…")
-        if find("切换 Hub", tap=True, bounds=True, alongside="查看连接状态") != before:
+        if find("切换工作台", tap=True, bounds=True, alongside="查看连接状态") != before:
             raise RuntimeError("Retry moved the Hub switch")
     else:
-        find("切换 Hub", tap=True, alongside="手机设置")
+        find("切换工作台", tap=True, alongside="手机设置")
     find("保留当前连接", tap=True)
 
 
@@ -234,6 +234,41 @@ def verify_public_entries():
     find("研发", tap=True)
     find("飞书项目交付", tap=True)
     find("从飞书项目工作项开始", match="contains")
+
+
+def verify_workspaces(draft):
+    """Use only UI for pairing and switching, and a disposable second Hub."""
+    find("更多页面", tap=True)
+    find("切换工作台，当前为测试工作台", tap=True, match="contains")
+    find("测试工作台 · 当前")
+    find("添加工作台", tap=True)
+    find("输入配对码或粘贴邀请", tap=True)
+    find("android:id/edit", tap=True)
+    shell("input", "text", sys.argv[2])
+    shell("input", "keyevent", "KEYCODE_ENTER")
+    find("切换工作台，当前为书房电脑", match="contains")
+    find("新建会话", clickable=True)
+    find("切换工作台，当前为书房电脑", tap=True, match="contains")
+    find("书房电脑 · 当前")
+    find("测试工作台", tap=True)
+    find("切换工作台，当前为测试工作台", match="contains")
+    find("继续草稿", tap=True)
+    find(draft)
+    find("返回", tap=True)
+    find("切换工作台，当前为测试工作台", tap=True, match="contains")
+    try:
+        with open(sys.argv[3], "w", encoding="utf-8"):
+            find("书房电脑", tap=True)
+            find("暂时连不上书房电脑", match="contains")
+            find("测试工作台 · 当前")
+    finally:
+        os.unlink(sys.argv[3])
+    find("书房电脑", tap=True)
+    find("切换工作台，当前为书房电脑", tap=True, match="contains")
+    find("测试工作台", tap=True)
+    find("切换工作台，当前为测试工作台", match="contains")
+    find("继续草稿")
+    print("Two paired workspaces: isolated draft, switch back, HTTP 503 kept original host and retry succeeded", flush=True)
 
 
 def verify_paired_release():
@@ -260,6 +295,7 @@ def verify_paired_release():
     find("会话", tap=True, clickable=True)
     find("后台同步样例", match="contains")
     verify_public_entries()
+    verify_workspaces("upgrade162")
     find("更多页面", tap=True)
     find("手机设置", tap=True)
     find("检查更新 · " + current, tap=True, match="contains")
@@ -396,7 +432,7 @@ find("返回", tap=True)
 find("会话动态")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("更多页面", tap=True)
-find("小刺 Moki", match="contains")
+find("切换工作台，当前为测试工作台", match="contains")
 find("记忆", tap=True)
 find("以后周报写两段", match="contains")
 find("项目 sample", match="contains")
@@ -506,6 +542,7 @@ find("切换到中文", tap=True)
 find("清空草稿")
 find("draft137")
 print("Language and unsent draft survived Android restart")
+verify_workspaces("draft137")
 find("更多页面", tap=True)
 find("设置", tap=True)
 find("手机连接", tap=True, match="contains")

@@ -34,6 +34,9 @@ func (s *Server) registerDevice(mux *http.ServeMux) {
 			"manage":  phoneManager(r),
 			"pairing": directLocalRequest(r),
 		}
+		if s.WorkspaceName != nil && (isPhone(r) || directLocalRequest(r)) {
+			status["workspace"] = s.WorkspaceName()
+		}
 		if s.ConnectionChecks != nil {
 			status["checks"] = s.ConnectionChecks()
 		}

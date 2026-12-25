@@ -20,6 +20,8 @@ export function resetPhoneMenuOnLoad() {
 }
 
 export const phoneMenu = () => pairedPhone() && /\bLifeAgentMenu\/1\b/.test(navigator.userAgent);
+export const phoneWorkspaces = () => phoneMenu() && /\bLifeAgentSwitch\/1\b/.test(navigator.userAgent)
+  ? "life-agent://phone/workspaces" : undefined;
 export const phoneSettings = () => typeof navigator !== "undefined" && /\bLifeAgentSettings\/1\b/.test(navigator.userAgent)
   ? "life-agent://phone/settings" : undefined;
 

@@ -41,7 +41,7 @@ public struct Routes: Codable, Sendable, Equatable {
         guard let origin = URL(string: address), let host = origin.host, let port = origin.port,
               (32160...32191).contains(port), address == "https://\(host):\(port)" else { return nil }
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
-        if host == "127.0.0.1", port == 32160, ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
+        if host == "127.0.0.1", (32160...32161).contains(port), ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
             return .lan
         }
         #endif

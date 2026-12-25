@@ -117,21 +117,33 @@ func TestPhoneSimulator(t *testing.T) {
 	if platform == "ios" {
 		app.Feed = push.NewFeed()
 	}
-	phone := app.PhoneHandler()
+	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
 	h, err := NewHub(t.Context(), dir, "测试工作台", nil)
 	must(t, err)
+	// Both machines have the same hostname. The public label should
+	// match in the native picker and the workbench.
+	if offline != "" {
+		h.Lock()
+		h.data.Display = "书房电脑"
+		h.Unlock()
+	}
+	app.WorkspaceName = h.WorkspaceName
+	phone := app.PhoneHandler()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(t, err)
 	der, err := lanCertificate(host, key)
 	must(t, err)
 	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	must(t, err)
-	// The iOS simulator expects FirstPort. Android decodes the actual
-	// port from its invitation, so concurrent tests can use separate Hubs.
+	// The two iOS fixtures have reserved codes. Android decodes the
+	// actual port from its invitation, so concurrent jobs can coexist.
 	var ln *net.TCPListener
 	last := pairing.FirstPort
 	if platform == "android" {
 		last += pairing.Ports - 1
+	} else if offline != "" {
+		last++
+		code = "ZZZZZ1000000"
 	}
 	for port := last; port >= pairing.FirstPort; port-- {
 		ln, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
@@ -207,6 +219,12 @@ func TestPhoneSimulator(t *testing.T) {
 		if manager || r.Method != http.MethodGet {
 			http.Error(w, "read only", 403)
 			return
+		}
+		if offline != "" && r.URL.Path == "/api/device/info" {
+			if _, err := os.Stat(offline); err == nil {
+				http.Error(w, "alternate workspace unavailable", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		switch r.URL.Path {
 		case "/api/outside/simulator/agy:" + terminal + "/events":

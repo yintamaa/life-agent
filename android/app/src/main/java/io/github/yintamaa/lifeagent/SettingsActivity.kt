@@ -95,9 +95,11 @@ class SettingsActivity : Activity() {
                 resources.configuration.screenWidthDp < 350) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             group.addView(this)
         }
+        button("切换工作台", actions) { startActivity(Intent(this, WelcomeActivity::class.java)) }
         button("重新配对", actions) {
             startActivity(Intent(this, WelcomeActivity::class.java)
-                .putExtra(WelcomeActivity.EXTRA_REVOKED, Status.rejected == prefs.hub))
+                .putExtra(WelcomeActivity.EXTRA_REVOKED, Status.rejected == prefs.hub)
+                .putExtra(WelcomeActivity.EXTRA_PAIR, true))
         }
         button(updateLabel, actions) { checkUpdates(dark) }
 
@@ -346,7 +348,7 @@ class SettingsActivity : Activity() {
             val checked = if (report.at > 0) "\n上次检测 " + SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(report.at)) else ""
             view.text = report.describe() + checked + "\n\n" + report.guidance()
         }
-        val pending = try { Outbox.get(this).count() } catch (e: Exception) { -1 }
+        val pending = try { Outbox.get(this).count(hub.queue) } catch (e: Exception) { -1 }
         status.text = buildString {
             append(when {
                 Status.rejected == hub || report?.revoked == true -> "这台手机的授权已失效"

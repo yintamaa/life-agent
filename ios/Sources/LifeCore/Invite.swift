@@ -146,10 +146,11 @@ public struct Invite: Equatable, Sendable {
         guard value & 0x3fffffff < 1_000_000_000 else { throw PhoneError.invalidCode }
         let port = 32160 + Int((value >> 30) & 31)
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
-        // This reserved code is outside every real invitation network. It
-        // exercises TLS, enrollment and Keychain against a loopback test Hub.
-        if code == "ZZZZZ0000000", ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
-            origin = URL(string: "https://127.0.0.1:32160")!
+        // Two reserved codes, outside every real invitation network,
+        // exercise switching between independent loopback test Hubs.
+        if ["ZZZZZ0000000", "ZZZZZ1000000"].contains(code),
+           ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1" {
+            origin = URL(string: "https://127.0.0.1:\(port)")!
             return
         }
         #endif

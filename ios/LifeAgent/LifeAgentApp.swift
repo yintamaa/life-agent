@@ -4,37 +4,26 @@ import Security
 import SwiftUI
 
 enum HubStore {
-    // Only a revision is exposed to the WebView, never Hub credentials.
-    static var draftGeneration: Int { UserDefaults.standard.integer(forKey: "draftGeneration") }
-    private static func rotateDrafts() {
-        UserDefaults.standard.set(draftGeneration + 1, forKey: "draftGeneration")
-    }
     private static let address: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: Bundle.main.bundleIdentifier ?? "io.github.yintamaa.lifeagent",
         kSecAttrAccount as String: "paired-hub-v1"
     ]
 
-    static func load() throws -> Hub? {
+    static func load() throws -> Hub? { try read().current }
+
+    static func read() throws -> HubBook {
         var query = address
         query[kSecReturnData as String] = true
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data,
-              let hub = try? JSONDecoder().decode(Hub.self, from: data), hub.valid else { throw PhoneError.storage }
-        return hub
+        guard status == errSecItemNotFound || (status == errSecSuccess && item is Data) else { throw PhoneError.storage }
+        return try HubBook(data: item as? Data, legacyRevision: UserDefaults.standard.integer(forKey: "draftGeneration"))
     }
 
-    static func save(_ hub: Hub) throws {
-        try write(hub)
-        rotateDrafts()
-    }
-
-    private static func write(_ hub: Hub) throws {
-        guard hub.valid else { throw PhoneError.identity }
+    private static func write(_ book: HubBook) throws {
         let values: [String: Any] = [
-            kSecValueData as String: try JSONEncoder().encode(hub),
+            kSecValueData as String: try JSONEncoder().encode(book),
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
         var result = SecItemUpdate(address as CFDictionary, values as CFDictionary)
@@ -44,17 +33,30 @@ enum HubStore {
         guard result == errSecSuccess else { throw PhoneError.storage }
     }
 
+    @MainActor static func select(_ next: Hub, fromSaved: Bool, expected: Hub?) throws -> HubBook {
+        var book = try read()
+        guard expected.map({ book.current?.sameAuthorization(as: $0) == true }) ?? (book.current == nil) else {
+            throw PhoneError.cancelled
+        }
+        try book.select(next, fromSaved: fromSaved)
+        try write(book)
+        return book
+    }
+
     // A late heartbeat must never bring a forgotten or replaced Hub back.
     @MainActor static func updateRoutes(_ value: Hub) throws {
-        if let current = try load(), current.sameAuthorization(as: value), current != value {
-            try write(value)
+        var book = try read()
+        if let current = book.current, current.sameAuthorization(as: value), current != value {
+            try book.select(value, fromSaved: false)
+            try write(book)
         }
     }
 
-    static func forget() throws {
-        let status = SecItemDelete(address as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw PhoneError.storage }
-        rotateDrafts()
+    @MainActor static func forget(_ value: Hub) throws -> HubBook {
+        var book = try read()
+        book.forget(value)
+        try write(book)
+        return book
     }
 }
 
@@ -92,48 +94,152 @@ struct LifeAgentApp: App {
 }
 
 struct RootView: View {
-    @State private var hub: Hub?
-    @State private var loaded = false
+    @State private var book: HubBook?
     @State private var replacing = false
+    @State private var choosing = false
     @State private var error = ""
     @State private var generation = UUID()
     @Environment(\.scenePhase) private var phase
 
     private func reload() {
         do {
-            hub = try HubStore.load()
-            loaded = true
+            book = try HubStore.read()
             error = ""
         } catch { self.error = PhoneError.storage.localizedDescription }
     }
 
-    private func save(_ next: Hub) throws {
-        try HubStore.save(next)
-        hub = next
+    private func select(_ next: Hub, saved: Bool) throws {
+        book = try HubStore.select(next, fromSaved: saved, expected: book?.current)
         generation = UUID()
         replacing = false
+        choosing = false
+    }
+
+    private func save(_ next: Hub) throws { try select(next, saved: false) }
+
+    private var picker: some View {
+        WorkspaceList(book: $book, select: select, cancel: { choosing = false })
     }
 
     var body: some View {
         Group {
-            if let hub {
-                Workbench(hub: hub, replace: { replacing = true }, forget: {
-                    do { try HubStore.forget(); self.hub = nil }
+            if let hub = book?.current {
+                Workbench(hub: hub, revision: book?.draftGeneration ?? 0, choose: { choosing = true },
+                          replace: { replacing = true }, forget: {
+                    do { book = try HubStore.forget(hub) }
                     catch { self.error = PhoneError.storage.localizedDescription }
                 })
                 .id(generation)
+                .sheet(isPresented: $choosing) { picker }
                 .fullScreenCover(isPresented: $replacing) {
                     WelcomeView(save: save, cancel: { replacing = false })
                 }
-            } else if loaded {
-                WelcomeView(save: save, cancel: nil)
+            } else if let book {
+                if book.others.isEmpty { WelcomeView(save: save, cancel: nil) }
+                else { picker }
             } else {
                 ProgressView("正在打开工作台…").onAppear(perform: reload)
             }
         }
-        .onChange(of: phase) { if $0 == .active && !loaded { reload() } }
+        .onChange(of: phase) { if $0 == .active && book == nil { reload() } }
         .alert("配对存储不可用", isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) {
             Button("重试", action: reload)
         } message: { Text(error) }
+    }
+}
+
+private struct WorkspaceList: View {
+    @Binding var book: HubBook?
+    let select: (Hub, Bool) throws -> Void
+    let cancel: () -> Void
+    @State private var adding = false
+    @State private var checking: Hub?
+    @State private var pendingRemoval: Hub?
+    @State private var error = ""
+    @State private var job: Task<Void, Never>?
+    @Environment(\.scenePhase) private var phase
+    private let notes = UserDefaults.standard.dictionary(forKey: "local-hub-notes") as? [String: String] ?? [:]
+
+    private func title(_ hub: Hub) -> String {
+        func name(_ value: Hub) -> String {
+            let text = notes[value.pin] ?? NearbyHub.clean(value.name)
+            return text.isEmpty ? "工作台 " + value.pin.prefix(6) : text
+        }
+        let all = (book?.others ?? []) + [book?.current].compactMap { $0 }
+        return name(hub) + (all.contains { $0.pin != hub.pin && name($0) == name(hub) } ? " · " + hub.pin.prefix(8) : "")
+    }
+
+    private func stop() {
+        job?.cancel()
+        job = nil
+        checking = nil
+    }
+
+    private func visit(_ hub: Hub) {
+        guard checking == nil else { return }
+        checking = hub
+        error = ""
+        job = Task { @MainActor in
+            defer { if !Task.isCancelled { checking = nil; job = nil } }
+            do {
+                guard let book else { throw PhoneError.storage }
+                let target = try await book.verifiedTarget(hub)
+                try Task.checkCancellation()
+                try select(target, true)
+            } catch {
+                guard !Task.isCancelled else { return }
+                switch error as? PhoneError {
+                case .network: self.error = "暂时连不上\(title(hub))，请点名称重试。"
+                case .authorization: self.error = "授权已失效，请通过「添加工作台」重新配对。"
+                default: self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let current = book?.current {
+                    HStack { Text(title(current)); Spacer(); Label("当前", systemImage: "checkmark") }
+                        .foregroundStyle(.secondary)
+                }
+                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                ForEach(book?.others ?? [], id: \.pin) { hub in
+                    Button { visit(hub) } label: {
+                        HStack { Text(title(hub)); Spacer(); if checking == hub { ProgressView() } }
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .disabled(checking != nil)
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("移除", role: .destructive) { pendingRemoval = hub }.disabled(checking != nil)
+                    }
+                }
+                if checking != nil {
+                    Button("取消", action: stop)
+                } else {
+                    Button { adding = true } label: { Label("添加工作台", systemImage: "plus") }
+                }
+            }
+            .navigationTitle("切换工作台").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if book?.current != nil {
+                    ToolbarItem(placement: .cancellationAction) { Button("保留当前连接") { stop(); cancel() } }
+                }
+            }
+            .alert("移除所选工作台？", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+                   presenting: pendingRemoval) { target in
+                Button("取消", role: .cancel) {}
+                Button("移除", role: .destructive) {
+                    do { book = try HubStore.forget(target) }
+                    catch { self.error = error.localizedDescription }
+                }
+            } message: { target in Text("仅从这台手机移除「\(title(target))」，再次使用需重新配对。") }
+            .fullScreenCover(isPresented: $adding) {
+                WelcomeView(save: { try select($0, false) }, cancel: { adding = false })
+            }
+        }
+        .onDisappear { stop() }
+        .onChange(of: phase) { if $0 == .background { stop() } }
     }
 }

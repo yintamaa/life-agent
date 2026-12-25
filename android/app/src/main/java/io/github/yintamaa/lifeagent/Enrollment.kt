@@ -145,19 +145,7 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
             }
         }
         val h = Hub(invite.origin, secret, 0, trust.pin, name, invite.routes)
-        PhonePaths(h).use { paths ->
-            val c = paths.open("/api/device/info")
-            try {
-                c.connectTimeout = 6000
-                c.readTimeout = 6000
-                c.setRequestProperty("Authorization", "Bearer $secret")
-                c.setRequestProperty("User-Agent", HubClient.userAgent)
-                if (c.responseCode == 200 && JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                    .optString("user") == "android") return h.copy(routes = paths.routes)
-                if (c.responseCode >= 500) throw java.io.IOException("等待电脑恢复")
-                throw PairError("授权已失效，请重新配对。")
-            } finally { c.disconnect() }
-        }
+        return verifyWorkspace(h)
     }
 
     fun cancel() {
@@ -167,3 +155,21 @@ internal class Enrollment(private val invite: Invite, private val deviceName: St
 }
 
 internal class PairError(message: String) : Exception(message)
+
+// Use a separate client until the target has answered as a paired phone.
+// Never disconnect the working Hub just to check another one.
+internal fun verifyWorkspace(h: Hub): Hub {
+    PhonePaths(h).use { paths ->
+        val c = paths.open("/api/device/info")
+        try {
+            c.connectTimeout = 6000
+            c.readTimeout = 6000
+            c.setRequestProperty("Authorization", "Bearer ${h.token}")
+            c.setRequestProperty("User-Agent", HubClient.userAgent)
+            if (c.responseCode == 200 && JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                .optString("user") == "android") return h.copy(routes = paths.routes)
+            if (c.responseCode != 401 && c.responseCode != 403) throw java.io.IOException("等待电脑恢复")
+            throw PairError("授权已失效，请重新配对。")
+        } finally { c.disconnect() }
+    }
+}

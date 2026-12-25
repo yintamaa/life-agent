@@ -4,6 +4,8 @@ import WebKit
 
 struct Workbench: View {
     let hub: Hub
+    let revision: Int
+    let choose: () -> Void
     let replace: () -> Void
     let forget: () -> Void
     @State private var session: WorkbenchSession?
@@ -12,9 +14,10 @@ struct Workbench: View {
     var body: some View {
         Group {
             if let session {
-                WorkbenchScreen(hub: hub, session: session, replace: replace, forget: forget)
+                WorkbenchScreen(hub: hub, session: session, choose: choose, replace: replace, forget: forget)
             } else if failed {
                 VStack {
+                    Button("切换工作台", action: choose)
                     Button("重新配对", action: replace)
                     UpdateButton()
                 }
@@ -24,7 +27,7 @@ struct Workbench: View {
         }
         .onAppear {
             guard session == nil else { return }
-            do { session = try WorkbenchSession(hub: hub, client: HubClient(hub)) }
+            do { session = try WorkbenchSession(hub: hub, revision: revision, client: HubClient(hub)) }
             catch { failed = true }
         }
     }
@@ -33,11 +36,13 @@ struct Workbench: View {
 private struct WorkbenchScreen: View {
     let hub: Hub
     @ObservedObject var session: WorkbenchSession
+    let choose: () -> Void
     let replace: () -> Void
     let forget: () -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @State private var confirming = false
+    @State private var chooseAfterDismiss = false
     @State private var replaceAfterDismiss = false
 
     private var disconnected: Bool {
@@ -50,8 +55,8 @@ private struct WorkbenchScreen: View {
             Button { session.openSettings = true } label: {
                 Text("手机设置").frame(minHeight: 44).contentShape(Rectangle())
             }
-            Button(action: replace) {
-                Text("切换 Hub").frame(minHeight: 44).contentShape(Rectangle())
+            Button(action: choose) {
+                Text("切换工作台").frame(minHeight: 44).contentShape(Rectangle())
             }
         }
     }
@@ -112,7 +117,8 @@ private struct WorkbenchScreen: View {
                                     Button(session.error == nil ? "正在重试…" : "重试") { session.load() }
                                         .buttonStyle(.borderedProminent).disabled(session.error == nil)
                                 }
-                                Button(issue == .network ? "切换 Hub" : "重新配对", action: replace).buttonStyle(.bordered)
+                                Button("切换工作台", action: choose).buttonStyle(.bordered)
+                                if issue != .network { Button("重新配对", action: replace) }
                                 UpdateButton()
                             }.padding(24).frame(maxWidth: .infinity, minHeight: proxy.size.height)
                         }
@@ -134,11 +140,15 @@ private struct WorkbenchScreen: View {
             Button("取消", role: .cancel) {}
             Button("刷新") { session.load() }
         } message: { Text(session.menuReady ? "附件和未保存的设置可能丢失。" : "未发送的内容可能丢失。") }
+        .onChange(of: session.openWorkspaces) { requested in
+            if requested { session.openWorkspaces = false; choose() }
+        }
         .sheet(isPresented: $session.openApprovals) {
             ApprovalsView(client: session.client, onFailure: session.stopIfInvalid)
         }
         .sheet(isPresented: $session.openSettings, onDismiss: {
-            if replaceAfterDismiss {
+            if chooseAfterDismiss { chooseAfterDismiss = false; choose() }
+            else if replaceAfterDismiss {
                 replaceAfterDismiss = false
                 replace()
             }
@@ -148,6 +158,7 @@ private struct WorkbenchScreen: View {
                     Section("当前工作台") {
                         Text(hub.name.isEmpty ? "小刺 Hub" : hub.name)
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
+                        Button("切换工作台") { chooseAfterDismiss = true; session.openSettings = false }
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
                         UpdateButton()
                         Button("断开并移除本机配对", role: .destructive) { confirming = true }
@@ -198,7 +209,7 @@ private struct WorkbenchScreen: View {
                 .alert("移除本机配对？", isPresented: $confirming) {
                     Button("取消", role: .cancel) {}
                     Button("移除", role: .destructive) { session.openSettings = false; forget() }
-                } message: { Text("将删除本机钥匙串中的连接信息。要撤销电脑端授权，请在电脑的「设备配对」移除此手机。") }
+                } message: { Text("仅移除当前工作台在本机的连接信息。要撤销电脑端授权，请在电脑的「设备配对」移除此手机。") }
             }
         }
     }

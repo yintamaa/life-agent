@@ -1,3 +1,4 @@
+import { WorkspaceSwitch } from "../packages/workspaces";
 import { tr } from "@life-agent/language/locale";
 import { shortcutLabel } from "../packages/composer";
 import { AppearancePicker } from "../packages/appearance";
@@ -52,6 +53,7 @@ export function Sidebar({ active, onNavigate, onSearch, devBadge = 0, homeBadge 
           <Hedgehog mood={mood} size={32} animate={false} />
           <span className="brand-name">{tr("小刺 Moki")}</span>
         </button>
+        <WorkspaceSwitch place="rail" />
         <AppearancePicker />
         <UsageShortcut />
         <button className="rail-search" aria-label={tr("搜索会话与消息")} title={tr("搜索会话与消息 ({0})", shortcutLabel("K"))} onClick={onSearch}><Search size={17}/></button>

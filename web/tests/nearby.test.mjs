@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchesNearbyCode, personalMethod, samePersonalHub, newPersonalPeer } from "../../pkg/pairpanel/panel.js";
+import { matchesNearbyCode, personalMethod, samePersonalHub, newPersonalPeer, switchFailure } from "../../pkg/pairpanel/panel.js";
 
 test("a selected Hub accepts only its own direct pairing code and port", () => {
   const lan = "https://192.168.1.8:32160";
@@ -48,4 +48,14 @@ test("a new personal pairing is reported only for the selected, newly saved Hub"
   assert.equal(newPersonalPeer({ Peers: [hub] }, { Peers: [hub] }, target), false);
   assert.equal(newPersonalPeer({ Peers: [hub] }, {}, target + "0"), false);
   assert.equal(newPersonalPeer({ Peers: [hub, { ...hub, ID: "second" }] }, {}, target), false);
+});
+
+test("a lost switch reply does not claim the previous source is still active without checking it", () => {
+  const feedback = (message, active) => switchFailure(message, "local", active && { Active: active }, "other");
+  assert.match(feedback("websocket: bad handshake", "local").zh, /来源未变.*网络/);
+  assert.match(feedback("请等待任务和审批结束", "local").zh, /审批/);
+  assert.match(feedback("节点尚未获准或已撤销", "local").zh, /重新配对/);
+  assert.match(feedback("timeout", null).zh, /无法确认/);
+  assert.match(feedback("timeout", "other").en, /changed/);
+  assert.match(feedback("timeout", "third").en, /elsewhere/);
 });

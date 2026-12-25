@@ -51,7 +51,7 @@ cat > "$dir/README.txt" <<TXT
 Android 安装包见设备配对页。iPhone 需从 Xcode 安装，步骤见 https://github.com/yintamaa/moki-xiaoci/blob/main/docs/ios.md
 普通会话可在输入区选择思考等级。电脑点「查找会话 → 会话动态」，手机点「会话 → 会话动态」查看回复、审批和失败提醒，无需授权手机采集。
 「消息」显示已接入的聊天、邮件和通知。以前使用过飞书，可以在「消息 → 渠道管理」核对状态和恢复方法。
-本机 Node 默认接入本机 Hub。在「设备配对 → 切换 Hub」可以连接另一台电脑的 Hub。
+本机 Node 默认接入本机 Hub。在「设备配对 → 接单来源」可以连接另一台电脑的 Hub。
 默认工作台想用 AI？Mac 双击「连接项目.command」，选择已登录的工具和已有提交的 Git 项目文件夹。
 也可以从本目录运行 ./bin/lifeagent -open -agent codex -project "/项目根目录"
 项目会在 7791 端口另开工作台，和原来的待办、消息分开保存。下次用同一工具和文件夹继续。

@@ -11,7 +11,7 @@ func TestPanelNavigation(t *testing.T) {
 		"data-api=\"/devices\"", "data-node-api=\"/node\"",
 		"id=\"back\" href=\"/home\"", "href=\"#arrow\"", "返回工作台",
 		"id=\"brand\" href=\"/home\"", "小刺 Moki 首页", ">小刺 Moki</span>", "id=\"settings\" href=\"/preferences\"",
-		"id=\"host-tab\"", "id=\"node-tab\"", "切换 Hub", "生成配对码",
+		"id=\"host-tab\"", "id=\"node-tab\"", "接单来源", "这台电脑为谁接任务", "切回本机", "添加其他电脑", "连接详情", "生成配对码",
 		"href=\"https://example.org/download\"", "href=\"https://example.org/ios\"", "Android 或 iOS App", "position:sticky", "fetch(endpoint,",
 	} {
 		if !strings.Contains(page, token) {

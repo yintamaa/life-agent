@@ -154,7 +154,7 @@ export const settings = {
   "正在检查…": "Checking…",
   "已连接 · 可管理工作台": "Connected · Can manage workspace",
   "已连接 · 查看管理权限": "Connected · View permissions",
-  "查看连接状态、配对设备或切换 Hub": "Check connection, pair devices or switch Hub",
+  "查看连接状态、配对设备或更改接单来源": "Check connections, pair devices or change task source",
   "查看工作台的局域网、Tailscale 和公网中继": "Check the local network, Tailscale and public relay",
   "让 AI 帮我做事 模型 设置工具": "AI tools models setup",
   "未能检查，点此重试": "Check failed. Tap to retry.",

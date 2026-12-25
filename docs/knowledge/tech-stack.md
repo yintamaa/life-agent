@@ -201,6 +201,7 @@ import { VoiceDraft } from "./packages/voice-draft";
 | 能力 | PWA | 原生 iOS | 原生 Android |
 | --- | --- | --- | --- |
 | 看消息、任务和审批 | ✅ | ✅ | ✅ |
+| [切换工作台](hub-selection.md) | 本站快捷网址，独立登录 | 选择钥匙串中的配对 | 选择 App 私有存储中的配对 |
 | 接收提醒 | Web Push，iOS 16.4+ 需添加到主屏幕 | 当前 App 仅前台事件流 | 前台服务和通知权限 |
 | 读短信 | ✗ | ✗ | ✅ |
 | 读其他 App 的通知 | ✗ | ✗ | ✅ |

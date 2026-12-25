@@ -428,6 +428,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	go logStatusErrors(ctx, stats)
 
 	srv.ConnectionChecks = hub.ConnectionChecks
+	srv.WorkspaceName = hub.WorkspaceName
 	hub.ConfigureNetwork(srv.PhoneHandler())
 	worker.BeforeUpgrade = func() error {
 		return srv.PrepareUpgrade(func() error { return srv.Work.PrepareHubUpgrade(hub.PrepareUpgrade) })

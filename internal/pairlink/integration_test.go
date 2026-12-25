@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,57 @@ func until(t *testing.T, f func() bool) {
 	}
 	t.Fatal("timeout")
 }
+func TestEmbeddedSourceKeepsWorkspaceOnFailureAndSwitchBack(t *testing.T) {
+	ctx := t.Context()
+	cfg := node.Config{Name: "local", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}
+	home, err := NewHub(ctx, cfg.DataDir, "laptop", nil)
+	must(t, err)
+	local, err := node.New(cfg, nil, "/bin/true")
+	must(t, err)
+	attached := false
+	n, err := home.NewEmbedded(cfg, "/bin/true", local, func(on bool) { attached = on })
+	must(t, err)
+	defer n.Close()
+	tri, _ := triage.New(triage.Config{})
+	db, err := store.Open(filepath.Join(t.TempDir(), "studio.db"), tri)
+	must(t, err)
+	t.Cleanup(func() { db.Close() })
+	studio, err := NewHub(ctx, t.TempDir(), "studio", work.New(db).ServePairedNode)
+	must(t, err)
+	var offline atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if offline.Load() {
+			http.Error(w, "offline", http.StatusServiceUnavailable)
+			return
+		}
+		studio.Direct(w, r)
+	}))
+	defer target.Close()
+	must(t, n.act(Action{Op: "pair", Address: target.URL, Code: studio.view().Code}))
+	hubRequest, nodeRequest := studio.view().Requests[0], n.view().Requests[0]
+	must(t, studio.act(Action{Op: "approve", ID: hubRequest.Key, Code: nodeRequest.Verify}))
+	must(t, n.act(Action{Op: "confirm", ID: nodeRequest.Key, Code: hubRequest.Verify}))
+	if !attached || n.view().Active != "local" {
+		t.Fatal("saving a computer changed the source")
+	}
+	choose := Action{Op: "switch", ID: studio.id.ID}
+	offline.Store(true)
+	if n.act(choose) == nil || !attached || n.view().Active != "local" {
+		t.Fatal("unreachable target displaced the current source")
+	}
+	offline.Store(false)
+	must(t, n.act(choose))
+	until(t, func() bool { return studio.view().Peers[0].Online })
+	if attached || home.WorkspaceName() != "laptop" || n.view().Active != studio.id.ID {
+		t.Fatal("switching task source must leave the original workspace in place")
+	}
+	must(t, n.act(Action{Op: "switch", ID: "local"}))
+	until(t, func() bool { return !studio.view().Peers[0].Online })
+	if !attached || n.view().Active != "local" || len(n.view().Peers) != 2 {
+		t.Fatal("failed to return to the local source and keep the saved target")
+	}
+}
+
 func TestSwitch(t *testing.T) {
 	ctx := t.Context()
 	cfg := node.Config{Name: "pair-test", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}

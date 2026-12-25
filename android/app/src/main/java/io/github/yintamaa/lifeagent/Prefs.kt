@@ -5,26 +5,10 @@ import android.content.SharedPreferences
 import android.os.Build
 import io.github.yintamaa.lifeagent.mobile.ChatNotifications
 import io.github.yintamaa.lifeagent.mobile.Routes
+import io.github.yintamaa.lifeagent.mobile.HubBook
+import org.json.JSONObject
 
-/**
- * The hub connection as one immutable snapshot. Address, token and
- * generation are always written together and read together, so no code path
- * can pair one hub's address with another's token. The generation changes
- * when the pinned identity changes; queued items, the stream resume point and
- * notification buttons are bound to it.
- */
-data class Hub(val url: String, val token: String, val gen: Int, val pin: String = "", val name: String = "",
-               val routes: Routes = Routes.single(url)) {
-    val configured: Boolean get() = url.isNotEmpty()
-
-    internal fun sameAuthorization(other: Hub) =
-        pin == other.pin && token == other.token && (pin.isNotEmpty() || url == other.url)
-
-    internal fun generationFor(address: String, key: String): Int {
-        val changed = if (key.isNotEmpty()) pin != key else url != address || pin.isNotEmpty()
-        return if (configured && changed) gen + 1 else gen
-    }
-}
+typealias Hub = io.github.yintamaa.lifeagent.mobile.Hub
 
 /** App settings, kept in one SharedPreferences file. */
 class Prefs(context: Context) {
@@ -40,36 +24,70 @@ class Prefs(context: Context) {
                 // settings from 0.1.0 pre-releases kept address and token apart
                 ?: return Hub(sp.getString("hub_url", "") ?: "", sp.getString("token", "") ?: "", sp.getInt("hub_generation", 0))
             return try {
-                val o = org.json.JSONObject(raw)
-                Hub(o.optString("url"), o.optString("token"), o.optInt("gen"), o.optString("pin"), o.optString("name"),
-                    Routes.fromJson(o) ?: Routes.single(o.optString("url")))
+                Hub.decode(JSONObject(raw), draftGeneration)
             } catch (e: Exception) {
                 Hub("", "", 0)
             }
         }
 
     // Separate from notification routing: a new token also invalidates unsent text.
-    val draftGeneration: Int get() = sp.getInt("draft_generation", 0)
+    private val draftGeneration: Int get() = sp.getInt("draft_generation", 0)
 
-    /** Replaces the connection in one commit; a new identity gets a new generation. */
-    @android.annotation.SuppressLint("ApplySharedPref") // must be on disk before the switch proceeds
-    @Synchronized
-    fun setHub(url: String, token: String, pin: String = "", name: String = "", routes: Routes = Routes.single(url)): Hub {
-        val old = hub
-        val u = normalizeHubUrl(url)
-        val gen = old.generationFor(u, pin)
-        val h = Hub(u, token.trim(), gen, pin, name, routes)
-        val o = routes.json().put("url", h.url).put("token", h.token).put("gen", h.gen).put("pin", pin).put("name", name)
-        val edit = sp.edit().putString("hub", o.toString()).remove("paths")
-        if (!old.sameAuthorization(h)) {
-            edit.putInt("draft_generation", draftGeneration + 1)
+    fun savedHubs(): List<Hub> = book().others
+
+    private fun book(): HubBook {
+        var active = hub
+        val cached = runCatching { JSONObject(sp.getString("paths", "").orEmpty()) }.getOrNull()
+        if (cached != null && cached.optString("pin") == active.pin) {
+            Routes.fromJson(cached)?.let { active = active.copy(routes = it) }
         }
-        if (pin.isNotEmpty() && pin != old.pin) {
+        return HubBook.load(active, sp.getString("other_hubs", "[]") ?: "[]", sp.getInt("last_draft", draftGeneration))
+    }
+
+    // SharedPreferences changes its in-memory values before commit reports
+    // a disk error. Put back only the keys touched by this operation.
+    @android.annotation.SuppressLint("ApplySharedPref")
+    private fun commitSelection(edit: SharedPreferences.Editor, vararg keys: String) {
+        val before = sp.all
+        if (edit.commit()) return
+        val restore = sp.edit()
+        for (key in keys) when (val old = before[key]) {
+            null -> restore.remove(key)
+            is String -> restore.putString(key, old)
+            is Int -> restore.putInt(key, old)
+            is Long -> restore.putLong(key, old)
+            is Boolean -> restore.putBoolean(key, old)
+        }
+        restore.commit()
+        error("无法保存工作台")
+    }
+
+    // Serialize changes across all Prefs instances, including a probe that
+    // completed after a different selection. Never merge a stale snapshot.
+    fun selectHub(expected: Hub, next: Hub, saved: Boolean): Hub = synchronized(Connections) {
+        check(hub == expected)
+        val selected = book().select(next, saved)
+        val active = selected.current
+        val edit = sp.edit().putString("hub", active.json().toString())
+            .putString("other_hubs", selected.encodeOthers()).remove("paths")
+            .putInt("draft_generation", active.draft).putInt("last_draft", selected.revision)
+        if (expected.pin != active.pin) {
             edit.putBoolean("sms_enabled", false).putBoolean("notify_enabled", false)
+            // Old installations used a single SMS cursor.
+            if (sp.contains("sms_cursor")) edit.putLong("sms_cursor_${expected.queue}", smsCursor).remove("sms_cursor")
         }
-        check(edit.commit())
+        commitSelection(edit, "hub", "other_hubs", "paths", "draft_generation", "last_draft",
+            "sms_enabled", "notify_enabled", "sms_cursor", "sms_cursor_${expected.queue}")
         Connections.reset()
-        return h
+        active
+    }
+
+    fun forgetSaved(target: Hub) = synchronized(Connections) {
+        val existing = book()
+        check(target in existing.others)
+        val updated = HubBook(existing.current, existing.others - target, existing.revision)
+        val cursor = "sms_cursor_${target.queue}"
+        commitSelection(sp.edit().putString("other_hubs", updated.encodeOthers()).remove(cursor), "other_hubs", cursor)
     }
 
     val hubUrl: String get() = hub.url
@@ -88,9 +106,10 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("sms_backfill_days", v.coerceIn(0, 3650)).apply()
 
     /** Highest SMS provider _id already queued; -1 before the first scan. */
-    var smsCursor: Long
-        get() = sp.getLong("sms_cursor", -1)
-        set(v) = sp.edit().putLong("sms_cursor", v).apply()
+    val smsCursor: Long get() = sp.getLong("sms_cursor_${hub.queue}", sp.getLong("sms_cursor", -1))
+    fun advanceCursor(target: Hub, value: Long) {
+        sp.edit().putLong("sms_cursor_${target.queue}", value).apply()
+    }
 
     var notifyEnabled: Boolean
         get() = sp.getBoolean("notify_enabled", true)

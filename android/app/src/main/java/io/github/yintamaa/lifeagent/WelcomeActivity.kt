@@ -46,6 +46,9 @@ class WelcomeActivity : Activity() {
     private var discovery: HubDiscovery? = null
     private var active = false
     private lateinit var nearby: LinearLayout
+    private var choosing = false
+    private var checking: Hub? = null
+    private var managing = false
     private var manual = false
     private var selected: NearbyHub? = null
     private var preferCode = false
@@ -69,6 +72,7 @@ class WelcomeActivity : Activity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         prefs = Prefs(this)
         previous = prefs.hub
+        choosing = state?.getBoolean("choosing") ?: (previous.configured && !intent.getBooleanExtra(EXTRA_PAIR, false))
         manual = state?.getBoolean("manual") ?: false
         entry = state?.getString("entry") ?: ""
         if (state?.containsKey("discoveryId") == true) {
@@ -90,13 +94,15 @@ class WelcomeActivity : Activity() {
 
     override fun onStop() {
         active = false
+        // A cancelled or backgrounded selection must never take effect later.
+        if (checking != null) { checking = null; render() }
         discovery?.close()
         discovery = null
         super.onStop()
     }
 
     private fun browse() {
-        if (!active || manual || enrollment != null || !::nearby.isInitialized) return
+        if (!active || choosing || manual || enrollment != null || !::nearby.isInitialized) return
         discovery?.close()
         discovery = HubDiscovery(this) { rows, hint ->
             nearby.removeAllViews()
@@ -156,15 +162,79 @@ class WelcomeActivity : Activity() {
         })
     }
 
+    private val switchHint get() = if (previous.pin.isEmpty())
+        "旧版手填地址无法保存。连接成功将替换旧地址，请先保留草稿。"
+    else "切到另一台电脑会保留原配对，暂停短信和通知采集。"
+
+    private fun chooser(error: String) {
+        label("切换工作台", 24, true)
+        val others = try { prefs.savedHubs() } catch (_: Exception) {
+            feedback("无法读取已保存的工作台，请返回后重试。")
+            action("返回") { finish() }
+            return
+        }
+        fun title(h: Hub): String {
+            val name = notes.getString(h.pin, null) ?: h.title
+            val similar = (others + previous).count { (notes.getString(it.pin, null) ?: it.title) == name }
+            return if (similar > 1) "$name · ${h.pin.take(8)}" else name
+        }
+        label("${title(previous)} · 当前")
+        if (error.isNotEmpty()) feedback(error)
+        checking?.let { target ->
+            label("正在连接${title(target)}…")
+            action("取消") { checking = null; render() }
+            return
+        }
+        others.forEach { target ->
+            if (managing) action("移除 " + title(target)) {
+                android.app.AlertDialog.Builder(this).setTitle("移除${title(target)}？")
+                    .setMessage("仅从这台手机移除。再次使用需重新配对。")
+                    .setNegativeButton("取消", null).setPositiveButton("移除") { _, _ ->
+                        try {
+                            if (Outbox.get(this).count(target.queue) > 0) render("仍有待上传内容，请先切回该工作台完成上传。")
+                            else { prefs.forgetSaved(target); managing = false; render() }
+                        } catch (_: Exception) { render("未能移除，请重试。") }
+                    }.show()
+            } else action(title(target)) { visit(target) }
+        }
+        if (!managing) {
+            if (prefs.smsEnabled || prefs.notifyEnabled) label("切换会暂停新采集，待上传内容保留在原工作台。", 14)
+            action("添加工作台", primary = others.isEmpty()) { choosing = false; render() }
+        }
+        if (others.isNotEmpty()) action(if (managing) "完成" else "管理", plain = true) { managing = !managing; render() }
+        action("保留当前连接", plain = true) { finish() }
+    }
+
+    private fun visit(target: Hub) {
+        if (checking != null) return
+        checking = target
+        render()
+        Thread {
+            val result = runCatching { verifyWorkspace(target) }
+            runOnUiThread {
+                if (checking !== target || !active || isFinishing || isDestroyed) return@runOnUiThread
+                checking = null
+                result.onSuccess { enter(it, savedTarget = true) }.onFailure {
+                    render(when {
+                        it is PhonePaths.Revoked || it is PairError -> "授权已失效，请通过「添加工作台」重新配对。"
+                        ConnectionIssue.identityFailure(it) -> "无法核实电脑身份，已保留当前工作台。"
+                        else -> "暂时连不上${target.title}，请点名称重试。"
+                    })
+                }
+            }
+        }.start()
+    }
+
     private fun render(error: String = "") {
         layout(!manual && !previous.configured && error.isEmpty())
+        if (choosing) { chooser(error); return }
         if (manual) {
             manualEntry(error)
             return
         }
-        label(if (previous.configured) "重新配对" else "你好，我是小刺", 28, true)
+        label(if (previous.configured) "添加工作台" else "你好，我是小刺", 28, true)
         label("选择要连接的电脑。同账号 Tailscale 设备可直接连接。", 15)
-        if (previous.configured) label("配对成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
+        if (previous.configured) label(switchHint, 14)
         if (error.isNotEmpty()) feedback(error)
         space(16)
         retryInvite?.let { saved -> action("重试连接", true) { start(saved) } }
@@ -227,7 +297,7 @@ class WelcomeActivity : Activity() {
             val personal = row.personalInvite()
             if (personal != null && !preferCode) {
                 label("同账号验证通过后就能连接，无需在电脑上操作。手机可查看消息和会话、派发任务并审批，不含管理权限。", 15)
-                if (previous.configured) label("成功后切换工作台。更换 Hub 会清空旧上传队列并暂停采集。", 14)
+                if (previous.configured) label(switchHint, 14)
                 if (error.isNotEmpty()) feedback(error)
                 action("确认连接", true) { start(personal) }
                 action("改用配对码") { preferCode = true; render() }
@@ -393,6 +463,7 @@ class WelcomeActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_PAIR = "pair_new"
         const val EXTRA_REVOKED = "previous_authorization_revoked"
         private const val CAMERA_REQUEST = 381
         private const val cameraHint = "无需相机权限，直接输入电脑显示的配对码即可。"
@@ -532,10 +603,14 @@ class WelcomeActivity : Activity() {
         render(message)
     }
 
-    private fun enter(hub: Hub) {
+    private fun enter(hub: Hub, savedTarget: Boolean = false) {
         if (prefs.hub != previous) { finish(); return }
         val saved = try {
-            prefs.setHub(hub.url, hub.token, hub.pin, hub.name, hub.routes)
+            if (previous.configured && previous.pin.isEmpty() && Outbox.get(this).count(previous.queue) > 0) {
+                fail("旧版地址还有待上传内容，请等上传完成再换工作台。")
+                return
+            }
+            prefs.selectHub(previous, hub, savedTarget)
         } catch (_: Exception) {
             fail("无法保存配对，请检查手机存储空间。")
             return
@@ -546,14 +621,8 @@ class WelcomeActivity : Activity() {
             notifications.activeNotifications.filter { it.id != Notifier.STATUS_ID }.forEach {
                 notifications.cancel(it.tag, it.id)
             }
-            Thread {
-                synchronized(SmsScanner) {
-                    if (prefs.hub == saved) {
-                        Outbox.get(applicationContext).deleteOtherGens(saved.gen)
-                        prefs.smsCursor = -1
-                    }
-                }
-            }.start()
+            Status.lastUploadError = ""
+            Status.lastUploadAt = 0L
         }
         HubService.start(this, HubService.ACTION_RECONNECT)
         startActivity(Intent(this, MainActivity::class.java))
@@ -570,6 +639,9 @@ class WelcomeActivity : Activity() {
         when {
             enrollment != null -> { enrollment = null; render() }
             manual -> leaveEntry()
+            checking != null -> { checking = null; render() }
+            managing -> { managing = false; render() }
+            previous.configured && !choosing && !intent.getBooleanExtra(EXTRA_PAIR, false) -> { choosing = true; render() }
             previous.configured -> finish()
             else -> finishAffinity()
         }
@@ -583,6 +655,7 @@ class WelcomeActivity : Activity() {
             out.putString("pin", it.pin)
             out.putBoolean("preferCode", preferCode)
         }
+        out.putBoolean("choosing", choosing)
         out.putBoolean("manual", manual)
         out.putString("relay", relay.take(512))
         out.putBoolean("custom", custom)
