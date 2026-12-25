@@ -82,11 +82,13 @@
 .more-pages nav button[aria-current], .more-pages nav button:active { color: var(--accent); background: var(--accent-soft); }
 .more-pages .rail-create { height: 46px; margin-top: 14px; }
 .phone-actions, .more-pages nav.phone-actions {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: space-between;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
   margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px;
 }
 .phone-actions a { display: inline-flex; justify-content: center; align-items: center; min-height: 46px; gap: 5px;
-  padding: 0 6px; text-decoration: none; color: var(--text); border-radius: 10px; }
+  position: relative; flex-direction: column; padding: 4px 0; font-size: 12px; text-align: center; overflow-wrap: anywhere;
+  text-decoration: none; color: var(--text); border-radius: 10px; }
+.phone-actions .nav-badge { position: absolute; top: 0; right: 0; }
 .phone-actions a:active { background: var(--active); }
 .draft-tag { font-size: 12px; margin-right: 6px; color: var(--accent); }
 .draft-choices { display: flex; flex: none; overflow-x: auto; gap: 8px; padding: 4px 12px; }
@@ -157,8 +159,6 @@
   :root[data-keyboard] .app .assistant-empty { padding-block: 0; }
 }
 @media (max-width: 375px) {
-  .phone-actions a { flex: 1; flex-direction: column; font-size: 12px; white-space: nowrap; position: relative; }
-  .phone-actions .nav-badge { position: absolute; top: 0; right: 0; }
   .more-pages nav button { padding-inline: 8px; gap: 5px; }
   .app .tabbar-badge { left: 64%; padding-inline: 3px; }
 }

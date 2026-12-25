@@ -265,11 +265,12 @@
 .tab-page .session-result-group { padding: 9px 4px 1px; color: var(--text-2); }
 .tab-page .session-results .session-row { border-bottom: 1px solid var(--border); border-radius: 0; }
 .app .tab-page .session-results .activity-item {
-  grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 3px 8px;
+  /* Reserve the same status column for every row, including two-character states. */
+  grid-template-columns: var(--status-width, 56px) minmax(0, 1fr) auto; align-items: start; gap: 3px 8px;
   padding: 10px 4px; border: 0; line-height: 1.42; border-radius: 9px;
 }
 .tab-page .session-results .activity-kind { min-height: 22px; gap: 3px; font-weight: 550; }
-.tab-page:lang(zh) .session-results .activity-kind { min-width: calc(3em + 16px); }
+.tab-page:lang(en) .session-results .activity-item { --status-width: 88px; }
 .tab-page .session-results .activity-kind > span { display: flex; }
 .tab-page .activity-kind[data-kind=working] { color: var(--run); }
 .tab-page .activity-kind[data-kind=needs] { color: var(--badge-fg); }

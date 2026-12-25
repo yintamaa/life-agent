@@ -236,6 +236,18 @@ def verify_public_entries():
     find("从飞书项目工作项开始", match="contains")
 
 
+def check_phone_actions():
+    # Text bounds are narrower than the links. Their centers should be evenly spaced.
+    centers = []
+    for label in ("待我审批", "手机设置", "刷新"):
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", find(label, bounds=True)))
+        centers.append(((left + right) / 2, (top + bottom) / 2))
+    (x1, y1), (x2, y2), (x3, y3) = centers
+    if not x1 < x2 < x3 or abs(x1 + x3 - 2 * x2) > 5 or max(y1, y2, y3) - min(y1, y2, y3) > 4:
+        raise RuntimeError(f"Misaligned phone actions: {centers}")
+    print("Phone actions", centers, flush=True)
+
+
 def verify_workspaces(draft):
     """Use only UI for pairing and switching, and a disposable second Hub."""
     find("更多页面", tap=True)
@@ -433,6 +445,7 @@ find("会话动态")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("更多页面", tap=True)
 find("切换工作台，当前为测试工作台", match="contains")
+check_phone_actions()
 find("记忆", tap=True)
 find("以后周报写两段", match="contains")
 find("项目 sample", match="contains")
