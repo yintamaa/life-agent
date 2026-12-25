@@ -19,7 +19,7 @@ for (const mode of ["development", "test", "production"]) test(mode + " preserve
   }
 });
 
-test("a late computer is announced without polling or overlapping list reads", async t => {
+test("computer changes coalesce and only paired Android pickers recheck in the foreground", async t => {
   const server = await createServer({ configFile: false, envFile: false,
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   let stream;
@@ -53,7 +53,7 @@ test("a late computer is announced without polling or overlapping list reads", a
     // The iOS bridge doesn't label event sources. Do not ignore it.
     window.LifeAgentPair = { ios: true };
     let calls = 0;
-    t.mock.timers.enable({apis: ["setTimeout"]});
+    t.mock.timers.enable({apis: ["setTimeout", "setInterval"]});
     const detach = watchNodes(async () => { calls++; });
     window.dispatchEvent(new Event("lifeagent:changed"));
     window.dispatchEvent(new Event("lifeagent:changed"));
@@ -64,6 +64,18 @@ test("a late computer is announced without polling or overlapping list reads", a
     detach();
     t.mock.timers.tick(1000);
     assert.equal(calls, 1);
+    window.LifeAgentPair = {};
+    const closeAndroid = watchNodes(async () => { calls++; });
+    document.hidden = true;
+    t.mock.timers.tick(5000);
+    assert.equal(calls, 1);
+    document.hidden = false;
+    t.mock.timers.tick(5000);
+    await Promise.resolve();
+    assert.equal(calls, 2);
+    closeAndroid();
+    t.mock.timers.tick(5000);
+    assert.equal(calls, 2);
     t.mock.timers.reset();
   } finally {
     delete globalThis.window;

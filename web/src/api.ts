@@ -1,5 +1,5 @@
 import { tr } from "@life-agent/language/locale";
-import { request, nativeEvents } from "./packages/phone";
+import { request, nativeEvents, pairedPhone } from "./packages/phone";
 import type { Origin } from "./packages/origin";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
 import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
@@ -350,7 +350,12 @@ export function watchNodes(read: () => Promise<void>) {
     if (source === "nodes") { clearTimeout(pending); void refresh(); }
     else if (!source && pending === undefined) pending = setTimeout(refresh, 1000);
   });
-  return () => { closed = true; clearTimeout(pending); stop(); };
+  // Android WebView can keep an intercepted stream open without delivering
+  // a small change to the page. Only recheck foreground target pickers.
+  const poll = pairedPhone() && !nativeEvents() ? setInterval(() => {
+    if (!document.hidden && !running && pending === undefined) void refresh();
+  }, 5000) : undefined;
+  return () => { closed = true; clearInterval(poll); clearTimeout(pending); stop(); };
 }
 
 export function subscribe(onChange: ChangeListener, background?: () => boolean): () => void {

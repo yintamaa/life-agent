@@ -19,7 +19,7 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
 .workspace-add h3 { margin: 0; font-size: 18px; }
 .workspace-add p { color: var(--text-2); margin: 4px 0 14px; }
 .workspace-add label { display: block; }
-.workspace-add > label input { box-sizing: border-box; width: 100%; margin: 6px 0 10px; padding: 8px 10px; font: inherit;
+.workspace-add > label:not(.workspace-copy) input { box-sizing: border-box; width: 100%; margin: 6px 0 10px; padding: 8px 10px; font: inherit;
   font-size: 16px; color: var(--text); background: var(--canvas); border: 1px solid var(--border-strong); border-radius: 9px; }
 .workspace-add fieldset { margin: 16px 0 0; min-width: 0; padding: 0; border: none; }
 .workspace-add fieldset legend { padding: 0; color: var(--text-2); }
@@ -84,7 +84,7 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
 }
 .workspace-folders p { text-align: center; margin: 12px 0; }
 .workspace-browser .workspace-copy { display: flex; gap: 8px; align-items: center; min-height: 40px; }
-.workspace-copy input { margin: 0; accent-color: var(--accent); }
+.workspace-copy input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .workspace-browser .workspace-native { margin-bottom: 4px; }
 .workspace-browser p[role=alert] { margin: 12px 0 0; }
 @media (max-width: 600px), (pointer: coarse) {
@@ -92,6 +92,17 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
   dialog.workspace-browser { width: calc(100vw - 16px); max-width: none; padding: 14px; max-height: 94dvh; }
   .workspace-browser .workspace-directory .btn { min-width: 44px; }
   .workspace-browser .workspace-copy { min-height: 44px; }
+}
+
+/* Keep the submit action above the phone keyboard, even on a short screen. */
+@media (max-height: 460px) {
+  dialog.workspace-browser { padding-block: 8px; scroll-padding-bottom: 56px; }
+  .workspace-browser .workspace-computers, .workspace-browser .workspace-location { margin-bottom: 0; }
+  .workspace-browser .workspace-path { margin-bottom: 6px; padding-top: 6px; }
+  .workspace-browser footer {
+    position: sticky; bottom: 0; margin-top: 4px; padding-top: 4px;
+    background: var(--surface); box-shadow: 0 8px var(--surface);
+  }
 }
 
 .workspace-computers {

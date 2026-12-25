@@ -35,6 +35,35 @@ final class HubBookTests: XCTestCase {
         XCTAssertThrowsError(try HubBook(data: Data("{}".utf8), legacyRevision: 0))
     }
 
+    private func checkComputerChanges(on hub: Hub, marker: URL) async throws {
+        struct Change: Decodable { let source: String }
+        struct Computer: Decodable { let name: String; let online: Bool; let project_access: String? }
+        let client = try HubClient(hub)
+        let subscribed = expectation(description: "node change stream connected")
+        let left = expectation(description: "selected computer offline")
+        let returned = expectation(description: "original computer ready again")
+        let stream = Task {
+            var offline = false
+            // An out-of-date cursor gives a first event after the subscription is live.
+            try await client.events("/api/events", since: "-1") { event in
+                guard event.name == "changed",
+                      let change = try? JSONDecoder().decode(Change.self, from: Data(event.data.utf8)) else { return }
+                if change.source.isEmpty { subscribed.fulfill(); return }
+                guard change.source == "nodes", let reply = try? await client.send("/api/nodes"),
+                      let list = try? JSONDecoder().decode([Computer].self, from: reply.data),
+                      let node = list.first(where: { $0.name == "studio" }) else { return }
+                if !node.online && !offline { offline = true; left.fulfill() }
+                if offline && node.online && node.project_access == "ready" { returned.fulfill() }
+            }
+        }
+        defer { stream.cancel(); client.close() }
+        await fulfillment(of: [subscribed], timeout: 8)
+        try Data().write(to: marker, options: .withoutOverwriting)
+        await fulfillment(of: [left], timeout: 8)
+        try FileManager.default.removeItem(at: marker)
+        await fulfillment(of: [returned], timeout: 8)
+    }
+
     private func checkProjectSelection(on hub: Hub) async throws {
         typealias Object = [String: Any]
         let client = try HubClient(hub)
@@ -111,6 +140,8 @@ final class HubBookTests: XCTestCase {
         XCTAssertEqual(b.name, "书房电脑")
         var book = try HubBook(data: JSONEncoder().encode(a), legacyRevision: 4)
         try book.select(b, fromSaved: false)
+        let marker = URL(fileURLWithPath: directory).appendingPathComponent("offline.node")
+        try await checkComputerChanges(on: XCTUnwrap(book.current), marker: marker)
         try await checkProjectSelection(on: XCTUnwrap(book.current))
         let back = try await book.verifiedTarget(a)
         try book.select(back, fromSaved: true)
