@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-181.md) | 会话与更多已热更新，Android 360、411dp 通过。待核实首页重影与 iOS 界面 |
 | TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-180.md) | 本机 Hub 已更新，Android 0.6.8 覆盖升级通过。Windows x64 解压包 6f7fa445 已核对，Windows 和 iOS 待整机验证，常驻节点待空闲重启 |
-| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-179.md) | Hub、执行器和页面已更新至 93d7cef，双 Mac 发现、已保存线路与 TLS 直连通过。常驻 Node 待空闲重启 |
+| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-179.md) | Hub、接单执行器和页面已更新至 a3cfc2a，Chrome 工作台菜单、接单来源和双 Mac 直连已核对。常驻 Node 待空闲重启 |
 | TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 原程序外置盘预检和两次独立服务交接演练通过。原工作台仍有任务和直连，待空闲切换 |
 | TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 通过，Xcode 初始化通过，待 iOS 组件和本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |
