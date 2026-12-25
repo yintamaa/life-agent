@@ -14,7 +14,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [产品定位](../product-life.md#1-定位)与[独立启动](../guide.md#macos-独立启动)。小刺是轻量的协同平台，和 Persona 独立部署。复用开源实现时保留许可，兼容插件协议时保留协议标识。用空白用户目录和仅含系统工具的 PATH 复验工作台与本机节点启动。排查 macOS 权限提示时，分别核对访问程序、系统认定的责任程序和实际启动方式。普通进程组（PGID）分开后，子进程仍可能[沿用上级的系统资源分组](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c)（coalition）。检查服务归属要覆盖启动器、Hub、节点和执行器，具体权限请求以系统隐私记录为准。见 [TASK-178](../../tasks/context/TASK-178.md)。
 
-[Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。用户操作见 [Windows 指南](../windows.md)。
+[Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)、[TASK-180](../../tasks/context/TASK-180.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。浏览器显示所访问的 Hub 提供的页面。Windows 本机运行旧版 Hub 时，按 [Windows 指南](../windows.md#排查与更新)更新程序，再点名称切换。
 
 [发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-25 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。已验证的同账号 Tailscale 个人设备在[手边确认一次](../pairing.md#首次免输码配对)，无需再到目标电脑批准。新版电脑工作台、Android 0.6.7 和 iOS 0.4.5 自动核实并保存。列表为空先检查线路、本机是否隐藏和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
 

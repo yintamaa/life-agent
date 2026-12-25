@@ -162,12 +162,16 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
                     assert tail in ("checking", "online", "offline", "unconfigured")
                     assert relay == "unconfigured"
                     with http.open(f"http://127.0.0.1:{port}/api/device/info", timeout=2) as info:
-                        checks = json.load(info)["checks"]
+                        device = json.load(info)
+                        assert device["pairing"] and device["workspace"] == state["Name"] != ""
+                        checks = device["checks"]
                         assert [c["Kind"] for c in checks] == ["lan", "tailscale", "relay"]
                         assert all(set(c) <= {"Kind", "State", "LatencyMS", "CheckedAt"} for c in checks)
                     with http.open(f"http://127.0.0.1:{port}/pairing", timeout=2) as page:
                         panel_html = page.read().decode()
                         assert "本机接入状态" in panel_html and "仅用于电脑节点" not in panel_html
+                        assert "接单来源" in panel_html and "切回本机" in panel_html
+                        assert '<details id="addSource">' in panel_html and '<details id="sourceInfo">' in panel_html
                 else:
                     assert state["Active"] == "local" and state["Status"] == "已连接"
         assert nodes[0]["workspace_access"] == ("picker" if windows or sys.platform == "darwin" else "path")
