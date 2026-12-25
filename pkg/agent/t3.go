@@ -106,9 +106,9 @@ func t3Result(out []byte, runErr error, expected string, emit func(Event)) error
 		diagnostic := strings.TrimSpace(string(exit.Stderr))
 		switch {
 		case strings.HasPrefix(diagnostic, "Model ") && strings.Contains(diagnostic, " is not advertised by provider "):
-			return errors.New("T3 当前服务不提供这个模型，请在执行电脑核对 T3 可用模型，更新节点的 t3.model 和 t3.provider 后再新建会话")
+			return errors.New("T3 当前服务不提供这个模型，请在新建会话选择可用的模型 ID，或核对节点的 t3.model 和 t3.provider")
 		case strings.Contains(diagnostic, "no default model"):
-			return errors.New("T3 项目没有默认模型，请在节点配置 t3.model 和 t3.provider")
+			return errors.New("T3 项目没有默认模型，请在新建会话的「模型」中填写模型 ID，或在节点配置 t3.model 和 t3.provider")
 		}
 	}
 

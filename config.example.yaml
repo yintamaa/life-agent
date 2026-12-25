@@ -93,12 +93,15 @@ auth:                         # 多端访问：hub 保持 127.0.0.1，前面挂 
 node:                         # 初次启动连接本机 Hub。在工作台右上角的「设备配对」切换到另一台电脑
   enabled: true
   name: local
-  # 默认查找命令，添加工作区后可按项目确认。显式 enabled: false 禁止启用，true 对全部工作区生效。
+  # 新建会话时选用工具会在当前项目启用。显式 enabled: false 禁止启用，true 对全部工作区生效。
   claude_code: {}             # 可指定 path，留空时查找 claude
   codex: {}
   t3: { provider: codex, model: "" } # 使用 T3 模型 ID，项目按需登记，沿用 T3 权限
   traecli: {}                 # 公网独立版，先运行 traecli login
   agy: {}
+  # 工作台和已配对 Hub 可直接在各自的「工作台项目」内建项目，也可浏览下方 worktree: false 的配置目录。
+  # 要指定可浏览的项目位置，在 roots 列出目录（替代默认的原目录列表）。不要填写主目录或磁盘根目录。
+  # project_folders: { roots: [~/Projects] }  # disabled: true 关闭此电脑的目录浏览和新建。修改后重启节点。
   workspaces: []              # 把 [] 换成下方的项目列表
     # - { name: life-agent, path: ~/Project/life-agent, worktree: true }
     # 从空闲会话创建分支时可以另配和原会话目录相同的工作区，两个会话共享文件

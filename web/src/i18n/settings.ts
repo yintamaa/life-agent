@@ -22,7 +22,7 @@ export const settings = {
   "，带上最近对话和未完成任务。切回可继续原会话。": " and include recent chats and unfinished tasks. Switch back to resume the original session.",
   // HandoffModal
   "工作台尚未启用 Agent，请在执行电脑检查本机节点。": "Agents are off. Check the local node on the host computer.",
-  "T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。": "T3 Code will register this project and use its own model and permissions. Tasks may continue in T3 after you stop waiting.",
+  "T3 Code 会登记项目并沿用原有权限。新建会话可填写模型 ID。停止等待后，任务可能仍在 T3 运行。": "T3 Code registers the project and uses its own permissions. You can enter a model ID for a new session. Tasks can keep running in T3 after you stop waiting.",
   "沿用执行电脑上 TRAE CLI 的权限。如未登录，先在电脑终端运行 traecli login。": "Uses TRAE CLI permissions on the host computer. If signed out, run traecli login there first.",
   "任务正在创建中，请稍候": "Creating the task. Please wait.",
   "交给 Agent": "Assign to agent",
@@ -154,7 +154,7 @@ export const settings = {
   "正在检查…": "Checking…",
   "已连接 · 可管理工作台": "Connected · Can manage workspace",
   "已连接 · 查看管理权限": "Connected · View permissions",
-  "查看连接状态、配对设备或更改接单来源": "Check connections, pair devices or change task source",
+  "配对设备，选择哪个工作台能给本机派任务": "Pair devices and choose which workspace sends tasks to this computer",
   "查看工作台的局域网、Tailscale 和公网中继": "Check the local network, Tailscale and public relay",
   "让 AI 帮我做事 模型 设置工具": "AI tools models setup",
   "未能检查，点此重试": "Check failed. Tap to retry.",

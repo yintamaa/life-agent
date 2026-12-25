@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -447,7 +446,7 @@ func (n *Node) prepare(p Peer) (*runtime, error) {
 	}
 	url, token := n.legacy, n.token
 	if p.ID != "legacy" {
-		cfg.DataDir = filepath.Join(cfg.DataDir, "hubs", p.ID)
+		cfg = cfg.ForPairedHub(p.ID)
 		url, token = p.Address, ""
 	}
 	local, err := node.New(cfg, nil, n.exe)

@@ -323,8 +323,14 @@ func (f *Fleet) dispatch(r Frame) (any, error) {
 		}
 		return nil, err
 	}
-	if r.Method == "local_workspace" || r.Method == "local_tool" {
+	if changesProjects(r.Method) {
 		f.grants.Add(1)
+		// Publish before releasing the generation lock. A replacement must
+		// never have its inventory overwritten by the outgoing executor.
+		var info Info
+		if json.Unmarshal(response.Value, &info) == nil && info.Name == f.client.node.Name() {
+			f.client.publishInfo(info)
+		}
 	}
 	return response.Value, nil
 }

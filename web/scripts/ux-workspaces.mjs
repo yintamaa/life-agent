@@ -91,7 +91,7 @@ esac
     await page.route("**/*", route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin === origin && (req.method() === "GET" || (req.method() === "POST" &&
-          ["/api/nodes/tools", "/api/nodes/workspaces"].includes(url.pathname) && req.postDataJSON().action !== "pick"))) return route.continue();
+          ["/api/nodes/tools", "/api/nodes/workspaces", "/api/nodes/projects"].includes(url.pathname) && req.postDataJSON().action !== "pick"))) return route.continue();
       errors.push(req.method() + " " + url.pathname);
       return route.abort();
     });
@@ -108,6 +108,7 @@ esac
   await trigger.click();
   await menu.getByText("当前只接入了这一个工作区。").waitFor();
   await button(menu, "添加工作区").click();
+  if (!previous) await button(add, "另选本机文件夹").click();
   assert.equal(await button(add, "选择文件夹…").count(), process.platform === "darwin" ? 1 : 0);
   const path = add.getByLabel("项目文件夹"), name = add.getByLabel("工作区名称");
   await path.fill(other);
@@ -120,6 +121,7 @@ esac
   assert(await send.isEnabled());
   await trigger.click();
   await button(menu, "添加工作区").click();
+  if (!previous) await button(add, "另选本机文件夹").click();
   await path.fill("/");
   await path.press("Enter");
   await add.getByText(/不能选择主目录或根目录/).waitFor();
@@ -152,13 +154,14 @@ esac
     await button(page.locator(".workspace-notice"), "刷新列表").click();
     console.log("Hub replaced and rolled back with original executor. Draft activated on full restart.");
   }
-  await button(page, "运行工具，管理运行工具").waitFor();
+  await button(page, "运行工具，选择工具").waitFor();
   assert.match(await trigger.textContent(), /shop-2.*独立副本/);
   assert(await send.isDisabled());
   assert.equal(await box.inputValue(), draft);
 
   await page.getByRole("link", { name: "AI 工具与项目", exact: true }).click();
   await button(page, "添加工作区").click();
+  await button(add, "另选本机文件夹").click();
   await path.fill(plain);
   await button(add, "下一步").click();
   await add.getByText(/独立副本需要有提交的 Git 根目录/).waitFor();
@@ -168,15 +171,12 @@ esac
   await button(add, "确认添加").click();
   await page.getByRole("heading", { name: "local / 资料 #1" }).waitFor();
   await button(page, "返回新会话").click();
-  await button(page, "运行工具，管理运行工具").waitFor();
+  await button(page, "运行工具，选择工具").waitFor();
   assert.equal(await box.inputValue(), draft);
   assert.match(await trigger.textContent(), /shop-2/);
 
-  await button(page, "运行工具，管理运行工具").click();
-  const panel = page.locator("dialog.runtime-access");
-  await panel.getByRole("button", { name: /^Codex/ }).click();
-  await button(panel, "在此项目启用").click();
-  await panel.waitFor({ state: "hidden" });
+  await button(page, "运行工具，选择工具").click();
+  await page.getByRole("option", { name: "Codex / 在此项目启用" }).click();
   await button(page, "运行工具，Codex").waitFor();
   assert(await send.isEnabled());
   await page.reload();

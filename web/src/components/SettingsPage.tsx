@@ -133,7 +133,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
     hint:!paired ? tr("旧版连接") : failed ? tr("暂时无法检查权限") : manager === undefined ? tr("正在检查…") :
       manager ? tr("已连接 · 可管理工作台") : tr("已连接 · 查看管理权限"), keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 检查更新 升级 版本 update upgrade version pairing QR computer device network relay" });
   else if (pairing) connection.push({ title:tr("设备配对"), icon:<QrCode/>, href:pairing,
-    hint:tr("查看连接状态、配对设备或更改接单来源"), keywords:"切换 Hub 来源 task source 扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
+    hint:tr("配对设备，选择哪个工作台能给本机派任务"), keywords:"切换 Hub 接单来源 本机接任务 来源 task source 扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
   else connection.push({ title:tr("连接状态"), icon:<Wifi/>, href:sectionLink("paths"),
     hint:tr("查看工作台的局域网、Tailscale 和公网中继"), keywords:"网络 线路 心跳" });
   connection.push(

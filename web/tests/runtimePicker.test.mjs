@@ -84,3 +84,14 @@ for (const ios of [false,true]) {
     assert.equal(calls[1].body,body);
   });
 }
+
+test("only the selected computer and the exact project can directly enable a detected tool", () => {
+  const remote = {...target, local:false, choose_tool:true};
+  const selectable = t => runtimeRows(t).filter(row => row.selectable).map(row => row.name);
+  assert.deepEqual(selectable(remote),["t3"]);
+  assert.deepEqual(selectable({...remote,workspace:"other"}),[]);
+  assert.deepEqual(selectable({...remote,workspace:"new"}),[]);
+  assert.deepEqual(selectable({...remote,choose_tool:false}),[]);
+  assert.deepEqual(selectable({...remote,tools:remote.tools.map(t => ({...t,state:"disabled"}))}),[]);
+  assert.equal(runtimeRows(remote).find(r => r.name === "t3").available,false);
+});

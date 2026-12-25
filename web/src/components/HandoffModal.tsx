@@ -8,7 +8,7 @@ import "./new-session.css";
 import { ArrowLeft, ArrowUp, Eraser, Bot, LoaderCircle, Plus, Users, X } from "lucide-react";
 import { RuntimeTools, toolTarget } from "./RuntimeTools";
 import { workspaceNotice } from "../packages/onboarding/checks";
-import { inProject } from "../packages/runtime-picker/choices";
+import { inProject, runtimeRows } from "../packages/runtime-picker/choices";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
@@ -213,7 +213,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const picker = enabled && <EffortPicker settingsHref={newSession ? reasoningSettings : undefined} key={scope} catalog={catalog} model={custom ? model : preset?.model}
     disabled={busy} value={effort} onChange={level => setSetting({ scope, level })} retry={retry}/>;
   const wrongSource = selected?.single_conversation && !selected.usage?.closed && selected.bound_conversation_id && conv && conv.id !== selected.bound_conversation_id;
-  const nativeNotice = effRuntime === "t3" ? tr("T3 Code 会登记这个项目，沿用 T3 的模型和权限。停止等待后，任务可能仍在 T3 运行。") :
+  const nativeNotice = effRuntime === "t3" ? tr("T3 Code 会登记项目并沿用原有权限。新建会话可填写模型 ID。停止等待后，任务可能仍在 T3 运行。") :
     effRuntime === "traecli" ? tr("沿用执行电脑上 TRAE CLI 的权限。如未登录，先在电脑终端运行 traecli login。") : "";
   const verifying = enabled && effRuntime === "traecli" && (!catalog || !!catalog.verification_required);
   const ready = selected ? !wrongSource : !verifying && (custom ? runnable : !!preset?.available);
@@ -275,7 +275,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const needsWorkspace = !noNode && !target && nodes && !loadErr;
   const selectedError = chosen?.node.info?.runtimes.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
-  const showNode = chosen && (chosen.node.name !== "local" || options.some(o => o.node !== chosen.node));
+  const showNode = chosen && (chosen.node.name !== "local" || (nodes?.length ?? 0) > 1);
   const recipient = selected?.name || (custom ? [showNode ? chosen.node.name : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
@@ -284,11 +284,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       unconfirmed={!!newSession && !!first.retryKey} loading={loading} busy={busy} buttonRef={workspaceSelect}
       actions={folderActions} onSelect={selectWorkspace} onRefresh={loadNodes}/>
     {chosen && !chosen.pending && !missingTarget && <RuntimeTools key={target} target={toolTarget(chosen.node, chosen.ws.name)}
-      value={runtime} disabled={busy || loading || !!loadErr} onSelect={next => { setModel(""); setRuntime(next as RuntimeName); }}
+      value={runtime} disabled={busy || loading || !!loadErr} onSelect={next => { setModel(""); setSetting(undefined); setRuntime(next as RuntimeName); }}
       onUpdate={retry}/>}
   </>;
   const modelFields = <>
-    {custom && !selected && !nativeNotice && ready &&
+    {custom && !selected && effRuntime !== "traecli" && ready &&
       <ModelPicker disabled={busy} key={target + runtime} catalog={catalog} value={model} onChange={setModel}/>}
     {verifying ? <small role="status">{catalog?.warning || tr("正在核对 TRAE CLI 登录状态…")}
       <button type="button" className="btn btn-quiet" onClick={retry}>{tr("重新检测")}</button></small> : picker}
@@ -316,7 +316,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           {loadErr || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
             : chosen?.pending ? tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")
             : selectedError || (chosen && !chosen.node.info?.runtimes.some(r => !r.error && inProject(r, chosen.ws.name))
-              ? tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}
+              ? runtimeRows(toolTarget(chosen.node, chosen.ws.name)).some(row => row.selectable)
+                ? tr("选择运行工具即可在当前项目启用，发送后才会开始会话。")
+                : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}
           {(loadErr || missingTarget || chosen?.pending || noNode) &&
             <button type="button" className="btn btn-quiet" onClick={loadNodes}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
           <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>

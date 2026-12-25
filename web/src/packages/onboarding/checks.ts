@@ -1,5 +1,6 @@
 export interface Device {
   workspace_access?: string;
+  project_access?: string;
   online: boolean;
   info?: { workspaces?: { name: string }[]; runtimes?: { name: string; error?: string; workspaces?: string[] }[] };
 }

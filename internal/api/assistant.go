@@ -150,6 +150,11 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	out.Runtime, out.Runtimes, out.ToolTarget = s.Work.AssistantTools(ctx)
 	if out.ToolTarget != nil {
 		out.ToolTarget.Local = out.ToolTarget.Local && canManageTools(r)
+		out.ToolTarget.ChooseTool = out.ToolTarget.ProjectTools && canChooseProject(r)
+		out.ToolTarget.ProjectTools = out.ToolTarget.ProjectTools && canManageTools(r)
+		if !out.ToolTarget.ChooseTool && !out.ToolTarget.Local {
+			out.ToolTarget.Tools = withoutToolKeys(out.ToolTarget.Tools)
+		}
 	}
 	if main, ok := s.Work.Main(ctx); ok {
 		out.Main = &main

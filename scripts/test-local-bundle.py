@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
                     with http.open(f"http://127.0.0.1:{port}/pairing", timeout=2) as page:
                         panel_html = page.read().decode()
                         assert "本机接入状态" in panel_html and "仅用于电脑节点" not in panel_html
-                        assert "接单来源" in panel_html and "切回本机" in panel_html
+                        assert "本机接任务" in panel_html and "切回本机" in panel_html
                         assert '<details id="addSource">' in panel_html and '<details id="sourceInfo">' in panel_html
                 else:
                     assert state["Active"] == "local" and state["Status"] == "已连接"
@@ -208,6 +208,33 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
         workspace("add", project["path"])  # A retry of the same registration is idempotent.
         workspace("add", project["path"], 409, name="alias")
 
+        def project_request(action, path="", name=""):
+            headers = {"X-Lifeagent-Admin": "1", "Origin": base, "Content-Type": "application/json",
+                       "Sec-Fetch-Site": "same-origin"}
+            body = dict(node="local", action=action, path=str(path), name=name)
+            request = urllib.request.Request(base + "/api/nodes/projects", json.dumps(body).encode(), headers)
+            with http.open(request, timeout=15) as answer:
+                return json.load(answer)
+
+        assert nodes[0]["project_access"] == "ready"
+        location, = project_request("browse")["folders"]
+        assert location["container"]
+        projects_dir = Path(location["path"])
+        (projects_dir / "existing").mkdir()
+        existing, = project_request("browse", projects_dir)["folders"]
+        project_request("bind", existing["path"], "existing")
+        for _ in range(2):
+            project_request("create", projects_dir, "新项目")
+
+        def verify_projects(node):
+            assert node["local"] and node["project_access"] == "ready"
+            items = node["info"]["workspaces"]
+            assert len(items) == 3
+            records = {row["name"]: row for row in items}
+            assert repo.samefile(records[repo.name]["path"]) and records[repo.name]["worktree"]
+            for name in ("existing", "新项目"):
+                assert (projects_dir / name).samefile(records[name]["path"]) and not records[name]["worktree"]
+
         def control(op):
             raw = subprocess.check_output([exe, "hub", op], cwd=root, env=env, timeout=30)
             return json.loads(raw)
@@ -241,9 +268,7 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
             assert after["hub"]["pid"] != before["hub"]["pid"] and after["rollback_available"]
             with http.open(f"http://127.0.0.1:{port}/api/nodes", timeout=3) as response:
                 restored_node = json.load(response)[0]
-                saved_projects = restored_node["info"]["workspaces"]
-                assert restored_node["local"] and len(saved_projects) == 1
-                assert saved_projects[0]["name"] == repo.name and repo.samefile(saved_projects[0]["path"])
+                verify_projects(restored_node)
             with http.open(f"http://127.0.0.1:{port}/", timeout=3) as response:
                 assert after["hub"]["entry"] in response.read().decode()
             before = after
@@ -257,10 +282,9 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
     try:
         restored_node = ready(proc)[0]
         assert restored_node["local"] and cfg.read_text() == saved
-        projects = restored_node["info"]["workspaces"]
-        assert len(projects) == 1 and projects[0]["name"] == repo.name and repo.samefile(projects[0]["path"])
+        verify_projects(restored_node)
         current = control("status")
         assert current["hub"]["entry"] == before["hub"]["entry"] and current["node"]["pid"] != before["node"]["pid"]
     finally:
         proc.stop()
-    print("PASS: startup, port recovery, pairing panels, Git workspace, upgrade, rollback, restart")
+    print("PASS: startup, port recovery, pairing panels, Git and project folders, upgrade, rollback, restart")

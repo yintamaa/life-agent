@@ -88,11 +88,13 @@ func (m *Manager) RuntimeOptions(ctx context.Context) (string, []string) {
 }
 
 type ToolTarget struct {
-	Node      string             `json:"node"`
-	Workspace string             `json:"workspace"`
-	Local     bool               `json:"local"`
-	Tools     []node.ToolInfo    `json:"tools"`
-	Runtimes  []node.RuntimeInfo `json:"runtimes"`
+	ChooseTool   bool               `json:"choose_tool,omitempty"`
+	ProjectTools bool               `json:"project_tools,omitempty"`
+	Node         string             `json:"node"`
+	Workspace    string             `json:"workspace"`
+	Local        bool               `json:"local"`
+	Tools        []node.ToolInfo    `json:"tools"`
+	Runtimes     []node.RuntimeInfo `json:"runtimes"`
 }
 
 func (m *Manager) AssistantTools(ctx context.Context) (string, []string, *ToolTarget) {
@@ -107,7 +109,7 @@ func (m *Manager) AssistantTools(ctx context.Context) (string, []string, *ToolTa
 	info := l.Info(ctx)
 	_, local := localNode(l)
 	return p.Runtime, assistantRuntimes(info, p.Workspace), &ToolTarget{
-		Node: p.Node, Workspace: p.Workspace, Local: local, Tools: info.Tools, Runtimes: info.Runtimes,
+		Node: p.Node, Workspace: p.Workspace, Local: local, ProjectTools: projectAccess(l, info) == "ready", Tools: info.Tools, Runtimes: info.Runtimes,
 	}
 }
 
@@ -145,7 +147,11 @@ func (m *Manager) modelCatalog(ctx context.Context, p Preset) (AssistantModels, 
 	} else if remote, ok := l.(*remoteLink); ok && info.ModelCatalog {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		raw, err := remote.callResult(ctx, "model_catalog", p.Runtime)
+		method, params := "model_catalog", any(p.Runtime)
+		if projectAccess(l, info) == "ready" {
+			method, params = "project_models", node.LocalRequest{Workspace: p.Workspace, Runtime: p.Runtime}
+		}
+		raw, err := remote.callResult(ctx, method, params)
 		if err != nil || json.Unmarshal(raw, &out.ModelCatalog) != nil {
 			return AssistantModels{}, errors.New("无法读取远程节点模型目录，请重试")
 		}

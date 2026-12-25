@@ -61,8 +61,22 @@ export interface Connection extends Source {
 export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expires_at?: number; url?: string; user_code?: string; interval?: number; done?: boolean };
 export type Commands = { agent: string; prefix: string; default_agent: string; runtime: string };
 const admin = { "X-Lifeagent-Admin": "1" };
+const projectURL = "/api/nodes/projects";
 const workspaceURL = "/api/nodes/workspaces";
 export const folderActions: import("./packages/workspace-picker").FolderActions<NodeStatus> = {
+  browse: (node, path, after, signal) => req(projectURL, { method: "POST", signal,
+    headers: { "Content-Type": "application/json", ...admin }, body: JSON.stringify({ node, action: "browse", path, after }) }),
+  register: async (node, change) => {
+    const status = await postJSON<NodeStatus>(projectURL, { node, ...change }, admin);
+    const project = status.info?.workspaces?.find(ws => ws.name === change.name && ws.worktree === change.worktree);
+    if (!status.online || status.name !== node || !project ||
+        (change.action === "bind" ? project.path !== change.path : !["/", "\\"].some(sep =>
+          project.path === change.path + sep + change.name))) {
+      throw Error(tr("操作未确认，请刷新列表后重试。"));
+    }
+    window.dispatchEvent(new CustomEvent("lifeagent:workspaces", { detail: status }));
+    return { project, status };
+  },
   pick: node => postJSON(workspaceURL, {node, action: "pick"}, admin),
   inspect: (node, path, worktree) => postJSON(workspaceURL, {node, action: "inspect", path, worktree}, admin),
   add: async (node, project, after_restart) => {

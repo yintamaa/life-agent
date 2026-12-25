@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchesSelection, onlyWorkspace, projectName, workspaceChoices, workspaceKey } from "../src/packages/workspace-picker/choices.ts";
+import { compactPath, matchesSelection, onlyWorkspace, projectName, workspaceChoices, workspaceKey } from "../src/packages/workspace-picker/choices.ts";
 
 const project = {name: "app", path: "/work/app", worktree: true};
 const home = {name: "home", online: true, info: {workspaces: [project]}};
@@ -10,6 +10,7 @@ test("same project labels are scoped to computers and do not silently default", 
   const candidates = workspaceChoices([home, desk]);
   assert.deepEqual(candidates.map(c => c.key), [workspaceKey("home","app"), workspaceKey("desk","app")]);
   assert.equal(onlyWorkspace([home, desk]), undefined);
+  assert.equal(onlyWorkspace([home, {...desk, info: {workspaces: []}}]), undefined);
   assert.equal(onlyWorkspace([desk, home]), undefined);
   assert.equal(onlyWorkspace([home]).key, candidates[0].key);
   assert.equal(onlyWorkspace([{...home,online:false}, desk]), undefined);
@@ -41,4 +42,11 @@ test("a pending folder can hold a draft but cannot supply a default", () => {
   const ready = workspaceChoices([{...status,info:home.info}]);
   assert.equal(ready.length,1);
   assert.equal(ready[0].pending,false);
+});
+
+test("shorten long paths without displaying the private Hub identifier as a project name", () => {
+  assert.equal(compactPath("/dev/demo"),"/dev/demo");
+  const id = "x".repeat(64);
+  assert.equal(compactPath("/work/hubs/"+id+"/projects"),"…/projects");
+  assert.equal(compactPath("D:\\hubs\\"+id+"\\projects\\Demo"),"…\\projects\\Demo");
 });

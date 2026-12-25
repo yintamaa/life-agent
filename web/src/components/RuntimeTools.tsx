@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { api, folderActions } from "../api";
 import { useState } from "react";
-import { AddWorkspace } from "../packages/workspace-picker";
+import { WorkspaceSetup } from "../packages/workspace-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { ActionDialog } from "../packages/controls";
 import { ChoiceMenu } from "../packages/model-picker";
@@ -23,7 +23,7 @@ export function RuntimeTools({ onUpdate, ...props }: Omit<RuntimePickerProps, "c
 }
 
 export function toolTarget(status: NodeStatus, workspace: string) {
-  return { node: status.name, workspace, local: status.local, runtimes: status.info?.runtimes, tools: status.info?.tools };
+  return { node: status.name, workspace, local: status.local, project_tools: status.project_tools, choose_tool: status.project_access === "ready", runtimes: status.info?.runtimes, tools: status.info?.tools };
 }
 
 export function ProjectTools({ nodes, replace }: {nodes: NodeStatus[]; replace: (next: NodeStatus[]) => void}) {
@@ -31,12 +31,16 @@ export function ProjectTools({ nodes, replace }: {nodes: NodeStatus[]; replace: 
   const update = (info: NodeInfo) => replace(nodes.map(node => node.name === info.name ? {...node, info} : node));
   const computer = nodes.find(node => node.online && node.workspace_access);
   return <>
-    {computer && (computer.workspace_access === "restart" ?
-      <p>{tr("执行器版本较旧。请在任务结束后更新并完整重启电脑工作台。")}</p> :
-      <button type="button" className="btn btn-ghost" onClick={() => show(true)}>{tr("添加工作区")}</button>)}
+    {nodes.some(n => n.online && (n.project_access || n.workspace_access)) &&
+      <button type="button" className="btn btn-ghost" onClick={() => show(true)}>{tr("添加工作区")}</button>}
     {computer?.pending_workspaces?.map(ws =>
       <p key={ws.name}>{ws.name} · {tr("待重启")} · {ws.path}</p>)}
-    {open && computer && <AddWorkspace Dialog={ActionDialog} computer={computer} actions={{ ...folderActions,
+    {open && <WorkspaceSetup Dialog={ActionDialog} nodes={nodes} actions={{ ...folderActions,
+      register: async (node, change) => {
+        const result = await folderActions.register(node, change);
+        replace(nodes.map(n => n.name === node ? result.status : n));
+        return result;
+      },
       add: async (node, project, afterRestart) => {
         const result = await folderActions.add(node, project, afterRestart);
         replace(nodes.map(n => n.name === result.name ? result : n));

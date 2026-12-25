@@ -24,6 +24,7 @@ type ExecutorInit struct {
 	Local    bool
 	Config   Config
 	// These fields are deliberately absent from the public JSON representations.
+	PairBase string
 	Disabled [5]bool
 	Grants   []map[string]string
 }
@@ -32,7 +33,7 @@ func runtimes(c *Config) []*RuntimeConfig {
 	return []*RuntimeConfig{&c.Claude, &c.Codex, &c.Agy, &c.T3, &c.Trae}
 }
 func initialConfig(cfg Config, local bool) ExecutorInit {
-	p := ExecutorInit{Protocol: executionProtocol, Config: cfg, Local: local}
+	p := ExecutorInit{Protocol: executionProtocol, Config: cfg, Local: local, PairBase: cfg.pairBase}
 	for i, c := range runtimes(&cfg) {
 		p.Disabled[i] = c.disabled
 	}
@@ -129,6 +130,7 @@ func (w *executor) Init(p ExecutorInit, reply *ExecutorInfo) error {
 	return err
 }
 func (p ExecutorInit) config() Config {
+	p.Config.pairBase = p.PairBase
 	for i, c := range runtimes(&p.Config) {
 		c.disabled = p.Disabled[i]
 	}

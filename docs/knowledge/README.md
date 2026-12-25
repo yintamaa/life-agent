@@ -16,6 +16,8 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)、[TASK-180](../../tasks/context/TASK-180.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。浏览器显示所访问的 Hub 提供的页面。Windows 本机运行旧版 Hub 时，按 [Windows 指南](../windows.md#排查与更新)更新程序，再点名称切换。
 
+[在已连接的电脑上开项目](session-workspace.md#已接入的选择和授权)（[TASK-182](../../tasks/context/TASK-182.md)，2026-12-26 核对）。在[新建会话](../guide.md#新建会话选择工作区)选执行电脑，直接浏览、绑定或新建文件夹，选工具后发送。配对页的「本机接任务」只选择本机接收任务的工作台。
+
 [发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-25 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。已验证的同账号 Tailscale 个人设备在[手边确认一次](../pairing.md#首次免输码配对)，无需再到目标电脑批准。新版电脑工作台、Android 0.6.7 和 iOS 0.4.5 自动核实并保存。列表为空先检查线路、本机是否隐藏和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
 
 [Android 默认发布](../../AGENTS.md#实现任务的完成标准)（[TASK-146](../../tasks/context/TASK-146.md)，2026-12-24 核对）。手机检查更新读取 GitHub Releases。合并主线后由交付负责人按[发布步骤](../android.md#发布-android-安装包)推送版本标签，触发 [Android APK](../../.github/workflows/android-release.yml)，成功后 [Downloads](../../.github/workflows/downloads.yml) 刷新官网。排查版本滞后时依次核对正式附件、更新接口和下载页。
@@ -50,8 +52,8 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [project-workflow.md](project-workflow.md) | Claude Code 项目工作流的 12 条做法与小刺对照 | 从持续推进到团队复核、定时维护和研发交付，判断哪里仍需本人介入 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
-| [设备配对](../pairing.md) | [发现可加入的 Hub](../pairing.md#发现可加入的-hub)、Android 和 iOS 扫码、电脑接单来源、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
-| [选择工作台与节点授权](hub-selection.md) | 名称切换、手机多工作台与电脑接单来源，见 TASK-180 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
+| [设备配对](../pairing.md) | [发现可加入的 Hub](../pairing.md#发现可加入的-hub)、Android 和 iOS 扫码、电脑接收任务的工作台、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
+| [选择工作台与节点授权](hub-selection.md) | 名称切换、手机多工作台与电脑接收任务的工作台，见 TASK-180 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
 | [../ios.md](../ios.md) | iOS 原生配对、信任、工作台和平台边界 | 构建 iPhone 端、检查消息和系统权限时 |
 | [tech-stack.md](tech-stack.md) | 能力 package 边界与移植示例、后端语言、客户端形态与轻量约束 | 拆分能力、换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、[交互验收](../design-ui.md#交互验收)、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、操作流程或空状态时 |

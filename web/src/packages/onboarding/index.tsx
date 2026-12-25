@@ -120,7 +120,10 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
           <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>
           {agent.tools.includes("t3") && <p>{tr("T3 Code 仅检查了命令和会话参数。请在电脑上启动 T3 服务并确认模型可用。")}</p>}
         </> : <>
-          {paired ? <>
+          {nodes.value?.some(n => n.online && n.project_access === "ready") ? <>
+            <p>{tr("在新建会话里选电脑、添加工作区，再选择运行工具。")}</p>
+            <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>
+          </> : paired ? <>
             <p role="status">{agent.state === "offline" ? tr("运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。") :
               tr("已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。")}</p>
             <p>{tr("在电脑上添加工作区后，点「重新检查」即可，无需重新配对。")}</p>

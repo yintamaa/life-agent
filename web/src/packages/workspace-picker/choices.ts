@@ -1,7 +1,11 @@
 export type Project = { name: string; path: string; worktree: boolean };
+export type ProjectAccess = "ready" | "update" | "disabled" | "restricted" | "pair";
+export type Folder = { name: string; path: string; container?: boolean };
+export type FolderPage = Folder & { parent: string; folders: Folder[]; next?: string };
+export type ProjectChange = { action: "create" | "bind"; name: string; path: string; worktree: boolean };
 export type Access = "path" | "picker" | "restart";
 export type Computer = {
-  name: string; online: boolean; workspace_access?: Access;
+  name: string; online: boolean; workspace_access?: Access; project_access?: ProjectAccess;
   workspace_restart?: boolean; pending_workspaces?: readonly Project[];
   info?: { workspaces?: readonly Project[] | null };
 };
@@ -33,7 +37,18 @@ export function matchesSelection(choice: WorkspaceChoice | undefined, path: stri
 // computer must not turn an unresolved choice into a silent default.
 export function onlyWorkspace<T extends Computer>(nodes: readonly T[]) {
   const choices = workspaceChoices(nodes);
-  return choices.length === 1 && !choices[0].pending && nodes.every(n => n.online) ? choices[0] : undefined;
+  return choices.length === 1 && !choices[0].pending && nodes.length === 1 ? choices[0] : undefined;
+}
+
+// Keep the drive or volume syntax intact on shorter paths. The full path
+// stays searchable and is available in the folder details.
+export function compactPath(path: string) {
+  if (path.length <= 40) return path;
+  const separator = path.includes("\\") ? "\\" : "/";
+  const parts = path.split(separator);
+  const last = parts.pop()!;
+  const parent = parts.pop();
+  return "…" + separator + (parent && parent.length + last.length < 38 ? parent + separator : "") + last;
 }
 
 export function projectName(project: Project, current: readonly Project[]) {

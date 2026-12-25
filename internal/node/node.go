@@ -50,15 +50,18 @@ const (
 
 // Config for one node.
 type Config struct {
-	Name       string        `yaml:"name"`
-	DataDir    string        `yaml:"data_dir"`
-	Claude     RuntimeConfig `yaml:"claude_code"`
-	Codex      RuntimeConfig `yaml:"codex"`
-	T3         RuntimeConfig `yaml:"t3"`
-	Trae       RuntimeConfig `yaml:"traecli"`
-	Agy        RuntimeConfig `yaml:"agy"`
-	Workspaces []Workspace   `yaml:"workspaces"`
-	Approval   Policy        `yaml:"approval"`
+	Name           string         `yaml:"name"`
+	DataDir        string         `yaml:"data_dir"`
+	Claude         RuntimeConfig  `yaml:"claude_code"`
+	Codex          RuntimeConfig  `yaml:"codex"`
+	T3             RuntimeConfig  `yaml:"t3"`
+	Trae           RuntimeConfig  `yaml:"traecli"`
+	Agy            RuntimeConfig  `yaml:"agy"`
+	Workspaces     []Workspace    `yaml:"workspaces"`
+	ProjectFolders ProjectFolders `yaml:"project_folders,omitempty"`
+	// Set only by the trusted pairing host, never from a Hub frame.
+	pairBase string
+	Approval Policy `yaml:"approval"`
 	// MaxConcurrent caps how many background turns run at once on this machine; the
 	// rest wait here in order (the hub shows them as queued). 0 = no limit.
 	MaxConcurrent int `yaml:"max_concurrent"`
@@ -95,6 +98,7 @@ func (cfg *RuntimeConfig) UnmarshalYAML(unmarshal func(any) error) error {
 
 // Workspace is a directory agents may work in.
 type Workspace struct {
+	scope *workspace.Folders
 	added bool // confirmed in this Hub, not configured for other Hubs
 	// LocalTools pins CLI identities for this checkout on its own hub only.
 	LocalTools map[string]string `yaml:"local_tools,omitempty" json:"-"`
@@ -106,6 +110,8 @@ type Workspace struct {
 // Info is what the node advertises to the hub.
 type Info struct {
 	LocalWorkspaces bool `json:"local_workspaces,omitempty"`
+	ProjectFolders  bool `json:"project_folders,omitempty"`
+	ProjectDisabled bool `json:"project_disabled,omitempty"`
 
 	Name          string          `json:"name"`
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
@@ -294,7 +300,7 @@ func New(cfg Config, hub Hub, selfExe string) (*Node, error) {
 		}
 		cfg.Workspaces[i].Path = expandHome(ws.Path)
 	}
-	if client, ok := hub.(*Client); ok && client.local {
+	if client, ok := hub.(*Client); ok && (client.local || n.pairedProjects()) {
 		if err := n.loadWorkspaces(); err != nil {
 			return nil, err
 		}
@@ -364,7 +370,11 @@ func (n *Node) Info(ctx context.Context) Info {
 	for _, name := range names {
 		info.Runtimes = append(info.Runtimes, RuntimeInfo{Name: name, MainTurns: name == "t3" || name == "traecli"})
 	}
-	info.LocalWorkspaces = n.localWorkspaces.Load() != nil
+	if c, ok := n.hub.(*Client); ok && n.localWorkspaces.Load() != nil {
+		info.LocalWorkspaces = c.local
+		info.ProjectFolders = n.projectAccess()
+	}
+	info.ProjectDisabled = n.cfg.ProjectFolders.Disabled
 	var projects sessionproject.Resolver
 	for _, ws := range n.workspaces() {
 		info.Workspaces = append(info.Workspaces, WorkspaceInfo{

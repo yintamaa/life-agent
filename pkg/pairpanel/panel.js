@@ -39,14 +39,14 @@ export function newPersonalPeer(v, previous, target) {
 // Re-read after a failed switch. A lost reply alone cannot tell us who
 // receives tasks, and transport errors are not useful instructions.
 export function switchFailure(error, before, current, target) {
-  if (!current) return {zh:'暂时无法确认接单来源，请刷新查看。', en:'Unable to verify the task source. Refresh to check.'}
-  if (current.Active === target) return {zh:'接单来源已更改，请查看连接状态。', en:'The task source changed. Check the connection status.'}
-  if (current.Active !== before) return {zh:'接单来源已在其他页面更改，请重新选择。', en:'The task source changed elsewhere. Choose again.'}
+  if (!current) return {zh:'暂时无法确认本机连接的工作台，请刷新查看。', en:'Unable to verify the task source. Refresh to check.'}
+  if (current.Active === target) return {zh:'已更改给本机派任务的工作台，请查看连接状态。', en:'The task source changed. Check the connection status.'}
+  if (current.Active !== before) return {zh:'其他页面已切换本机连接的工作台，请重新选择。', en:'The task source changed elsewhere. Choose again.'}
   if (/审批|处理会话|处理请求|接管的会话/.test(error))
-    return {zh:'接单来源未变。请等待任务和审批结束，断开已接管的会话后再切换。', en:'No change. Finish tasks and approvals, and disconnect controlled sessions before switching.'}
+    return {zh:'本机任务来源未变。请等待任务和审批结束，断开已接管的会话后再切换。', en:'No change. Finish tasks and approvals, and disconnect controlled sessions before switching.'}
   if (/已撤销|未获准|重新配对|未保存此 Hub|身份不符/.test(error))
-    return {zh:'接单来源未变。请核对目标电脑，再通过「添加其他电脑」重新配对。', en:'No change. Check the target and pair again under Add a computer.'}
-  return {zh:'接单来源未变。请检查电脑和网络后再试。', en:'No change. Check both computers and the network, then try again.'}
+    return {zh:'本机任务来源未变。请核对目标电脑，再通过「添加其他电脑」重新配对。', en:'No change. Check the target and pair again under Add a computer.'}
+  return {zh:'本机任务来源未变。请检查电脑和网络后再试。', en:'No change. Check both computers and the network, then try again.'}
 }
 
 // The workbench supplies a shadow root and navigation. Standalone nodes use
@@ -463,10 +463,10 @@ export function mountPairPanel(root, routes) {
     }
     el('inviteTitle').textContent = !across ? ui('扫码或输入配对码', 'Scan or enter the pairing code') : ready ? ui('扫码或粘贴跨网邀请', 'Scan or paste the remote invitation')
       : interrupted ? ui('中继暂不可用，正在重连', 'Relay unavailable, reconnecting') : conflict ? ui('暂时无法生成邀请', 'Could not create an invitation') : ui('正在准备跨网邀请…', 'Preparing remote invitation…')
-    el('inviteHint').textContent = !across ? ui('用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「接单来源」输入 12 位码直连。', 'Scan in the Android or iOS app, or enter the 12 characters on your phone or under Task source on the other computer.')
+    el('inviteHint').textContent = !across ? ui('用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「本机接任务」输入 12 位码直连。', 'Scan in the Android or iOS app, or enter the 12 characters on your phone or under Receive tasks on the other computer.')
       : interrupted ? ui('先别扫码。连接恢复后会重新显示有效邀请，也可以取消后改用同一网络。', 'Wait for the invitation to reappear before scanning, or cancel and use the same network.')
       : !ready ? (conflict ? ui('可以换一个码，或取消后检查中继。', 'Try a new code, or cancel and check the relay.') : ui('请保持工作台开启，等待中继就绪。', 'Keep the workspace open until the relay is ready.'))
-      : ui('用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「接单来源」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。', 'Scan or paste in Moki for Android 0.5+ or iOS 0.3+. On another computer, paste under Task source. ') +
+      : ui('用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「本机接任务」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。', 'Scan or paste in Moki for Android 0.5+ or iOS 0.3+. On another computer, paste under Receive tasks. ') +
         (v.Managed ? ui('两端使用相同默认中继时，只需输入下方 9 位码。', 'On the same default relay, you only need the 9 digits below.') : ui('手输 9 位码时，还需填写 ' + v.Address + '。', 'To enter the 9 digits manually, also enter ' + v.Address + '.'))
     const qr = ready ? n.QR || '' : ''
     if (currentQR !== qr || legacyQR !== n.LegacyQR) {
@@ -661,7 +661,7 @@ export function mountPairPanel(root, routes) {
         ? (q.Mobile
           ? caption('同账号 Tailscale 手机。允许后可查看消息和会话、派发任务并审批，不含管理权限。只允许你刚发起的申请。', 'Phone on your Tailscale account. Can view messages and sessions, assign tasks and approve actions. No management access. Allow only requests you initiated.')
           : caption('同账号 Tailscale 电脑。允许后，对方可将这个节点连接到本工作台。只允许你刚发起的申请。', 'Computer on your Tailscale account. Allows its node to connect to this workspace. Allow only requests you initiated.'))
-        : caption('请在对方电脑的「设备配对」点「允许配对」，然后在这里保存。接单来源保持不变。', 'Allow pairing under Pair devices on the other computer, then save here. Your current Hub stays connected.')))
+        : caption('请在对方电脑的「设备配对」点「允许配对」，然后在这里保存。本机任务来源未变。', 'Allow pairing under Pair devices on the other computer, then save here. Your current Hub stays connected.')))
       if (hub) section.append(make('small', (q.Platform || 'Node') + ' · ' + q.Name + ' · ' + q.ID.slice(0,10)))
       const actions = make('div', '', 'actions')
       actions.append(button(hub ? caption('允许配对', 'Allow pairing') : caption('确认并保存', 'Confirm and save'),
@@ -827,8 +827,8 @@ export function mountPairPanel(root, routes) {
       const stop = current ? ui(`将停止为「${sourceName(current)}」接任务。\n`, `Stop receiving tasks from ${sourceName(current)}.\n`) : ''
       const local = p.ID === 'local'
       const question = local ? ui('切回本机接任务？', 'Receive tasks locally again?') :
-        ui(`切换到「${title}」？\n${target} 将能访问这台电脑已共享的工作区和会话。`,
-           `Switch to ${title}?\n${target} will have access to the workspaces and sessions shared on this computer.`)
+        ui(`切换到「${title}」？\n${target} 可使用本机已共享的会话、在开放目录中创建或选择项目，并启用项目工具。`,
+           `Switch to ${title}?\n${target} can use shared sessions, create or select projects in shared folders and enable project tools.`)
       const choose = button(local ? ui('切回本机', 'Switch back') : ui('切换', 'Switch'), () =>
         confirm(stop + question) && update({ Op:'switch', ID:p.ID }), 'go')
       choose.setAttribute('aria-label', local ? choose.textContent : choose.textContent + ' ' + title)
@@ -914,8 +914,8 @@ export function mountPairPanel(root, routes) {
     el('content').hidden = el('computer').hidden = false
     el('tabs').hidden = !v.Embedded
     el(hub ? 'host-tab' : 'node-tab').setAttribute('aria-current', 'page')
-    el('title').textContent = v.Embedded || hub ? ui('设备配对', 'Pair devices') : ui('接单来源', 'Task source')
-    if (standalone) document.title = (hub ? ui('设备配对', 'Pair devices') : ui('接单来源', 'Task source')) + ui(' · 小刺', ' · Moki')
+    el('title').textContent = v.Embedded || hub ? ui('设备配对', 'Pair devices') : ui('本机接任务', 'Receive tasks')
+    if (standalone) document.title = (hub ? ui('设备配对', 'Pair devices') : ui('本机接任务', 'Receive tasks')) + ui(' · 小刺', ' · Moki')
     el('name').textContent = v.Name
     el('identity').textContent = (hub ? 'Hub' : 'Node') + ui(' 标识 ', ' ID ') + v.ShortID
     el('status').textContent = hub ? ui('本机', 'This computer') : statusLabel(v.Status)
@@ -975,7 +975,7 @@ export function mountPairPanel(root, routes) {
     list.replaceChildren()
     if (!peers.length) {
       const empty = make('div', '', 'empty')
-      empty.append(icon('devices'), make('span', hub ? ui('还没有配对的设备。完成配对后，可以在这里管理权限。', 'No devices paired yet. Manage permissions here after pairing.') : ui('还没有接单来源，请添加电脑。', 'Add a computer to receive tasks.')))
+      empty.append(icon('devices'), make('span', hub ? ui('还没有配对的设备。完成配对后，可以在这里管理权限。', 'No devices paired yet. Manage permissions here after pairing.') : ui('还未连接工作台，请添加电脑。', 'Add a computer to receive tasks.')))
       list.append(empty)
     }
     for (const p of peers) {
@@ -1028,12 +1028,12 @@ export function mountPairPanel(root, routes) {
     }
     notice({
       display:message('已更新公开名称。', 'Public name updated.'),
-      switch:a.ID === 'off' ? message('已断开。', 'Disconnected.') : message('已切换接单来源。', 'Task source changed.'),
+      switch:a.ID === 'off' ? message('已断开。', 'Disconnected.') : message('已切换本机接收任务的工作台。', 'Task source changed.'),
       personal:savedPersonal ? message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.')
         : v.Requests?.some(q => q.Personal && q.Address === a.Target)
           ? message('这次连接需要在目标电脑允许配对。', 'This connection requires approval on the other computer.')
-          : message('尚未确认保存，请刷新接单来源核对。', 'Refresh task sources to check whether pairing succeeded.'),
-      'personal-legacy':message('两台电脑已核对并保存配对，接单来源不变。', 'Both computers verified and paired. Your current Hub stays connected.'),
+          : message('尚未确认保存，请刷新工作台列表核对。', 'Refresh task sources to check whether pairing succeeded.'),
+      'personal-legacy':message('两台电脑已核对并保存配对，本机任务来源未变。', 'Both computers verified and paired. Your current Hub stays connected.'),
       'approve-personal':message('已允许这台设备配对。', 'Pairing approved.'),
       'confirm-personal':message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.'),
 

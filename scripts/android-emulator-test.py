@@ -248,6 +248,38 @@ def check_phone_actions():
     print("Phone actions", centers, flush=True)
 
 
+def verify_remote_project():
+    """Drive the second Hub's real paired node. Only the T3 CLI is a fixture."""
+    find("新建会话", tap=True, clickable=True)
+    find("节点 / 工作区，选择工作区", tap=True, match="contains")
+    find("执行电脑 · studio", tap=True, match="contains")
+    find("没有可选的工作区")
+    find("添加工作区", tap=True)
+    find("Shared", tap=True, match="contains")
+    find("existing", tap=True, match="contains")
+    find("使用此文件夹", tap=True)
+    find("节点 / 工作区，studio / existing", tap=True, match="contains")
+    find("添加工作区", tap=True)
+    find("新建项目", tap=True)
+    find("项目名称", match="contains")
+    shell("input", "text", "android182")
+    find("创建并选用", tap=True, clickable=True)
+    find("节点 / 工作区，studio / android182", match="contains")
+    find("运行工具，选择工具", tap=True, match="contains")
+    find("T3 Code / 在此项目启用", tap=True, match="contains")
+    find("运行工具，T3 Code", match="contains")
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "hello182")
+    find("发送", tap=True, clickable=True)
+    find("ok")
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "again182")
+    find("发送", tap=True, clickable=True)
+    find("continued")
+    find("返回", tap=True)
+    print("Paired project browser, bind, create, tool selection and follow-up passed", flush=True)
+
+
 def verify_workspaces(draft):
     """Use only UI for pairing and switching, and a disposable second Hub."""
     find("更多页面", tap=True)
@@ -260,6 +292,7 @@ def verify_workspaces(draft):
     shell("input", "keyevent", "KEYCODE_ENTER")
     find("切换工作台，当前为书房电脑", match="contains")
     find("新建会话", clickable=True)
+    verify_remote_project()
     find("切换工作台，当前为书房电脑", tap=True, match="contains")
     find("书房电脑 · 当前")
     find("测试工作台", tap=True)

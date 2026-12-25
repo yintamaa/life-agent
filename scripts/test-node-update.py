@@ -137,10 +137,11 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         assert (result.returncode != 0) == reject, (op, result.stderr)
         return json.loads(result.stdout) if result.stdout else {}
 
-    def api(path, body=None):
-        request = urllib.request.Request(url + "/api/" + path,
+    def api(path, body=None, *, origin=None):
+        origin = origin or url
+        request = urllib.request.Request(origin + "/api/" + path,
                 json.dumps(body).encode() if body is not None else None,
-                headers={"X-Lifeagent-Admin": "1", "Origin": url,
+                headers={"X-Lifeagent-Admin": "1", "Origin": origin,
                          "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"})
         with opener.open(request, timeout=15) as response:
             raw = response.read()
@@ -177,6 +178,47 @@ workspaces: [{{name: repo, path: {json.dumps(str(repo))}}}]
         assert not node["control"] and not node["history"]
         api("nodes/workspaces", dict(node="desktop", action="add", name="added", path=str(added), worktree=False))
         assert workspaces("desktop") == {"repo", "added"}
+        # A private worker uses JSON RPC, unlike in-process pairs. Exercise
+        # a real attachment with no projects and check that a cold Hub and a
+        # fresh worker preserve both project visibility and the local boundary.
+        peer_config = root / "peer.yaml"
+        peer_data = root / "peer-data"
+        peer_data.mkdir()
+        save(peer_data / "hub-pairing.json", json.dumps(dict(
+            Seed=base64.b64encode(os.urandom(32)).decode(), Peers={}, LANHost="192.0.2.1")))
+        save(peer_config, "listen: 127.0.0.1:0\ndata_dir: peer-data\npush: {disabled: true}\n"
+             "node:\n  enabled: true\n  name: studio\n  outside: {disabled: true}\n")
+        start("-config", peer_config)
+        wait("peer startup", lambda: (peer_data / ".hub-update/control").is_file())
+        peer_url = "http://" + command("status", "-config", peer_config)["address"]
+
+        def peer(action):
+            return api("this-node", action, origin=peer_url)
+
+        invitation = api("pairing", dict(Op="rotate"))["Code"]
+        ask = peer(dict(Op="pair", Address=url, Code=invitation))["Requests"][0]
+        received = api("pairing")["Requests"][0]
+        api("pairing", dict(Op="approve", ID=received["Key"], Code=ask["Verify"]))
+        known = peer(dict(Op="confirm", ID=ask["Key"], Code=received["Verify"]))
+        target = next(p["ID"] for p in known["Peers"] if p["ID"] != "local")
+        peer(dict(Op="switch", ID=target))
+        wait("paired worker with no projects", lambda: any(
+            row["name"] == "studio" and row["online"] and not row.get("local")
+            and row.get("project_access") == "ready" for row in api("nodes")))
+        folders = api("nodes/projects", dict(node="studio", action="browse"))["folders"]
+        assert len(folders) == 1 and folders[0]["container"]
+        choice = dict(node="studio", action="create", name="first", path=folders[0]["path"])
+        for _ in range(2):
+            result = api("nodes/projects", choice)
+            assert not result.get("workspace_access") and len(result["info"]["workspaces"]) == 1
+        assert (Path(choice["path"]) / "first").is_dir()
+        assert workspaces("desktop") == {"repo", "added"}
+        peer(dict(Op="switch", ID="local"))
+        wait("return to local worker", lambda: any(row["name"] == "studio" and row["online"]
+             and not row["info"]["workspaces"] for row in api("nodes", origin=peer_url)))
+        peer(dict(Op="switch", ID=target))
+        wait("restore paired project", lambda: workspaces("studio") == {"first"})
+        print("PASS: paired worker selection, creation, retry and scope across Hub switches")
         one = submit()
         pending = approval(one)
         two = submit(workspace="added")

@@ -58,6 +58,9 @@ func TestLiveConfigAndWire(t *testing.T) {
 		func(c *Config) { c.T3.disabled = false },
 		func(c *Config) { c.DataDir = "elsewhere" },
 		func(c *Config) { c.Workspaces = nil },
+		func(c *Config) { c.ProjectFolders.Disabled = true },
+		func(c *Config) { c.ProjectFolders.Roots = []string{"/elsewhere"} },
+		func(c *Config) { c.pairBase = "elsewhere" },
 	} {
 		candidate := after
 		change(&candidate)
@@ -79,6 +82,21 @@ func TestLiveConfigAndWire(t *testing.T) {
 	cfg := req.config()
 	if !reflect.DeepEqual(cfg, after) {
 		t.Fatalf("altered config, disabled tools or project grants: %+v", cfg)
+	}
+	after.ProjectFolders.Roots = []string{"/example"}
+	paired := after.ForPairedHub("second")
+	raw, err = json.Marshal(initialConfig(paired, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remote ExecutorInit
+	if err := json.Unmarshal(raw, &remote); err != nil {
+		t.Fatal(err)
+	}
+	if remote.Local || remote.PairBase == "" || remote.Config.pairBase != "" ||
+		remote.config().Workspaces[0].LocalTools != nil || !reflect.DeepEqual(remote.config(), paired) ||
+		after.Workspaces[0].LocalTools["codex"] != "project" {
+		t.Fatal("paired worker lost project scope or inherited local pins")
 	}
 }
 

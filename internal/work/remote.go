@@ -68,7 +68,7 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 		}
 	}
 	ctx := context.Background()
-	link := &remoteLink{local: local, name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}
+	link := &remoteLink{local: local, paired: !local && expected != "", name: hello.Node, info: *hello.Info, conn: conn, pending: map[string]chan node.Frame{}, recovery: hello.Recovery}
 	old, err := m.openRemote(ctx, link, hello)
 	if err != nil {
 		_ = conn.close(1011, "handshake failed")
@@ -136,6 +136,7 @@ func (m *Manager) serveNode(expected string, local bool, w http.ResponseWriter, 
 				if m.nodes[link.name] == link {
 					link.mu.Lock()
 					link.info = *f.Info
+					link.infoRevision++
 					link.mu.Unlock()
 					m.clearQuotaLocked(link.name)
 				}
@@ -311,16 +312,18 @@ func (c *rconn) close(code int, reason string) error {
 
 // remoteLink drives a node over its WebSocket.
 type remoteLink struct {
-	local       bool
-	changeMu    sync.Mutex
-	recovery    bool
-	cursor      string
-	acked       int64
-	pendingSync map[string]bool
-	name        string
-	info        node.Info
-	conn        *rconn
-	seq         atomic.Int64
+	local        bool
+	paired       bool
+	changeMu     sync.Mutex
+	recovery     bool
+	cursor       string
+	acked        int64
+	pendingSync  map[string]bool
+	name         string
+	info         node.Info
+	infoRevision uint64
+	conn         *rconn
+	seq          atomic.Int64
 
 	mu      sync.Mutex
 	pending map[string]chan node.Frame

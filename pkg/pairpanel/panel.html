@@ -31,7 +31,7 @@
   </div>
   <nav id="tabs" hidden aria-label="配对方式" data-en-aria-label="Pairing method">
     <a id="host-tab" href="?" data-en="Add a device"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#devices"/></svg>连接新设备</a>
-    <a id="node-tab" href="?node=1" title="选择这台电脑为谁接任务" data-en-title="Choose where this computer receives tasks" data-en="Task source"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>接单来源</a>
+    <a id="node-tab" href="?node=1" title="选择这台电脑为谁接任务" data-en-title="Choose where this computer receives tasks" data-en="Receive tasks"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#switch"/></svg>本机接任务</a>
   </nav>
   <div id="offline" role="alert" hidden><span></span><button id="retry" data-en="Retry">重试</button></div>
   <div id="notice" role="status" tabindex="-1"></div>
@@ -138,7 +138,7 @@
       <div id="invite" hidden>
         <img id="qr" alt="Hub 配对二维码" data-en-alt="Hub pairing QR code">
         <div><h2 id="inviteTitle">扫码或输入配对码</h2>
-          <p id="inviteHint">用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「接单来源」输入 12 位码直连。</p>
+          <p id="inviteHint">用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「本机接任务」输入 12 位码直连。</p>
           <div class="phrase"><strong id="phrase"></strong><button id="copyCode" data-en-title="Copy code" data-en-aria-label="Copy code" aria-label="复制配对码" title="复制配对码"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
           <small id="expires"></small>
           <textarea id="rawInvite" hidden readonly aria-label="完整跨网邀请" data-en-aria-label="Full remote invitation" rows="3" spellcheck="false" autocomplete="off"></textarea>
@@ -161,7 +161,7 @@
     </section>
     <section id="peers">
       <div class="row"><h2 id="heading"></h2><small id="count"></small></div>
-      <p id="sourceHint" hidden data-en="Switching only changes where this computer receives tasks. This page stays in the current workspace.">只更改这台电脑的接单来源，当前网页仍显示原工作台。</p>
+      <p id="sourceHint" hidden data-en="Choose which workspace sends tasks to this computer. To run a session on a different computer, choose it under New chat → Workspace.">在这里选择哪个工作台能给本机派任务。要用其他电脑执行，请到「新建会话 → 工作区」选择电脑。</p>
       <div id="list"></div>
     </section>
     <div class="options" id="hub" hidden>

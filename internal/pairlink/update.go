@@ -3,7 +3,6 @@ package pairlink
 import (
 	"context"
 	"errors"
-	"path/filepath"
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/pkg/nodeupdate"
@@ -29,7 +28,7 @@ func (n *Node) ApplyExecutor(image *nodeupdate.Image, next node.Config) error {
 			effective.Outside.Disabled = true
 		}
 		if id != "legacy" {
-			effective.DataDir = filepath.Join(effective.DataDir, "hubs", id)
+			effective = effective.ForPairedHub(id)
 		}
 	}
 	if err := n.running.fleet.Apply(image, effective); err != nil {

@@ -16,6 +16,8 @@ export type ToolTarget = {
   node: string;
   workspace: string;
   local?: boolean;
+  choose_tool?: boolean;
+  project_tools?: boolean;
   runtimes?: Runtime[] | null;
   tools?: Tool[] | null;
 };
@@ -43,9 +45,10 @@ export function runtimeRows(target: ToolTarget, allowed?: string[]) {
       tool?.state ?? "detected";
     const detail = {
       failed: "检测失败", ready: granted ? "本项目已启用" : "已启用", unsupported: "当前入口不可用",
-      detected: !workspace ? "已发现" : !target.local ? "请在电脑启用" : key ? "可启用" : "请检查项目目录",
+      detected: !workspace ? "已发现" : !(target.local || target.choose_tool) ? "请在电脑启用" : key ? "可启用" : "请检查项目目录",
       missing: "未找到命令", wrong_cli: "命令不匹配", disabled: "配置已关闭",
     }[state];
-    return { name, state, detail, available, granted, key, version: runtime?.version, error: runtime?.error };
+    const selectable = !!target.choose_tool && !!workspace && !!key && state === "detected";
+    return { name, state, detail, available, selectable, granted, key, version: runtime?.version, error: runtime?.error };
   });
 }

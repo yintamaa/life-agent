@@ -20,7 +20,8 @@ import (
 func (s *Server) registerWork(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/nodes", s.nodes)
 	mux.HandleFunc("POST /api/nodes/workspaces", workbenchManagement(s.changeWorkspace))
-	mux.HandleFunc("POST /api/nodes/tools", workbenchManagement(s.changeTool))
+	mux.HandleFunc("POST /api/nodes/projects", projectPost(s.projects))
+	mux.HandleFunc("POST /api/nodes/tools", projectPost(s.changeTool))
 	mux.HandleFunc("GET /api/usage/quota", s.usageQuota)
 	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -134,11 +135,7 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := s.Work.Nodes(r.Context())
 	for index := range out {
-		out[index].Local = out[index].Local && canManageTools(r)
-		out[index].WorkspaceAccess = s.workspaceAccess(r, &out[index])
-		if info := out[index].Info; info != nil {
-			info.LocalWorkspaces = false // private protocol capability, never a browser grant
-		}
+		out[index] = s.browserNode(r, out[index])
 	}
 	if out == nil {
 		out = []work.NodeStatus{}
@@ -150,10 +147,6 @@ func (s *Server) changeTool(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	if !canManageTools(r) || !phoneManager(r) && (r.Header.Get("Origin") == "" || r.Header.Get("Sec-Fetch-Site") != "same-origin") {
-		writeErr(w, 403, "请在执行电脑上管理工具，或先为这台手机开启管理权限")
-		return
-	}
 	var request struct{ Node, Workspace, Runtime, Action, Key string }
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -161,13 +154,21 @@ func (s *Server) changeTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "运行工具请求无效")
 		return
 	}
-	info, err := s.Work.ChangeTool(r.Context(), request.Node, request.Workspace, request.Runtime, request.Action, request.Key)
+	change := s.Work.ChangeTool
+	if !canManageTools(r) {
+		change = s.Work.ChooseTool
+	}
+	info, err := change(r.Context(), request.Node, request.Workspace, request.Runtime, request.Action, request.Key)
+	if errors.Is(err, work.ErrProjectSelection) {
+		writeErr(w, 403, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, 409, err.Error())
 		return
 	}
 	s.Notify("nodes")
-	info.LocalWorkspaces = false
+	info.LocalWorkspaces, info.ProjectFolders, info.ProjectDisabled = false, false, false
 	writeJSON(w, info)
 }
 

@@ -85,9 +85,10 @@ type Client struct {
 	local  bool
 	// Tunnel is set before Run for paired links. The returned connection is
 	// already encrypted and peer-authenticated. Never send a legacy token on it.
-	Tunnel  func(context.Context) (net.Conn, error)
-	gate    sync.RWMutex
-	retired bool
+	Tunnel    func(context.Context) (net.Conn, error)
+	gate      sync.RWMutex
+	retired   bool
+	projectMu sync.Mutex // order changes and the snapshots they publish, even across reconnects
 
 	hubURL, token string
 	outboxID      string
@@ -137,6 +138,12 @@ func NewClient(hubURL, token string, n *Node, dataDir string) (*Client, error) {
 	}
 	c := &Client{outboxID: stream, hubURL: wsURL(hubURL), token: token, node: n, db: db, kick: make(chan struct{}, 1), reconnect: make(chan struct{}, 1)}
 	n.SetHub(c)
+	if n.pairedProjects() {
+		if err := n.loadWorkspaces(); err != nil {
+			c.Close()
+			return nil, err
+		}
+	}
 	return c, nil
 }
 
@@ -476,10 +483,18 @@ func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
 	if c.retired {
 		return nil, errors.New("节点正在切换 Hub")
 	}
+	if changesProjects(f.Method) {
+		c.projectMu.Lock()
+		defer c.projectMu.Unlock()
+	}
 	if c.fleet != nil {
 		return c.fleet.dispatch(f)
 	}
-	return c.dispatch(ctx, f, nil)
+	result, err := c.dispatch(ctx, f, nil)
+	if info, ok := result.(Info); ok && err == nil && changesProjects(f.Method) {
+		c.publishInfo(info)
+	}
+	return result, err
 }
 
 func (c *Client) dispatch(ctx context.Context, f Frame, slot *sharedSlot) (any, error) {
@@ -523,6 +538,8 @@ func (c *Client) dispatch(ctx context.Context, f Frame, slot *sharedSlot) (any, 
 			return c.readLocalQuota(ctx, runtime), nil
 		}
 		return c.node.Quota(ctx, runtime), nil
+	case "project_browse", "project_bind", "project_create", "project_tool", "project_models":
+		return c.handleProject(ctx, f)
 	case "model_catalog":
 		var runtime string
 		if err := json.Unmarshal(f.Params, &runtime); err != nil {

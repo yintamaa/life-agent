@@ -74,6 +74,8 @@ export interface NodeInfo {
 }
 
 export interface NodeStatus {
+  project_access?: import("./packages/workspace-picker/choices").ProjectAccess;
+  project_tools?: boolean;
   workspace_access?: import("./packages/workspace-picker/choices").Access;
   workspace_restart?: boolean;
   pending_workspaces?: import("./packages/workspace-picker/choices").Project[];

@@ -14,7 +14,7 @@ $expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
 
 3. 在 PowerShell 用 `Get-Volume | Format-Table DriveLetter, FileSystemLabel, FileSystem, SizeRemaining` 核对实际可用卷。优先在已授权的外置 NTFS 卷选本人专用的可写目录，确认能创建文件。右键 moki-windows-x64.zip →「全部解压」。不要在压缩包、共享目录或网络盘里启动。程序、配置、数据库和独立工作树默认在解压目录内。缺盘时请先重新挂载，确认盘符和原数据目录。
 4. 双击 Start.cmd，保留命令窗口。首次运行会创建 config.yaml，以后沿用。浏览器未自动打开时，在本机访问 http://127.0.0.1:7788/#/today 。端口改过时看 listening 行的地址。
-5. 在「设置 → AI 工具与项目 → 添加工作区」点「选择文件夹…」，也可粘贴本机完整路径。「独立副本」需要 [Git for Windows](https://git-scm.com/downloads/win) 和已有提交的仓库根目录。「原目录」会直接修改所选文件夹。
+5. 在「新建会话 → 选择工作区」选一台在线电脑，点「添加工作区」。选已有文件夹或点「新建项目」。用本机地址打开时还可点「另选本机文件夹 → 选择文件夹…」，或粘贴本机完整路径。「独立副本」需要 [Git for Windows](https://git-scm.com/downloads/win) 和已有提交的仓库根目录。「原目录」会直接修改所选文件夹。
 6. 在同一个 Windows 用户下安装并登录所需的[命令行工具](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/knowledge/public-dependencies.md#按功能选装)。回到工作台点「重新检查」，核对项目路径后启用。进入「新建会话」，选项目和工具，试着问“怎样运行这个项目？请只读说明”，看到回复后再追问。需要新 PATH 时，先等任务结束再重新打开 Start.cmd。
 7. 连接手机时在电脑点「设备配对」，按两端提示扫码或输入配对码并确认。工作台默认只监听本机，跨设备连接走单独的配对通道。小刺不会代改防火墙或开放公网。发现失败时核对网络、可见性、系统网络权限，参见[配对与恢复](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/pairing.md)。
 8. 退出前确认任务、待发、配对和审批均已结束，在命令窗口按 Ctrl+C。下次仍双击原目录的 Start.cmd。用过的文件夹包含历史和配对信息，请勿分享。
@@ -22,7 +22,7 @@ $expected = (Get-Content .\moki-windows-x64.zip.sha256 -First 1).Split(' ')[0]
 ## 常用操作
 
 - **看另一个工作台**。点左上角的工作台名称，选择目标。第一次点「添加工作台」，填写可访问的 HTTPS 网址或本机网址。浏览器只在当前站点保存名称和网址。目标在新标签页打开，按目标工作台的要求登录。关掉新标签页即可回到原来的草稿。
-- **让这台电脑接另一台电脑的任务**。在原工作台打开「设备配对 → 接单来源」，选择已保存的电脑，核对共享范围后确认。列表里没有时，展开「添加其他电脑」配对。只打开别的工作台或添加配对都不会改变接单来源。
+- **让这台电脑接另一台电脑的任务**。在原工作台打开「设备配对 → 本机接任务」，选择已保存的电脑，核对共享范围后确认。列表里没有时，展开「添加其他电脑」配对。只打开别的工作台或添加配对都不会改变本机接收任务的工作台。
 - 在工作台按 `Ctrl+K` 搜索会话和消息。输入时 `Shift+Enter` 换行，已有任务在运行时 `Ctrl+Enter` 把内容排到下一轮。
 - 想在 PowerShell 直接运行 `agy` 时默认连接原终端，可在小刺安装目录运行 `.\bin\lifeagent.exe agy-shell --help`。核对自己的配置文件和授权范围，见[终端设置](https://github.com/yintamaa/moki-xiaoci/blob/main/docs/guide.md#终端直接运行-agy)。
 - 在「设置 → 使用帮助 → 查看历史对话」展开 Windows · PowerShell，可查看 T3 和 TRAE 的只读命令。请在保存数据的电脑上运行，把示例路径改成自己的项目或离线副本目录。

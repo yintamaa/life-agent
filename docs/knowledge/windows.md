@@ -8,7 +8,7 @@
 
 保留同一份 Web 和 Hub 协议。让应用决定「谁有权操作、何时切换、失败后怎么恢复」，由小型 Go 包负责本机操作。只在一个调用点出现的 Windows 特有逻辑，例如把监听套接字交给新 Hub，留在负责该功能的包中。以后扩展平台时，先为下表接口增加对应系统的实现和原生测试。
 
-2026-12-26 核对 [TASK-180](../../tasks/context/TASK-180.md)。Windows 用 [Start.cmd](../../scripts/windows/Start.cmd) 启动本机程序，在默认浏览器打开[同一份工作台](../../web/embed.go)。浏览器访问另一台已更新的 Hub 时，刷新就能使用它提供的名称菜单。Windows 自己运行旧版 Hub 时，页面随程序打包，需要[更新本地程序](../windows.md#排查与更新)才有新入口。只改接单来源时，在本机工作台单独确认。区分这两个动作见[使用说明](../windows.md#常用操作)。
+2026-12-26 核对 [TASK-180](../../tasks/context/TASK-180.md)。Windows 用 [Start.cmd](../../scripts/windows/Start.cmd) 启动本机程序，在默认浏览器打开[同一份工作台](../../web/embed.go)。浏览器访问另一台已更新的 Hub 时，刷新就能使用它提供的名称菜单。Windows 自己运行旧版 Hub 时，页面随程序打包，需要[更新本地程序](../windows.md#排查与更新)才有新入口。只改本机接收任务的工作台时，在本机工作台单独确认。区分这两个动作见[使用说明](../windows.md#常用操作)。
 
 在 2a996d88 上固定 amd64、关闭 cgo，分别对 darwin、linux、windows 执行 `go list -f '{{.ImportPath}} {{join .Imports " "}}' ./pkg/...`。三个系统的 30 个能力包都有相同的 6 条仓内直接依赖。agent、firststart、meegle、traediag 引用 toolcmd，hubupdate 和 nodeupdate 引用 localproc。没有包反向引用 internal、cmd 或 web。这个核对能说明依赖方向。每个平台的权限、窗口控制和安装体验仍要分别验证。
 

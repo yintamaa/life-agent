@@ -67,7 +67,7 @@ func (n *Node) grant(workspace Workspace, name, path string) firststart.Grant {
 func (n *Node) discover(ctx context.Context, info *Info) {
 	pending := make(map[string]scopedRuntime)
 	c, remote := n.hub.(*Client)
-	remote = remote && !c.local
+	remote = remote && !c.local && !n.pairedProjects()
 	for _, tool := range firststart.Tools() {
 		name := tool.Runtime
 		if _, configured := n.runtimes[name]; configured {
@@ -188,7 +188,7 @@ func (n *Node) ProjectModels(ctx context.Context, name, workspace string) (Model
 func (n *Node) ChangeTool(ctx context.Context, workspace, name, action, key string) (Info, error) {
 	n.toolMu.Lock()
 	defer n.toolMu.Unlock()
-	if c, remote := n.hub.(*Client); remote && !c.local {
+	if c, remote := n.hub.(*Client); remote && !c.local && !n.pairedProjects() {
 		return Info{}, errors.New("远程节点的运行工具由执行电脑配置")
 	}
 	project, ok := n.workspace(workspace)
@@ -200,6 +200,9 @@ func (n *Node) ChangeTool(ctx context.Context, workspace, name, action, key stri
 	}
 	cfg := n.runtimeConfig(name)
 	if action != "refresh" {
+		if err := project.checkAdded(ctx); err != nil {
+			return Info{}, err
+		}
 		if cfg.disabled || cfg.Enabled || (action != "enable" && action != "disable") {
 			return Info{}, errors.New("该工具由电脑配置管理，未更改")
 		}

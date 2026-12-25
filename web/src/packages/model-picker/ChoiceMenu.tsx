@@ -3,12 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import "./picker.css";
 
-export type Choice = { value: string; label: string; detail?: string; description?: string; disabled?: boolean };
+export type Choice = { value: string; label: string; detail?: string; description?: string; title?: string; disabled?: boolean };
 
 type Props = {
   label: string;
   className?: string;
   emptyLabel?: string;
+  beforeList?: (clearSearch: () => void) => ReactNode;
   footer?: (close: () => void) => ReactNode;
   value: string;
   choices: Choice[];
@@ -33,7 +34,7 @@ export function filterChoices(choices: Choice[], query: string) {
   const words = query.trim().toLowerCase().split(/\s+/);
   if (!words[0]) return choices;
   return choices.filter(choice => {
-    const text = (choice.value ? [choice.label, choice.detail, choice.description, choice.value].join(" ") : choice.label).toLowerCase();
+    const text = (choice.value ? [choice.label, choice.detail, choice.description, choice.title, choice.value].join(" ") : choice.label).toLowerCase();
     return words.every(word => text.includes(word));
   });
 }
@@ -75,7 +76,7 @@ export function ChoiceMenu(props: Props) {
   </>;
 }
 
-function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action, footer, emptyLabel, className, optionIcon, align }: Props & {
+function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, custom, disabled, searchLabel, link, action, beforeList, footer, emptyLabel, className, optionIcon, align }: Props & {
   id: string; anchor: HTMLButtonElement; dismiss: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -137,7 +138,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
   }
   function navigate(event: KeyboardEvent) {
     event.stopPropagation();
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.target instanceof HTMLSelectElement) return;
     if (event.key === "Escape") {
       event.preventDefault();
       dismiss();
@@ -168,6 +169,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dismiss();
     }}>
     <header>{label}<button type="button" aria-label={tr("关闭{0}", label)} onClick={dismiss}><X size={16}/></button></header>
+    {beforeList?.(() => { setQuery(""); ref.current!.querySelector('[role="listbox"]')!.scrollTop = 0; })}
     {searchLabel && <div className="model-search">
       <Search size={15} aria-hidden/>
       <input ref={search} type="search" aria-label={searchLabel} placeholder={searchLabel} value={query}
@@ -177,7 +179,7 @@ function ChoiceDialog({ id, anchor, dismiss, label, choices, value, onChange, cu
     <div role="listbox" aria-label={label}>
       {rows.map((row, index) => <button type="button" role="option" key={row.value} tabIndex={index === start ? 0 : -1}
         aria-label={row.detail ? `${row.label} / ${row.detail}` : row.label}
-        aria-description={row.description} aria-selected={row.value === value} disabled={row.disabled} onClick={() => choose(row)}>
+        title={row.title} aria-description={row.description} aria-selected={row.value === value} disabled={row.disabled} onClick={() => choose(row)}>
         {optionIcon}
         <span>{row.label}{row.detail && <small>{row.detail}</small>}{row.description && <small>{row.description}</small>}</span>
         {row.value === value && <Check size={16} strokeWidth={2.4} aria-hidden/>}

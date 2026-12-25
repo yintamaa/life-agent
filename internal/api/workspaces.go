@@ -13,8 +13,8 @@ import (
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
-// Managing a paired device or enabling a tool on an existing project does not
-// grant access to other folders. Only the Hub computer can add one locally.
+// The native picker and unrestricted local path entry are never forwarded.
+// Other clients use the scoped project browser.
 func (s *Server) workspaceAccess(r *http.Request, status *work.NodeStatus) string {
 	if !status.Local || !status.Online || status.Info == nil || isPhone(r) ||
 		UserFrom(r.Context()) != "local" || !directLocalRequest(r) {
@@ -121,11 +121,10 @@ func (s *Server) changeWorkspace(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 409, err.Error())
 				return
 			}
-			info.LocalWorkspaces = false
 			target.Info = &info
 			s.Notify("nodes")
 		}
-		writeJSON(w, target)
+		writeJSON(w, s.browserNode(r, target))
 	default:
 		writeErr(w, 400, "工作区请求无效")
 	}

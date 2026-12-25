@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -118,7 +119,7 @@ func TestPhoneSimulator(t *testing.T) {
 		app.Feed = push.NewFeed()
 	}
 	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
-	h, err := NewHub(t.Context(), dir, "测试工作台", nil)
+	h, err := NewHub(t.Context(), dir, "测试工作台", app.Work.ServePairedNode)
 	must(t, err)
 	// Both machines have the same hostname. The public label should
 	// match in the native picker and the workbench.
@@ -126,6 +127,16 @@ func TestPhoneSimulator(t *testing.T) {
 		h.Lock()
 		h.data.Display = "书房电脑"
 		h.Unlock()
+		studio, _, _ := projectFixture(t, h)
+		defer studio.Close()
+		until(t, func() bool {
+			for _, target := range app.Work.Nodes(ctx) {
+				if target.Name == "studio" && target.ProjectAccess == "ready" {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	app.WorkspaceName = h.WorkspaceName
 	phone := app.PhoneHandler()
@@ -173,7 +184,20 @@ func TestPhoneSimulator(t *testing.T) {
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	var opened atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
-		// Only the disposable live fixture can stop. There is no executor.
+		// Only the second isolated Hub has a manager phone and a paired
+		// temporary project node. Never grant the general management API.
+		if manager && offline != "" {
+			if r.Method == http.MethodGet && r.URL.Path == "/api/nodes" ||
+				r.Method == http.MethodPost && (r.URL.Path == "/api/nodes/projects" || r.URL.Path == "/api/nodes/tools" ||
+					r.URL.Path == "/api/tasks" || strings.HasPrefix(r.URL.Path, "/api/tasks/") && strings.HasSuffix(r.URL.Path, "/input")) {
+				phone(true, w, r)
+				return
+			}
+			if r.Method == http.MethodGet {
+				manager = false
+			}
+		}
+		// Only the disposable live fixture can stop.
 		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/live/cancel" {
 			attempt := stops.Add(1)
 			fmt.Println("Simulator stop request", attempt)
@@ -384,7 +408,7 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 			h.Unlock()
 			if pending.Mobile && pending.Key != "" {
-				must(t, h.act(Action{Op: "approve", ID: pending.Key, Code: pending.Verify}))
+				must(t, h.act(Action{Op: "approve", ID: pending.Key, Code: pending.Verify, Manage: offline != ""}))
 				fmt.Println("Simulator test device paired")
 			}
 		case <-ctx.Done():

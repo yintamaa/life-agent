@@ -70,16 +70,10 @@ func (l *remoteLink) AddWorkspace(ctx context.Context, p workspace.Project) (nod
 }
 
 func (l *remoteLink) changeInfo(ctx context.Context, method string, params node.LocalRequest) (node.Info, error) {
-	l.changeMu.Lock()
-	defer l.changeMu.Unlock()
-	var info node.Info
-	err := l.localCall(ctx, method, params, &info)
-	if err == nil {
-		l.mu.Lock()
-		l.info = info
-		l.mu.Unlock()
+	if !l.local {
+		return node.Info{}, errors.New("仅本机节点可用")
 	}
-	return info, err
+	return l.changeInventory(ctx, method, params, false)
 }
 
 func (l *remoteLink) ProjectModels(ctx context.Context, runtime, workspace string) (node.ModelCatalog, error) {

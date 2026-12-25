@@ -179,6 +179,8 @@ func (m *Manager) link(name string) (NodeLink, error) {
 
 // NodeStatus is one node for the UI.
 type NodeStatus struct {
+	ProjectAccess     string              `json:"project_access,omitempty"`
+	ProjectTools      bool                `json:"project_tools,omitempty"`
 	WorkspaceAccess   string              `json:"workspace_access,omitempty"`
 	WorkspaceRestart  bool                `json:"workspace_restart,omitempty"`
 	PendingWorkspaces []workspace.Project `json:"pending_workspaces,omitempty"`
@@ -207,11 +209,19 @@ func (m *Manager) ChangeTool(ctx context.Context, name, workspace, runtime, acti
 	if err != nil {
 		return node.Info{}, err
 	}
-	local, ok := localNode(link)
-	if !ok {
+	return m.changeTool(ctx, link, name, workspace, runtime, action, key)
+}
+
+func (m *Manager) changeTool(ctx context.Context, link NodeLink, name, workspace, runtime, action, key string) (node.Info, error) {
+	var info node.Info
+	var err error
+	if local, ok := localNode(link); ok {
+		info, err = local.ChangeTool(ctx, workspace, runtime, action, key)
+	} else if remote, ok := link.(*remoteLink); ok && projectAccess(link, link.Info(ctx)) == "ready" {
+		info, err = remote.projectChange(ctx, "project_tool", node.LocalRequest{Workspace: workspace, Runtime: runtime, Action: action, Key: key})
+	} else {
 		return node.Info{}, errors.New("请在执行电脑上管理该节点的运行工具")
 	}
-	info, err := local.ChangeTool(ctx, workspace, runtime, action, key)
 	if err == nil {
 		m.mu.Lock()
 		if m.nodes[name] == link {
@@ -245,6 +255,7 @@ func (m *Manager) Nodes(ctx context.Context) []NodeStatus {
 			info := l.Info(ctx)
 			ns.Online, ns.Info = true, &info
 			_, ns.Local = localNode(l)
+			ns.ProjectAccess = projectAccess(l, info)
 		}
 		out = append(out, ns)
 	}

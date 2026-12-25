@@ -120,10 +120,10 @@ try {
     }
     await trigger.click();
     await menu.getByText("当前只接入了这一个工作区。").waitFor();
-    assert.equal(await button(menu,"添加工作区").count(),0);
+    assert(await button(menu,"添加工作区").isDisabled());
     if (!mobile) {
       await refresh("old");
-      await menu.getByText(/执行器版本较旧/).waitFor();
+      await menu.getByText(/请在执行电脑上更新节点/).waitFor();
       assert(await button(menu,"添加工作区").isDisabled());
     }
     await refresh("multiple");
