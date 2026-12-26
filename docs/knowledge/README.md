@@ -41,6 +41,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
 | [task-latency.md](task-latency.md) | 按真实请求拆分派发、首条进度、工具和长时间停顿 | 新任务或追问耗时长，想区分工作台排队、上游连接、主机睡眠和交付等待时 |
+| [rsi-evaluation.md](rsi-evaluation.md) | PA 偏好实测、产品能力与团队迭代对照 | 想知道改口能否生效、换端能否接手、下一轮怎样衡量实际收益时 |
 | [ux-iteration.md](ux-iteration.md) | 设计变更历史、决策和可复用工作台 skill | 评审界面、整理设计经验或追溯交互变化 |
 | [session-finding.md](session-finding.md) | 后台进度同步、项目标签、正文搜索和子代理折叠 | 长任务回来进度滞后、按项目找最近会话、侧栏只显示八条、只记得一句话、手动列表混入子任务、找不回原窗口或比较 Orca 时 |
 | [session-workspace.md](session-workspace.md) | 新建会话的工作区候选、节点授权与竞品源码比较 | 设计项目切换、同一工作台添加目录、手机选电脑和首发失败恢复时 |
