@@ -430,6 +430,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 
 	srv.ConnectionChecks = hub.ConnectionChecks
 	srv.WorkspaceName = hub.WorkspaceName
+	srv.WorkspaceScope = hub.WorkspaceScope
 	hub.ConfigureNetwork(srv.PhoneHandler())
 	worker.BeforeUpgrade = func() error {
 		return srv.PrepareUpgrade(func() error { return srv.Work.PrepareHubUpgrade(hub.PrepareUpgrade) })

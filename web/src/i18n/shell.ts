@@ -2,6 +2,11 @@ export const shell = {
   // App
   "切换工作台，当前为{0}": "Switch workspace, currently {0}",
   "切换工作台": "Switch workspace",
+  "本机备注": "Nickname",
+  "工作台名称": "Workspace name",
+  "仅在此浏览器显示。留空可恢复为「{0}」。": "Only shown in this browser. Leave blank to restore “{0}”.",
+  "请使用 48 个字以内的单行备注。": "Use a single line up to 48 characters.",
+  "未保存备注。请允许浏览器存储后重试。": "Nickname not saved. Allow site storage and try again.",
   "添加工作台": "Add workspace",
   "工作台网址": "Workspace URL",
   "名称（可选）": "Name (optional)",

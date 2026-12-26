@@ -34,6 +34,7 @@
 .ws-dialog .ws-row span { flex:1; min-width:0; overflow-wrap:anywhere; font-weight:600; }
 .ws-dialog .ws-row small { display:block; color:var(--text-2); font-weight:400; margin-top:3px; }
 .ws-dialog .ws-row[aria-current] { color:var(--accent); }
+.ws-dialog .ws-row button { flex:none; padding-inline:5px; }
 .ws-dialog :is(button,a):hover { background:var(--hover); }
 .ws-dialog button.ws-add { width:100%; justify-content:flex-start; border-top:1px solid var(--border); margin-top:6px; border-radius:0; }
 .ws-dialog form { padding:0 8px; }

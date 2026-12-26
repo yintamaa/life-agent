@@ -2,7 +2,9 @@ package pairlink
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -63,7 +65,16 @@ func (h *Hub) workspaceNameLocked() string {
 	if h.data.Display != "" {
 		return h.data.Display
 	}
-	return h.name
+	return pairing.WorkspaceLabel(h.name)
+}
+
+// WorkspaceScope separates browser-local preferences when a new Hub
+// reuses the same loopback address. It is never a credential or a pin.
+func (h *Hub) WorkspaceScope() string {
+	h.Lock()
+	defer h.Unlock()
+	sum := sha256.Sum256([]byte("workspace-note-v1:" + h.id.ID))
+	return hex.EncodeToString(sum[:16])
 }
 
 func NewHub(ctx context.Context, dir, name string, serve NodeHandler) (*Hub, error) {

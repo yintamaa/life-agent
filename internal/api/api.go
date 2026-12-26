@@ -50,6 +50,7 @@ type Server struct {
 	Draining         <-chan struct{} // close long-lived streams without cancelling ordinary HTTP requests
 	ConnectionChecks func() []pairing.Check
 	WorkspaceName    func() string
+	WorkspaceScope   func() string
 	writes           sync.RWMutex
 	handingOver      bool
 

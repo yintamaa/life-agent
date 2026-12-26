@@ -26,6 +26,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
+import io.github.yintamaa.lifeagent.mobile.NearbyHub
+import org.json.JSONObject
 
 /**
  * The app's UI is the hub's own web app in a WebView: every screen is built
@@ -157,6 +159,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 if (!sameOrigin(Uri.parse(url.orEmpty()))) return
                 opening = false
+                showWorkspaceNote()
                 updateConnectionActions()
                 if (resetHistory) {
                     view.clearHistory()
@@ -248,7 +251,7 @@ class MainActivity : Activity() {
         }
         // Reload when the address or the token changed (e.g. a fixed token
         // after a 401 page), not only the address.
-        if (loadedHub != prefs.hub) load("")
+        if (loadedHub != prefs.hub) load("") else showWorkspaceNote()
         HubService.start(this)
         content.post(checkConnection)
         if (issue == ConnectionIssue.UNREACHABLE) web.post(recover)
@@ -362,6 +365,22 @@ class MainActivity : Activity() {
     private fun sameOrigin(u: Uri): Boolean {
         val base = Uri.parse(origin())
         return u.scheme == base.scheme && u.host == base.host && u.port == base.port
+    }
+
+    /** Only the visible, paired document receives its own display text.
+     * Recheck the origin in the document in case navigation raced the callback. */
+    private fun showWorkspaceNote() {
+        val hub = loadedHub ?: return
+        val target = paired?.origin ?: return
+        if (hub.pin.isEmpty() || hub != prefs.hub || !sameOrigin(Uri.parse(web.url ?: return))) return
+        val notes = getSharedPreferences("local-hub-notes", MODE_PRIVATE)
+        val note = NearbyHub.clean(notes.getString(hub.pin, "").orEmpty())
+        web.evaluateJavascript("""
+            if (location.origin === ${JSONObject.quote(target)} && window.LifeAgentPair) {
+                window.LifeAgentWorkspaceNote = ${JSONObject.quote(note)};
+                window.dispatchEvent(new Event("lifeagent:workspace-note"));
+            }
+        """.trimIndent(), null)
     }
 
     private fun updateConnectionActions() {

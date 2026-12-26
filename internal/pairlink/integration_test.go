@@ -15,6 +15,26 @@ import (
 	"github.com/yintamaa/life-agent/internal/work"
 )
 
+func TestWorkspaceLabelDoesNotRenameTheHub(t *testing.T) {
+	dir := t.TempDir()
+	openHub := func(dir, name string) *Hub {
+		s, err := open(dir, "hub")
+		must(t, err)
+		return &Hub{state: s, name: name}
+	}
+	host := "exampledeMac-mini.local"
+	h := openHub(dir, host)
+	scope := h.WorkspaceScope()
+	if h.WorkspaceName() != "Mac mini" || h.name != host || h.data.Display != "" || len(scope) != 32 || strings.Contains(h.id.ID, scope) {
+		t.Fatal("system label leaked or overwrote a public identity")
+	}
+	h.data.Display = "Studio.local"
+	if h.WorkspaceName() != "Studio.local" || h.WorkspaceScope() != scope ||
+		openHub(dir, "renamed").WorkspaceScope() != scope || openHub(t.TempDir(), host).WorkspaceScope() == scope {
+		t.Fatal("label and identity must be independent")
+	}
+}
+
 func TestEmbeddedDiscoveryStaysOnLocalHub(t *testing.T) {
 	for _, localOnly := range []bool{true, false} {
 		cfg := node.Config{Name: "desk", DataDir: t.TempDir(), Outside: node.OutsideConfig{

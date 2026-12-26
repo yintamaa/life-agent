@@ -14,6 +14,15 @@ export function webOrigin(input: string): string | undefined {
 
 export type Shortcut = { origin: string; name: string };
 
+export function workspaceNote(text: unknown): string {
+  const value = typeof text === "string" ? text.trim() : "";
+  return [...value].length <= 48 && !/[\p{C}\p{Zl}\p{Zp}\ufffd]/u.test(value) ? value : "";
+}
+
+export function workspaceNoteKey(scope: unknown): string | undefined {
+  if (typeof scope === "string" && /^[0-9a-f]{32}$/.test(scope)) return "moki.workspace.note.v1." + scope;
+}
+
 export function shortcuts(json: string, current: string): Shortcut[] {
   const result: Shortcut[] = [];
   const seen = new Set([current]);
@@ -23,7 +32,7 @@ export function shortcuts(json: string, current: string): Shortcut[] {
     const origin = typeof row?.origin === "string" && webOrigin(row.origin);
     if (!origin || seen.has(origin)) continue;
     seen.add(origin);
-    const name = typeof row.name === "string" && row.name.trim().slice(0, 48);
+    const name = workspaceNote(row.name);
     result.push({ origin, name: name || new URL(origin).host });
   }
   return result;

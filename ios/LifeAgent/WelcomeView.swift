@@ -7,6 +7,46 @@ extension Color {
     }
 }
 
+struct WorkspaceNoteButton: View {
+    static let changed = Notification.Name("workspaceNoteChanged")
+    static var saved: [String: String] {
+        UserDefaults.standard.dictionary(forKey: "local-hub-notes") as? [String: String] ?? [:]
+    }
+    let key: String
+    let temporary: Bool
+    @Binding var notes: [String: String]
+    @Binding var error: String
+    @State private var editing = false
+    @State private var note = ""
+
+    var body: some View {
+        Button("本机备注") {
+            note = notes[key] ?? ""
+            editing = true
+        }
+        .frame(minHeight: 44)
+        .alert("本机备注", isPresented: $editing) {
+            TextField("本机备注", text: $note).autocorrectionDisabled()
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                let name = NearbyHub.clean(note)
+                if name.isEmpty && !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    error = "请使用 48 个字以内的单行备注。"
+                } else {
+                    var next = Self.saved
+                    next[key] = name.isEmpty ? nil : name
+                    UserDefaults.standard.set(next, forKey: "local-hub-notes")
+                    notes = next
+                    error = ""
+                    NotificationCenter.default.post(name: Self.changed, object: nil)
+                }
+            }
+        } message: {
+            Text(temporary ? "仅保存在本机，临时标记变化后请重新备注。" : "仅保存在本机，留空可清除。")
+        }
+    }
+}
+
 struct WelcomeView: View {
     let save: (Hub) throws -> Void
     let cancel: (() -> Void)?
@@ -17,9 +57,7 @@ struct WelcomeView: View {
     @State private var selected: NearbyHub?
     @State private var preferCode = false
     @State private var pairingStep: Invite.Confirmation?
-    @State private var editingNote = false
-    @State private var note = ""
-    @State private var notes = UserDefaults.standard.dictionary(forKey: "local-hub-notes") as? [String: String] ?? [:]
+    @State private var notes = WorkspaceNoteButton.saved
     @State private var entry = ""
     @State private var relay = ""
     @State private var custom = false
@@ -135,26 +173,8 @@ struct WelcomeView: View {
             title("连接 " + hubTitle(selected), size: 25)
             Text("\(selected.path.rawValue) · \(selected.origin.absoluteString.dropFirst(8)) · 标记 \(selected.label)").font(.footnote)
             if hubTitle(selected) != selected.title { Text(selected.title).font(.footnote) }
-            action("本机备注", plain: true) {
-                note = notes[selected.noteKey] ?? ""
-                editingNote = true
-            }
-            .alert("本机备注", isPresented: $editingNote) {
-                TextField("本机备注", text: $note)
-                Button("取消", role: .cancel) {}
-                Button("保存") {
-                    let name = NearbyHub.clean(note)
-                    if name.isEmpty && !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        error = "请使用 48 个字以内的单行备注。"
-                    } else {
-                        notes[selected.noteKey] = name.isEmpty ? nil : name
-                        UserDefaults.standard.set(notes, forKey: "local-hub-notes")
-                        error = ""
-                    }
-                }
-            } message: {
-                Text(selected.personal ? "仅保存在本机，留空可清除。" : "仅保存在本机，临时标记变化后请重新备注。")
-            }
+            WorkspaceNoteButton(key: selected.noteKey, temporary: !selected.personal, notes: $notes, error: $error)
+                .buttonStyle(.plain).foregroundStyle(ink)
         } else {
             title("输入配对码", size: 25)
             Text("输入电脑显示的 12 位直连码或 9 位匹配码，也可以粘贴跨网邀请。")

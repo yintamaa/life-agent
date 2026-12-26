@@ -16,6 +16,7 @@ func TestPhoneHandlerPrivileges(t *testing.T) {
 		return configedit.Snapshot{Version: "ok"}, nil
 	}
 	s.WorkspaceName = func() string { return "Studio" }
+	s.WorkspaceScope = func() string { return "local-only" }
 	h := s.PhoneHandler()
 	for _, platform := range []string{"android", "ios"} {
 		for _, tc := range []struct {
@@ -47,7 +48,7 @@ func TestPhoneHandlerPrivileges(t *testing.T) {
 			if w.Code != tc.want {
 				t.Errorf("%+v got %d %s", tc, w.Code, w.Body.String())
 			}
-			if tc.path == "/api/device/info" && (!strings.Contains(w.Body.String(), `"user":"`+platform+`"`) ||
+			if tc.path == "/api/device/info" && (strings.Contains(w.Body.String(), "workspaceScope") || !strings.Contains(w.Body.String(), `"user":"`+platform+`"`) ||
 				!strings.Contains(w.Body.String(), `"workspace":"Studio"`) || !strings.Contains(w.Body.String(), `"pairing":false`) || strings.Contains(w.Body.String(), `"manage":true`) != tc.manage) {
 				t.Error(w.Body.String())
 			}

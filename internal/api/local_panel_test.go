@@ -10,6 +10,7 @@ import (
 func TestLocalPanelBoundary(t *testing.T) {
 	srv, _, _ := setup(t)
 	srv.WorkspaceName = func() string { return "Studio" }
+	srv.WorkspaceScope = func() string { return "test-only" }
 	info := srv.Handler()
 	handler := LocalPanel(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	for _, tc := range []struct {
@@ -39,12 +40,13 @@ func TestLocalPanelBoundary(t *testing.T) {
 		w = httptest.NewRecorder()
 		info.ServeHTTP(w, req)
 		var caps struct {
-			Pairing   *bool
-			Workspace string
+			Pairing        *bool
+			Workspace      string
+			WorkspaceScope string
 		}
 		if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" ||
 			json.Unmarshal(w.Body.Bytes(), &caps) != nil || caps.Pairing == nil || *caps.Pairing != (tc.want == 204) ||
-			(caps.Workspace == "Studio") != (tc.want == 204) {
+			(caps.Workspace == "Studio") != (tc.want == 204) || (caps.WorkspaceScope == "test-only") != (tc.want == 204) {
 			t.Errorf("device info disagrees with local panel: %+v got %d %s", tc, w.Code, w.Body.String())
 		}
 	}

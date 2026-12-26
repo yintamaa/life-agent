@@ -10,7 +10,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [项目主页](https://yintamaa.github.io/moki-xiaoci/)沿用下载二维码的地址。GitHub 置顶卡片使用仓库 About 的 Description，修改 README 不会同步它。保留 `#demo`、`#start`、`#download`、`#update`、`#verify` 和 `#versions`。静态素材按 [build.py](../../site/build.py) 的清单发布，正式版和历史版本仍由[发布校验](../../site/downloads/__init__.py)生成。工作台改版后用隔离的示例数据复核中英文 README、截图、动图和视频。见 [TASK-170](../../tasks/context/TASK-170.md)。
 
-最近整理：2026-12-26
+最近整理：2026-12-27
 
 [产品定位](../product-life.md#1-定位)与[独立启动](../guide.md#macos-独立启动)。小刺是轻量的协同平台，和 Persona 独立部署。复用开源实现时保留许可，兼容插件协议时保留协议标识。用空白用户目录和仅含系统工具的 PATH 复验工作台与本机节点启动。排查 macOS 权限提示时，分别核对访问程序、系统认定的责任程序和实际启动方式。普通进程组（PGID）分开后，子进程仍可能[沿用上级的系统资源分组](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c)（coalition）。检查服务归属要覆盖启动器、Hub、节点和执行器，具体权限请求以系统隐私记录为准。见 [TASK-178](../../tasks/context/TASK-178.md)。
 

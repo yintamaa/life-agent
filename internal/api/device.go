@@ -37,6 +37,9 @@ func (s *Server) registerDevice(mux *http.ServeMux) {
 		if s.WorkspaceName != nil && (isPhone(r) || directLocalRequest(r)) {
 			status["workspace"] = s.WorkspaceName()
 		}
+		if s.WorkspaceScope != nil && directLocalRequest(r) && !isPhone(r) {
+			status["workspaceScope"] = s.WorkspaceScope()
+		}
 		if s.ConnectionChecks != nil {
 			status["checks"] = s.ConnectionChecks()
 		}

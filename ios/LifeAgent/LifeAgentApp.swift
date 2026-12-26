@@ -158,7 +158,7 @@ private struct WorkspaceList: View {
     @State private var error = ""
     @State private var job: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
-    private let notes = UserDefaults.standard.dictionary(forKey: "local-hub-notes") as? [String: String] ?? [:]
+    @State private var notes = WorkspaceNoteButton.saved
 
     private func title(_ hub: Hub) -> String {
         func name(_ value: Hub) -> String {
@@ -203,6 +203,9 @@ private struct WorkspaceList: View {
                 if let current = book?.current {
                     HStack { Text(title(current)); Spacer(); Label("当前", systemImage: "checkmark") }
                         .foregroundStyle(.secondary)
+                    if checking == nil {
+                        WorkspaceNoteButton(key: current.pin, temporary: false, notes: $notes, error: $error)
+                    }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
                 ForEach(book?.others ?? [], id: \.pin) { hub in
@@ -235,7 +238,7 @@ private struct WorkspaceList: View {
                     catch { self.error = error.localizedDescription }
                 }
             } message: { target in Text("仅从这台手机移除「\(title(target))」，再次使用需重新配对。") }
-            .fullScreenCover(isPresented: $adding) {
+            .fullScreenCover(isPresented: $adding, onDismiss: { notes = WorkspaceNoteButton.saved }) {
                 WelcomeView(save: { try select($0, false) }, cancel: { adding = false })
             }
         }

@@ -70,22 +70,25 @@ const parseHash = () => {
 function useLocalPairing() {
   const blocked = isAndroidApp() || isIOSApp() || pairedPhone() || window.top !== window;
   const native = phoneWorkspaces();
-  const [name, setName] = useState("");
+  const [identity, setIdentity] = useState<{ name: string; scope?: string }>();
   const [available, setAvailable] = useState<boolean | undefined>(blocked ? false : undefined);
   useEffect(() => {
     if (window.top !== window || (blocked && !native)) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout>;
-    const check = () => req<{ pairing?: boolean; workspace?: string }>("/api/device/info").then(info => {
+    const check = () => req<{ pairing?: boolean; workspace?: string; workspaceScope?: string }>("/api/device/info").then(info => {
       if (!active) return;
       setAvailable(!blocked && info.pairing === true);
-      if (typeof info.workspace === "string") setName(info.workspace.trim());
+      setIdentity({
+        name: typeof info.workspace === "string" ? info.workspace.trim() : "",
+        scope: !blocked && info.pairing === true ? info.workspaceScope : undefined,
+      });
     }).catch(() => { if (active) retry = setTimeout(check, 10000); });
     void check();
     return () => { active = false; clearTimeout(retry); };
   }, [blocked, native]);
   const workspace = window.top !== window || (blocked && !native) ? undefined : {
-    native, name: name || (native ? tr("工作台") : location.host),
+    native, name: identity?.name || (!native && identity && !available ? location.host : tr("工作台")), scope: identity?.scope,
   };
   return { workspace, href: !blocked && available ? "#/settings?section=pairing" : undefined, checking: !blocked && available === undefined };
 }

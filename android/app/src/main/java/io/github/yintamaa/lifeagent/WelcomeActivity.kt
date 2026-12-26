@@ -185,6 +185,9 @@ class WelcomeActivity : Activity() {
             action("取消") { checking = null; render() }
             return
         }
+        if (!managing && previous.pin.isNotEmpty()) {
+            action("本机备注", plain = true) { note(previous.pin, false) }
+        }
         others.forEach { target ->
             if (managing) action("移除 " + title(target)) {
                 android.app.AlertDialog.Builder(this).setTitle("移除${title(target)}？")
@@ -266,22 +269,23 @@ class WelcomeActivity : Activity() {
         })
     }
 
-    private fun note(row: NearbyHub) {
+    private fun note(key: String, temporary: Boolean) {
         val field = EditText(this).apply {
             isSingleLine = true
             hint = "本机备注"
-            setText(notes.getString(row.noteKey, ""))
-            filters = arrayOf(InputFilter.LengthFilter(48))
+            setText(notes.getString(key, ""))
+            setSelectAllOnFocus(true)
+            filters = arrayOf(InputFilter.LengthFilter(96))
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
         android.app.AlertDialog.Builder(this).setTitle("本机备注")
-            .setMessage(if (row.pin.isEmpty()) "仅保存在本机，临时标记变化后请重新备注。" else "仅保存在本机，留空可清除。")
+            .setMessage(if (temporary) "仅保存在本机，临时标记变化后请重新备注。" else "仅保存在本机，留空可清除。")
             .setView(field).setNegativeButton("取消", null).setPositiveButton("保存") { _, _ ->
                 val name = NearbyHub.clean(field.text.toString())
                 if (name.isEmpty() && field.text.isNotBlank()) {
                     render("请使用 48 个字以内的单行备注。")
                 } else {
-                    notes.edit().putString(row.noteKey, name.ifEmpty { null }).apply()
+                    notes.edit().putString(key, name.ifEmpty { null }).apply()
                     render()
                 }
             }.show()
@@ -293,7 +297,7 @@ class WelcomeActivity : Activity() {
             label("连接 " + hubTitle(row), 24, true)
             label("${row.path.title} · ${row.origin.removePrefix("https://")} · 标记 ${row.label}", 14)
             if (hubTitle(row) != row.title) label(row.title, 14)
-            action("本机备注", plain = true) { note(row) }
+            action("本机备注", plain = true) { note(row.noteKey, row.pin.isEmpty()) }
             val personal = row.personalInvite()
             if (personal != null && !preferCode) {
                 label("同账号验证通过后就能连接，无需在电脑上操作。手机可查看消息和会话、派发任务并审批，不含管理权限。", 15)

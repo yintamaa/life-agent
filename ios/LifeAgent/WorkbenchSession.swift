@@ -375,9 +375,24 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         if sameOrigin(webView.url) { retryIssue = nil }
     }
 
+    // Only supply this session's local display text to its own top-level
+    // document. Use native arguments so a note can never become script.
+    func showWorkspaceNote() {
+        guard let web, sameOrigin(web.url) else { return }
+        let note = NearbyHub.clean(WorkspaceNoteButton.saved[savedHub.pin] ?? "")
+        web.callAsyncJavaScript("""
+            if (location.protocol === scheme && location.host === host && window.LifeAgentPair) {
+                window.LifeAgentWorkspaceNote = note;
+                window.dispatchEvent(new Event("lifeagent:workspace-note"));
+            }
+        """, arguments: ["scheme": Self.scheme + ":", "host": host, "note": note], in: nil, in: .page, completionHandler: nil)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === web, sameOrigin(webView.url) else { return }
         retryIssue = nil
         loading = false
+        showWorkspaceNote()
         changed()
         // didFinish also fires when the JS bundle fails. Recover explicitly
         // rather than leaving an empty, apparently connected workbench.

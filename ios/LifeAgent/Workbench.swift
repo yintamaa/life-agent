@@ -130,6 +130,9 @@ private struct WorkbenchScreen: View {
         }
         .background(Color(rgb: scheme == .dark ? 0x1C1916 : 0xFCFAF7).ignoresSafeArea())
         .preferredColorScheme(session.appearance)
+        .onReceive(NotificationCenter.default.publisher(for: WorkspaceNoteButton.changed)) { _ in
+            session.showWorkspaceNote()
+        }
         .onChange(of: phase) { value in
             if value == .active { session.start() }
             if value == .background { session.pause() }
