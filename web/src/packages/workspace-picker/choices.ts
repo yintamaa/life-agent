@@ -33,11 +33,39 @@ export function matchesSelection(choice: WorkspaceChoice | undefined, path: stri
     (!worktree || worktree === String(!!choice.ws.worktree));
 }
 
-// Only the initial successful read can choose for the user. A disappearing
-// computer must not turn an unresolved choice into a silent default.
+// Handoffs with an existing source (e.g. a message) still require a unique
+// target. The last project from an unrelated conversation must not steer them.
 export function onlyWorkspace<T extends Computer>(nodes: readonly T[]) {
   const choices = workspaceChoices(nodes);
   return choices.length === 1 && !choices[0].pending && nodes.length === 1 ? choices[0] : undefined;
+}
+
+// Compare with a live grant, never use stored data as a destination.
+export function workspaceIdentity(node: string, ws: Project) {
+  return JSON.stringify([node, ws.name, ws.path, !!ws.worktree]);
+}
+
+export function defaultWorkspace<T extends WorkspaceChoice>(
+  choices: readonly T[], last: string | null, usable: (choice: T) => boolean,
+): T | undefined {
+  const active = choices.filter(choice => !choice.pending);
+  return active.find(({node, ws}) => workspaceIdentity(node.name, ws) === last)
+    ?? active.find(usable) ?? active[0];
+}
+
+export function workspacePreference(key: string, storage: () => Pick<Storage, "getItem" | "setItem">) {
+  let temporary: string | undefined;
+  return {
+    read() {
+      try { return temporary ?? storage().getItem(key); }
+      catch { return null; }
+    },
+    save(node: string, ws: Project) {
+      const value = workspaceIdentity(node, ws);
+      try { storage().setItem(key, value); temporary = undefined; }
+      catch { temporary = value; }
+    },
+  };
 }
 
 // Keep the drive or volume syntax intact on shorter paths. The full path

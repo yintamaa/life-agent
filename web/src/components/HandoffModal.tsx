@@ -13,8 +13,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
+import { lastWorkspace } from "../lib/useSessionDraft";
 import { useRetryOnReconnect } from "../lib/sessionSync";
-import { WorkspacePicker, workspaceChoices, onlyWorkspace, matchesSelection, workspaceKey, type Project } from "../packages/workspace-picker";
+import {
+  WorkspacePicker, workspaceChoices, defaultWorkspace, onlyWorkspace,
+  matchesSelection, workspaceIdentity, workspaceKey, type Project,
+} from "../packages/workspace-picker";
 import { api, ApiError, newOpKey, folderActions, watchNodes } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
@@ -75,6 +79,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [target, setTarget] = useState(restored.target || ""); // "node\u0000workspace"
   const [path, setPath] = useState(restored.path || "");
   const [worktree, setWorktree] = useState(restored.worktree || "");
+  const [workspaceChanged, setWorkspaceChanged] = useState(false);
   const [runtime, setRuntime] = useState<RuntimeName>((restored.runtime || requestedTool || "codex") as RuntimeName);
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
@@ -163,6 +168,11 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
 
   const options = useMemo(() => workspaceChoices(nodes ?? []), [nodes]);
   function selectWorkspace(node: string, ws: Project) {
+    if (newSession) lastWorkspace.save(node, ws);
+    setWorkspaceChanged(false);
+    applyWorkspace(node, ws);
+  }
+  function applyWorkspace(node: string, ws: Project) {
     setTarget(workspaceKey(node, ws.name));
     setPath(ws.path);
     setWorktree(String(!!ws.worktree));
@@ -171,18 +181,24 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   }
   useEffect(() => {
     if (!nodes || loading || loadErr || target || !initialChoice.current) return;
+    const last = newSession ? lastWorkspace.read() : null;
+    const preferred = newSession ? defaultWorkspace(options, last, ({ node, ws }) =>
+      !!node.info?.runtimes?.some(r => !r.error && (!requestedTool || r.name === requestedTool) && inProject(r, ws.name)))
+      : onlyWorkspace(nodes);
+    // A new page can open before the first computer has finished connecting.
+    if (newSession && !preferred) return;
     initialChoice.current = false;
-    const preferred = onlyWorkspace(nodes);
     if (!preferred) return;
-    selectWorkspace(preferred.node.name, preferred.ws);
-    const available = preferred.node.info?.runtimes.filter(r => !r.error && inProject(r, preferred.ws.name)) ?? [];
+    setWorkspaceChanged(!!last && workspaceIdentity(preferred.node.name, preferred.ws) !== last);
+    applyWorkspace(preferred.node.name, preferred.ws);
+    const available = preferred.node.info?.runtimes?.filter(r => !r.error && inProject(r, preferred.ws.name)) ?? [];
     const initial = available.find(item => item.name === "codex") ?? available[0];
     setRuntime((requestedTool || initial?.name || "codex") as RuntimeName);
-  }, [nodes, loading, loadErr, target, requestedTool]);
+  }, [nodes, options, loading, loadErr, target, requestedTool, newSession]);
   const chosen = options.find(o => o.key === target);
   const missingTarget = !!target && !matchesSelection(chosen, path, worktree);
   const runnable = !missingTarget && !chosen?.pending && !loadErr && !loading &&
-    !!chosen?.node.info?.runtimes.some(item => item.name === runtime && !item.error && inProject(item, chosen.ws.name));
+    !!chosen?.node.info?.runtimes?.some(item => item.name === runtime && !item.error && inProject(item, chosen.ws.name));
 
   // A team lead must be a preset (the hub briefs it with the other presets).
   useEffect(() => {
@@ -237,10 +253,15 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       workspace_target: { path: chosen.ws.path, worktree: !!chosen.ws.worktree },
       runtime, ...(model ? { model } : {}) } : undefined;
     if (newSession) {
-      if (!destination) return;
+      if (!destination || !chosen) return;
+      const beforeSend = lastWorkspace.read();
       return first.send(key => api.createTask({
         ...destination, instruction: instruction.trim(), ...(effort ? { effort } : {}),
-      }, key), task => { if (goal.current?.isConnected) onCreated(task); });
+      }, key), task => {
+        // A late receipt must not overwrite a newer choice in another tab.
+        if (lastWorkspace.read() === beforeSend) lastWorkspace.save(chosen.node.name, chosen.ws);
+        if (goal.current?.isConnected) onCreated(task);
+      });
     }
     submitting.current = true;
     setBusy(true); setErr("");
@@ -278,7 +299,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const noNode = nodes !== null && options.length === 0;
   const notice = workspaceNotice(chosen ? [chosen.node] : nodes ?? []);
   const needsWorkspace = !noNode && !target && nodes && !loadErr;
-  const selectedError = chosen?.node.info?.runtimes.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
+  const selectedError = chosen?.node.info?.runtimes?.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
   const showNode = chosen && (chosen.node.name !== "local" || (nodes?.length ?? 0) > 1);
   const recipient = selected?.name || (custom ? [showNode ? chosen.node.name : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
@@ -317,10 +338,13 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <p>{tr("发送第一条消息后创建会话")}</p>
       </div>
       <div className="first-message">
+        {workspaceChanged && ready && <div role="status" className="workspace-notice">
+          {tr("上次的工作区不可用，请核对当前工作区。")}
+        </div>}
         {nodes && !loading && !ready && !verifying && !needsWorkspace && <div role="status" className="workspace-notice">
           {loadErr || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
             : chosen?.pending ? tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")
-            : selectedError || (chosen && !chosen.node.info?.runtimes.some(r => !r.error && inProject(r, chosen.ws.name))
+            : selectedError || (chosen && !chosen.node.info?.runtimes?.some(r => !r.error && inProject(r, chosen.ws.name))
               ? runtimeRows(toolTarget(chosen.node, chosen.ws.name)).some(row => row.selectable)
                 ? tr("选择运行工具即可在当前项目启用，发送后才会开始会话。")
                 : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}

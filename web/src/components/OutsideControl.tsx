@@ -4,7 +4,7 @@ import { TurnButton, TurnStop, type StopAction } from "../packages/composer/Turn
 import type { SessionOrigin } from "../packages/origin";
 import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { ImagePlus, Unplug, X } from "lucide-react";
 import { outsideDraftKey } from "../lib/agents";
 import { drafts } from "../lib/useSessionDraft";
 import { supports } from "../lib/outsideControl";
@@ -302,15 +302,24 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     const timer = setTimeout(() => cancel(tr("连接超时，未发送。草稿已保留。")), intent.until - Date.now());
     return () => clearTimeout(timer);
   }, [intent, target, input, canSend, manual, waiting, question]);
-  return <div className="outside-controls" data-connection={stale ? "waiting" : c.lease ? "ready" : manual ? "off" : "waiting"}>
-    <div className="outside-actions">
-      <span className="connection-label" role="status">{stale ? tr("原会话状态待更新")
-        : pending === "detach" ? tr("正在断开…") : c.lease ? (acp ? tr("已恢复 agy 原会话 · ACP") : terminal ? tr("已连接 agy 原终端") : tr("原会话已连接")) : c.reconnect ? tr("连接中断，正在自动重连") : pending ? tr("连接中，可先输入") : tr("原会话未连接")}</span>
+  const connectionHint = stale ? tr("原会话状态待更新") : pending === "detach" ? tr("正在断开…")
+    : c.reconnect ? tr("连接中断，正在自动重连") : c.lease ? "" : pending ? tr("连接中，可先输入") : tr("原会话未连接");
+  // An attached editor needs no separate status row. Keep the action
+  // accessible even when a question replaces the editor.
+  const inlineDisconnect = !connectionHint && !question && !waiting && !queued && !peer;
+  const disconnect = c.lease || c.reconnect ? <button type="button"
+    className={inlineDisconnect ? "icon-btn disconnect" : "btn btn-quiet btn-sm disconnect"}
+    title={inlineDisconnect ? tr("断开连接") : undefined} aria-label={inlineDisconnect ? tr("断开连接") : undefined}
+    disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>
+    {inlineDisconnect ? <Unplug size={16} aria-hidden/> : c.reconnect ? tr("停止重连") : tr("断开连接")}
+  </button> : null;
+  return <div className="outside-controls" data-connection={stale || c.reconnect || pending === "detach" ? "waiting" : c.lease ? "ready" : manual ? "off" : "waiting"}>
+    {!inlineDisconnect && <div className="outside-actions">
+      {connectionHint && <span className="connection-label" role="status">{connectionHint}</span>}
       {!!queued && <span>{tr("排队中")} {queued >= 100 ? "100+" : queued}</span>}
       {peer && <span>{c.owner_input ? tr("本人输入可用") : tr("跨会话转达")}</span>}
-      {c.lease || c.reconnect ? <button className="btn btn-quiet btn-sm disconnect" disabled={busy || !!pending || (acp && active)} onClick={() => send("detach")}>{c.reconnect ? tr("停止重连") : tr("断开连接")}</button>
-        : !pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { join.attempts = 0; void send("attach"); }}>{tr("重新连接")}</button>}
-    </div>
+      {disconnect ?? (!pending && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { join.attempts = 0; void send("attach"); }}>{tr("重新连接")}</button>)}
+    </div>}
     {question ? <section className="outside-question">
         <strong>{question.title}</strong>
         <pre>{question.detail}</pre>
@@ -350,6 +359,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
             onPending={setAdjusting} />}
           {c.lease && !supports(c, "effort") && <span className="effort-hint">{c.channel === "app-server" ? tr("升级节点后可调整思考等级") : tr("请在原窗口调整思考等级")}</span>}
           <div className="native-buttons">
+            {inlineDisconnect && disconnect}
             {canImage && <>
               <input hidden ref={file} type="file" multiple accept="image/png,image/jpeg" onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button className="icon-btn" type="button" title={tr("添加图片")} aria-label={tr("添加图片")} disabled={reading || (busy && !!c.lease)} onClick={() => {

@@ -197,9 +197,9 @@ esac
     const pick = p.locator(".model-trigger.workspace-picker");
     const options = p.locator("dialog.workspace-picker");
     const text = p.getByLabel("第一条消息");
-    await button(p, "节点 / 工作区，选择工作区").waitFor();
+    await button(p, "节点 / 工作区，local / shop · 独立副本").waitFor();
     await text.fill(draft);
-    assert(await button(p, "发送").isDisabled());
+    assert(await button(p, "发送").isEnabled());
     for (const [name, folder] of [["shop-2", other], ["资料 #1", plain], ["shop", cwd]]) {
       await pick.click();
       const option = options.getByRole("option", { name: name + " / local", exact: true });
@@ -208,6 +208,13 @@ esac
       assert.equal(await text.inputValue(), draft);
       assert.equal(await button(p, "发送").isEnabled(), folder !== plain);
     }
+    await pick.click();
+    await options.getByRole("option", { name: "shop-2 / local", exact: true }).click();
+    await text.fill("");
+    await p.reload();
+    await button(p, "节点 / 工作区，local / shop-2 · 独立副本").waitFor();
+    assert.equal(await text.inputValue(), "");
+    assert(await button(p, "发送").isDisabled());
     await p.close();
   }
   assert.deepEqual(errors, []);

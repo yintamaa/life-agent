@@ -31,6 +31,7 @@ export const settings = {
   "重选工作区": "Change workspace",
   "读取失败": "Couldn’t load",
   "选择工作区": "Select workspace",
+  "上次的工作区不可用，请核对当前工作区。": "Your last workspace is unavailable. Check the current workspace before sending.",
   "搜索节点或工作区": "Find a node or workspace",
   "重新选择节点 / 工作区": "Change node or workspace",
   "节点 / 工作区，{0} / {1}": "Node / workspace, {0} / {1}",

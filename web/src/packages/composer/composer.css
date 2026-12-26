@@ -34,7 +34,6 @@
 .task-detail .outside-actions { gap: 8px; min-height: 34px; margin-block: 4px; }
 .connection-label { display: inline-flex; align-items: center; gap: 7px; }
 .connection-label::before { content: ""; height: 7px; width: 7px; border-radius: 50%; background: var(--off); }
-[data-connection=ready] .connection-label::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 [data-connection=waiting] .connection-label::before { background: var(--warn); }
 .outside-actions .disconnect { font-size: 12px; padding-inline: 6px; }
 .task-detail .takeover { text-align: right; }
@@ -51,6 +50,7 @@
   .assistant-dispatch .key-guide { display: none; }
 }
 @media (max-width: 760px), (pointer: coarse) {
+  .task-detail .native-buttons .icon-btn.disconnect { width: 44px; height: 44px; }
   .composer-send .btn.turn-action, .task-detail .native-send .btn { min-width: 44px; min-height: 44px; }
   .composer-send .btn.turn-action { padding-inline: 8px; }
 }

@@ -10,7 +10,7 @@
 
 **项目目录与首发目标**使用 [pkg/workspace](../../pkg/workspace)。调用 `p, err := workspace.Inspect(ctx, absolutePath, worktree)` 后展示返回的真实路径和模式。用户确认后再调用 `p.Check(ctx)`。只依赖 Go 标准库，独立副本需要 Git。可选的 `(*workspace.Location).Matches(path, worktree)` 仅核对目标，实际执行位置始终从节点读取。宿主负责权限、路径选择、持久化、工具确认和热更新兼容，见[工作区接入](session-workspace.md)。
 
-**工作区选择**由 [workspace-picker](../../web/src/packages/workspace-picker) 提供。调用 `workspaceChoices(nodes)` 枚举可选项，`onlyWorkspace(nodes)` 仅在初次读取成功且目标唯一时预选。React 组件 `WorkspacePicker` 和 `AddWorkspace` 使用局部 CSS、lucide-react 与语言包。宿主注入菜单、确认框和选择、检查、添加目录的操作，处理刷新、草稿和发送。用 `make test-packages`、前端 `tests/capabilities.test.mjs` 和 `tests/workspaces.test.mjs` 独立验证。
+**工作区选择**由 [workspace-picker](../../web/src/packages/workspace-picker) 提供。调用 `workspaceChoices(nodes)` 枚举可选项，新建页用 `defaultWorkspace(choices, last, usable)` 在已生效项目中预选，宿主传入工具可用性和 `workspacePreference(key, storage)` 读出的上次选择。其他派发入口用 `onlyWorkspace(nodes)` 仅预选唯一目标。React 组件 `WorkspacePicker` 和 `AddWorkspace` 使用局部 CSS、lucide-react 与语言包。宿主注入菜单、确认框和选择、检查、添加目录的操作，处理刷新、草稿和发送。用 `make test-packages`、前端 `tests/capabilities.test.mjs` 和 `tests/workspaces.test.mjs` 独立验证。
 
 **Node 执行器交接**使用 [pkg/nodeupdate](../../pkg/nodeupdate)，依赖共享的 [pkg/localproc](../../pkg/localproc)，适用于 macOS、Linux 与 Windows。宿主调用 `s, err := nodeupdate.Open(dir, config, initial, installed)`，用 `s.Initial()` 启动首个执行器，再调用 `s.Serve(ctx, target)`。`Target.Apply` 校验已读取的配置并切换执行器，`Target.Status` 返回实际状态。`Start` 和 `Process.Check` 负责启动与预检，子进程在 `WorkerArg` 下用 `Serve` 接入私有管道。控制端用 `nodeupdate.Command(ctx, dir, "status")`。宿主负责授权、协议版本、任务归属、事件写入、退役和退出顺序，先释放执行器再关闭服务。调度由 [pkg/scheduler](../../pkg/scheduler) 的 `Pool.Resize` 统一调整。见[执行器宿主](../../internal/node/fleet.go)和[入口](../../cmd/lifeagent/node_update.go)。独立验证用 `make test-packages`，集成验证用 `make test-node-update`。
 

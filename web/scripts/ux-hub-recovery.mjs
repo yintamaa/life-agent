@@ -183,13 +183,16 @@ try {
     await footer.getByText(/正在等你确认.*VS Code/).waitFor();
     await page.evaluate(() => Object.assign(window.uxFixtures.outside[0], {state:"idle", control:{channel:"peer",lease:"test"}}));
     await mode("ok", true);
-    await page.locator(".outside-controls").getByText("原会话已连接").waitFor();
+    const connected = page.locator('.outside-controls[data-connection="ready"]');
+    await connected.getByRole("button", {name:"断开连接"}).waitFor();
+    assert.equal(await connected.locator(".connection-label").count(), 0);
     assert.equal(await footer.count(), 0);
     await mode("offline", true);
     await disconnected();
     await page.locator(".outside-controls").getByText("原会话状态待更新").waitFor();
     await mode("ok", true);
-    await page.locator(".outside-controls").getByText("原会话已连接").waitFor();
+    await connected.getByRole("button", {name:"断开连接"}).waitFor();
+    assert.equal(await connected.locator(".connection-label").count(), 0);
 
     // Returning from the native pairing screen while offline refreshes
     // the active model picker. Reconnect must repair it without sending.

@@ -121,10 +121,12 @@ def can_tap(node, name):
     return left < right and top < bottom
 
 
-def new_session_in_notes():
+def new_session_in_notes(first=False):
     find("新建会话", tap=True)
-    find("节点 / 工作区，选择工作区", tap=True, match="contains")
-    find("notes / simulator", tap=True, match="contains")
+    if first:
+        find("节点 / 工作区，simulator / sample", tap=True, match="contains")
+        find("notes / simulator", tap=True, match="contains")
+    find("节点 / 工作区，simulator / notes", match="contains")
 
 
 def check_new_session_row(project):
@@ -251,7 +253,7 @@ def check_phone_actions():
 def verify_remote_project():
     """Drive the second Hub's real paired node. Only the T3 CLI is a fixture."""
     find("新建会话", tap=True, clickable=True)
-    find("节点 / 工作区，选择工作区", tap=True, match="contains")
+    find("节点 / 工作区，simulator / sample", tap=True, match="contains")
     find("执行电脑 · studio", match="contains")
     marker = sys.argv[3] + ".node"
     try:
@@ -284,6 +286,9 @@ def verify_remote_project():
     shell("input", "text", "again182")
     find("发送", tap=True, clickable=True)
     find("continued")
+    find("返回", tap=True)
+    find("新建会话", tap=True, clickable=True)
+    find("节点 / 工作区，studio / android182", match="contains")
     find("返回", tap=True)
     print("Paired project browser, bind, create, tool selection and follow-up passed", flush=True)
 
@@ -328,7 +333,7 @@ def verify_paired_release():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
     find("运行概览")
-    new_session_in_notes()
+    new_session_in_notes(first=True)
     find("android.widget.EditText", tap=True, clickable=True)
     shell("input", "text", "upgrade162")
     switch_workspace_with_draft("upgrade162")
@@ -419,7 +424,20 @@ find("如何接入", tap=True, match="contains")
 find("agy --conversation 11111111", match="contains")
 find("返回", tap=True)
 find("会话动态")
-new_session_in_notes()
+find("直连窗口样例", tap=True, match="contains", clickable=True)
+find("断开连接", clickable=True)
+if any("原会话已连接" in str(node) for node in snapshot(reader)):
+    raise RuntimeError("A connected window still shows a permanent success message")
+find("android.widget.EditText", tap=True, clickable=True)
+shell("input", "text", "keep183")
+find("断开连接", tap=True, clickable=True)
+find("原会话未连接")
+find("重新连接", tap=True, clickable=True)
+find("断开连接", clickable=True)
+find("keep183")
+find("返回", tap=True)
+find("会话动态")
+new_session_in_notes(first=True)
 check_new_session_row("notes")
 find("返回", tap=True)
 find("会话动态")
@@ -518,7 +536,6 @@ find("手机设置")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("会话", tap=True, clickable=True)
 new_session_in_notes()
-find("节点 / 工作区，simulator / notes", match="contains")
 find("思考等级，工作台默认（高）", tap=True, match="contains")
 find("设置默认思考等级", tap=True, match="contains")
 find("允许管理", match="contains")

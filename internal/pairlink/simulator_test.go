@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -109,10 +110,20 @@ func TestPhoneSimulator(t *testing.T) {
 	link := work.LocalLink{N: n}
 	app.Work.Attach(link)
 	const terminal = "11111111-1111-1111-1111-111111111111"
-	app.Work.SetOutside("simulator", link, []node.OutsideSession{{
-		ID: "agy:" + terminal, SessionID: terminal, Runtime: "agy", Cwd: "/sample", Where: "终端",
-		State: node.OutsideIdle, UpdatedAt: time.Now(), Title: "未配对终端样例", ControlReason: "unpaired",
-	}})
+	const thread = "22222222-2222-2222-2222-222222222222"
+	const controlPath = "/api/outside/simulator/codex:" + thread
+	started := time.Now()
+	showWindows := func(lease string) {
+		app.Work.SetOutside("simulator", link, []node.OutsideSession{{
+			ID: "agy:" + terminal, SessionID: terminal, Runtime: "agy", Cwd: "/sample", Where: "终端",
+			State: node.OutsideIdle, UpdatedAt: started, Title: "未配对终端样例", ControlReason: "unpaired",
+		}, {
+			ID: "codex:" + thread, SessionID: thread, Runtime: "codex", Cwd: "/sample", Where: "终端",
+			State: node.OutsideIdle, UpdatedAt: started, Title: "直连窗口样例",
+			Control: &node.Control{Channel: "app-server", Lease: lease, Features: []string{"images"}},
+		}})
+	}
+	showWindows("")
 	defer app.Work.Wait()
 	// The iOS host subscribes while foregrounded. This feed is entirely
 	// in memory. It never contacts APNs or a real notification provider.
@@ -204,6 +215,21 @@ func TestPhoneSimulator(t *testing.T) {
 				manager = false
 			}
 		}
+		// The test window can connect and disconnect, never forward input.
+		if !manager && r.Method == http.MethodPost && r.URL.Path == controlPath+"/control" {
+			var cmd node.ControlRequest
+			if json.NewDecoder(r.Body).Decode(&cmd) != nil || (cmd.Action != "attach" && cmd.Action != "detach") {
+				http.Error(w, "unsupported test action", http.StatusForbidden)
+				return
+			}
+			if cmd.Action == "attach" {
+				showWindows("simulated")
+			} else {
+				showWindows("")
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		// Only the disposable live fixture can stop.
 		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/live/cancel" {
 			attempt := stops.Add(1)
@@ -258,7 +284,7 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 		}
 		switch r.URL.Path {
-		case "/api/outside/simulator/agy:" + terminal + "/events":
+		case "/api/outside/simulator/agy:" + terminal + "/events", controlPath + "/events":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `[]`)
 		case "/api/device/stream":
