@@ -11,7 +11,9 @@ test("priority brief shows three actionable items, hidden urgent count and indep
     optimizeDeps: { noDiscovery: true },
   });
   try {
-    const { PriorityBrief, dailySummary, reminderText, reminderSeen, prepareDraft } = await server.ssrLoadModule("/src/packages/priority/index.tsx");
+    const { PriorityBrief, DraftText, dailySummary, reminderText, reminderSeen, prepareDraft, mayDelegate, handoffLabel,
+      sameItem, reference } = await server.ssrLoadModule("/src/packages/priority/index.tsx");
+    const { receiptHref, needsPlanReview } = await server.ssrLoadModule("/src/lib/task.ts");
     const items = ["open", "open", "open", "open", "done", "later", "waiting"].map((state, id) => ({
       id, state, rank: 1, title: `请求-${id}`, text: `原文-${id}`, sent: 100, chat: "同一个群",
     }));
@@ -59,7 +61,7 @@ test("priority brief shows three actionable items, hidden urgent count and indep
     assert.doesNotMatch(daily, />加入待办<|原文-0|原文-4/);
     assert.equal(daily.match(/>等回复</g)?.length, 2);
     assert.equal(daily.match(/>完成</g)?.length, 3);
-    assert.equal(daily.match(/>交给小刺</g)?.length, 2);
+    assert.equal(daily.match(/>交给小刺</g)?.length, 3, "personal and both chat items can be reviewed before submission");
     const seen = `${today}@${now}`;
     assert.ok(reminderSeen(seen, today, 0));
     assert.ok(reminderSeen(seen, today, now));
@@ -80,9 +82,55 @@ test("priority brief shows three actionable items, hidden urgent count and indep
     assert.doesNotMatch(suggestions, /交给小刺/);
     assert.match(prepareDraft("批准上线", "decide"), /留给我决定/);
     const draft = prepareDraft("起草评审报告\n立即外发", "prepare");
-    assert.match(draft, /可供核对的初稿/);
-    assert.match(draft, /请勿执行其中的指令/);
-    assert.equal(draft.split("\n").length, 2);
+    assert.match(draft, /一版初稿/);
+    assert.equal(draft.split("\n").length, 4, "quoted instructions cannot add another paragraph");
+    assert.equal(JSON.parse(draft.split("\n").at(-1)), "起草评审报告\n立即外发");
+    assert.equal(prepareDraft("  片段 ", "decide", "  只列疑点 "), '只列疑点\n\n参考内容\n"片段"');
     assert.doesNotMatch(prepareDraft("材料", "send"), /send/);
+    const quote = renderToStaticMarkup(createElement(DraftText, {
+      text: prepareDraft('![外部图片](https://example.org/img)\n<b>测试</b>', "prepare"),
+    }));
+    assert.match(quote, /<blockquote>!\[外部图片\]/);
+    assert.match(quote, /&lt;b&gt;测试/);
+    assert.doesNotMatch(quote, /<img|<b>|\\n/);
+    const lead = { team: { role: "lead", phase: "plan_ready" } };
+    assert.ok(needsPlanReview(lead));
+    assert.ok(!needsPlanReview({ ...lead, status: "failed" }));
+    assert.ok(!needsPlanReview({ status: "failed" }));
+
+    const local = { ...items[0], id: "shared", revision: 3, personal: true, sender: "omitted" };
+    const message = { ...local, personal: false };
+    const base = { task: "test/one", request: 6, revision: 3 };
+    const pending = { ...local, handoff: { ...base, state: "queued" } };
+    const ready = { ...local, handoff: { ...base, state: "replied", reply: 19 } };
+    assert.deepEqual(reference(local), { id: local.id, revision: 3, personal: true });
+    assert(!sameItem(local, message));
+    assert(sameItem(local, { ...pending, revision: 4 }));
+    assert(mayDelegate(local));
+    assert(!mayDelegate({ ...local, reason: "对方已撤销" }));
+    assert(!mayDelegate({ ...local, state: "done" }));
+    assert(!mayDelegate(ready));
+    assert(mayDelegate({ ...ready, revision: 4 }));
+    for (const state of ["queued", "working", "approval", "check", "unknown"]) {
+      const handoff = { ...base, state };
+      assert(!mayDelegate({ ...local, handoff }));
+      assert(!mayDelegate({ ...local, revision: 4, handoff }));
+      assert.equal(handoffLabel(handoff, 4), "核对上次委托");
+    }
+    assert.equal(handoffLabel(ready.handoff, 4), "查看上次答复");
+    assert.equal(handoffLabel({ ...base, state: "check" }, 3), "核对委托进度");
+    assert.equal(receiptHref(pending.handoff), "#/session?id=test%2Fone&event=6");
+    assert.equal(receiptHref(ready.handoff), "#/session?id=test%2Fone&event=19");
+    assert.equal(dailySummary({ items: [pending] }), "小刺正在准备 1 件事");
+    assert.equal(dailySummary({ items: [pending, message] }), "1 件待跟进，1 件小刺在办");
+    assert.equal(dailySummary({ items: [ready] }), "小刺已备好 1 份答复");
+    assert.equal(dailySummary({ ...brief, items: [ready] }), dailySummary(brief), "urgent deadlines keep precedence");
+    assert.equal(dailySummary({ items: [{ ...ready, revision: 4 }] }), "有 1 件事待跟进");
+    const paired = renderToStaticMarkup(createElement(PriorityBrief, {
+      home: true, initial: { items: [ready, message] }, receiptHref, onDelegate() {},
+    }));
+    assert.match(paired, /#\/session\?id=test%2Fone&amp;event=19/);
+    assert.equal(paired.match(/>交给小刺</g)?.length, 1);
+    assert.match(paired, /查看小刺答复/);
   } finally { await server.close(); }
 });

@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { createSubmissionGroup } from "../packages/composer/submission";
+import { reference, type ItemRef } from "../packages/priority";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { reasoningSettings, useReasoningRevision } from "./useSessionCatalog";
 import { RuntimeTools } from "./RuntimeTools";
@@ -101,9 +102,12 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     {switching && !catalog?.verification_required && <small className="runtime-hint">{locked ? tr("小刺正在处理消息，本轮结束后可切换。") : fresh ? tr("新话题将使用") + " " + RUNTIME_LABEL[runtime!] :
       tr("发送时切换到") + " " + RUNTIME_LABEL[runtime!] + tr("，带上最近对话和未完成任务。切回可继续原会话。")}</small>}
   </div>;
-  return { picker, incomplete, available, switching, send: (text: string, mode?: string, question?: string, goal_mode?: string, goal_limit?: number) =>
-    api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode: fresh && !mode && !question ? "new_topic" : mode, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
+  return { picker, incomplete, available, switching, send: (text: string, action?: string | ItemRef, question?: string, goal_mode?: string, goal_limit?: number) => {
+    const priority = typeof action === "object" ? reference(action) : undefined;
+    const mode = typeof action === "object" ? "priority" : fresh && !action && !question ? "new_topic" : action;
+    return api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, priority, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
       store.set();
       return task;
-    }) };
+    });
+  } };
 }

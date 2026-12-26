@@ -32,6 +32,8 @@ import (
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/memory"
 	"github.com/yintamaa/life-agent/pkg/pairing"
+	"github.com/yintamaa/life-agent/pkg/priority"
+	"github.com/yintamaa/life-agent/pkg/todo"
 )
 
 // TestPhoneSimulator runs only in the isolated client test jobs. The paired
@@ -113,6 +115,21 @@ func TestPhoneSimulator(t *testing.T) {
 	_, err = db.AppendTaskEvent(ctx, "illustrated", "memory_context", map[string]any{"included": selection.Included}, time.Now())
 	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
+	// A real, already finished receipt. The handset can open the exact
+	// answer and continue to the current topic without dispatching a job.
+	must(t, db.SavePersonal(ctx, todo.Change{ID: "minutes", Title: "核对会议纪要"}))
+	active := &priority.Ref{ID: "minutes", Personal: true, Revision: 1}
+	tm := store.Team{Role: store.TeamMain, Generation: 1}
+	tm.Priorities.Active = active
+	const mainID = "demo-main"
+	must(t, db.CreatePriorityTask(ctx, store.Task{ID: mainID, Title: "小刺演示话题", Node: "simulator",
+		Workspace: "sample", Runtime: "codex", Status: store.TaskIdle, Team: &tm}, map[string]any{"text": "只列纪要要点"}))
+	seq, err := db.AppendTaskEvent(ctx, mainID, "result", map[string]string{"text": "纪要草稿已备好"}, time.Now())
+	must(t, err)
+	tm.Priorities.Active = nil
+	tm.AppliedResult = seq
+	must(t, db.FinishPriority(ctx, mainID, tm, *active, seq))
+	must(t, db.SetCursor(ctx, "assistant", "main", mainID))
 	app.Work = work.New(db)
 	app.Work.OnNodes = func() { app.Notify("nodes") }
 	// A read-only fixture: no runtimes, no discovery and no node service.

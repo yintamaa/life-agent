@@ -3,6 +3,7 @@ import { collect, writePersonal } from "./PersonalPage";
 import { useCallback, useState } from "react";
 import { InboxTriage } from "./InboxTriage";
 import { postJSON, req } from "../api";
+import { receiptHref } from "../lib/task";
 import { DailyReminder, PriorityBrief, reminderSeen, type Action, type Brief, type Item, type Reminder } from "../packages/priority";
 import { messageSummary, messageText } from "../packages/message-display";
 import type { Source } from "../types";
@@ -59,5 +60,5 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
   const sync = [status, synced].filter(Boolean).join(" · ") || (sources.length ? tr("已接入的聊天") : tr("尚未连接消息来源"));
   const settings = home && source && <InboxTriage onChange={() => setRevision(value => value + 1)} />;
   return <PriorityBrief key={JSON.stringify(filters)} onCollect={item => collect("message:" + item.id, item.title, item.conversation, item.chat, item.due, item.day)}
-    {...{ compact, home, load, change, sync, onExpand, onChat, onDelegate, onPersonal, settings, setCapture }} onBrief={updated} version={version + revision} />;
+    {...{ compact, home, load, change, sync, onExpand, onChat, onDelegate, onPersonal, settings, setCapture, receiptHref }} onBrief={updated} version={version + revision} />;
 }

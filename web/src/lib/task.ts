@@ -2,6 +2,9 @@ import { tr } from "@life-agent/language/locale";
 import type { Task, TaskStatus, TeamPhase } from "../types";
 import type { StopKind } from "../packages/composer/TurnStop";
 
+export const receiptHref = (h: {task: string; request: number; reply?: number}) =>
+  "#/session?id=" + encodeURIComponent(h.task) + "&event=" + (h.reply || h.request);
+
 export const STATUS: Record<TaskStatus, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
   queued: { get label() { return tr("排队中"); }, tone: "off" },
   running: { get label() { return tr("运行中"); }, tone: "run" },
@@ -23,6 +26,7 @@ export const TEAM_PHASE: Record<TeamPhase, { label: string; tone: "run" | "warn"
 };
 
 export const isLead = (t: Task) => t.team?.role === "lead";
+export const needsPlanReview = (t: Task) => isLead(t) && t.team?.phase === "plan_ready" && t.status !== "failed";
 
 export const RUNTIME_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", agy: "Antigravity CLI", t3: "T3 Code", traecli: "TRAE CLI" };
 

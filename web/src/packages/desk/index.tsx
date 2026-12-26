@@ -33,8 +33,11 @@ export function DeskActions() {
   </div>;
 }
 
-export function ActivityDrawer({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
+export function ActivityDrawer({ label, children, dialogRef }: {
+  label: string; children: (close: () => void) => ReactNode; dialogRef?: React.RefObject<HTMLDialogElement>;
+}) {
+  const ownRef = useRef<HTMLDialogElement>(null);
+  const ref = dialogRef ?? ownRef;
   return <>
     <button className="desk-trigger" title={label} aria-label={label} aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
       <Activity size={16}/><span>{label}</span>

@@ -2,7 +2,8 @@ import { tr } from "@life-agent/language/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newOpKey, postJSON, req } from "../api";
 import { Checklist, type Entry, type Change } from "../packages/todo";
-import { STATUS } from "../lib/task";
+import { receiptHref, STATUS } from "../lib/task";
+import { handoffLabel, type Handoff } from "../packages/priority";
 import type { TaskStatus } from "../types";
 
 const path = "/api/personal-todos";
@@ -18,6 +19,8 @@ export async function collect(id: string, text: string, conversation: string, so
   return result?.notice ?? tr("已加入待办");
 }
 
+type Incoming = Omit<Entry, "tasks"> & { tasks: (Entry["tasks"][number] & { request?: number; reply?: number; revision?: number })[] };
+
 function usePersonal() {
   const [items, setItems] = useState<Entry[]>();
   const [error, setError] = useState("");
@@ -25,9 +28,13 @@ function usePersonal() {
   const load = useCallback(async () => {
     const ticket = ++seq.current;
     try {
-      const rows = await req<Entry[]>(path);
+      const rows = await req<Incoming[]>(path);
       if (ticket !== seq.current) return;
-      setItems(rows);
+      setItems(rows.map(row => ({ ...row, tasks: row.tasks.map(task => {
+        if (!task.request) return { ...task, status: STATUS[task.status as TaskStatus]?.label ?? task.status };
+        const h = { task: task.id, request: task.request, reply: task.reply, revision: task.revision ?? 0, state: task.status as Handoff["state"] };
+        return { ...task, status: handoffLabel(h, row.capture?.revision ?? row.revision), href: receiptHref(h) };
+      }) })));
       setError("");
     } catch (e) { if (ticket === seq.current) setError((e as Error).message); }
   }, []);
@@ -37,9 +44,7 @@ function usePersonal() {
     window.addEventListener("focus", load);
     return () => { clearInterval(timer); window.removeEventListener("focus", load); };
   }, [load]);
-  return { items: items?.map(row => ({ ...row, tasks: row.tasks.map(task => ({
-    ...task, status: STATUS[task.status as TaskStatus]?.label ?? task.status,
-  })) })), error, load };
+  return { items, error, load };
 }
 
 export function PersonalPage({ showTitle, delegate, openTask, openChat, target }: {

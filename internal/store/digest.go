@@ -49,6 +49,7 @@ func (s *Store) ReserveDigest(ctx context.Context, id string, now time.Time) (st
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT e.at,e.type,t.id,json_extract(e.payload,'$.text') FROM task_events e JOIN tasks t ON t.id=e.task_id
  WHERE e.type='user' AND e.at>? AND e.at<=? AND json_extract(NULLIF(t.team,''),'$.role')='main'
+ AND coalesce(json_extract(e.payload,'$.mode'),'')!='priority'
  AND json_extract(e.payload,'$.memory') IS NULL AND length(json_extract(e.payload,'$.text'))<=900
  ORDER BY e.at DESC,e.seq DESC LIMIT 60`, since, now.UnixMilli())
 	if err != nil {

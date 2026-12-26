@@ -368,6 +368,12 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		// Main conversations are intentionally absent from the task feeds.
+		// Their outstanding questions still belong on Today and in its badge.
+		c["assistant_questions"] = 0
+		if main, ok := s.Work.Main(r.Context()); ok && !main.Team.Retired {
+			c["assistant_questions"] = len(main.Team.Questions)
+		}
 	}
 	writeJSON(w, c)
 }

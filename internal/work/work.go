@@ -19,6 +19,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/agent"
 	model "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/goal"
+	"github.com/yintamaa/life-agent/pkg/priority"
 	"github.com/yintamaa/life-agent/pkg/reasoning"
 	"github.com/yintamaa/life-agent/pkg/roles"
 	"github.com/yintamaa/life-agent/pkg/workflow"
@@ -372,6 +373,7 @@ type CreateReq struct {
 	mainChoice store.ModelChoice
 	directNote bool
 	mainGen    int
+	priority   *priority.Ref
 	mainPrompt string
 	mainInbox  []string // the user's first words, in flight until the first turn answers
 }
@@ -578,6 +580,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
 		t.Team = &store.Team{Role: store.TeamMain, Generation: req.mainGen, Selection: req.mainChoice, Awaiting: true, InFlightInbox: req.mainInbox, Goal: req.goal}
+		t.Team.Priorities.Active = req.priority
 	case req.Team:
 		t.Team = &store.Team{Role: store.TeamLead, Phase: store.PhasePlanning, MaxRounds: m.leadRounds(req), AutoStart: req.AutoStart}
 		if req.roster != nil {
@@ -588,9 +591,6 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	// delegation, a scheduled job, an original window, or a workflow.
 	if req.mainGen == 0 && req.parent == nil && !req.Automatic && source.ID == "" && (req.reservedID == "" || req.ResidentID != "") {
 		t.WorkspaceEffort = m.taskPreference(ctx, t, nil)
-	}
-	if err := m.store.CreateLinkedTask(ctx, t, req.PersonalID); err != nil {
-		return t, err
 	}
 	turn := taskTurn(t, prompt, readOnly)
 	turn.WorkspaceTarget = req.WorkspaceTarget
@@ -603,10 +603,19 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	direct := req.parent == nil && !req.Automatic && !readOnly && source.ID == "" && req.ConversationID == "" &&
 		(req.reservedID == "" || req.ResidentID != "") && (req.mainGen == 0 || len(req.mainInbox) > 0)
-	if direct {
-		m.learnInput(ctx, t, req.Instruction, event)
+	if req.priority != nil {
+		if err := m.store.CreatePriorityTask(ctx, t, event); err != nil {
+			return t, err
+		}
+	} else {
+		if err := m.store.CreateLinkedTask(ctx, t, req.PersonalID); err != nil {
+			return t, err
+		}
+		if direct {
+			m.learnInput(ctx, t, req.Instruction, event)
+		}
+		_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	}
-	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	m.prepareAssistant(ctx, t, &turn)
 	if direct || isMain(t) || req.parent != nil && req.parent.ConversationID == "" {
 		m.prepareMemory(ctx, t, &turn, req.Instruction, event)

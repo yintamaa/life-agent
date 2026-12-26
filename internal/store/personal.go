@@ -74,11 +74,13 @@ func (s *Store) PersonalTodos(ctx context.Context) ([]todo.Item, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.title,p.due,p.done,p.conversation,p.source,p.revision,coalesce(t.id,''),coalesce(t.title,''),coalesce(t.status,''),
  coalesce(a.id,''),coalesce(a.revision,0),coalesce(a.reason,''),coalesce(a.state,''),coalesce(a.wake,0),
  CASE WHEN a.due_day=p.due THEN a.due ELSE 0 END,coalesce(a.urgent,0),coalesce(substr(m.text,1,400),''),
- coalesce(a.automatic=0,0),coalesce(reply.text,''),CASE WHEN a.title_edited THEN '' ELSE coalesce(extra.advice,'') END
+ coalesce(a.automatic=0,0),coalesce(reply.text,''),CASE WHEN a.title_edited THEN '' ELSE coalesce(extra.advice,'') END,`+receiptColumns+`
  FROM personal_todos p LEFT JOIN personal_links l ON l.todo_id=p.id LEFT JOIN tasks t ON t.id=l.task_id
  LEFT JOIN priority_items a ON a.id=substr(p.id,9) AND p.id LIKE 'message:%' AND a.conversation=p.conversation
  LEFT JOIN messages m ON m.id=a.evidence
  LEFT JOIN priority_context extra ON extra.request=m.id LEFT JOIN messages reply ON reply.id=extra.reply
+ LEFT JOIN priority_handoffs h ON h.item_id=coalesce(a.id,p.id) AND h.personal=(a.id IS NULL)
+ LEFT JOIN tasks host ON host.id=h.task_id AND h.reply_seq=0
  ORDER BY p.done,p.due='',p.due,coalesce(a.due,0)=0,a.due,p.rowid DESC,t.created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -89,11 +91,13 @@ func (s *Store) PersonalTodos(ctx context.Context) ([]todo.Item, error) {
 	for rows.Next() {
 		var v todo.Item
 		var link todo.Link
+		var handoff todo.Link
 		var captured todo.Capture
 		var hint string
 		var wake int64
 		if err := rows.Scan(&v.ID, &v.Title, &v.Due, &v.Done, &v.Conversation, &v.Source, &v.Revision, &link.ID, &link.Title, &link.Status,
-			&captured.ID, &captured.Revision, &captured.Reason, &captured.State, &wake, &captured.Due, &captured.Urgent, &captured.Text, &captured.Manual, &captured.Acceptance, &hint); err != nil {
+			&captured.ID, &captured.Revision, &captured.Reason, &captured.State, &wake, &captured.Due, &captured.Urgent, &captured.Text, &captured.Manual, &captured.Acceptance, &hint,
+			&handoff.ID, &handoff.Request, &handoff.Reply, &handoff.Revision, &handoff.Status); err != nil {
 			return nil, err
 		}
 		if len(items) == 0 || items[len(items)-1].ID != v.ID {
@@ -110,6 +114,9 @@ func (s *Store) PersonalTodos(ctx context.Context) ([]todo.Item, error) {
 				v.Advice = priority.Advice(v.Title, hint)
 			}
 			v.Tasks = []todo.Link{}
+			if handoff.ID != "" {
+				v.Tasks = append(v.Tasks, handoff)
+			}
 			items = append(items, v)
 		}
 		last := &items[len(items)-1]

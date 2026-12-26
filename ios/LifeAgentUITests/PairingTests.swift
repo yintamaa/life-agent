@@ -88,6 +88,14 @@ final class PairingTests: XCTestCase {
         }
         let usage = control("用量统计")
         XCTAssertTrue(usage.waitForExistence(timeout: 20))
+        let receipt = control("查看小刺答复")
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10), web.debugDescription)
+        receipt.tap()
+        XCTAssertTrue(control("纪要草稿已备好").waitForExistence(timeout: 10), web.debugDescription)
+        control("继续对话").tap()
+        XCTAssertTrue(control("历史对话").waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("来自今日重点").waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("纪要草稿已备好").waitForExistence(timeout: 10), web.debugDescription)
         web.buttons["会话"].firstMatch.tap()
         // WebKit can expose aria-pressed buttons as switches.
         let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch

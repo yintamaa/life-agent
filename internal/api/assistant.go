@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -202,6 +203,10 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.Work.AssistantMessage(r.Context(), body)
+	if errors.Is(err, store.ErrPriorityChanged) || errors.Is(err, store.ErrPrioritySent) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

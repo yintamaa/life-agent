@@ -41,6 +41,10 @@ type Link struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// A shared conversation needs the exact event, not its latest status.
+	Request  int64 `json:"request,omitempty"`
+	Reply    int64 `json:"reply,omitempty"`
+	Revision int64 `json:"revision,omitempty"`
 }
 
 func (c Change) Normalize() (Change, error) {

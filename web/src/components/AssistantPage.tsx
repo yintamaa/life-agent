@@ -4,6 +4,7 @@ import { TurnUsage } from "../packages/usage";
 import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
 import { stripActions, TopicHistory, type Line, type Topic } from "../packages/topics";
+import { DraftText } from "../packages/priority";
 import { composerKeyDown, composerHints, sendOnEnter } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
@@ -44,11 +45,16 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
   const running = s.notes.filter((n) => column(n) === "running").length;
   const review = s.notes.filter((n) => column(n) === "review").length;
   if (!s.main) return { mood: "happy", line: tr("还没开始，跟小刺说说今天要办什么") };
+  const questions = s.main.team?.retired ? 0 : Object.keys(s.main.team?.questions ?? {}).length;
+  if (s.approvals?.length) return { mood: "waiting", line: tr("{0} 个操作等你批准", s.approvals.length) };
+  if (questions) return { mood: "waiting", line: tr("{0} 个问题等你回复", questions) };
   if (s.busy) return { mood: "thinking", line: s.queued ? tr("在想事情，你还有 {0} 条消息排着", s.queued) : tr("在想事情…") };
   if (needs) return { mood: "waiting", line: tr("{0} 项任务等你确认", needs) };
   if (review) return { mood: "thinking", line: tr("{0} 项任务等小刺验收", review) };
   if (running) return { mood: "busy", line: tr("{0} 项任务进行中", running) };
-  return { mood: "happy", line: tr("手上的事都办完了") };
+  if (s.main.status === "failed") return { mood: "worried", line: tr("上次对话中断了") };
+  if (s.main.team?.goal?.state === "paused") return { mood: "idle", line: tr("目标已暂停") };
+  return { mood: "happy", line: "" };
 }
 
 const STATE_LABEL: Record<ReturnType<typeof column>, string> = { needs: "待你处理", review: "待验收", running: "进行中", closed: "已完成" };
@@ -231,7 +237,13 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
-                <div className="chat-bubble"><Md text={p.text ?? ""} fallback={p.text ?? ""}/>{(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}{p.queued && <span className="chat-queued">{tr("已排队")}</span>}{p.mode && <span className="chat-queued">{p.mode === "steer" ? tr("已追加") : tr("后台执行")}</span>}<TurnMemory payload={p}/></div>
+                <div className="chat-bubble">
+                  {p.mode === "priority" ? <DraftText text={p.text ?? ""}/> : <Md text={p.text ?? ""} fallback={p.text ?? ""}/>}
+                  {(p.runtime || p.model || p.effort) && <span className="chat-queued">{[p.runtime && RUNTIME_LABEL[p.runtime], p.model, p.effort].filter(Boolean).join(" · ")}</span>}
+                  {p.queued && <span className="chat-queued">{tr("已排队")}</span>}
+                  {p.mode && <span className="chat-queued">{p.mode === "steer" ? tr("已追加") : p.mode === "priority" ? tr("来自今日重点") : tr("后台执行")}</span>}
+                  <TurnMemory payload={p}/>
+                </div>
               </div>
             );
           case "result": {
@@ -335,7 +347,7 @@ async function readTopic(id: string) {
     for (const e of batch) {
       if (!["user", "result", "error"].includes(e.type)) continue;
       const text = e.payload.text || "";
-      lines.push({ seq: e.seq, type: e.type, author: e.type === "user" ? tr("我") : e.type === "error" ? tr("错误") : tr("小刺"),
+      lines.push({ seq: e.seq, type: e.type === "user" && e.payload.mode === "priority" ? "priority" : e.type, author: e.type === "user" ? tr("我") : e.type === "error" ? tr("错误") : tr("小刺"),
         text: e.type === "result" ? stripActions(text) : text });
     }
     if (batch.length < 500) return lines;
@@ -343,8 +355,10 @@ async function readTopic(id: string) {
   }
 }
 
-export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
+export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQuestion, initialTopic }: {
+  initialTopic?: string | null;
   resume?: boolean;
+  initialQuestion?: string | null;
   onCountsChanged?: () => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
@@ -382,6 +396,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     try {
       const s = await api.assistant(signal);
       if (signal.aborted) return;
+      if (!mainRef.current && initialTopic && s.main?.id !== initialTopic) {
+        setErr(tr("原话题已归档，当前显示的是最新对话。"));
+      }
       if (s.main && (!s.can_start_topic || (mainRef.current && mainRef.current !== s.main.id))) setView("current");
       else if (s.main && !mainRef.current && drafts.read("assistant-" + s.main.id).text && !drafts.read("assistant-new").text) {
         setView(view => view ?? "current");
@@ -406,6 +423,14 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
   const { scroller, follow } = useFollowTail([events.length, state?.preview, state?.busy, blank], 60);
 
   const questions = state?.main?.team?.questions ?? {};
+  const openedQuestion = useRef("");
+  useEffect(() => {
+    if (!state || !initialQuestion || openedQuestion.current === initialQuestion) return;
+    openedQuestion.current = initialQuestion;
+    if (!Object.prototype.hasOwnProperty.call(questions, initialQuestion)) setErr(tr("这条问题已处理，请查看最新对话。"));
+    else if (replyTo !== initialQuestion && (text || goalMode || replyTo)) setErr(tr("已保留原草稿。请先处理草稿，再选择要回复的问题。"));
+    else if (!replyTo) setReplyTo(initialQuestion);
+  }, [state, initialQuestion, questions, text, goalMode, replyTo, setReplyTo]);
   useEffect(() => {
     if (!state?.busy || state.ticket || state.runtime === "agy" || state.main?.pending_approvals) return;
     const timer = setTimeout(() => load(), 2000);
@@ -458,10 +483,10 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
     <div className="page assistant">
       <header className="page-head assistant-head">
         <div className="page-title-row">
-          <Hedgehog mood={m.mood} size={64} label={m.line} className="assistant-hh" />
+          <Hedgehog mood={m.mood} size={64} label={m.line || tr("小刺")} className="assistant-hh" />
           <div className="assistant-title">
             <h1>{tr("小刺")}</h1>
-            <div className={`assistant-line${state && !state.main && !disabled ? " introduction" : ""}`}>{disabled || m.line}</div>
+            {(disabled || m.line) && <div className={`assistant-line${state && !state.main && !disabled ? " introduction" : ""}`} title={disabled || m.line}>{disabled || m.line}</div>}
           </div>
           <span className="page-title-actions">
             <Contribute />
@@ -496,6 +521,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
             {state.can_start_topic !== undefined && <TopicHistory current={state.main.id} resume={showCurrent}
               list={() => req<Topic[]>("/api/assistant/topics")} read={readTopic}
               renderLine={(line, id) => line.type === "error" ? <p>{line.text}</p> :
+                line.type === "priority" ? <DraftText text={line.text}/> :
                 <Md text={line.text} session={line.type === "result" ? id : undefined} seq={line.seq} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <AssistantProgress key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} peek={onPeek}/>}

@@ -38,6 +38,35 @@ func TestAssistantEndpoints(t *testing.T) {
 	}
 }
 
+func TestAssistantQuestionsCountOnlyCurrentTopic(t *testing.T) {
+	srv, st, _ := setup(t)
+	srv.Work = work.New(st)
+	h, ctx := srv.Handler(), t.Context()
+	check := func(want string) {
+		t.Helper()
+		w := do(h, "GET", "/api/counts", "", nil)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"assistant_questions":`+want) || strings.Contains(w.Body.String(), "private") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	check("0")
+	team := store.Team{Role: store.TeamMain, Questions: map[string]string{"a": "private", "b": "second question"}}
+	for _, id := range []string{"old", "current"} {
+		if err := st.CreateTask(ctx, store.Task{ID: id, Status: store.TaskIdle, Team: &team}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetCursor(ctx, "assistant", "main", "current"); err != nil {
+		t.Fatal(err)
+	}
+	check("2")
+	team.Retired = true
+	if err := st.UpdateTask(ctx, "current", store.TaskPatch{Team: &team}); err != nil {
+		t.Fatal(err)
+	}
+	check("0")
+}
+
 func TestAssistantIntegration(t *testing.T) {
 	srv, st, _ := setup(t)
 	srv.Work = work.New(st)

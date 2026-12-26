@@ -10,7 +10,7 @@ export type Entry = {
     id: string; revision: number; state: string; reason: string; text: string; due: number; urgent: boolean;
     manual?: boolean; acceptance?: string;
   };
-  tasks: { id: string; title: string; status: string }[];
+  tasks: { id: string; title: string; status: string; href?: string }[];
 };
 export type Change = Omit<Entry, "tasks" | "capture" | "advice">;
 type Props = {
@@ -126,7 +126,9 @@ export function Checklist({ showTitle = true, items, save, newID, delegate, open
             {item.capture && setState && !done && <button disabled={busy || !!editing}
               onClick={() => void move(item.capture!, tab === "ignored" ? "open" : "ignored")}>{tab === "ignored" ? tr("恢复") : tr("忽略")}</button>}
           </footer>
-          {item.tasks.map(task => <button className="pt-task" key={task.id} onClick={() => openTask(task.id)}>
+          {item.tasks.map(task => task.href ? <a className="pt-task" key={task.id} href={task.href}>
+            {task.status} <ArrowUpRight size={14}/>
+          </a> : <button className="pt-task" key={task.id} onClick={() => openTask(task.id)}>
             {task.status} · {task.title} <ArrowUpRight size={14}/>
           </button>)}
           {!!item.tasks.length && !item.done && <small>{tr("任务进度单独更新，办妥后请手动勾选。")}</small>}

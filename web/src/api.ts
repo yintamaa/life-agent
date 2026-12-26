@@ -1,6 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { request, nativeEvents, pairedPhone } from "./packages/phone";
 import type { Origin } from "./packages/origin";
+import type { ItemRef } from "./packages/priority";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
 import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
 import type { Quota, QuotaSource, QuotaTarget, UsageReport } from "./packages/usage";
@@ -227,7 +228,7 @@ export const api = {
   // ---- 小刺 (main session) ----
   assistant: (signal?: AbortSignal) => req<AssistantState>("/api/assistant", { signal }),
   /** Talk to 小刺; queued while it is busy. */
-  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number}) => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }),
+  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number; priority?: ItemRef}) => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }),
   controlGoal: (id: string, command: "pause" | "resume" | "end") => post(`/api/assistant/goals/${enc(id)}/${command}`, {}),
   handoff: () => postJSON<Task>("/api/assistant/handoff", {}),
   noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>

@@ -31,7 +31,7 @@ import type { PickerPosition } from "./components/SessionList";
 import { SearchModal, type SearchMode } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { UsagePanel } from "./packages/usage";
-import { isLead, RUNTIME_LABEL } from "./lib/task";
+import { needsPlanReview, RUNTIME_LABEL } from "./lib/task";
 import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
@@ -392,9 +392,9 @@ export default function App() {
   };
   const onCounts = useCallback((c: Counts) => setCounts(c), []);
   const approvals = counts?.approvals ?? 0;
-  const notesNeeds = counts?.notes_needs ?? 0;
-  const homeBadge = approvals + notesNeeds + taskFeed.tasks.filter(t =>
-    t.status === "failed" || (isLead(t) && t.team?.phase === "plan_ready")).length;
+  const notesNeeds = (counts?.notes_needs ?? 0) + (counts?.assistant_questions ?? 0);
+  const plans = taskFeed.tasks.filter(needsPlanReview).length;
+  const homeBadge = approvals + notesNeeds + plans;
   // The rail's hedgehog mirrors the home page; task details (failed / running) are home-only.
   const ts = taskFeed.tasks;
   // An external window can be the mirror of a running workbench task.
@@ -407,8 +407,8 @@ export default function App() {
   const mood = readMood({
     approvals,
     notes: notesNeeds,
-    plans: ts.filter((t) => t.team?.role === "lead" && t.team.phase === "plan_ready" && t.status !== "failed").length,
-    failed: ts.filter((t) => t.status === "failed").length,
+    plans,
+    failed: ts.filter((t) => t.status === "failed" && !t.parent_id).length,
     running: sessions.manual.filter(row => row.state === "working" || row.state === "queued").length,
     needs: counts?.needs ?? 0,
     mentions: counts?.mention ?? 0, sourceErrors,
@@ -500,7 +500,7 @@ export default function App() {
             openChat={id => { setJumpTo({ id, nonce: Date.now() }); navigate("messages"); }}
             openTask={openFull} />
         ) : route === "xiaoci" ? (
-          <AssistantPage resume={hash.params.get("topic") === "current"} onPeek={openPreview} peek={peek}
+          <AssistantPage resume={hash.params.get("topic") === "current"} initialTopic={hash.params.get("from")} initialQuestion={hash.params.get("question")} onPeek={openPreview} peek={peek}
             onCountsChanged={() => api.counts().then(setCounts).catch(() => {})} />
         ) : route === "messages" ? (
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}

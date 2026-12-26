@@ -298,7 +298,9 @@
   padding-inline:max(4cqw, (100% - var(--desk-width)) / 2);
 }
 .app .home > :is(.desk-top,.desk-dock) { flex:none; }
-.app .home-scroll { --card-inset:24px; padding-block:26px; }
+/* Keep the landscape and scroll body in one stacking context. Otherwise
+   Android WebView can repaint the toolbar over the decision list. */
+.app .home-scroll { --card-inset:24px; padding-block:26px; isolation:isolate; }
 .app .home-scroll :is(.setup-start,.priority-home,.ask-approval) { padding-inline:calc(var(--card-inset) - 1px); }
 .app .desk-landscape { padding-inline:var(--card-inset); background:linear-gradient(110deg,#fbf1e3 32%,#fae1bc); }
 :root[data-mode=dark] .app .desk-landscape { background:linear-gradient(110deg,#342d27 32%,#654632); }
@@ -341,7 +343,7 @@
   .desk-summary a { display:flex; align-items:center; min-height:44px; }
   .desk-tools .desk-trigger { padding:0 7px; font-size:12px; gap:5px; }
   .app .desk-meta,.desk-summary { font-size:12px; gap:5px; }
-  .desk-switch { margin-block:8px 12px; }
+  .desk-switch { margin-block:8px 12px; gap:clamp(10px,4vw,24px); flex-wrap:wrap; }
   .app .ask-approval { padding-block:14px; gap:10px; }
   .app .ask-actions .btn { padding-inline:10px; min-height:40px; }
   .app .ask-row { padding:14px 2px; gap:8px; }

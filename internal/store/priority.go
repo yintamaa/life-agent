@@ -32,26 +32,32 @@ CREATE TABLE IF NOT EXISTS priority_context (
  reply TEXT UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
  advice TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS priority_handoffs (
+ item_id TEXT NOT NULL, personal INTEGER NOT NULL, revision INTEGER NOT NULL,
+ task_id TEXT NOT NULL, request_seq INTEGER NOT NULL, reply_seq INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(item_id,personal)
+);
 `
 
 type PriorityRow struct {
 	priority.Item
-	ID           string `json:"id"`
-	Conversation string `json:"conversation"`
-	Chat         string `json:"chat"`
-	Text         string `json:"text"`
-	Sender       string `json:"sender"`
-	Sent         int64  `json:"sent"`
-	State        string `json:"state"`
-	Wake         int64  `json:"wake"`
-	Revision     int64  `json:"revision"`
-	Rank         int    `json:"rank"`
-	Source       string `json:"source,omitempty"`
-	TodoID       string `json:"todo_id,omitempty"`
-	Automatic    bool   `json:"automatic,omitempty"`
-	Personal     bool   `json:"personal,omitempty"`
-	Acceptance   string `json:"acceptance,omitempty"`
-	Updated      int64  `json:"-"`
+	ID           string            `json:"id"`
+	Conversation string            `json:"conversation"`
+	Chat         string            `json:"chat"`
+	Text         string            `json:"text"`
+	Sender       string            `json:"sender"`
+	Sent         int64             `json:"sent"`
+	State        string            `json:"state"`
+	Wake         int64             `json:"wake"`
+	Revision     int64             `json:"revision"`
+	Rank         int               `json:"rank"`
+	Source       string            `json:"source,omitempty"`
+	TodoID       string            `json:"todo_id,omitempty"`
+	Automatic    bool              `json:"automatic,omitempty"`
+	Personal     bool              `json:"personal,omitempty"`
+	Acceptance   string            `json:"acceptance,omitempty"`
+	Updated      int64             `json:"-"`
+	Handoff      *priority.Receipt `json:"handoff,omitempty"`
 }
 
 func priorityChat(chat channel.Conversation) bool {
@@ -193,7 +199,8 @@ func recordPriority(ctx context.Context, tx *sql.Tx, id, chat, sender string, si
 	if target := priority.CancellationKey(signal); target != "" && sender != "" && quote == "" && !signal.Self {
 		var previous string
 		err := tx.QueryRowContext(ctx, `UPDATE priority_items SET state=CASE
- WHEN (NOT automatic AND EXISTS(SELECT 1 FROM personal_todos WHERE id='message:'||priority_items.id))
+ WHEN EXISTS(SELECT 1 FROM priority_handoffs WHERE personal=0 AND item_id=priority_items.id)
+ OR (NOT automatic AND EXISTS(SELECT 1 FROM personal_todos WHERE id='message:'||priority_items.id))
  OR (automatic AND (title_edited OR day_edited OR EXISTS(SELECT 1 FROM personal_links WHERE todo_id='message:'||priority_items.id))) THEN 'open'
  ELSE 'done' END,reason='对方已撤销',urgent=0,evidence=?,updated=?,revision=revision+1
  WHERE id=(SELECT p.id FROM priority_items p JOIN messages m ON m.id=p.evidence WHERE p.conversation=? AND p.subject_key=?
@@ -330,7 +337,7 @@ func (s *Store) priorities(ctx context.Context, now time.Time, today bool) ([]Pr
 	query := `SELECT p.id,p.conversation,c.title,coalesce(t.title,p.title),p.reason,
  CASE WHEN t.id IS NULL OR t.due=p.due_day THEN p.due ELSE 0 END,p.urgent,
  CASE WHEN t.done=1 AND p.state!='ignored' THEN 'done' WHEN t.done=0 AND p.state IN ('done','ignored') THEN 'open' ELSE p.state END,p.wake,p.revision,
- m.text,CASE WHEN m.is_self THEN '我' ELSE m.sender_name END,m.sent_at,c.source,coalesce(t.due,p.due_day),p.automatic,coalesce(t.id,''),0,coalesce(reply.text,''),
+ m.text,CASE WHEN m.is_self THEN '我' ELSE m.sender_name END,m.sent_at,c.source,coalesce(t.due,p.due_day),p.automatic,coalesce(t.id,'') AS todo_id,0 AS personal,coalesce(reply.text,''),
  CASE WHEN p.title_edited THEN '' ELSE coalesce(extra.advice,'') END,p.updated AS last_update
  FROM priority_items p JOIN inbox_conversations c ON c.id=p.conversation JOIN messages m ON m.id=p.evidence
  LEFT JOIN priority_context extra ON extra.request=m.id LEFT JOIN messages reply ON reply.id=extra.reply
@@ -344,7 +351,11 @@ func (s *Store) priorities(ctx context.Context, now time.Time, today bool) ([]Pr
  JOIN inbox_conversations c ON c.id=p.conversation WHERE t.id LIKE 'message:%' AND p.id=substr(t.id,9)
  AND p.conversation=t.conversation AND NOT ` + isAlert + `)`
 	}
-	rows, err := s.db.QueryContext(ctx, query+` ORDER BY last_update DESC,1`, ms(now.Add(-7*24*time.Hour)))
+	query = `SELECT items.*,` + receiptColumns + ` FROM (` + query + `) AS items
+ LEFT JOIN priority_handoffs h ON h.item_id=items.id AND h.personal=items.personal
+ LEFT JOIN tasks host ON host.id=h.task_id AND h.reply_seq=0
+ ORDER BY last_update DESC,1`
+	rows, err := s.db.QueryContext(ctx, query, ms(now.Add(-7*24*time.Hour)))
 	if err != nil {
 		return nil, err
 	}
@@ -353,8 +364,13 @@ func (s *Store) priorities(ctx context.Context, now time.Time, today bool) ([]Pr
 	for rows.Next() {
 		var item PriorityRow
 		var hint string
-		if err := rows.Scan(&item.ID, &item.Conversation, &item.Chat, &item.Title, &item.Reason, &item.Due, &item.Urgent, &item.State, &item.Wake, &item.Revision, &item.Text, &item.Sender, &item.Sent, &item.Source, &item.Day, &item.Automatic, &item.TodoID, &item.Personal, &item.Acceptance, &hint, &item.Updated); err != nil {
+		var receipt priority.Receipt
+		if err := rows.Scan(&item.ID, &item.Conversation, &item.Chat, &item.Title, &item.Reason, &item.Due, &item.Urgent, &item.State, &item.Wake, &item.Revision, &item.Text, &item.Sender, &item.Sent, &item.Source, &item.Day, &item.Automatic, &item.TodoID, &item.Personal, &item.Acceptance, &hint, &item.Updated,
+			&receipt.Task, &receipt.Request, &receipt.Reply, &receipt.Revision, &receipt.State); err != nil {
 			return nil, err
+		}
+		if receipt.Task != "" {
+			item.Handoff = &receipt
 		}
 		if item.Day == "" && item.Due > 0 {
 			item.Day = time.UnixMilli(item.Due).In(now.Location()).Format(time.DateOnly)

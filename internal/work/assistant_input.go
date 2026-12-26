@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/priority"
 )
 
 type AssistantInput struct {
+	Priority    *priority.Ref      `json:"priority,omitempty"`
 	Integration bool               `json:"require_integration"`
 	GoalMode    string             `json:"goal_mode"`
 	GoalLimit   int                `json:"goal_limit"`
@@ -24,6 +26,9 @@ type AssistantInput struct {
 }
 
 func (m *Manager) InputTicket(main store.Task) string {
+	if main.Team != nil && main.Team.Priorities.Active != nil {
+		return ""
+	}
 	if (!isMain(main) && !ordinaryTask(main)) || main.Status != store.TaskRunning || main.PendingApprovals != 0 {
 		return ""
 	}
@@ -38,6 +43,13 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
 		return store.Task{}, errors.New("说点什么吧")
+	}
+	if in.Mode == "priority" || in.Priority != nil {
+		if in.Mode != "priority" || in.Priority == nil || in.Priority.ID == "" || in.Priority.Revision < 1 || in.Question != "" || in.GoalMode != "" || in.Ticket != "" || in.Integration {
+			return store.Task{}, errors.New("请从今日重点核对后再交给小刺")
+		}
+		in.Text = text
+		return m.askMessage(ctx, in)
 	}
 	if in.Mode == "" || in.Mode == "new_topic" {
 		in.Text = text

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/priority"
 )
 
 const taskSchema = `
@@ -179,6 +181,7 @@ type Team struct {
 	Briefing    string                 `json:"runtime_briefing,omitempty"` // held until the new runtime answers
 	Selection   ModelChoice            `json:"selection,omitzero"`         // active or last dispatched turn
 	InboxModels []ModelChoice          `json:"inbox_models,omitempty"`     // one per waiting message
+	Priorities  priority.Queue         `json:"priorities,omitzero"`        // checked drafts from Today
 	Generation  int                    `json:"generation,omitempty"`       // 第几代小刺
 	Turns       int                    `json:"turns,omitempty"`            // turns run so far (drives the handoff hint)
 	Inbox       []string               `json:"inbox,omitempty"`            // user messages waiting for the current turn to end
@@ -252,6 +255,10 @@ func (s *Store) CreateTask(ctx context.Context, t Task) error {
 
 // CreateLinkedTask records the association before dispatch, without changing completion.
 func (s *Store) CreateLinkedTask(ctx context.Context, t Task, personalID string) error {
+	return s.createLinkedTask(ctx, t, personalID, nil)
+}
+
+func (s *Store) createLinkedTask(ctx context.Context, t Task, personalID string, draft map[string]any) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	now := time.Now().UnixMilli()
@@ -261,12 +268,15 @@ func (s *Store) CreateLinkedTask(ctx context.Context, t Task, personalID string)
 	}
 	exec := s.db.ExecContext
 	var tx *sql.Tx
-	if personalID != "" {
+	if personalID != "" || draft != nil {
 		tx, err = s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
+		exec = tx.ExecContext
+	}
+	if personalID != "" {
 		result, err := tx.ExecContext(ctx, `INSERT INTO personal_links SELECT id,? FROM personal_todos WHERE id=? AND done=0`, t.ID, personalID)
 		if err != nil {
 			return err
@@ -274,11 +284,13 @@ func (s *Store) CreateLinkedTask(ctx context.Context, t Task, personalID string)
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return fmt.Errorf("待办不存在或已完成")
 		}
-		exec = tx.ExecContext
 	}
 	_, err = exec(ctx, `INSERT INTO tasks (automatic, id, title, agent, instruction, status, node, workspace, runtime, model, effort, workspace_effort, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.Automatic, t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.Effort, t.WorkspaceEffort, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
+	if err == nil && draft != nil {
+		err = linkPriorityInput(ctx, tx, t.ID, *t.Team.Priorities.Active, draft)
+	}
 	if err == nil && tx != nil {
 		err = tx.Commit()
 	}

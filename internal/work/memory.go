@@ -133,11 +133,15 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 	receipt, handled := event["memory"].(store.MemoryReceipt)
 	if main {
 		text = strings.Join(t.Team.InFlightInbox, " ")
+		if t.Team.Priorities.Active != nil {
+			// A quoted message is not a request for personal background.
+			text, _, _ = strings.Cut(text, "\n\n")
+		}
 	}
 	ws := m.memoryWorkspace(ctx, t)
 	// Later main turns were recorded when queued. A stand-alone edit like
 	// “把标题改成红色” is not a memory request unless a matching rule existed.
-	if main && !handled && len(t.Team.InFlightInbox) == 1 {
+	if main && t.Team.Priorities.Active == nil && !handled && len(t.Team.InFlightInbox) == 1 {
 		c, ok := memory.Capture(text, ws, true)
 		handled = ok && !c.ExistingOnly
 		if ok {

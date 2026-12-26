@@ -33,6 +33,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/note"
+	"github.com/yintamaa/life-agent/pkg/priority"
 	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
@@ -290,7 +291,12 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	defer m.teamMu.Unlock()
 	main, ok := m.Main(ctx)
 	active := ok && !main.Team.Retired
-	fresh := input.Mode == "new_topic"
+	// Today starts a clean topic when the previous one is settled. A busy
+	// assistant keeps its queue, with each checked item in a separate turn.
+	fresh := input.Mode == "new_topic" || input.Priority != nil && active && input.MainID == main.ID && CanStartTopic(main)
+	if input.Priority != nil && active && main.Team.Goal.Unsettled() {
+		return main, errors.New("小刺正在跟进目标，请先在原话题处理")
+	}
 	if input.MainID != "" && (!ok || input.MainID != main.ID) {
 		return main, errors.New("小刺会话已变化，请刷新后再发送")
 	}
@@ -367,7 +373,7 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 		if ok {
 			gen = main.Team.Generation + 1
 		}
-		next, err := m.startMain(ctx, gen, text, "", selected, p.Runtime, goal)
+		next, err := m.startMain(ctx, gen, text, "", selected, p.Runtime, goal, input.Priority)
 		if err == nil && fresh {
 			m.retireMain(ctx, main, next)
 		}
@@ -405,10 +411,17 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	tm.InboxModels = append(tm.InboxModels, selected)
 	tm.Inbox = append(tm.Inbox, text)
 	// Commit the new runtime, native session ID and inbox in one update.
-	if err := m.store.UpdateTask(ctx, main.ID, patch); err != nil {
+	event := map[string]any{"text": text, "queued": mainBusy(main), "runtime": main.Runtime, "model": selected.Model, "effort": selected.EffectiveEffort()}
+	if input.Priority != nil {
+		tm.Priorities = tm.Priorities.Add(len(tm.Inbox)-1, *input.Priority)
+		if err := m.store.QueuePriority(ctx, main.ID, patch, event); err != nil {
+			return main, err
+		}
+	} else if err := m.store.UpdateTask(ctx, main.ID, patch); err != nil {
 		return main, err
+	} else {
+		_ = m.recordInput(ctx, main, event)
 	}
-	_ = m.recordInput(ctx, main, map[string]any{"text": text, "queued": mainBusy(main), "runtime": main.Runtime, "model": selected.Model, "effort": selected.EffectiveEffort()})
 	main.Team = &tm
 	if !mainBusy(main) {
 		// A failed delivery keeps the message queued and retries; the
@@ -418,7 +431,7 @@ func (m *Manager) askMessage(ctx context.Context, input AssistantInput) (store.T
 	return m.store.GetTask(ctx, main.ID)
 }
 
-func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string, choice store.ModelChoice, runtime string, goal *store.AssistantGoal) (store.Task, error) {
+func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string, choice store.ModelChoice, runtime string, goal *store.AssistantGoal, from *priority.Ref) (store.Task, error) {
 	agentName, err := m.AssistantAgent(ctx)
 	if err != nil {
 		return store.Task{}, err
@@ -439,7 +452,7 @@ func (m *Manager) startMain(ctx context.Context, gen int, text, briefing string,
 	} else {
 		instruction = fmt.Sprintf("接手第 %d 代小刺的工作", gen-1)
 	}
-	t, err := m.create(ctx, CreateReq{Agent: agentName, Runtime: runtime, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainChoice: choice, mainPrompt: prompt, mainInbox: inbox, goal: goal})
+	t, err := m.create(ctx, CreateReq{Agent: agentName, Runtime: runtime, Title: fmt.Sprintf("小刺 · 第 %d 代", gen), Instruction: instruction, mainGen: gen, mainChoice: choice, mainPrompt: prompt, mainInbox: inbox, goal: goal, priority: from})
 	if err != nil {
 		return t, err // the pointer stays on the generation that works
 	}
@@ -478,6 +491,8 @@ func (m *Manager) deliver(ctx context.Context, main store.Task) error {
 			n++
 		}
 	}
+	n = tm.Priorities.Batch(n, len(tm.Signals)+len(tm.ActionErrors) > 0)
+	tm.Priorities = tm.Priorities.Take(n)
 	prompt := m.turnPrompt(ctx, &tm, tm.Inbox[:n])
 	if tm.Briefing != "" {
 		prompt = tm.Briefing + prompt
@@ -533,6 +548,8 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	// A writable turn may already have changed the workspace. Never
 	// replay it after a tool call, cancellation or uncertain native result.
 	toolSeq, toolErr := m.store.LastEventSeq(ctx, t.ID, "tool")
+	draft := tm.Priorities.Active
+	retrySize := 0
 	switch {
 	case answered:
 		tm.Briefing = ""
@@ -546,6 +563,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		// No answer: the turn failed or never reached the node. Its messages
 		// weren't answered, so they go back to the front of the queue.
 		tm.TurnRetries++
+		retrySize = len(tm.InFlightInbox)
 		normalizeModels(&tm)
 		tm.InboxModels = append(slices.Repeat([]store.ModelChoice{tm.Selection}, len(tm.InFlightInbox)), tm.InboxModels...)
 		tm.Inbox = append(append([]string{}, tm.InFlightInbox...), tm.Inbox...)
@@ -556,9 +574,22 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 			_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": "小刺连续几轮没能回答，这批消息先放下了；检查一下它所在的机器，再重新说一遍"}, time.Now())
 		}
 	}
+	tm.Priorities = tm.Priorities.Finish(retrySize)
 	tm.InFlightInbox, tm.InFlightSignals = nil, nil
 	// Bookkeeping first: a crash while applying must not apply this answer again.
-	if err := m.setTeam(ctx, t.ID, tm); err != nil {
+	if draft != nil && retrySize == 0 {
+		reply := int64(0)
+		if answered && StripActions(t.Result) != "" {
+			reply = resSeq
+		}
+		err = m.store.FinishPriority(ctx, t.ID, tm, *draft, reply)
+		if err == nil && answered && reply == 0 {
+			_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": "这次没有收到可读的草稿。请核对原会话后再追问。"}, time.Now())
+		}
+	} else {
+		err = m.setTeam(ctx, t.ID, tm)
+	}
+	if err != nil {
 		slog.Warn("assistant: save main", "err", err)
 		return
 	}
@@ -569,7 +600,8 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		_ = m.setTeam(ctx, t.ID, tm)
 		return
 	}
-	if answered && !chatOnly {
+	// A response to a quoted item is a draft, never a dispatch command.
+	if answered && !chatOnly && draft == nil {
 		acts, found, perr := parseActions(t.Result)
 		var applied, errs, started []string
 		if perr != nil {
@@ -1277,7 +1309,7 @@ func (m *Manager) handoff(ctx context.Context, automatic bool) (store.Task, erro
 		runtime = ""
 		choice = store.ModelChoice{}
 	}
-	next, err := m.startMain(ctx, tm.Generation+1, "", b.String(), choice, runtime, nil)
+	next, err := m.startMain(ctx, tm.Generation+1, "", b.String(), choice, runtime, nil, nil)
 	if err != nil {
 		return next, err
 	}
