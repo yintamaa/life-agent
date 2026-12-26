@@ -165,6 +165,7 @@ type Reference struct {
 type Context struct {
 	Text     string
 	Included []Reference
+	styles   []Style
 }
 
 func (query Query) permits(hit Hit) bool {
@@ -259,6 +260,7 @@ func (query Query) Context(hits []Hit, budget int) Context {
 			background++
 		}
 		result.Included = append(result.Included, Reference{ID: hit.ID, Updated: hit.Updated, Project: hit.Project, Reason: reason})
+		result.includeStyle(hit)
 		b.Write(data)
 		b.WriteByte('\n')
 	}

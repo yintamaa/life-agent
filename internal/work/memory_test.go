@@ -6,11 +6,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/memory"
 	"github.com/yintamaa/life-agent/pkg/workflow"
 )
+
+func TestChatAndNativeShareBoundedStyleDefaults(t *testing.T) {
+	ctx := t.Context()
+	m, db, _ := assistantRig(t, func(agent.Spec) string { return "ok" })
+	for _, entry := range []store.Knowledge{
+		{Title: "默认用英文回复", Body: "默认用英文回复", Source: "untrusted-source", Kind: "偏好", State: "active"},
+		{Title: "unknown-title", Body: "use unmatched-words", Kind: "偏好", State: "active"},
+	} {
+		if _, err := db.SaveKnowledge(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task := store.Task{ID: "sample", Runtime: "codex", Team: &store.Team{Role: store.TeamMain, InFlightInbox: []string{"为什么树叶会变黄？"}}}
+	turn := node.TurnReq{Prompt: "native request", Chat: &agent.Chat{Instructions: chatIdentity, Prompt: "chat request"}}
+	m.prepareMemory(ctx, task, &turn, "", nil)
+	for _, input := range []string{turn.Prompt, turn.Chat.Instructions} {
+		if !strings.Contains(input, "本轮答复偏好") || !strings.Contains(input, "默认用英文回复") {
+			t.Fatal("missing bounded reply preference", input)
+		}
+	}
+	for _, untrusted := range []string{"untrusted-source", "unknown-title", "unmatched-words"} {
+		if !strings.Contains(turn.Chat.Prompt, untrusted) || strings.Contains(turn.Chat.Instructions, untrusted) {
+			t.Fatal("raw material was omitted or promoted", untrusted)
+		}
+	}
+}
 
 func TestAutomaticProjectMemory(t *testing.T) {
 	ctx := t.Context()

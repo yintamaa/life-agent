@@ -238,6 +238,13 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(control("以后周报写两段").waitForExistence(timeout: 10))
         XCTAssertTrue(control("项目 sample").exists)
         XCTAssertTrue(control("7 天内附带 1 次").waitForExistence(timeout: 10))
+        let replyLink = web.links["查看当时的答复"].firstMatch
+        XCTAssertTrue(replyLink.waitForExistence(timeout: 10))
+        replyLink.tap()
+        XCTAssertTrue(control("匹配消息").waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("图标对比").waitForExistence(timeout: 10))
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(replyLink.waitForExistence(timeout: 10))
         web.links["我的偏好"].firstMatch.tap()
         XCTAssertTrue(control("小刺单独记住的习惯").waitForExistence(timeout: 10))
         web.links["查看全部记忆"].firstMatch.tap()

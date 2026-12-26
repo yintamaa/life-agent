@@ -124,4 +124,12 @@ test("a preference links to its exact revision without putting personal text in 
   assert.equal(html(MemoryActivity, props), "");
   assert.equal(html(MemoryActivity, { ...props, updated: 43, usage }), "");
   assert.match(html(MemoryActivity, { ...props, usage }), /7 天内附带 2 次.*#\/session\?id=topic.*8000/);
+  const href = (id, seq) => "#/session?id=" + encodeURIComponent(id) + (seq ? "&event=" + seq : "");
+  const recent = { ...usage, task: "topic?old", reason: "product", reply: 19 };
+  assert.match(html(MemoryActivity, { ...props, href, usage: recent }), /topic%3Fold&amp;event=19">查看当时的答复.*产品体验 · 8000/);
+  for (const reply of [-5, "2", 0, 2.9, Infinity, undefined]) {
+    const chat = html(MemoryActivity, { ...props, href, usage: { ...recent, reply, reason: "constructor" } });
+    assert.match(chat, /查看最近的对话/);
+    assert.doesNotMatch(chat, /event=|constructor|产品体验/);
+  }
 });

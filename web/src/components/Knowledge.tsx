@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { postJSON, req } from "../api";
 import { Md } from "../lib/md";
+import { sessionHref } from "../lib/task";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { LibraryView } from "./LibraryView";
 import "./studio.css";
@@ -159,7 +160,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           <h2>{k.title}</h2>
           {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
           <MemoryActivity usage={k.id ? data?.activity?.[k.id] : undefined} updated={k.updated} stamp={stamp}
-            href={task => "#/session?id=" + encodeURIComponent(task)}/>
+            href={sessionHref}/>
           <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>
           <footer>
           {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", k)}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}

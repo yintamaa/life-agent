@@ -460,11 +460,18 @@ export default function App() {
       settings={phoneSettings()} checking={checkingHub} retry={() => retryHub.current?.()}/>}
     <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
-        // Inline setup links need the same return path as the sidebar.
+        // Keep the source tab for inline replies and setup links. A pasted
+        // session URL still has no in-app origin and uses the safe fallback.
         if (event.defaultPrevented || event.button ||
             event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-        const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="#/settings?"]');
-        if (!link || link.target || (route === "settings" && link.hash !== pairing)) return;
+        const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="#/settings?"],a[href^="#/session?"]');
+        if (!link || link.target || link.hasAttribute("download")) return;
+        if (link.hash.startsWith("#/session?")) {
+          event.preventDefault();
+          visit(link.hash);
+          return;
+        }
+        if (route === "settings" && link.hash !== pairing) return;
         event.preventDefault();
         openSettings(link.hash);
       }}>

@@ -171,8 +171,10 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 	if selected.Text == "" {
 		return
 	}
-	turn.Prompt = selected.Text + "\n" + turn.Prompt
+	format := selected.ResponseInstructions()
+	turn.Prompt = selected.Text + "\n" + format + turn.Prompt
 	if turn.Chat != nil {
+		turn.Chat.Instructions += format
 		turn.Chat.Prompt = selected.Text + "\n" + turn.Chat.Prompt
 	}
 	// These IDs describe prepared input, never an assertion of model usage.

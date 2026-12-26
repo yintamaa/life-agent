@@ -2,8 +2,11 @@ import { tr } from "@life-agent/language/locale";
 import type { Task, TaskStatus, TeamPhase } from "../types";
 import type { StopKind } from "../packages/composer/TurnStop";
 
+export const sessionHref = (id: string, event?: number) =>
+  "#/session?id=" + encodeURIComponent(id) + (event ? "&event=" + event : "");
+
 export const receiptHref = (h: {task: string; request: number; reply?: number}) =>
-  "#/session?id=" + encodeURIComponent(h.task) + "&event=" + (h.reply || h.request);
+  sessionHref(h.task, h.reply || h.request);
 
 export const STATUS: Record<TaskStatus, { label: string; tone: "run" | "warn" | "ok" | "err" | "off" }> = {
   queued: { get label() { return tr("排队中"); }, tone: "off" },

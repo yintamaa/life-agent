@@ -93,8 +93,6 @@ func TestPhoneSimulator(t *testing.T) {
 	}))
 	reply := "### 图标对比\n![小刺头像](sample.png)"
 	must(t, db.UpdateTask(ctx, "illustrated", store.TaskPatch{Workdir: &preview, Result: &reply}))
-	_, err = db.AppendTaskEvent(ctx, "illustrated", "result", map[string]string{"text": reply}, time.Now())
-	must(t, err)
 	// Capture and undo use the real store against the disposable database.
 	_, err = db.SaveKnowledge(ctx, store.Knowledge{
 		Title: "小刺单独记住的习惯", Body: "回复尽量简短", Kind: "偏好", State: "active",
@@ -113,6 +111,8 @@ func TestPhoneSimulator(t *testing.T) {
 		t.Fatal("expected one project preference and no personal preferences")
 	}
 	_, err = db.AppendTaskEvent(ctx, "illustrated", "memory_context", map[string]any{"included": selection.Included}, time.Now())
+	must(t, err)
+	_, err = db.AppendTaskEvent(ctx, "illustrated", "result", map[string]string{"text": reply}, time.Now())
 	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
 	// A real, already finished receipt. The handset can open the exact

@@ -259,6 +259,7 @@ export const english = {
   "我的偏好，共 {0} 条": "My preferences ({0})",
   "7 天内附带 {0} 次": "Included {0} times in the last 7 days",
   "查看最近的对话": "Open latest chat",
+  "查看当时的答复": "View that reply",
   "当前项目": "Current project",
   "内容相关": "Related topic",
   "产品体验": "Product experience",

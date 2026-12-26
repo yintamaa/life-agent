@@ -370,7 +370,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const fresh = !!state?.can_start_topic && view !== "current";
   const blank = !state?.main || fresh;
   const topic = blank ? "" : state.main?.id ?? "";
-  const { events, error: syncError } = useTranscript(topic, state?.busy);
+  const { events, error: syncError, loaded } = useTranscript(topic, state?.busy);
   const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
   const previousDraft = useHasDraft("assistant-" + state?.main?.id);
   const nextDraft = useHasDraft("assistant-new");
@@ -525,7 +525,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
                 <Md text={line.text} session={line.type === "result" ? id : undefined} seq={line.seq} fallback={line.type === "user" ? <p>{line.text}</p> : undefined}/>}/>}
           </div>}
           {!blank && goal && (openGoal || !events.some(event => event.payload.goal?.id === goal.id)) && <AssistantProgress key={goal.id} goal={goal} notes={notes} busy={!!state?.busy} refresh={changed} peek={onPeek}/>}
-          <div className="assistant-scroll" ref={scroller}>
+          <div className="assistant-scroll" ref={scroller} role="region" aria-label={tr("小刺对话")} tabIndex={0}
+            aria-busy={!!topic && !loaded && !syncError}>
             {!!syncError && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
             {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">

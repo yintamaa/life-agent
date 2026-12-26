@@ -10,7 +10,12 @@ export type Reference = {
   id: string; updated: number; title?: string; project?: string; linked?: boolean;
   reason?: "match" | "project" | "default" | "product" | "delivery";
 };
-export type Activity = { updated: number; task: string; at: number; count: number };
+export type Activity = { updated: number; task: string; at: number; count: number; reply?: number; reason?: Reference["reason"] };
+
+function reasonLabel(reason: Reference["reason"]) {
+  const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景") };
+  return reason && Object.prototype.hasOwnProperty.call(reasons, reason) ? reasons[reason] : "";
+}
 
 export function memoryHref(root: string, item?: { id?: string; updated?: number }) {
   if (!item?.id || !item.updated) return root;
@@ -25,12 +30,15 @@ export function PreferenceLink({ count, href }: { count?: number; href: string }
 }
 
 export function MemoryActivity({ usage, updated, href, stamp }: {
-  usage?: Activity; updated?: number; href: (id: string) => string; stamp: (at: number) => string;
+  usage?: Activity; updated?: number; href: (id: string, seq?: number) => string; stamp: (at: number) => string;
 }) {
   if (!updated || updated !== usage?.updated || usage.count < 1 || !usage.task) return null;
+  const reply = usage.reply && usage.reply > 0 && Number.isSafeInteger(usage.reply) ? usage.reply : undefined;
+  const reason = reasonLabel(usage.reason);
   return <div className="memory-activity">
     <span>{tr("7 天内附带 {0} 次", usage.count)}</span>
-    <a href={href(usage.task)}>{tr("查看最近的对话")} · {stamp(usage.at)}</a>
+    <a href={href(usage.task, reply)}>{reply ? tr("查看当时的答复") : tr("查看最近的对话")}</a>
+    <span>{reason && reason + " · "}{stamp(usage.at)}</span>
   </div>;
 }
 
@@ -121,14 +129,13 @@ export function MemoryReceipt({ receipt, changed, undo, href }: {
 
 export function MemoryContext({ items, href }: { items?: Reference[]; href?: string }) {
   if (!items?.length) return null;
-  const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景") };
   return <details className="memory-context">
     <summary>{tr("本轮附带 {0} 条记忆", items.length)}</summary>
     <ul>{items.map(item => <li key={item.id}>
       {item.project && <b>#{item.project} · </b>}
       {!item.title ? tr("原版本已变更或移除") : <>
         {href && !item.linked ? <a href={memoryHref(href, item)}>{item.title}</a> : item.title}
-        {!item.project && item.reason && Object.prototype.hasOwnProperty.call(reasons, item.reason) && <span> · {reasons[item.reason]}</span>}
+        {!item.project && reasonLabel(item.reason) && <span> · {reasonLabel(item.reason)}</span>}
       </>}
     </li>)}</ul>
     <small>{tr("列出加入本轮输入的内容。模型可能只采用其中一部分。")}</small>
