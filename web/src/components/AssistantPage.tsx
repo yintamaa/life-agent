@@ -12,7 +12,7 @@ import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { MemoryContext, memoryReplies } from "../packages/memory";
+import { MemoryContext, PreferenceLink, memoryReplies } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, Plus, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
@@ -227,7 +227,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
       {items.map((e) => {
         const p = e.payload;
         switch (e.type) {
-          case "memory_context": return <MemoryContext key={e.seq} items={p.included}/>;
+          case "memory_context": return <MemoryContext key={e.seq} items={p.included} href="#/memory"/>;
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">
@@ -489,6 +489,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume }: {
         <section className="assistant-chat" id="assistant-chat" role="tabpanel" aria-labelledby="assistant-chat-tab" hidden={tab !== "chat"}>
           {state?.main && <div className="topic-toolbar">
             <strong>{blank ? tr("新话题") : tr("当前对话")}</strong>
+            <PreferenceLink count={state.personal_preferences} href="#/memory?tab=preferences"/>
             {!blank && state.can_start_topic && <button disabled={sending} onClick={() => {
               setView("new"); draft.current?.focus();
             }}><Plus size={16}/>{nextDraft ? tr("新话题草稿") : tr("新话题")}</button>}

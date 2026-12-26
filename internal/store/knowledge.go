@@ -105,10 +105,35 @@ func (s *Store) DeleteKnowledge(ctx context.Context, id string, rev int64) error
 }
 
 func (s *Store) Knowledge(ctx context.Context, state, q string) ([]Knowledge, error) {
+	return s.ListKnowledge(ctx, KnowledgeFilter{State: state, Query: q})
+}
+
+type KnowledgeFilter struct {
+	State, Query, ID    string
+	PersonalPreferences bool
+}
+
+const personalPreferences = "project='' AND kind='偏好'"
+
+func (s *Store) PersonalPreferenceCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM knowledge WHERE state='active' AND "+personalPreferences).Scan(&count)
+	return count, err
+}
+
+// Filter before the page limit so even older references can be opened.
+func (s *Store) ListKnowledge(ctx context.Context, filter KnowledgeFilter) ([]Knowledge, error) {
 	query := `SELECT k.*,coalesce(r.automatic,0),coalesce(r.binding,'')<>'',coalesce(r.previous,'')<>'',coalesce(r.task,'')
  FROM knowledge k LEFT JOIN memory_rules r ON r.item=k.id WHERE k.state=?`
-	args := []any{state}
-	q = strings.TrimSpace(q)
+	args := []any{filter.State}
+	if filter.PersonalPreferences {
+		query += " AND " + personalPreferences
+	}
+	if filter.ID != "" {
+		query += " AND k.id=?"
+		args = append(args, filter.ID)
+	}
+	q := strings.TrimSpace(filter.Query)
 	if utf8.RuneCountInString(q) >= 3 {
 		query += " AND k.rowid IN (SELECT rowid FROM knowledge_fts WHERE knowledge_fts MATCH ?)"
 		args = append(args, `"`+strings.ReplaceAll(q, `"`, `""`)+`"`)

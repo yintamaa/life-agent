@@ -59,7 +59,7 @@ func validTag(s string) bool { return tagName.MatchString(s) }
 // EligibleSource also guards delayed reviews. Screening precedes clipping so
 // private data or an opt-out at the end cannot be discarded by truncation.
 func EligibleSource(text string) bool {
-	return strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) && !sensitive.MatchString(text) && !optOut.MatchString(text) && !unsafe.MatchString(text)
+	return strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) && !sensitive.MatchString(text) && !optOut.MatchString(text) && !unsafe.MatchString(text) && !externalAction.MatchString(compact(clean(text)))
 }
 
 func clean(s string) string {
@@ -146,7 +146,8 @@ func Capture(text string, ws Workspace, assistant bool) (Change, bool) {
 		}
 	}
 	text = clean(text)
-	if strings.ContainsAny(text, "#。！；;") || question.MatchString(text) || transient.MatchString(text) || utf8.RuneCountInString(text) < 4 {
+	choice, declared := declaredChoice(text)
+	if strings.ContainsAny(text, "#。！；;") || (!declared && question.MatchString(text)) || transient.MatchString(text) || utf8.RuneCountInString(text) < 4 {
 		return Change{}, false
 	}
 	if !assistant || projectCue.MatchString(text) && project == "" {
@@ -176,7 +177,9 @@ func Capture(text string, ws Workspace, assistant bool) (Change, bool) {
 		return c, true
 	}
 	c.Slot = PreferenceSlot(text)
-	if !recurring.MatchString(text) && !(projectCue.MatchString(text) && strings.Contains(text, "统一")) {
+	if declared {
+		c.Slot = choice.Slot
+	} else if !recurring.MatchString(text) && !(projectCue.MatchString(text) && strings.Contains(text, "统一")) {
 		if !correction.MatchString(text) || c.Slot == "" {
 			return Change{}, false
 		}

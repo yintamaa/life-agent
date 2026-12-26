@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS task_events (
 );
 CREATE INDEX IF NOT EXISTS task_dialogue_order ON task_events(at,task_id,seq) WHERE type IN ('user','text','result','error');
 CREATE INDEX IF NOT EXISTS task_usage_at ON task_events(at) WHERE type IN ('result','usage');
+CREATE INDEX IF NOT EXISTS task_memory_at ON task_events(at) WHERE type='memory_context';
 
 CREATE TABLE IF NOT EXISTS approvals (
   id TEXT PRIMARY KEY,

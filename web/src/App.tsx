@@ -503,7 +503,7 @@ export default function App() {
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
         ) : route === "memory" ? (
-          <MemoryPage />
+          <MemoryPage key={hash.params.toString()} params={hash.params}/>
         ) : route === "dev" ? (
           <DeveloperPage onPeek={openPreview} />
         ) : route === "agents" ? (

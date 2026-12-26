@@ -301,15 +301,19 @@ func TestMemoryRuntimeMatrix(t *testing.T) {
 	}
 }
 
-func TestAutomaticStyleOnlyIndependentPrivateTopics(t *testing.T) {
+func TestAutomaticStyleIndependentProjectAndPrivateTopics(t *testing.T) {
 	ctx := t.Context()
 	m, db, rt := assistantRig(t, func(agent.Spec) string { return "好" })
 	for range 3 {
-		task, err := m.Create(ctx, CreateReq{Agent: "dev", Instruction: "先给结论"})
+		task, err := m.Create(ctx, CreateReq{Agent: "dev", Instruction: "分析这版进展，附上验证结果"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		waitFor(t, "idle", func() bool { a, _ := db.GetTask(ctx, task.ID); return a.Status == store.TaskIdle })
+	}
+	entries, err := db.Knowledge(ctx, "active", "")
+	if err != nil || len(entries) != 1 || !entries[0].Shared || entries[0].Project != "repo" || entries[0].Body != "汇报说明实测结果和未验证项" {
+		t.Fatal(entries, err)
 	}
 	var previous string
 	for i := range 4 {
@@ -330,7 +334,7 @@ func TestAutomaticStyleOnlyIndependentPrivateTopics(t *testing.T) {
 		previous = task.ID
 		waitFor(t, "idle", func() bool { a, ok := m.Main(ctx); return ok && !mainBusy(a) })
 		rows, err := db.Knowledge(ctx, "active", "")
-		if err != nil || i < 2 && len(rows) != 0 || i >= 2 && (len(rows) != 1 || rows[0].Shared || rows[0].Project != "") {
+		if err != nil || i < 2 && len(rows) != 1 || i >= 2 && (len(rows) != 2 || rows[0].Shared || rows[0].Project != "") {
 			t.Fatal(i, rows, err)
 		}
 		if i == 2 {
@@ -354,9 +358,73 @@ func TestAutomaticStyleOnlyIndependentPrivateTopics(t *testing.T) {
 		}
 		if i == 3 {
 			prompt := promptsOf(t, rt, task.ID, 1)[0]
-			if !strings.Contains(prompt, "回复先给结论") || strings.Contains(prompt, "蓝莓和草莓") {
+			if !strings.Contains(prompt, "回复先给结论") || strings.Contains(prompt, "蓝莓和草莓") || strings.Contains(prompt, entries[0].Body) {
 				t.Fatal("expected only the response style in the next topic")
 			}
 		}
+	}
+	task, err := m.Create(ctx, CreateReq{Agent: "dev", Instruction: "准备这版的交付报告"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "idle", func() bool { a, _ := db.GetTask(ctx, task.ID); return a.Status == store.TaskIdle })
+	prompt := promptsOf(t, rt, task.ID, 1)[0]
+	if !strings.Contains(prompt, entries[0].Body) || strings.Contains(prompt, "回复先给结论") || strings.Contains(prompt, "分析这版进展") {
+		t.Fatal("unexpected memory in project prompt")
+	}
+}
+
+func TestMemoryWorkReportsRealOutcome(t *testing.T) {
+	ctx := t.Context()
+	m, db, rt := assistantRig(t, func(agent.Spec) string { return "好" })
+	if err := db.SetLearning(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	task, err := m.Ask(ctx, "以后回复开头写白云")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "main", func() bool { a, ok := m.Main(ctx); return ok && !mainBusy(a) })
+	if !strings.Contains(promptsOf(t, rt, task.ID, 1)[0], "没有保存") {
+		t.Fatal("new topic missing learning state")
+	}
+	if _, err = m.Ask(ctx, "以后回复开头写红花"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "main", func() bool { a, ok := m.Main(ctx); return ok && !mainBusy(a) })
+	if !strings.Contains(promptsOf(t, rt, task.ID, 2)[1], "没有保存") {
+		t.Fatal("follow-up missing actual receipt")
+	}
+	if err := db.SetLearning(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Ask(ctx, "以后回复开头写绿叶"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "main", func() bool { a, ok := m.Main(ctx); return ok && !mainBusy(a) })
+	if !strings.Contains(promptsOf(t, rt, task.ID, 3)[2], "仅供小刺") {
+		t.Fatal("new receipt missing")
+	}
+	brief, err := m.switchBrief(ctx, task.ID)
+	if err != nil || strings.Contains(brief, "红花") || strings.Contains(brief, "白云") || strings.Contains(brief, "绿叶") {
+		t.Fatal("superseded preferences in bridge", brief, err)
+	}
+}
+
+func TestMemoryDialogueKeepsMixedRequests(t *testing.T) {
+	makeEvent := func(kind, data string) store.TaskEvent {
+		return store.TaskEvent{Type: kind, Payload: json.RawMessage(data)}
+	}
+	events := []store.TaskEvent{
+		makeEvent("user", `{"text":"以后用英文","memory":{"action":"paused"}}`),
+		makeEvent("result", `{"text":"以后用英文了"}`),
+		makeEvent("user", `{"text":"哪个更合适？简短一点","memory":{"action":"inferred","with_question":true}}`),
+		makeEvent("result", `{"text":"选左边"}`),
+		makeEvent("user", `{"text":"背景资料","queued":true,"memory":{"action":"saved"}}`),
+		makeEvent("result", `{"text":"工作完成"}`),
+	}
+	got := dialogueText(events, 600)
+	if strings.Contains(got, "英文") || !strings.Contains(got, "更合适") || !strings.Contains(got, "选左边") || !strings.Contains(got, "背景资料") || !strings.Contains(got, "工作完成") {
+		t.Fatal(got)
 	}
 }

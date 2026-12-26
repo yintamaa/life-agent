@@ -298,6 +298,7 @@ export interface Note {
 export type ModelChoice = { model: string; effort: string };
 
 export interface AssistantState {
+  personal_preferences?: number;
   tool_target?: import("./packages/runtime-picker/choices").ToolTarget;
   preview?: string;
   can_start_topic?: boolean;

@@ -94,11 +94,23 @@ func TestPhoneSimulator(t *testing.T) {
 	_, err = db.AppendTaskEvent(ctx, "illustrated", "result", map[string]string{"text": reply}, time.Now())
 	must(t, err)
 	// Capture and undo use the real store against the disposable database.
-	change, ok := memory.Capture("以后周报写两段", memory.NewWorkspace("simulator", "sample", "/sample"), false)
+	_, err = db.SaveKnowledge(ctx, store.Knowledge{
+		Title: "小刺单独记住的习惯", Body: "回复尽量简短", Kind: "偏好", State: "active",
+	})
+	must(t, err)
+	ws := memory.NewWorkspace("simulator", "sample", preview)
+	change, ok := memory.Capture("以后周报写两段", ws, false)
 	if !ok {
 		t.Fatal("unable to capture sample preference")
 	}
 	_, err = db.Learn(ctx, "simulator", change)
+	must(t, err)
+	selection, err := db.MemoryContext(ctx, "周报", memory.PlanFor("周报", ws, true), 3600)
+	must(t, err)
+	if len(selection.Included) != 1 || selection.Included[0].Project != "sample" {
+		t.Fatal("expected one project preference and no personal preferences")
+	}
+	_, err = db.AppendTaskEvent(ctx, "illustrated", "memory_context", map[string]any{"included": selection.Included}, time.Now())
 	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
 	app.Work = work.New(db)

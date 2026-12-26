@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -37,13 +38,16 @@ func (m *Manager) learnInput(ctx context.Context, t store.Task, text string, eve
 	if t.ConversationID != "" || t.Automatic || t.ParentID != "" {
 		return
 	}
-	change, ok := memory.Capture(text, m.memoryWorkspace(ctx, t), isMain(t))
+	ws := m.memoryWorkspace(ctx, t)
+	change, ok := memory.Capture(text, ws, isMain(t))
 	var r store.MemoryReceipt
 	var err error
 	if ok {
 		r, err = m.store.Learn(ctx, t.ID, change)
 	} else if isMain(t) && !t.Team.Goal.Open() {
 		r, err = m.store.ObserveStyle(ctx, t.ID, text)
+	} else if t.Team == nil {
+		r, err = m.store.ObserveProjectStyle(ctx, t.ID, text, ws)
 	}
 	if err != nil {
 		slog.Warn("memory update failed", "err", err)
@@ -65,16 +69,57 @@ func (m *Manager) recordInput(ctx context.Context, t store.Task, event map[strin
 // agent-managed file would survive the user's undo in the workbench.
 const memoryNotice = "工作台负责处理记忆，是否保存以界面回执为准。若用户仅在说明、纠正或撤回长期偏好，只需简短回应，勿调用工具、派活、修改项目文件、写入其他记忆或设置定时任务，不要要求再次确认。用户另有实际工作请求时仍须完成。"
 
-func describeMemoryTurn(turn *node.TurnReq) {
-	turn.Prompt += "\n\n## 工作台记忆处理\n" + memoryNotice
-	if turn.Chat != nil {
-		turn.Chat.Instructions += "\n" + memoryNotice
+func describeMemoryTurn(turn *node.TurnReq, r store.MemoryReceipt) {
+	note := memoryNotice
+	switch r.Action {
+	case "paused":
+		note += "本次自动记忆已暂停，这条没有保存。请直接说明这件事，不能承诺以后沿用。"
+	case "failed", "missing", "ambiguous":
+		note += "这次未能完成记忆变更，请说明没有更改，不承诺已保存或忘记。"
+	case "forgotten":
+		note += "这条自动记忆已归档。"
+	case "saved", "replaced", "unchanged", "inferred":
+		if r.WithQuestion {
+			note += "偏好已单独处理。直接完成本轮问题或请求，不把回答缩成确认。"
+		} else if r.Shared {
+			note += "工作台已将这条约定保存在当前工作区。不要说成全局偏好。"
+		} else {
+			note += "工作台已记住，仅供小刺在相应范围参考。"
+		}
+	default:
+		note += "没有可核实的单条保存结果，不要声称已保存。"
 	}
+	turn.Prompt += "\n\n## 工作台记忆处理\n" + note
+	if turn.Chat != nil {
+		turn.Chat.Instructions += "\n" + note
+	}
+}
+
+// The first turn has its receipt in hand. Follow-ups may be queued before
+// their prompt is built. Use only a matching latest input, never today's
+// switch state to guess what happened when a previous turn was submitted.
+func (m *Manager) mainMemoryReceipt(ctx context.Context, t store.Task, text string) store.MemoryReceipt {
+	if len(t.Team.Inbox) > 0 || len(t.Team.InFlightInbox) != 1 {
+		return store.MemoryReceipt{}
+	}
+	events, err := m.store.RecentDialogue(ctx, t.ID)
+	if err != nil || len(events) == 0 {
+		return store.MemoryReceipt{}
+	}
+	e := events[len(events)-1]
+	var input struct {
+		Text, Mode string
+		Memory     store.MemoryReceipt
+	}
+	if e.Type != "user" || json.Unmarshal(e.Payload, &input) != nil || input.Text != text || input.Mode != "" {
+		return store.MemoryReceipt{}
+	}
+	return input.Memory
 }
 
 // The same delivery path is used for all runtimes. A delegated instruction
 // cannot introduce a project or select the private assistant's memories.
-func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.TurnReq, text string, handled bool) {
+func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.TurnReq, text string, event map[string]any) {
 	if t.Automatic || t.ConversationID != "" {
 		return
 	}
@@ -85,6 +130,7 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 		}
 	}
 	main := isMain(t)
+	receipt, handled := event["memory"].(store.MemoryReceipt)
 	if main {
 		text = strings.Join(t.Team.InFlightInbox, " ")
 	}
@@ -94,9 +140,13 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 	if main && !handled && len(t.Team.InFlightInbox) == 1 {
 		c, ok := memory.Capture(text, ws, true)
 		handled = ok && !c.ExistingOnly
+		if ok {
+			receipt = m.mainMemoryReceipt(ctx, t, text)
+			handled = handled || receipt.Action != ""
+		}
 	}
 	if handled && (main || t.Team == nil) {
-		describeMemoryTurn(turn)
+		describeMemoryTurn(turn, receipt)
 	}
 	plan := memory.PlanFor(text, ws, !main)
 	if len(plan.Projects) == 0 {

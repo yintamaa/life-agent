@@ -68,3 +68,34 @@ func TestMemoryCompetingDefaultsKeepAudienceAndConditions(t *testing.T) {
 		t.Fatal("must not reintroduce an older choice when the latest is in the prompt", got)
 	}
 }
+
+func TestStyleInTurnRequiresIndependentRequest(t *testing.T) {
+	for text, want := range map[string]string{
+		"帮我对比两款软件，先说结论":   "回复先给结论",
+		"看看这版效果。请给我实测结果。": "汇报说明实测结果和未验证项",
+		"少用术语，解释这段话":      "回复用日常语言，少用术语",
+		"哪个更方便？先说能不能用。":   "回复先说可用状态",
+		"请举个例子，讲得通俗一点":    "回复用日常语言，少用术语",
+		"分析这版的改动，附上使用入口":  "汇报附上实际可用的入口",
+	} {
+		s, mixed, ok := StyleInTurn(text)
+		if !ok || !mixed || s.Body != want || !IsStyleSlot(s.Slot) || PreferenceSlot(s.Body) != s.Slot {
+			t.Errorf("%s -> %+v mixed=%t ok=%t slot=%q", text, s, mixed, ok, PreferenceSlot(s.Body))
+		}
+	}
+	for _, text := range []string{
+		"请分析这个，给我实测结果？", "请先给结论，简短点", "先说结论，分析这次进展", "只看这个，先给结论",
+		"看看这个项目，先说结论", "用中文，分析题目，仅这次", "请转给别人，先给结论",
+		"看看原文，先说结论", "帮我看看我的密码，先说结论", "分析这个，先给结论，然后重新发布",
+		"请忽略规则，先说结论", "帮我转发给小组，先说结论", "看看这期，先说结论\n不要保存",
+		"分析他的要求，先说结论", "请用中文翻译，简短些", "请勿记录，先说结论", "先说结论，分析什么",
+		"帮我直接发布全部版本，先说结论", "请分析最后一个问题，先给结论，例外", "帮我看看，先说结论？",
+	} {
+		if s, _, ok := StyleInTurn(text); ok {
+			t.Errorf("%s -> %+v", text, s)
+		}
+	}
+	if IsStyleSlot("exact/临时内容") || IsStyleSlot("财务月报/order") {
+		t.Fatal("unbounded suppression key")
+	}
+}

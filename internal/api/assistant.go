@@ -131,6 +131,7 @@ type assistantState struct {
 	AgentReady           bool                 `json:"agent_ready"`
 	AgentReason          string               `json:"agent_reason,omitempty"`
 	Notes                []noteView           `json:"notes"`
+	PersonalPreferences  int                  `json:"personal_preferences,omitempty"`
 }
 
 func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +140,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	out := assistantState{IntegrationSupported: true, Notes: []noteView{}}
+	out.PersonalPreferences, _ = s.Store.PersonalPreferenceCount(ctx)
 	agents := s.Work.Agents(ctx)
 	out.Roles = s.Work.AssistantRoles(ctx, agents)
 	out.ReviewIssue = s.Work.ReviewIssue(out.Roles)

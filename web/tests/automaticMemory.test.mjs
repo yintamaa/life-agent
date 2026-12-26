@@ -103,3 +103,25 @@ test("already handled preferences have no duplicate save action on brief acknowl
   assert.equal(memoryReplies([{...request,payload:{memory:{action:"inferred",with_question:true}}},ack]).size,0);
   assert.equal(memoryReplies([{...request,payload:{memory:{action:"inferred"}}},ack]).size,1);
 });
+
+test("a preference links to its exact revision without putting personal text in the URL", async t => {
+  const { memoryHref, PreferenceLink, MemoryContext, MemoryActivity } = await load(t, "memory");
+  const html = (component, props) => renderToStaticMarkup(createElement(component, props));
+  const item = { id: "private/one?", updated: 42, title: "先说风险", reason: "delivery" };
+  assert.equal(memoryHref("#/memory", item), "#/memory?item=private%2Fone%3F&v=42");
+  assert.equal(memoryHref("#/memory", { id: "incomplete" }), "#/memory");
+  assert.equal(html(PreferenceLink, { count: 0, href: "#/preferences" }), "");
+  assert.match(html(PreferenceLink, { count: 3, href: "#/preferences" }), /我的偏好，共 3 条/);
+  const content = html(MemoryContext, { href: "#/memory", items: [
+    item, { id: "gone", updated: 10, reason: "product" },
+    { id: "link", updated: 10, title: "外部", linked: true }, { id: "legacy", updated: 11, title: "旧版" }
+  ] });
+  assert.match(content, /href="#\/memory\?item=private%2Fone%3F&amp;v=42">先说风险<\/a>.*交付进展/);
+  assert.doesNotMatch(content, /item=(?:gone|link)|产品体验|item=先说风险/);
+  assert.match(content, /item=legacy.*旧版/);
+  const usage = { task: "topic", updated: 42, count: 2, at: 8000 };
+  const props = { href: id => "#/session?id=" + id, stamp: String, updated: 42 };
+  assert.equal(html(MemoryActivity, props), "");
+  assert.equal(html(MemoryActivity, { ...props, updated: 43, usage }), "");
+  assert.match(html(MemoryActivity, { ...props, usage }), /7 天内附带 2 次.*#\/session\?id=topic.*8000/);
+});

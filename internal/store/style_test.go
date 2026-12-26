@@ -123,3 +123,70 @@ func TestMemoryStyleQuestionsOnlyStoreNormalizedOption(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestMemoryInferredStyleDoesNotCrossProjects(t *testing.T) {
+	ctx, s := t.Context(), newStore(t)
+	ws := memory.NewWorkspace("a", "docs", "/shared")
+	moved := memory.NewWorkspace("a", "docs", "/other")
+	peer := memory.NewWorkspace("b", "docs", "/shared")
+	observe := func(w memory.Workspace, topic, text string) MemoryReceipt {
+		t.Helper()
+		r, err := s.ObserveProjectStyle(ctx, topic, text, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	phrase := "分析不同方案，讲得通俗一点"
+	for _, w := range []memory.Workspace{ws, peer, moved, {}} {
+		for _, topic := range []string{"a", "a", "b"} {
+			if r := observe(w, topic, phrase); r.Action != "" {
+				t.Fatal("prematurely applied", r)
+			}
+		}
+	}
+	if r, _ := s.ObserveStyle(ctx, "c", phrase); r.Action != "" {
+		t.Fatal("counted other scope", r)
+	}
+	if r := observe(memory.Workspace{}, "c", phrase); r.Action != "" {
+		t.Fatal("detached project", r)
+	}
+	if len(memoryRows(t, s, "active")) != 0 {
+		t.Fatal("shared votes before threshold")
+	}
+	r := observe(ws, "c", "请比较这两版，说人话")
+	if r.Action != "inferred" || !r.Shared || !r.WithQuestion || r.Project != "docs" {
+		t.Fatal(r)
+	}
+	for _, tt := range []struct {
+		w            memory.Workspace
+		text         string
+		worker, want bool
+	}{
+		{ws, "请说说进度", true, true}, {ws, "本项目进展", false, true}, {ws, "进展", false, false},
+		{peer, "#docs 进展", false, false}, {peer, "进展", true, false}, {moved, "进展", true, false}, {memory.Workspace{}, "进展", true, false},
+	} {
+		h, err := s.MemoryContext(ctx, tt.text, memory.PlanFor(tt.text, tt.w, tt.worker), 3600)
+		if err != nil || strings.Contains(h.Text, "少用术语") != tt.want || strings.Contains(h.Text, "比较这两版") || strings.Contains(h.Text, "不同方案") {
+			t.Fatal(tt, h, err)
+		}
+	}
+	var votes, invalid int
+	if err := s.db.QueryRow("SELECT COUNT(*), SUM(choice<>? OR instr(slot,'方案')<>0) FROM memory_styles", "回复用日常语言，少用术语").Scan(&votes, &invalid); err != nil || votes != 5 || invalid != 0 {
+		t.Fatal(votes, invalid, err)
+	}
+	if err := s.UndoMemory(ctx, r.ID, r.Updated); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4 {
+		if observe(ws, fmt.Sprint(i), phrase).Action != "" {
+			t.Fatal("undone inference returned")
+		}
+	}
+	if observe(peer, "c", phrase).Action != "inferred" {
+		t.Fatal("undo blocked a different project")
+	}
+	if got := learn(t, s, "本项目以后回复用日常语言，少用术语", ws, false); got.Action != "saved" || !got.Shared {
+		t.Fatal(got)
+	}
+}

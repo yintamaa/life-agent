@@ -36,11 +36,14 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 	s.registerDelivery(mux)
 	mux.HandleFunc("GET /api/knowledge", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		state := r.URL.Query().Get("state")
+		q := r.URL.Query()
+		state := q.Get("state")
 		if state == "" {
 			state = "active"
 		}
-		list, err := s.Store.Knowledge(ctx, state, r.URL.Query().Get("q"))
+		list, err := s.Store.ListKnowledge(ctx, store.KnowledgeFilter{
+			State: state, Query: q.Get("q"), ID: q.Get("item"), PersonalPreferences: q.Get("tab") == "preferences",
+		})
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -59,7 +62,13 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		auto, _ := s.Store.Cursor(ctx, "knowledge", "digest")
 		digest, _ := s.Store.LastDigest(ctx)
-		writeJSON(w, map[string]any{"learning": learning, "digest": digest, "auto": auto == "yes", "items": list, "last": last, "handoff": handoff == "yes"})
+		result := map[string]any{"learning": learning, "digest": digest, "auto": auto == "yes", "items": list, "last": last, "handoff": handoff == "yes"}
+		if state == "active" && q.Get("activity") == "1" {
+			if activity, err := s.Store.RecentMemory(ctx, list, time.Now()); err == nil {
+				result["activity"] = activity
+			}
+		}
+		writeJSON(w, result)
 	})
 	mux.HandleFunc("POST /api/knowledge/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var k store.Knowledge

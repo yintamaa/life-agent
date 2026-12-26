@@ -224,6 +224,11 @@
 #root > .desk-recovery + .app { flex:1; min-height:0; contain:layout; }
 .topic-toolbar { display:flex; gap:6px; align-items:center; padding:6px clamp(10px,2vw,28px); color:var(--text-2); font-size:13px; }
 .topic-toolbar strong:first-child { margin-right:auto; }
+.topic-toolbar:has(.memory-personal) { flex-wrap:wrap; }
+@media (max-width:480px) {
+  .topic-toolbar:has(.memory-personal) > strong:first-child { display:none; }
+  .topic-toolbar .memory-personal { margin-right:auto; }
+}
 .topic-toolbar > button { display:flex; align-items:center; gap:5px; min-height:40px; padding:0 9px; border-radius:10px; }
 .topic-toolbar > button:hover { background:var(--hover); color:var(--accent); }
 .assistant-empty .btn { margin-top:8px; color:var(--accent); min-height:40px; }

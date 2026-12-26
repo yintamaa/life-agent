@@ -127,10 +127,10 @@ func setMemoryState(ctx context.Context, tx *sql.Tx, id string, rev int64, from,
 // Learn writes the replacement and archives its predecessor in one transaction.
 // Retries of the same statement do not create a new record or change its date.
 func (s *Store) Learn(ctx context.Context, task string, c memory.Change) (MemoryReceipt, error) {
-	return s.learn(ctx, task, c, nil)
+	return s.learn(ctx, task, c, false)
 }
 
-func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *memory.Style) (MemoryReceipt, error) {
+func (s *Store) learn(ctx context.Context, task string, c memory.Change, inferred bool) (MemoryReceipt, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	var out MemoryReceipt
@@ -144,13 +144,13 @@ func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *
 		return out, err
 	}
 	if !on && !c.Forget {
-		if style != nil || c.ExistingOnly {
+		if inferred || c.ExistingOnly {
 			return out, nil
 		}
 		return MemoryReceipt{Action: "paused"}, nil
 	}
-	if style != nil {
-		enough, err := observeStyle(ctx, tx, task, *style, time.Now())
+	if inferred {
+		enough, err := observeStyle(ctx, tx, task, c, time.Now())
 		if err != nil {
 			return out, err
 		}
@@ -168,7 +168,7 @@ func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *
 		}
 		return out, err
 	}
-	if style != nil && old.id != "" {
+	if inferred && old.id != "" {
 		return out, nil
 	}
 	if c.ExistingOnly && old.id == "" {
@@ -210,14 +210,15 @@ func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *
 			return MemoryReceipt{}, err
 		}
 		k.Source = "自动记忆 · " + task
-		if style != nil {
+		if inferred {
 			k.Source = "三个话题的相同偏好 · " + task
 		}
-		if k.Project == "" && k.Kind == "偏好" && (c.Slot == "language" || c.Slot == "回复/order" || c.Slot == "回复/length") {
-			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO memory_seen VALUES(?)", "style/"+c.Slot); err != nil {
+		if (k.Project == "" || c.Binding != "") && k.Kind == "偏好" && memory.IsStyleSlot(c.Slot) {
+			key := styleKey(c.Binding, c.Slot)
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO memory_seen VALUES(?)", "style/"+key); err != nil {
 				return MemoryReceipt{}, err
 			}
-			if _, err = tx.ExecContext(ctx, "DELETE FROM memory_styles WHERE slot=?", c.Slot); err != nil {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM memory_styles WHERE slot=?", key); err != nil {
 				return MemoryReceipt{}, err
 			}
 		}
@@ -237,7 +238,7 @@ func (s *Store) learn(ctx context.Context, task string, c memory.Change, style *
 			return MemoryReceipt{}, err
 		}
 		out.Action, out.ID, out.Updated = "saved", k.ID, k.Updated
-		if style != nil {
+		if inferred {
 			out.Action = "inferred"
 		}
 		if old.id != "" {
@@ -375,7 +376,8 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 	}
 	type label struct {
 		memory.Reference
-		Title string `json:"title,omitempty"`
+		Title  string `json:"title,omitempty"`
+		Linked bool   `json:"linked,omitempty"`
 	}
 	for i, p := range found {
 		if len(p.Included) > 0 && events[i].Type == "memory_context" {
@@ -384,6 +386,7 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 				entry := label{Reference: ref}
 				if k, ok := titles[ref.ID]; ok && k.Updated == ref.Updated && (k.State == "active" || k.State == "linked") {
 					entry.Title = k.Title
+					entry.Linked = k.State == "linked"
 				}
 				labels = append(labels, entry)
 			}

@@ -6,7 +6,33 @@ export type Receipt = {
   action: "inferred" | "saved" | "replaced" | "unchanged" | "forgotten" | "ambiguous" | "missing" | "paused" | "failed";
   id?: string; updated?: number; project?: string; shared?: boolean; replaced_id?: string; with_question?: boolean;
 };
-export type Reference = { id: string; updated: number; title?: string; project?: string };
+export type Reference = {
+  id: string; updated: number; title?: string; project?: string; linked?: boolean;
+  reason?: "match" | "project" | "default" | "product" | "delivery";
+};
+export type Activity = { updated: number; task: string; at: number; count: number };
+
+export function memoryHref(root: string, item?: { id?: string; updated?: number }) {
+  if (!item?.id || !item.updated) return root;
+  return root + "?" + new URLSearchParams({ item: item.id, v: String(item.updated) });
+}
+
+export function PreferenceLink({ count, href }: { count?: number; href: string }) {
+  if (!count || count < 1) return null;
+  return <a className="memory-personal" href={href} aria-label={tr("我的偏好，共 {0} 条", count)}>
+    <span>{tr("我的偏好")}</span><b>{count}</b>
+  </a>;
+}
+
+export function MemoryActivity({ usage, updated, href, stamp }: {
+  usage?: Activity; updated?: number; href: (id: string) => string; stamp: (at: number) => string;
+}) {
+  if (!updated || updated !== usage?.updated || usage.count < 1 || !usage.task) return null;
+  return <div className="memory-activity">
+    <span>{tr("7 天内附带 {0} 次", usage.count)}</span>
+    <a href={href(usage.task)}>{tr("查看最近的对话")} · {stamp(usage.at)}</a>
+  </div>;
+}
 
 // New events arrive incrementally. Retire stale actions and titles even
 // when the original item is still mounted on the same timeline.
@@ -82,7 +108,7 @@ export function MemoryReceipt({ receipt, changed, undo, href }: {
   };
   const label = state === "done" ? (action === "forgotten" ? tr("已恢复") : tr("已撤销")) : (active || action === "forgotten") && changed ? tr("这条记忆已变更") : labels[action];
   return <div className="memory-receipt">
-    <a href={href}>{label}{(active || action === "forgotten") && " · " + audience(receipt)}</a>
+    <a href={active && !changed && state !== "done" ? memoryHref(href, receipt) : href}>{label}{(active || action === "forgotten") && " · " + audience(receipt)}</a>
     {(active || action === "forgotten") && id && updated && !changed && state !== "done" &&
       <button type="button" disabled={state === "working"} onClick={async () => {
         set("working"); fail("");
@@ -93,12 +119,17 @@ export function MemoryReceipt({ receipt, changed, undo, href }: {
   </div>;
 }
 
-export function MemoryContext({ items }: { items?: Reference[] }) {
+export function MemoryContext({ items, href }: { items?: Reference[]; href?: string }) {
   if (!items?.length) return null;
+  const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景") };
   return <details className="memory-context">
     <summary>{tr("本轮附带 {0} 条记忆", items.length)}</summary>
     <ul>{items.map(item => <li key={item.id}>
-      {item.project && <b>#{item.project} · </b>}{item.title || tr("原版本已变更或移除")}
+      {item.project && <b>#{item.project} · </b>}
+      {!item.title ? tr("原版本已变更或移除") : <>
+        {href && !item.linked ? <a href={memoryHref(href, item)}>{item.title}</a> : item.title}
+        {!item.project && item.reason && Object.prototype.hasOwnProperty.call(reasons, item.reason) && <span> · {reasons[item.reason]}</span>}
+      </>}
     </li>)}</ul>
     <small>{tr("列出加入本轮输入的内容。模型可能只采用其中一部分。")}</small>
   </details>;
@@ -107,7 +138,7 @@ export function MemoryContext({ items }: { items?: Reference[] }) {
 export function LearningSwitch({ enabled, busy, change }: {enabled: boolean; busy: boolean; change: (on: boolean) => void}) {
   return <div className="memory-mode">
     <div><strong>{tr("自动记忆")}</strong>
-      <p>{enabled ? tr("明确的偏好立即记住。7 天内在 3 个小刺话题重复的语言或答复格式也会生效。普通会话的约定仅在同一工作区使用。") :
+      <p>{enabled ? tr("明确的偏好会直接记住。7 天内在 3 个不同话题重复的答复习惯也会生效。小刺和各个工作区分开记。") :
         tr("已暂停学习和复盘。原有记忆仍可引用，恢复后跳过暂停期间的消息。")}</p>
     </div>
     <button className="btn btn-ghost btn-sm" type="button" role="switch" aria-label={tr("自动记忆")}

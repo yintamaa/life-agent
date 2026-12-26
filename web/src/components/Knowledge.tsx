@@ -1,6 +1,6 @@
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { audience, LearningSwitch, MemoryReceipt, memoryError, memorySource } from "../packages/memory";
+import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, memoryError, memoryHref, memorySource, type Activity } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
@@ -14,7 +14,7 @@ import "./studio.css";
 
 type Entry = { automatic?: boolean; shared?: boolean; replaces?: boolean; task?: string; id?: string; kind: string; title: string; body: string; source: string; project: string; state: string; updated?: number };
 type Review = { day: string; at: number; added: number; pending: number };
-type Library = { learning?: boolean; items: Entry[]; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
+type Library = { learning?: boolean; items: Entry[]; activity?: Record<string, Activity>; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
 const kinds = ["知识", "偏好", "经验", "目标", "技能"];
 const states = { active: "生效中", library: "知识库", pending: "建议", archive: "已归档" };
 export const admin = { "X-Lifeagent-Admin": "1" };
@@ -34,7 +34,7 @@ export function StudioDialog({ title, close, children }: { title: string; close:
   </dialog>, document.body);
 }
 
-function Editor({ entry, close }: { entry: Entry; close: (changed?: boolean) => void }) {
+function Editor({ entry, close }: { entry: Entry; close: (saved?: Entry) => void }) {
   const [k, set] = useState(entry);
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
@@ -43,7 +43,7 @@ function Editor({ entry, close }: { entry: Entry; close: (changed?: boolean) => 
     <form onSubmit={async e => {
       e.preventDefault(); if (busy) return;
       lock(true);
-      try { await save({ ...k, state: "active" }); close(true); }
+      try { close(await save({ ...k, state: "active" })); }
       catch (e) { fail(memoryError(e)); lock(false); }
     }}>
       <label>{tr("标题")}<input autoFocus required maxLength={100} placeholder={tr("例如，超时重试排查顺序")} value={k.title} onChange={e => update({ title: e.target.value })}/></label>
@@ -61,7 +61,7 @@ function Editor({ entry, close }: { entry: Entry; close: (changed?: boolean) => 
   </StudioDialog>;
 }
 
-export function Contribute({ text = "", source = "", compact = false, project = "", title, onSaved }: { project?: string; title?: string; text?: string; source?: string; compact?: boolean; onSaved?: () => void }) {
+export function Contribute({ text = "", source = "", compact = false, project = "", title, onSaved }: { project?: string; title?: string; text?: string; source?: string; compact?: boolean; onSaved?: (saved: Entry) => void }) {
   const [open, set] = useState(false);
   const [saved, mark] = useState(false);
   useEffect(() => { if (saved) { const timer = setTimeout(() => mark(false), 2500); return () => clearTimeout(timer); } }, [saved]);
@@ -69,14 +69,16 @@ export function Contribute({ text = "", source = "", compact = false, project = 
     <button className={compact ? "icon-btn im-reply" : text ? "btn btn-quiet btn-sm" : "btn btn-primary"} aria-label={saved ? tr("已保存") : tr("贡献知识")} title={saved ? tr("已保存") : tr("贡献知识")} onClick={() => set(true)}>
       {saved ? tr("已保存") : text ? <><BookmarkPlus size={15}/>{!compact && tr("存为知识")}</> : <><Plus size={15}/>{tr("贡献知识")}</>}
     </button>
-    {open && <Editor entry={{ title: title || text.trim().split("\n")[0].slice(0, 36), kind: "知识", project, body: text, source: source.slice(0,300), state: "active" }} close={ok => { set(false); if (ok) { mark(true); onSaved?.(); } }}/>}
+    {open && <Editor entry={{ title: title || text.trim().split("\n")[0].slice(0, 36), kind: "知识", project, body: text, source: source.slice(0,300), state: "active" }} close={saved => { set(false); if (saved) { mark(true); onSaved?.(saved); } }}/>}
   </>;
 }
 
 const readMemory = (url: string, signal: AbortSignal) => req<Library>(url, { signal });
 
-export function MemoryPage() {
-  const [state, select] = useState(location.hash.includes("tab=library") ? "library" : "active");
+export function MemoryPage({ params }: { params: URLSearchParams }) {
+  const [state, select] = useState(params.get("tab") === "library" ? "library" : "active");
+  const item = state === "active" ? params.get("item") : null;
+  const personal = state === "active" && !item && params.get("tab") === "preferences";
   const [reviewing, setReviewing] = useState(false);
   const [writing, lock] = useState(false);
   const [attach, show] = useState(false);
@@ -84,10 +86,24 @@ export function MemoryPage() {
   const [edit, open] = useState<Entry>();
   const [error, fail] = useState("");
   const [msg, say] = useState("");
-  const query = useQueryRecovery(state === "library" ? null : "/api/knowledge?" + new URLSearchParams({ state, q }),
+  const filters = new URLSearchParams({ state, q: item ? "" : q });
+  if (state === "active") filters.set("activity", "1");
+  if (item) filters.set("item", item);
+  if (personal) filters.set("tab", "preferences");
+  const query = useQueryRecovery(state === "library" ? null : "/api/knowledge?" + filters,
     readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : 0);
   const { data, refresh } = query;
+  const visible = data?.items.filter(k => (!item || item === k.id) && (!personal || k.kind === "偏好" && !k.project));
   const learning = data?.learning ?? query.last?.learning;
+  function showSaved(saved: Entry) {
+    // A restored item has left its previous tab. A changed project or kind
+    // may also mean that the current search no longer includes the item.
+    if (state !== "active" || q || item && item !== saved.id || personal && (saved.kind !== "偏好" || saved.project)) {
+      const target = memoryHref("#/memory", saved);
+      if (location.hash !== target) { location.hash = target; return; }
+    }
+    select("active"); search(""); say(tr("记忆已生效")); refresh();
+  }
   async function act(action: string, value: Partial<Entry>) {
     if (writing) return;
     lock(true); fail(""); say("");
@@ -97,7 +113,12 @@ export function MemoryPage() {
       if (action === "review") { select("pending"); search(""); say(tr("复盘完成，新增 {0} 条建议", result.added)); }
       else if (action === "distill") { say(tr("已启动独立复盘任务")); select("pending"); search(""); }
       else if (action === "undo") say(value.replaces ? tr("已撤销，上一版已恢复") : tr("已撤销，可从归档恢复"));
-      else if (action === "restore") { select("active"); search(""); say(tr("已恢复记忆")); }
+      else if (action === "restore") {
+        const target = params.get("item");
+        const outOfScope = target && target !== value.id || params.get("tab") === "preferences" && (value.project || value.kind !== "偏好");
+        if (value.id && outOfScope) location.hash = "#/memory?item=" + encodeURIComponent(value.id);
+        select("active"); search(""); say(tr("已恢复记忆"));
+      }
       else if (action === "learning") say(value.state === "no" ? tr("已暂停自动记忆") : tr("已恢复自动记忆"));
       else say(tr("已更新"));
       refresh();
@@ -109,7 +130,7 @@ export function MemoryPage() {
       <div className="page-title-row"><h1>{tr("长期记忆")}</h1><div className="studio-meta">
         {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>}
         <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
-        <Contribute onSaved={() => { select("active"); search(""); refresh(); }}/>
+        <Contribute onSaved={showSaved}/>
       </div><DeskActions/></div>
       <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); fail(""); say(""); }}>{tr(label)}</button>)}</div>
     </header>
@@ -118,17 +139,27 @@ export function MemoryPage() {
         {state === "active" && learning !== undefined &&
           <LearningSwitch enabled={learning} busy={writing || query.busy || !data} change={on => act("learning", { state: on ? "yes" : "no" })}/>}
         {state === "pending" && <p className="studio-hint">{tr("这些建议不会自动引用，留在这里不影响工作。")}</p>}
-        <QueryField className="studio-find" input={query.input} label={tr("搜索知识")} placeholder={tr("搜索标题、内容或项目")} value={q} onChange={search}/>
+        {state === "active" && <div className="memory-filter">
+          {item && <strong>{tr("记忆详情")}</strong>}
+          {personal && <strong>{tr("我的偏好")}</strong>}
+          {item || personal ? <a href="#/memory">{tr("查看全部记忆")}</a> :
+            <a href="#/memory?tab=preferences">{tr("我的偏好")}</a>}
+        </div>}
+        {!item && <QueryField className="studio-find" input={query.input} label={tr("搜索知识")} placeholder={personal ? tr("搜索我的偏好") : tr("搜索标题、内容或项目")} value={q} onChange={search}/>}
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
         <QueryFeedback query={query} label={tr("知识")}/>
-        {data && !data.items.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? tr("没有匹配的知识") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
-          <p>{q ? tr("换个关键词，或切换分类查看。") : state === "active" ? data.learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
+        {item && visible && (!visible.length || params.has("v") && String(visible[0].updated) !== params.get("v")) &&
+          <p role="status">{visible.length ? tr("对话里的版本已更改，下面是当前内容。") : tr("这条记忆已不再生效。")}</p>}
+        {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
+          <p>{q ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
           {state === "active" && !q && <button className="btn btn-ghost" onClick={() => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" })}>{tr("写下我的偏好")}</button>}
         </div>}
-        {data?.items.map(k => <article className="studio-card" key={k.id}>
+        {visible?.map(k => <article className="studio-card" key={k.id}>
           <div className="studio-meta"><span>{kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{audience(k)}</b><small>{stamp(k.updated!)}</small></div>
           <h2>{k.title}</h2>
           {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
+          <MemoryActivity usage={k.id ? data?.activity?.[k.id] : undefined} updated={k.updated} stamp={stamp}
+            href={task => "#/session?id=" + encodeURIComponent(task)}/>
           <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>
           <footer>
           {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", k)}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}
@@ -165,6 +196,6 @@ export function MemoryPage() {
         </aside>
       </div>
     </StudioDialog>}
-    {edit && <Editor entry={edit} close={ok => { open(undefined); if (ok) { say(tr("记忆已生效")); refresh(); } }}/>}
+    {edit && <Editor entry={edit} close={saved => { open(undefined); if (saved) showSaved(saved); }}/>}
   </div>;
 }

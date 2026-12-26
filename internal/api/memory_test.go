@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
@@ -65,5 +66,40 @@ func TestAutomaticMemoryHTTP(t *testing.T) {
 	w := do(h, "GET", "/api/knowledge", "", nil)
 	if strings.Contains(w.Body.String(), "not-a-task") || strings.Contains(w.Body.String(), "自动记忆") || strings.Contains(w.Body.String(), "shared") {
 		t.Fatal(w.Body)
+	}
+}
+
+func TestMemoryPersonalActivityHTTP(t *testing.T) {
+	s, db, _ := setup(t)
+	h := s.Handler()
+	var id string
+	for _, p := range []string{"", "project"} {
+		k, err := db.SaveKnowledge(t.Context(), memory.Knowledge{State: "active", Kind: "偏好", Title: "每次汇报", Body: "先说进度", Project: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p == "" {
+			id = k.ID
+		}
+		if _, err = db.AppendTaskEvent(t.Context(), "current", "memory_context", map[string]any{"included": []memory.Reference{{ID: k.ID, Updated: k.Updated}}}, time.Now().Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"?tab=preferences&activity=1", "?item=" + id + "&activity=1"} {
+		w := do(h, "GET", "/api/knowledge"+query, "", nil)
+		var response struct {
+			Items    []memory.Knowledge
+			Activity map[string]struct {
+				Count int
+				Task  string
+			}
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Items) != 1 || response.Items[0].ID != id || len(response.Activity) != 1 || response.Activity[id].Count != 1 || response.Activity[id].Task != "current" {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	w := do(h, "GET", "/api/knowledge", "", nil)
+	if strings.Contains(w.Body.String(), "activity") {
+		t.Fatal("unsolicited activity")
 	}
 }
