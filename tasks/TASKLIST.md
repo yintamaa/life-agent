@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-182.md) | 主线和本机 Hub 已更新。待旧节点空闲重启、另一台电脑更新及 iOS 界面等实机复验 |
+| TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-182.md) | 本机节点已升级，原线程恢复，目录浏览通过。另一台电脑需更新节点，iOS 界面等验收仍待补齐 |
 | TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-181.md) | 会话与更多已热更新，Android 360、411dp 通过。待核实首页重影与 iOS 界面 |
 | TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-180.md) | 本机 Hub 已更新，Android 0.6.8 覆盖升级通过。Windows x64 解压包 6f7fa445 已核对，Windows 和 iOS 待整机验证，常驻节点待空闲重启 |
 | TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-179.md) | Hub、接单执行器和页面已更新至 a3cfc2a，Chrome 工作台菜单、接单来源和双 Mac 直连已核对。常驻 Node 待空闲重启 |
