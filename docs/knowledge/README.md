@@ -16,7 +16,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)、[TASK-180](../../tasks/context/TASK-180.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。浏览器显示所访问的 Hub 提供的页面。Windows 本机运行旧版 Hub 时，按 [Windows 指南](../windows.md#排查与更新)更新程序，再点名称切换。
 
-[在已连接的电脑上开项目](session-workspace.md#已接入的选择和授权)（[TASK-182](../../tasks/context/TASK-182.md)，2026-12-26 核对）。在[新建会话](../guide.md#新建会话选择工作区)选执行电脑，直接浏览、绑定或新建文件夹，选工具后发送。配对页的「本机接任务」只选择本机接收任务的工作台。
+[在已连接的电脑上开项目](session-workspace.md#已接入的选择和授权)（[TASK-182](../../tasks/context/TASK-182.md)、[TASK-183](../../tasks/context/TASK-183.md)，2026-12-27 核对）。[新建会话](../guide.md#新建会话选择工作区)沿用上次选择的电脑和项目，已有草稿保留原目标。点工作区可切换电脑、浏览、绑定或新建文件夹。配对页的「本机接任务」只选择本机接收任务的工作台。
 
 [发现和识别电脑](../pairing.md#发现可加入的-hub)（[TASK-160](../../tasks/context/TASK-160.md)，2026-12-25 核对）。局域网默认可见，选中电脑后输入对应的 12 位码。已验证的同账号 Tailscale 个人设备在[手边确认一次](../pairing.md#首次免输码配对)，无需再到目标电脑批准。新版电脑工作台、Android 0.6.7 和 iOS 0.4.5 自动核实并保存。列表为空先检查线路、本机是否隐藏和本地网络权限。协议见[技术栈](tech-stack.md)和[选择工作台与节点授权](hub-selection.md)。
 
